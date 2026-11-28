@@ -316,19 +316,25 @@ final class SimulatorModel {
 
     func shutDownBootedByBerth() {
         stopStream()
+        let finished = DispatchGroup()
         let processes = ownership.devicesToShutDownOnQuit(devices: devices).compactMap { udid -> Process? in
             let process = Process()
             process.executableURL = URL(filePath: "/usr/bin/xcrun")
             process.arguments = ["simctl", "shutdown", udid]
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
-            return (try? process.run()) == nil ? nil : process
+            finished.enter()
+            process.terminationHandler = { _ in finished.leave() }
+            guard (try? process.run()) != nil else {
+                finished.leave()
+                return nil
+            }
+
+            return process
         }
-        let deadline = Date.now.addingTimeInterval(4)
-        for process in processes {
-            while process.isRunning, Date.now < deadline { usleep(50_000) }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
+        guard finished.wait(timeout: .now() + 4) == .timedOut else { return }
+
+        for process in processes where process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
 
     func captureScreenshot(of udid: String) async {
