@@ -7,6 +7,7 @@ struct SimulatorPane: View {
     @Environment(\.ghosttyTheme) private var theme
     @State private var isScreenVisible = false
     @State private var hasFrame = false
+    @State private var aspect: CGFloat?
 
     private struct LiveView: Hashable {
         let udid: String?
@@ -43,7 +44,10 @@ struct SimulatorPane: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { hasFrame = model.frames.latest != nil }
+        .onAppear {
+            hasFrame = model.frames.latest != nil
+            aspect = model.frames.latest.map { CGFloat($0.width) / CGFloat($0.height) }
+        }
         .task { await model.refresh() }
         .task(id: LiveView(udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe)) {
             guard isScreenVisible, state == "Booted", let udid = device?.udid else { return }
@@ -52,17 +56,26 @@ struct SimulatorPane: View {
         }
         .onChange(of: device?.udid) {
             hasFrame = false
+            aspect = nil
             model.frames.clear()
         }
     }
 
     private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?) -> some View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
+        let hugsScreen = state == "Booted" && aspect != nil
         return ZStack {
-            SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, isVisible: $isScreenVisible) { start, end, size in
-                guard state == "Booted", let udid = device?.udid else { return }
+            GeometryReader { proxy in
+                let ratio = aspect ?? 0.5
+                let width = min(proxy.size.width, proxy.size.height * ratio)
+                SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, aspect: $aspect, isVisible: $isScreenVisible) { start, end, size in
+                    guard state == "Booted", let udid = device?.udid else { return }
 
-                Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
+                    Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
+                }
+                .frame(width: width, height: width / ratio)
+                .clipShape(.rect(cornerRadius: width * 0.12, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             .opacity(state == "Booted" ? 1 : 0)
             if let device, let state, let session {
@@ -88,9 +101,9 @@ struct SimulatorPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(background)
-        .clipShape(.rect(cornerRadius: CardBorder.radius, style: .continuous))
-        .overlay { CardBorder() }
+        .background(hugsScreen ? Color.clear : background)
+        .clipShape(.rect(cornerRadius: hugsScreen ? 0 : CardBorder.radius, style: .continuous))
+        .overlay { if !hugsScreen { CardBorder() } }
     }
 }
 
@@ -147,6 +160,7 @@ private struct SimulatorHeader: View {
 private struct SimulatorScreen: NSViewRepresentable {
     let frames: SimulatorFrameSink
     @Binding var hasFrame: Bool
+    @Binding var aspect: CGFloat?
     @Binding var isVisible: Bool
     let onPointer: (CGPoint, CGPoint, CGSize) -> Void
 
@@ -216,6 +230,8 @@ private struct SimulatorScreen: NSViewRepresentable {
         frames.onFrame = { [weak view] image in
             view?.layer?.contents = image
             if (image != nil) != hasFrame { hasFrame = image != nil }
+            let ratio = image.map { CGFloat($0.width) / CGFloat($0.height) }
+            if ratio != aspect, ratio != nil { aspect = ratio }
         }
         return view
     }
