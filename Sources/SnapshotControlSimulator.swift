@@ -3,7 +3,7 @@ import AppKit
 import BerthCore
 import Foundation
 
-private final class SimulatorProbeReport {
+final class SimulatorProbeReport {
     private(set) var failures = 0
 
     func check(_ name: String, _ passed: Bool, _ reason: @autoclosure () -> String = "") {

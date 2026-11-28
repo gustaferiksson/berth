@@ -31,7 +31,7 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 - `SimulatorStream` runs one `stream-video` process per device and only while the Simulator pane is shown for that session, the device is Booted, AXe is present and the window is visible. Booting never starts it; the pane attaches once the device is booted.
 - Frames pass through `MJPEGFrames`, a frame equal to the previous one is dropped, the rest decode off the main thread with ImageIO and reach `SimulatorFrameSink`, which sets the layer contents.
 - It stops (SIGTERM, SIGKILL after 1 s) when the task is cancelled: pane hidden, window occluded, session switched, tab closed, device shut down or deleted. Quit stops it too.
-- If the process exits, or no frame arrives for 15 s, the pane falls back to a `simctl io screenshot` every 2 s and shows a one-line note. Without AXe the pane uses the same loop and a banner explains why input is off.
+- If the process exits, or no frame arrives for 15 s, the pane tries once more after 10 s, then falls back to a `simctl io screenshot` every 2 s and shows a one-line note. Without AXe the pane uses the same loop and a banner explains why input is off.
 - Pointer input: a click taps and a drag swipes, at most one input in flight (extra clicks are dropped). The screen size comes from `describe-ui`, fetched once per booted device. No keyboard handling in the pane.
 
 ## Quit

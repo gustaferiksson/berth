@@ -272,14 +272,22 @@ final class SimulatorModel {
         defer { if liveUDID == udid { liveUDID = nil } }
 
         if let axePath {
-            let live = SimulatorStream()
-            stream = live
             Task { _ = await loadScreenSize(of: udid) }
-            let reason = await live.run(executable: axePath, udid: udid, sink: frames)
-            stream = nil
-            guard let reason else { return }
+            for attempt in 1...2 {
+                let live = SimulatorStream()
+                stream = live
+                let reason = await live.run(executable: axePath, udid: udid, sink: frames)
+                stream = nil
+                guard let reason else { return }
+                guard attempt == 1 else {
+                    streamNote = reason + ", so the screen refreshes every two seconds"
+                    break
+                }
 
-            streamNote = reason + ", so the screen refreshes every two seconds"
+                streamNote = reason + ", trying again in 10 seconds"
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled else { return }
+            }
         }
         while !Task.isCancelled {
             await captureScreenshot(of: udid)
