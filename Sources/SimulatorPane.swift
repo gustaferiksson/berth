@@ -8,6 +8,7 @@ struct SimulatorPane: View {
     @State private var isScreenVisible = false
     @State private var hasFrame = false
     @State private var aspect: CGFloat?
+    @State private var screenWidth = 0.0
 
     private struct LiveView: Hashable {
         let udid: String?
@@ -65,18 +66,15 @@ struct SimulatorPane: View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
         let hugsScreen = state == "Booted" && aspect != nil
         return ZStack {
-            GeometryReader { proxy in
-                let ratio = aspect ?? 0.5
-                let width = min(proxy.size.width, proxy.size.height * ratio)
-                SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, aspect: $aspect, isVisible: $isScreenVisible) { start, end, size in
-                    guard state == "Booted", let udid = device?.udid else { return }
+            SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, aspect: $aspect, isVisible: $isScreenVisible) { start, end, size in
+                guard state == "Booted", let udid = device?.udid else { return }
 
-                    Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
-                }
-                .frame(width: width, height: width / ratio)
-                .clipShape(.rect(cornerRadius: width * 0.12, style: .continuous))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
             }
+            .aspectRatio(aspect ?? 0.5, contentMode: .fit)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+            .clipShape(.rect(cornerRadius: screenWidth * 0.12, style: .continuous))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .opacity(state == "Booted" ? 1 : 0)
             if let device, let state, let session {
                 switch state {
