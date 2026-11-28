@@ -288,7 +288,7 @@ extension Snapshot {
         if !otherSteps.isEmpty { await measurePerformance(window: window, store: store, requestedSteps: otherSteps) }
     }
 
-    private static func measureModeChip(store: Store, sessionID: String, model: ConversationModel) async throws {
+    private static func measureModeChip(store _: Store, sessionID _: String, model: ConversationModel) async throws {
         let transcript = conversationTranscript.resolvingSymlinksInPath()
         guard model.permissionMode == "acceptEdits" else { conversationPerfFailure("mode requires -snapshotConversationMode acceptEdits") }
 
@@ -298,18 +298,18 @@ extension Snapshot {
         try handle.seekToEnd()
 
         let start = ContinuousClock.now
-        _ = store.cycleMode(sessionID)
+        model.cycleMode()
         let clicked = ContinuousClock.now
         let lagged = Task {
             try? await Task.sleep(for: .milliseconds(lagMilliseconds))
             try? handle.write(contentsOf: Data(#"{"type":"permission-mode","permissionMode":"plan","sessionId":"\#(conversationSession)"}"#.utf8 + [10]))
             model.refresh()
         }
-        let labelled = await waitForConversation("chip label") { model.permissionMode == "plan" }
+        let labelled = await waitForConversation("chip label") { model.shownPermissionMode == "plan" }
         await lagged.value
         let reported = await waitForConversation("reported mode") { model.permissionMode == "plan" }
         let labelMilliseconds = milliseconds(labelled - start)
-        print("perf conversation mode chip: click handler \(String(format: "%.1f", milliseconds(clicked - start))) ms, label changed \(String(format: "%.1f", labelMilliseconds)) ms after click (transcript record lagged \(lagMilliseconds) ms, reported \(String(format: "%.1f", milliseconds(reported - start))) ms), \(labelMilliseconds < 50 ? "PASS" : "FAIL")")
+        print("perf conversation mode chip: click handler \(String(format: "%.1f", milliseconds(clicked - start))) ms, label changed \(String(format: "%.1f", labelMilliseconds)) ms after click (transcript record lagged \(lagMilliseconds) ms, reported \(String(format: "%.1f", milliseconds(reported - start))) ms), \(labelMilliseconds < 50 && model.pickedMode == nil && model.shownPermissionMode == "plan" ? "PASS" : "FAIL")")
     }
 
     private static func measureConversationStream(model: ConversationModel, window: NSWindow) async throws {
