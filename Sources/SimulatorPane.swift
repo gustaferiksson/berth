@@ -8,9 +8,10 @@ struct SimulatorPane: View {
     @State private var isScreenVisible = false
     @State private var hasFrame = false
 
-    private struct ScreenshotLoop: Hashable {
+    private struct LiveView: Hashable {
         let udid: String?
         let isVisible: Bool
+        let hasAXe: Bool
     }
 
     var body: some View {
@@ -33,19 +34,21 @@ struct SimulatorPane: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
+            if let note = model.streamNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             card(model: model, device: device, state: state, session: session)
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { hasFrame = model.frames.latest != nil }
         .task { await model.refresh() }
-        .task(id: ScreenshotLoop(udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible)) {
+        .task(id: LiveView(udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe)) {
             guard isScreenVisible, state == "Booted", let udid = device?.udid else { return }
 
-            while !Task.isCancelled {
-                await model.captureScreenshot(of: udid)
-                try? await Task.sleep(for: .seconds(2))
-            }
+            await model.showLive(of: udid)
         }
         .onChange(of: device?.udid) {
             hasFrame = false
@@ -56,8 +59,12 @@ struct SimulatorPane: View {
     private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?) -> some View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
         return ZStack {
-            SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, isVisible: $isScreenVisible)
-                .opacity(state == "Booted" ? 1 : 0)
+            SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, isVisible: $isScreenVisible) { start, end, size in
+                guard state == "Booted", let udid = device?.udid else { return }
+
+                Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
+            }
+            .opacity(state == "Booted" ? 1 : 0)
             if let device, let state, let session {
                 switch state {
                 case "Booted":
@@ -141,9 +148,12 @@ private struct SimulatorScreen: NSViewRepresentable {
     let frames: SimulatorFrameSink
     @Binding var hasFrame: Bool
     @Binding var isVisible: Bool
+    let onPointer: (CGPoint, CGPoint, CGSize) -> Void
 
     final class ScreenView: NSView {
         var onVisibilityChange: (Bool) -> Void = { _ in }
+        var onPointer: (CGPoint, CGPoint, CGSize) -> Void = { _, _, _ in }
+        private var pointerStart: CGPoint?
         private var occlusionObserver: (any NSObjectProtocol)?
 
         override init(frame: NSRect) {
@@ -168,6 +178,24 @@ private struct SimulatorScreen: NSViewRepresentable {
             reportVisibility()
         }
 
+        override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            pointerStart = viewPoint(of: event)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard let start = pointerStart else { return }
+
+            pointerStart = nil
+            onPointer(start, viewPoint(of: event), bounds.size)
+        }
+
+        private func viewPoint(of event: NSEvent) -> CGPoint {
+            let point = convert(event.locationInWindow, from: nil)
+            return CGPoint(x: point.x, y: bounds.height - point.y)
+        }
+
         override func viewDidChangeBackingProperties() {
             super.viewDidChangeBackingProperties()
             layer?.contentsScale = window?.backingScaleFactor ?? 2
@@ -181,6 +209,7 @@ private struct SimulatorScreen: NSViewRepresentable {
     func makeNSView(context _: Context) -> ScreenView {
         let view = ScreenView()
         view.layer?.contents = frames.latest
+        view.onPointer = onPointer
         view.onVisibilityChange = { visible in
             if isVisible != visible { isVisible = visible }
         }
@@ -191,5 +220,7 @@ private struct SimulatorScreen: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_: ScreenView, context _: Context) {}
+    func updateNSView(_ view: ScreenView, context _: Context) {
+        view.onPointer = onPointer
+    }
 }

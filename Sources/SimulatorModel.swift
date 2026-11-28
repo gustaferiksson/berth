@@ -116,10 +116,15 @@ final class SimulatorModel {
     private(set) var transitions: [String: String] = [:]
     private(set) var axePath: String?
     private(set) var screenSizes: [String: CGSize] = [:]
+    private(set) var streamNote: String?
     var errorMessage: String?
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
     @ObservationIgnored let axe = AxeRunner()
+    @ObservationIgnored private var stream: SimulatorStream?
+    @ObservationIgnored private var liveUDID: String?
+    @ObservationIgnored private var isInputBusy = false
+    @ObservationIgnored private var loadingScreenSizes: Set<String> = []
     @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
 
     var hasAXe: Bool { axePath != nil }
@@ -150,6 +155,9 @@ final class SimulatorModel {
 
     func loadScreenSize(of udid: String) async -> CGSize? {
         if let known = screenSizes[udid] { return known }
+        guard loadingScreenSizes.insert(udid).inserted else { return nil }
+
+        defer { loadingScreenSizes.remove(udid) }
 
         guard case let .success(outline) = await runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]), let size = AXeOutline.screenSize(Data(outline.utf8)) else { return nil }
 
@@ -253,7 +261,57 @@ final class SimulatorModel {
     }
 
     func refreshFrame(of udid: String) async {
+        guard liveUDID == udid, stream == nil else { return }
+
         await captureScreenshot(of: udid)
+    }
+
+    func showLive(of udid: String) async {
+        streamNote = nil
+        liveUDID = udid
+        defer { if liveUDID == udid { liveUDID = nil } }
+
+        if let axePath {
+            let live = SimulatorStream()
+            stream = live
+            Task { _ = await loadScreenSize(of: udid) }
+            let reason = await live.run(executable: axePath, udid: udid, sink: frames)
+            stream = nil
+            guard let reason else { return }
+
+            streamNote = reason + ", so the screen refreshes every two seconds"
+        }
+        while !Task.isCancelled {
+            await captureScreenshot(of: udid)
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    func send(pointerFrom start: CGPoint, to end: CGPoint, in viewSize: CGSize, device udid: String) async {
+        guard hasAXe, !isInputBusy else { return }
+        guard let screen = screenSizes[udid] else {
+            Task { _ = await loadScreenSize(of: udid) }
+            return
+        }
+        guard let from = SimulatorScreen.deviceTap(viewPoint: start, viewSize: viewSize, screenPoints: screen),
+              let to = SimulatorScreen.deviceTap(viewPoint: end, viewSize: viewSize, screenPoints: screen)
+        else { return }
+
+        isInputBusy = true
+        defer { isInputBusy = false }
+
+        let input: SimulatorInput = hypot(end.x - start.x, end.y - start.y) < 6 ? .tap(x: from.x, y: from.y) : .swipe(startX: from.x, startY: from.y, endX: to.x, endY: to.y)
+        let command = AXeCommand.arguments(for: input, udid: udid)
+        if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments, stdin: command.stdin) {
+            errorMessage = error.message
+            return
+        }
+
+        await refreshFrame(of: udid)
+    }
+
+    func stopStream() {
+        stream?.stop()
     }
 
     func captureScreenshot(of udid: String) async {
