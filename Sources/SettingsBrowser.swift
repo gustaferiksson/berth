@@ -7,7 +7,7 @@ struct BrowserSettings: View {
     @AppStorage(BrowserModel.githubLinksKey) private var opensGitHubInBerth = false
     @AppStorage(BrowserModel.appearanceKey) private var browserAppearance = BrowserAppearance.auto
     @AppStorage(BrowserModel.developerToolsKey) private var developerTools = true
-    @AppStorage(BrowserAccess.policyKey) private var agentControl = AgentBrowserPolicy.ask
+    @AppStorage(BrowserAccess.Subject.browser.policyKey) private var agentControl = AgentBrowserPolicy.ask
 
     var body: some View {
         Form {
