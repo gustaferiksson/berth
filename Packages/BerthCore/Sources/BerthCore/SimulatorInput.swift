@@ -25,7 +25,7 @@ public enum SimulatorScreen {
     }
 }
 
-public enum SimulatorInput: Equatable, Sendable {
+public enum SimulatorInput: Codable, Equatable, Sendable {
     case tap(x: Double, y: Double)
     case tapLabel(String)
     case tapID(String)
