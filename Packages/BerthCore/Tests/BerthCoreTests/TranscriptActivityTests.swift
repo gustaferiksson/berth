@@ -324,5 +324,15 @@ struct TranscriptActivityTests {
 
         """#.utf8))
         #expect(activity.permissionMode == "acceptEdits")
+        #expect(activity.permissionModeRecords == 2)
+    }
+
+    @Test func aLearnedModeOrderReplacesTheDefaultOne() {
+        var cycle = PermissionModeCycle()
+        #expect(cycle.next(after: "acceptEdits") == "plan")
+        #expect(cycle.next(after: "auto") == nil)
+
+        cycle.learn(from: "acceptEdits", to: "auto")
+        #expect(cycle.next(after: "acceptEdits") == "auto")
     }
 }
