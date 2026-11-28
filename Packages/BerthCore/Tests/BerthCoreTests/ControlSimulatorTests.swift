@@ -3,6 +3,11 @@ import Foundation
 import Testing
 
 struct ControlSimulatorTests {
+    @Test func skillTellsAgentsToUseBerthSimForInput() {
+        #expect(ControlInstall.skill.contains("Use `berth sim` for every UI action on the simulator"))
+        #expect(ControlInstall.skill.contains("never raw `simctl` or `axe` for taps or typing"))
+    }
+
     private let environment = [ControlEnvironment.socket: "/s.sock", ControlEnvironment.token: "tok", ControlEnvironment.tab: "me"]
 
     private func parse(_ arguments: [String]) throws -> ControlCommand.Invocation {
