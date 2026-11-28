@@ -95,6 +95,14 @@ struct SimulatorStreamTests {
         #expect(lines.last == "... 50 more")
     }
 
+    @Test func screenSizeComesFromTheRootFrame() {
+        let json = Data(#"[{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[]}]"#.utf8)
+
+        #expect(AXeOutline.screenSize(json) == CGSize(width: 402, height: 874))
+        #expect(AXeOutline.screenSize(Data(#"[{"type":"Application","frame":null,"children":[]}]"#.utf8)) == nil)
+        #expect(AXeOutline.screenSize(Data("oops".utf8)) == nil)
+    }
+
     @Test func unreadableOutlineIsEmpty() {
         #expect(AXeOutline.render(Data("oops".utf8)).isEmpty)
     }

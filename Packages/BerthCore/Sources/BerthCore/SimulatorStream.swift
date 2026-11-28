@@ -125,6 +125,12 @@ public enum AXeOutline {
         return (lines.prefix(maxLines) + ["... \(lines.count - maxLines) more"]).joined(separator: "\n")
     }
 
+    public static func screenSize(_ describeUI: Data) -> CGSize? {
+        guard let frame = (try? JSONDecoder().decode([Node].self, from: describeUI))?.first?.frame, frame.width > 0, frame.height > 0 else { return nil }
+
+        return CGSize(width: frame.width, height: frame.height)
+    }
+
     private static func append(_ node: Node, depth: Int, to lines: inout [String]) {
         let present = { (text: String?) in text?.isEmpty == false ? text : nil }
         let text = present(node.label) ?? present(node.title)
