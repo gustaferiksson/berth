@@ -13,6 +13,7 @@ private let settingsSnapshot: URL? = nil
 struct BerthApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
+    @AppStorage(SimulatorSettings.enabledKey) private var isSimulatorEnabled = false
     @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
 
     init() {
@@ -80,6 +81,10 @@ struct BerthApp: App {
                     .disabled(!AppAction.showBrowser.isAvailable(in: appDelegate.store))
                 AppAction.showTasksPane.menuButton(appDelegate.store)
                     .disabled(!AppAction.showTasksPane.isAvailable(in: appDelegate.store))
+                if isSimulatorEnabled {
+                    AppAction.showSimulator.menuButton(appDelegate.store)
+                        .disabled(!AppAction.showSimulator.isAvailable(in: appDelegate.store))
+                }
                 if isReviewEnabled {
                     AppAction.showChangesPane.menuButton(appDelegate.store)
                         .disabled(!AppAction.showChangesPane.isAvailable(in: appDelegate.store))
@@ -258,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return nil
             }
             let keys = [event.charactersIgnoringModifiers?.lowercased(), event.characters(byApplyingModifiers: [])]
-            if let action = AppAction.routedPastTerminal.first(where: { $0.shortcut?.modifiers == modifiers && keys.contains($0.shortcut.map { String($0.key.character) }) && (!([.showPullRequestInReview, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showConversation, .showTerminal, .findInTerminal, .save, .goBack, .goForward, .previousChange, .nextChange] + AppAction.carets).contains($0) || $0.isAvailable(in: store)) }) {
+            if let action = AppAction.routedPastTerminal.first(where: { $0.shortcut?.modifiers == modifiers && keys.contains($0.shortcut.map { String($0.key.character) }) && (!([.showPullRequestInReview, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showSimulator, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showConversation, .showTerminal, .findInTerminal, .save, .goBack, .goForward, .previousChange, .nextChange] + AppAction.carets).contains($0) || $0.isAvailable(in: store)) }) {
                 action.perform(on: store)
                 return nil
             }

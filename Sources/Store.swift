@@ -95,6 +95,7 @@ final class Store {
     @ObservationIgnored lazy var remote = RemoteServer(store: self)
     @ObservationIgnored lazy var control = ControlService(store: self)
     @ObservationIgnored lazy var browser = BrowserModel(store: self)
+    @ObservationIgnored lazy var simulator = SimulatorModel()
 
     var tabs: [Tab] = [] {
         didSet {
@@ -1488,6 +1489,7 @@ final class Store {
 
     var shownPane: SessionPane? {
         if isHarborShown { return nil }
+        if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }
         if [.terminal, .browser, .tasks].contains(sessionPane) { return sessionPane }
         return UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && showsReviewPanel ? sessionPane : nil
     }

@@ -16,12 +16,16 @@ struct SettingsView: View {
             SwiftUI.Tab("Conversation", systemImage: "bubble.left.and.text.bubble.right", value: .conversation) { ConversationSettings() }
             SwiftUI.Tab("Review", systemImage: "plusminus.circle", value: .review) { ReviewSettings() }
             SwiftUI.Tab("GitHub", systemImage: "checklist", value: .github) { GitHubSettings() }
-            SwiftUI.Tab("Browser", systemImage: "globe", value: .browser) { BrowserSettings() }
-            SwiftUI.Tab("Simulator", systemImage: "iphone", value: .simulator) { SimulatorSettings() }
-            SwiftUI.Tab("Remote", systemImage: "iphone.gen3.radiowaves.left.and.right", value: .remote) { RemoteSettings() }
-            SwiftUI.Tab("About", systemImage: "info.circle", value: .about) { AboutSettings() }
+            integrationTabs
         }
         .frame(width: 720)
+    }
+
+    @TabContentBuilder<SettingsTab> private var integrationTabs: some TabContent<SettingsTab> {
+        SwiftUI.Tab("Browser", systemImage: "globe", value: .browser) { BrowserSettings() }
+        SwiftUI.Tab("Simulator", systemImage: "iphone", value: .simulator) { SimulatorSettings() }
+        SwiftUI.Tab("Remote", systemImage: "iphone.gen3.radiowaves.left.and.right", value: .remote) { RemoteSettings() }
+        SwiftUI.Tab("About", systemImage: "info.circle", value: .about) { AboutSettings() }
     }
 
     private var tab: Binding<SettingsTab> {
