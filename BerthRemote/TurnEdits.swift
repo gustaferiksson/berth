@@ -102,7 +102,7 @@ struct ChangedFilesCard: View {
 
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.smooth) { isExpanded.toggle() }
+                withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
             } label: {
                 HStack(spacing: 8) {
                     Text("Edited \(edits.count) \(edits.count == 1 ? "file" : "files")")
@@ -170,7 +170,7 @@ private struct FileEditRow: View {
 
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.smooth) { isOpen.toggle() }
+                withAnimation(.smooth(duration: 0.2)) { isOpen.toggle() }
             } label: {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -239,7 +239,7 @@ private struct FileEditRow: View {
             }
             if !showsAll, total > collapsedRows {
                 Button("Show \(total - collapsedRows) More Lines") {
-                    withAnimation(.smooth) { showsAll = true }
+                    withAnimation(.smooth(duration: 0.2)) { showsAll = true }
                 }
                 .font(.footnote)
             }

@@ -8,6 +8,7 @@ struct SessionView: View {
 
     @Environment(RemoteClient.self) private var client
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var isAtBottom = true
     @State private var hasNewMessages = false
@@ -135,11 +136,11 @@ struct SessionView: View {
                         .buttonStyle(.glass)
                         .buttonBorderShape(hasNewMessages ? .capsule : .circle)
                         .controlSize(.large)
-                        .transition(.scale.combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.95).combined(with: .opacity))
                     }
                 }
-                .animation(.smooth, value: hasNewMessages)
-                .animation(.smooth, value: isAtBottom)
+                .animation(.smooth(duration: 0.2), value: hasNewMessages)
+                .animation(.smooth(duration: 0.2), value: isAtBottom)
                 .alignmentGuide(.top) { $0[.bottom] + 10 }
             }
             .padding(.horizontal, isKeyboardUp ? Self.keyboardInset : Self.controlsInset)
@@ -207,7 +208,7 @@ struct SessionView: View {
                         EmptyView()
                     }
                 }
-                .animation(.smooth, value: headerAction?.kind)
+                .animation(.smooth(duration: 0.2), value: headerAction?.kind)
                 Menu("Session Actions", systemImage: "ellipsis") {
                     Section {
                         if client.features.contains(RemoteChangesFeature.name) {
@@ -259,7 +260,7 @@ struct SessionView: View {
     }
 
     private func scrollToEnd() {
-        withAnimation { position.scrollTo(edge: .bottom) }
+        withAnimation(.smooth(duration: 0.25)) { position.scrollTo(edge: .bottom) }
     }
 
     private func openOnMac() {

@@ -100,8 +100,8 @@ struct ContentView: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(.default, value: store.preparingPullRequests)
-                .animation(.default, value: store.updater.pendingRestart?.deadline)
+                .animation(.easeOut(duration: 0.2), value: store.preparingPullRequests)
+                .animation(.easeOut(duration: 0.2), value: store.updater.pendingRestart?.deadline)
                 .background {
                     if windowBackground == .theme || matchesTheme, windowTransparency == 0 {
                         (windowChrome ?? .clear).ignoresSafeArea()

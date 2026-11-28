@@ -383,7 +383,7 @@ private struct Composer: View {
         .shadow(color: .black.opacity(isExpanded ? 0.08 : 0), radius: 10, y: 2)
         .overlay { shape.stroke(.pink.opacity(0.6), lineWidth: 1).opacity(isShell ? 1 : 0) }
         .animation(.smooth(duration: 0.2), value: isShell)
-        .animation(.smooth(duration: 0.3), value: isExpanded)
+        .animation(.smooth(duration: 0.25), value: isExpanded)
         .onChange(of: draft) {
             attachments.removeAll { $0.number.map { !draft.contains("[Image #\($0)]") } ?? false }
         }

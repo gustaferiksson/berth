@@ -160,6 +160,14 @@ prohibited_super_call:
 
 # Custom SwiftUI, platform and HIG rules. Comments and strings never match. A rule's exclusion names the one legitimate use.
 custom_rules:
+  ease_in_animation:
+    name: Ease-In Animation
+    regex: '\.easeIn\('
+    message: 'Ease-in starts slow and feels laggy. Use .easeOut for enter and exit, .easeInOut for things already on screen.'
+  bare_scale_transition:
+    name: Bare Scale Transition
+    regex: '\.transition\(\.scale\)'
+    message: 'A bare .scale grows from 0. Use .scale(scale: 0.95) combined with .opacity.'
   # Bug prevention
   observable_object_legacy:
     name: Legacy Observation
