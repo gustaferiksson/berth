@@ -12,11 +12,12 @@ actor AxeRunner {
         await acquire(udid)
         defer { release(udid) }
 
-        let result = await SimctlRunner.run(executable: executable, arguments: arguments, stdin: stdin)
-        guard result.status != 0, result.output.contains("remote automation session") else { return result }
-
-        try? await Task.sleep(for: .seconds(3))
-        return await SimctlRunner.run(executable: executable, arguments: arguments, stdin: stdin)
+        var result = await SimctlRunner.run(executable: executable, arguments: arguments, stdin: stdin)
+        for _ in 0..<3 where result.status != 0 && result.output.contains("remote automation session") {
+            try? await Task.sleep(for: .seconds(4))
+            result = await SimctlRunner.run(executable: executable, arguments: arguments, stdin: stdin)
+        }
+        return result
     }
 
     private func acquire(_ udid: String) async {
