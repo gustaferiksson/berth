@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable {
-    case general, appearance, sidebar, terminal, conversation, review, github, browser, remote, about
+    case general, appearance, sidebar, terminal, conversation, review, github, browser, simulator, remote, about
 }
 
 struct SettingsView: View {
@@ -17,6 +17,7 @@ struct SettingsView: View {
             SwiftUI.Tab("Review", systemImage: "plusminus.circle", value: .review) { ReviewSettings() }
             SwiftUI.Tab("GitHub", systemImage: "checklist", value: .github) { GitHubSettings() }
             SwiftUI.Tab("Browser", systemImage: "globe", value: .browser) { BrowserSettings() }
+            SwiftUI.Tab("Simulator", systemImage: "iphone", value: .simulator) { SimulatorSettings() }
             SwiftUI.Tab("Remote", systemImage: "iphone.gen3.radiowaves.left.and.right", value: .remote) { RemoteSettings() }
             SwiftUI.Tab("About", systemImage: "info.circle", value: .about) { AboutSettings() }
         }
