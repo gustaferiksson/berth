@@ -95,6 +95,7 @@ final class Store {
     @ObservationIgnored lazy var remote = RemoteServer(store: self)
     @ObservationIgnored lazy var control = ControlService(store: self)
     @ObservationIgnored lazy var browser = BrowserModel(store: self)
+    @ObservationIgnored lazy var simulator = SimulatorModel()
 
     var tabs: [Tab] = [] {
         didSet {
@@ -1488,6 +1489,7 @@ final class Store {
 
     var shownPane: SessionPane? {
         if isHarborShown { return nil }
+        if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }
         if [.terminal, .browser, .tasks].contains(sessionPane) { return sessionPane }
         return UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && showsReviewPanel ? sessionPane : nil
     }
@@ -2449,7 +2451,15 @@ extension Store {
     }
 
     func canShowAgentBrowser(in key: String) -> Bool {
-        guard browser.sessionKey == key, !isHarborShown, launcherMode == nil else { return false }
+        browser.sessionKey == key && canShowAgentPane
+    }
+
+    func canShowAgentSimulator(in key: String) -> Bool {
+        sessionTab.map(BrowserModel.key(of:)) == key && canShowAgentPane
+    }
+
+    private var canShowAgentPane: Bool {
+        guard !isHarborShown, launcherMode == nil else { return false }
         guard let pane = sessionPaneView, let responder = pane.window?.firstResponder as? NSView else { return true }
 
         if responder.isDescendant(of: pane) || (responder as? NSTextView)?.isFieldEditor == true { return false }

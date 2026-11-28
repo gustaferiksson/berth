@@ -30,7 +30,7 @@ enum PaletteContext: String {
             case .changes: .review
             case .files: .files
             case .browser: .browser
-            case .terminal, .tasks, nil: selectedTabShowsConversation ? .conversation : store.focusedTerminal == nil && store.selection != nil ? .session : .terminal
+            case .terminal, .tasks, .simulator, nil: selectedTabShowsConversation ? .conversation : store.focusedTerminal == nil && store.selection != nil ? .session : .terminal
             }
         }
     }

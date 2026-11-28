@@ -271,11 +271,11 @@ extension Snapshot {
     private static func probeBrowserAccess(store: Store, tool: URL, folder: URL, window: NSWindow, promptOutput: URL, session main: (key: String, environment: [String: String], tab: BrowserTab)) async throws {
         let browser = store.browser
         let access = browser.access
-        let denied = "berth: " + BrowserAccess.deniedMessage
+        let denied = "berth: " + access.subject.deniedMessage
 
         func setPolicy(_ policy: AgentBrowserPolicy) {
             var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-            arguments[BrowserAccess.policyKey] = policy.rawValue
+            arguments[access.subject.policyKey] = policy.rawValue
             UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         }
 
@@ -336,7 +336,7 @@ extension Snapshot {
         let silent = newSession()
         let timedOut = await run(silent.environment, "tabs")
         BrowserAccess.promptTimeout = .seconds(120)
-        guard timedOut.status == 1, timedOut.output == "berth: " + BrowserAccess.unansweredMessage, access.requests.isEmpty, access.decisions[silent.key] == nil else { fail("an unanswered prompt should time out") }
+        guard timedOut.status == 1, timedOut.output == "berth: " + access.subject.unansweredMessage, access.requests.isEmpty, access.decisions[silent.key] == nil else { fail("an unanswered prompt should time out") }
         guard main.tab.isDrivenByAgent else { fail("a tab the agent used should be marked") }
 
         browser.setAgentAccess(.denied, for: main.key)
@@ -349,7 +349,7 @@ extension Snapshot {
 
         setPolicy(.off)
         let off = await run(approved.environment, "tabs")
-        guard off.status == 1, off.output == "berth: " + BrowserAccess.offMessage else { fail("Off should refuse every agent browser command") }
+        guard off.status == 1, off.output == "berth: " + access.subject.offMessage else { fail("Off should refuse every agent browser command") }
 
         setPolicy(.allow)
         let always = newSession()

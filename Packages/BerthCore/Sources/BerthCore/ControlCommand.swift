@@ -28,6 +28,21 @@ public enum ControlCommand {
            berth browser back [--tab <id>] [--json]
            berth browser forward [--tab <id>] [--json]
            berth browser eval <js> [--tab <id>] [--json]
+           berth sim devices [--json]
+           berth sim boot [<name|udid>] [--json]
+           berth sim shutdown [--json]
+           berth sim delete [--json]
+           berth sim screenshot [--out <path>] [--json]
+           berth sim install <app-path> [--json]
+           berth sim launch <bundle-id> [--json] [-- <args>...]
+           berth sim openurl <url> [--json]
+           berth sim appearance light|dark [--json]
+           berth sim log [--last <n>s|m|h] [--process <name>] [--json]
+           berth sim snapshot [--json]
+           berth sim tap (<x> <y> | --label <text> | --id <id>) [--json]
+           berth sim type <text> [--json]
+           berth sim swipe <x1> <y1> <x2> <y2> [--json]
+           berth sim button home|lock|side-button|siri [--json]
            berth show-pr <number|url> [--repo <path>] [--json]
            berth review mark <path>:<start>[-<end>] [--note <text>] ... [--base <ref>] [--json]
            berth review marks clear [--json]
@@ -58,12 +73,12 @@ public enum ControlCommand {
         }
 
         let operation: ControlOp
-        if arguments.first == "browser" {
-            guard arguments.count > 1, let browser = ControlOp(rawValue: "browser-" + arguments[1]) else {
+        if let namespace = arguments.first, ["browser", "sim"].contains(namespace) {
+            guard arguments.count > 1, let namespaced = ControlOp(rawValue: namespace + "-" + arguments[1]) else {
                 throw UsageError(message: usage)
             }
 
-            operation = browser
+            operation = namespaced
         } else {
             guard let name = arguments.first, let command = [ControlOp.list, .openSession, .openURL, .showPullRequest, .send, .capture, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
                 throw UsageError(message: usage)
@@ -77,7 +92,7 @@ public enum ControlCommand {
         var json = false
         var follow = false
         var positional: [String] = []
-        var rest = Array(arguments.dropFirst(operation.isBrowser ? 2 : 1))
+        var rest = Array(arguments.dropFirst(operation.isBrowser || operation.isSimulator ? 2 : 1))
         while let argument = rest.first {
             rest.removeFirst()
             switch argument {
@@ -93,7 +108,7 @@ public enum ControlCommand {
                 request.tab = id
                 rest.removeFirst()
 
-            case "--out" where operation == .browserScreenshot:
+            case "--out" where operation == .browserScreenshot || operation == .simScreenshot:
                 guard let path = rest.first, !path.isEmpty, !path.hasPrefix("--") else { throw UsageError(message: "--out needs a path") }
 
                 request.path = URL(filePath: path, relativeTo: URL(filePath: currentDirectory, directoryHint: .isDirectory)).standardizedFileURL.path
@@ -126,6 +141,26 @@ public enum ControlCommand {
 
                 rest.removeFirst()
                 request.repositoryPath = URL(filePath: folder, relativeTo: URL(filePath: currentDirectory, directoryHint: .isDirectory)).standardizedFileURL.path
+
+            case "--last" where operation == .simLog:
+                guard request.lastSeconds == nil, let value = rest.first, let match = value.wholeMatch(of: /([0-9]{1,5})([smh])/), let unit = ["s": 1, "m": 60, "h": 3600][String(match.2)], let count = Int(match.1), (1...86_400).contains(count * unit) else {
+                    throw UsageError(message: "--last needs a duration like 30s, 5m or 2h, up to 24h")
+                }
+
+                request.lastSeconds = count * unit
+                rest.removeFirst()
+
+            case "--process" where operation == .simLog:
+                guard let name = rest.first, !name.isEmpty, !name.hasPrefix("--") else { throw UsageError(message: "--process needs a process name") }
+
+                request.process = name
+                rest.removeFirst()
+
+            case "--label" where operation == .simTap, "--id" where operation == .simTap:
+                guard request.input == nil, let value = rest.first, !value.isEmpty else { throw UsageError(message: "\(argument) needs a value, once") }
+
+                request.input = argument == "--label" ? .tapLabel(value) : .tapID(value)
+                rest.removeFirst()
 
             case "--timeout" where operation == .wait || operation == .browserWait:
                 guard !rest.isEmpty, let seconds = Double(rest.removeFirst()), seconds.isFinite, seconds >= 0 else { throw UsageError(message: "--timeout needs a nonnegative number of seconds") }
@@ -168,7 +203,11 @@ public enum ControlCommand {
                 request.milliseconds = milliseconds
                 rest.removeFirst()
 
-            case "--" where operation.isBrowser && operation != .browserOpen:
+            case "--" where operation == .simLaunch:
+                request.arguments = rest
+                rest = []
+
+            case "--" where (operation.isBrowser && operation != .browserOpen) || operation.isSimulator:
                 positional += rest
                 rest = []
 
@@ -245,10 +284,52 @@ public enum ControlCommand {
         case .reviewMark, .reviewClearMarks:
             throw UsageError(message: usage)
 
+        case .simDevices, .simShutdown, .simDelete, .simSnapshot:
+            guard positional.isEmpty else { throw UsageError(message: usage) }
+
+        case .simLog:
+            guard positional.isEmpty else { throw UsageError(message: usage) }
+
+            request.lastSeconds = request.lastSeconds ?? 60
+
+        case .simBoot:
+            guard positional.count <= 1, positional.first?.isEmpty != true else { throw UsageError(message: usage) }
+
+            request.target = positional.first
+
+        case .simInstall:
+            guard positional.count == 1, !positional[0].isEmpty else { throw UsageError(message: usage) }
+
+            request.path = URL(filePath: positional[0], relativeTo: URL(filePath: currentDirectory, directoryHint: .isDirectory)).standardizedFileURL.path
+
+        case .simLaunch:
+            guard positional.count == 1, positional[0].wholeMatch(of: /[A-Za-z0-9.-]+/) != nil else { throw UsageError(message: "Pass one bundle id such as com.example.app") }
+
+            request.target = positional[0]
+
+        case .simOpenURL:
+            guard positional.count == 1, let url = URL(string: positional[0]), SimulatorOpenURL.allows(url) else { throw UsageError(message: "Pass one http, https or app URL") }
+
+            request.url = url.absoluteString
+
+        case .simAppearance:
+            guard positional.count == 1, let appearance = SimulatorAppearance(rawValue: positional[0]) else { throw UsageError(message: "Pass light or dark") }
+
+            request.text = appearance.rawValue
+
+        case .simTap, .simType, .simSwipe, .simButton:
+            let input = try simulatorInput(for: request, positional: positional)
+            do {
+                try input.validate()
+            } catch let error as SimulatorError {
+                throw UsageError(message: error.message)
+            }
+            request.input = input
+
         case .list, .openSession, .browserTabs, .browserConsole, .browserURL, .browserReload, .browserText, .browserHTML, .browserSnapshot, .browserBack, .browserForward:
             guard positional.isEmpty else { throw UsageError(message: usage) }
 
-        case .browserScreenshot:
+        case .browserScreenshot, .simScreenshot:
             guard positional.isEmpty else { throw UsageError(message: usage) }
 
             if request.path == nil {
@@ -325,6 +406,32 @@ public enum ControlCommand {
         }
     }
 
+    private static func simulatorInput(for request: ControlRequest, positional: [String]) throws -> SimulatorInput {
+        let numbers = positional.compactMap { Double($0) }
+        switch request.operation {
+        case .simTap:
+            if let input = request.input, positional.isEmpty { return input }
+            guard request.input == nil, positional.count == 2, numbers.count == 2 else { throw UsageError(message: usage) }
+
+            return .tap(x: numbers[0], y: numbers[1])
+
+        case .simSwipe:
+            guard positional.count == 4, numbers.count == 4 else { throw UsageError(message: usage) }
+
+            return .swipe(startX: numbers[0], startY: numbers[1], endX: numbers[2], endY: numbers[3])
+
+        case .simType:
+            guard positional.count == 1 else { throw UsageError(message: usage) }
+
+            return .type(positional[0])
+
+        default:
+            guard positional.count == 1 else { throw UsageError(message: usage) }
+
+            return .button(positional[0])
+        }
+    }
+
     public static func render(_ response: ControlResponse, json: Bool) -> String {
         if json {
             return encode(response)
@@ -334,6 +441,9 @@ public enum ControlCommand {
         }
         if let tabs = response.browserTabs {
             return tabs.map { "\($0.active ? "*" : " ") \($0.id)  \($0.loading ? "loading" : "-")  \($0.title)  \($0.url ?? "-")" }.joined(separator: "\n")
+        }
+        if let devices = response.devices {
+            return devices.map { "\($0.isSession ? "*" : " ") \($0.id)  \($0.state)  \($0.name)  \($0.runtime)" }.joined(separator: "\n")
         }
         if let entries = response.console {
             return entries.map { render($0, json: false) }.joined(separator: "\n")

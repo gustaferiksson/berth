@@ -6,6 +6,8 @@ Moved from CLAUDE.md. Release steps are in docs/RELEASING.md.
 
 Child processes survive the app exiting (claude ignores the pty hangup), so `applicationWillTerminate` sends SIGHUP then SIGTERM to every descendant, waits up to 1 s and SIGKILLs survivors (Claude sessions resumed at launch once outlived a quit as orphans). Closing a tab does the same for its own tree: libghostty-spm's `foregroundPid`/`ttyName` are stubs and `login` (root) argv is unreadable, so `Store.close` snapshots Berth's descendants (pid + start time) before removing the tab and, 1 s later, hangs up those that are still alive but no longer descend from Berth (the closed tab's orphans).
 
+Simulators are not Berth descendants. `applicationWillTerminate` first calls `SimulatorModel.shutDownBootedByBerth` (never in snapshot mode), which runs `simctl shutdown` for devices Berth booted, 4 s in total, and only then hangs up descendants, which would otherwise kill those shutdown children. Berth-created devices are shut down, not deleted (design/simulator-pane.md).
+
 ## AutoFill heuristic controller
 
 `BerthApp.init` registers `NSAutoFillHeuristicControllerEnabled = false` (read on macOS 26) and `NSAutoFillHeuristicsEnabled = false` (the only key macOS 27 AppKit contains; the first is ignored there, found by searching the dyld shared cache strings). The controller's `_showPasswordAutoFillIfNecessaryForView:` walks `previousValidKeyView`, and SwiftUI's `FocusNavigationSequence.next()` looped forever in the Browser address field (214 s hang after ⌘T; Chromium and Electron disable it for the same reason). WKWebView's own AutoFill and password managers are unaffected.
