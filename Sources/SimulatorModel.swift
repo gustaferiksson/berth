@@ -119,7 +119,8 @@ final class SimulatorModel {
     var errorMessage: String?
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
-    @ObservationIgnored let axe = AxeRunner() @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
+    @ObservationIgnored let axe = AxeRunner()
+    @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
 
     var hasAXe: Bool { axePath != nil }
 
@@ -249,6 +250,10 @@ final class SimulatorModel {
 
         ownership.claim(udid: udid, session: session, created: false)
         frames.clear()
+    }
+
+    func refreshFrame(of udid: String) async {
+        await captureScreenshot(of: udid)
     }
 
     func captureScreenshot(of udid: String) async {
