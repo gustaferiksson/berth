@@ -216,7 +216,7 @@ struct ConversationView: View {
             .onDisappear { store.isConversationTranscriptFocused = false }
             .onKeyPress(.end) { scrollToLatest() }
             .onKeyPress(.home) {
-                withAnimation(.smooth) { position.scrollTo(edge: .top) }
+                position.scrollTo(edge: .top)
                 return .handled
             }
             .onKeyPress(.downArrow, phases: .down) { press in press.modifiers == .command ? scrollToLatest() : .ignored }
@@ -714,7 +714,7 @@ private struct ConversationBottomBar: View {
     }
 
     private func setShowsTasks(_ showsTasks: Bool) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { self.showsTasks = showsTasks }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { self.showsTasks = showsTasks }
     }
 
     private func bar(tasks: [RemoteTask], presentsTasks: Bool) -> some View {
@@ -762,7 +762,7 @@ private struct ConversationBottomBar: View {
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-        .animation(.smooth, value: isActive)
-        .animation(.smooth, value: approval)
+        .animation(.smooth(duration: 0.2), value: isActive)
+        .animation(.smooth(duration: 0.2), value: approval)
     }
 }

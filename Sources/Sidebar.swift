@@ -73,12 +73,12 @@ struct Sidebar: View, Equatable {
                     if previous != selection, store.sidebarCursor != nil { store.sidebarCursor = nil }
                     guard let selection else { return }
 
-                    Task { withAnimation { proxy.scrollTo(selection) } }
+                    Task { proxy.scrollTo(selection) }
                 }
                 .onChange(of: store.lockedSessionID) { _, id in
                     guard let id else { return }
 
-                    Task { withAnimation { proxy.scrollTo(SidebarItem.session(id)) } }
+                    Task { proxy.scrollTo(SidebarItem.session(id)) }
                 }
                 .onChange(of: store.archivedSessions.last?.id, initial: true) { _, id in
                     guard Snapshot.scrollsToArchive, let id else { return }
@@ -88,7 +88,7 @@ struct Sidebar: View, Equatable {
                 .onChange(of: store.sidebarCursor) { _, cursor in
                     guard let cursor else { return }
 
-                    withAnimation { proxy.scrollTo(cursor) }
+                    proxy.scrollTo(cursor)
                 }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -515,12 +515,12 @@ private struct SidebarList: View, Equatable {
     private func moveGroup(_ id: String, to destination: Int, in groups: [Group]) -> Bool {
         guard let source = groups.firstIndex(where: { $0.id == id && $0.layout.source.custom != nil }) else { return false }
 
-        withAnimation(.snappy) { store.moveGroup(from: source, to: destination) }
+        withAnimation(.snappy(duration: 0.25)) { store.moveGroup(from: source, to: destination) }
         return true
     }
 
     private func movePin(_ id: String, onto index: Int) -> Bool {
-        withAnimation(.snappy) { store.movePin(id, onto: index) }
+        withAnimation(.snappy(duration: 0.25)) { store.movePin(id, onto: index) }
         return true
     }
 
