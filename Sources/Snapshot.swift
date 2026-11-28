@@ -1051,6 +1051,7 @@ enum Snapshot {
         window.orderFrontRegardless()
         if probesBrowserFocus { await captureBrowserFocus(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotControlBrowser") { await captureControlBrowser(store: store, window: window, output: output) }
+        if UserDefaults.standard.bool(forKey: "snapshotControlSimulator") { await captureControlSimulator(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotControl") { await captureControl(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserApproval") { await captureBrowserApproval(store: store, window: window, output: output) }
         if browserFixtures != nil { await captureBrowser(store: store, window: window) }
