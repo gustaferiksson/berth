@@ -28,14 +28,10 @@ struct SimulatorPane: View {
                     .textSelection(.enabled)
             }
             if !model.hasAXe {
-                HStack(spacing: 4) {
-                    Text("Live view and input need AXe. Install it with")
-                    Text("brew install axe")
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Text("Live view and input need AXe. Install it with \(Text("brew install axe").monospaced())")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
             card(model: model, device: device, state: state, session: session)
         }
@@ -98,32 +94,46 @@ private struct SimulatorHeader: View {
     let session: String?
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(device?.name ?? "Simulator")
-                    .font(.headline)
-                    .lineLimit(1)
-                if let device, let state {
-                    Text("\(device.runtimeName) · \(state)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                title
+                Spacer(minLength: 8)
+                action
             }
-            Spacer(minLength: 8)
-            if let device, let state, let session {
-                if state == "Booted" {
-                    Button("Shut Down") { Task { await model.shutdown(udid: device.udid) } }
-                } else if state == "Shutdown" {
-                    Button("Boot") { Task { await model.boot(udid: device.udid, for: session) } }
-                }
-            } else if let session {
-                Button("New Device") { Task { await model.createDevice(for: session) } }
+            VStack(alignment: .leading, spacing: 6) {
+                title
+                action
             }
         }
         .controlSize(.small)
         .padding(.horizontal, 4)
         .frame(minHeight: 28)
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(device?.name ?? "Simulator")
+                .font(.headline)
+                .lineLimit(1)
+            if let device, let state {
+                Text("\(device.runtimeName) · \(state)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        if let device, let state, let session {
+            if state == "Booted" {
+                Button("Shut Down") { Task { await model.shutdown(udid: device.udid) } }
+            } else if state == "Shutdown" {
+                Button("Boot") { Task { await model.boot(udid: device.udid, for: session) } }
+            }
+        } else if let session {
+            Button("New Device") { Task { await model.createDevice(for: session) } }
+        }
     }
 }
 

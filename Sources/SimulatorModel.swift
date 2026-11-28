@@ -113,10 +113,9 @@ final class SimulatorModel {
     }
 
     #if DEBUG
-    func installStub(devices: [SimulatorDevice]) {
+    func installStub() {
         hasSimctl = true
         axeSearchPath = []
-        self.devices = devices
     }
     #endif
 

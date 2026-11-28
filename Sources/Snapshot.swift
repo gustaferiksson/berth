@@ -499,7 +499,7 @@ enum Snapshot {
         if let busySidebar { return busySidebar.sessions }
         if let issueFixtures { return issueFixtures.sessions }
 
-        if let fixtures = triageFixtures ?? inboxFixtures?.sessions ?? taskFixtures?.sessions ?? sessionTerminalFixtures ?? browserFixtures { return fixtures }
+        if let fixtures = triageFixtures ?? inboxFixtures?.sessions ?? taskFixtures?.sessions ?? sessionTerminalFixtures ?? browserFixtures ?? simulatorFixtures { return fixtures }
         if !pullRequestFixtures.isEmpty { return pullRequestFixtures.map(\.session) }
         if launcherKeys != nil { return hubFolders }
         if showsWatching, !UserDefaults.standard.bool(forKey: "snapshotConversation") { return longNames.map(\.session) }
@@ -1054,6 +1054,7 @@ enum Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotControl") { await captureControl(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserApproval") { await captureBrowserApproval(store: store, window: window, output: output) }
         if browserFixtures != nil { await captureBrowser(store: store, window: window) }
+        if simulatorFixtures != nil { await captureSimulator(store: store) }
         if let url = UserDefaults.standard.string(forKey: "snapshotIncomingURL") { probeIncomingURL(url, store: store) }
         if let id = UserDefaults.standard.string(forKey: "snapshotContinueSession") { probeContinuedSession(id, store: store) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHost") { await captureHost(mode: mode, store: store, window: window, output: output) }
