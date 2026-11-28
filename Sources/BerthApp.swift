@@ -310,6 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_: Notification) {
         store.isTerminating = true
         store.saveOpenTabs()
+        if Snapshot.output == nil { store.simulator.shutDownBootedByBerth() }
         ProcessAncestry.hangUpDescendants()
         store.updater.installOnQuit()
     }

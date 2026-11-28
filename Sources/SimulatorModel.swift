@@ -314,6 +314,23 @@ final class SimulatorModel {
         stream?.stop()
     }
 
+    func shutDownBootedByBerth() {
+        stopStream()
+        let processes = ownership.devicesToShutDownOnQuit(devices: devices).compactMap { udid -> Process? in
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/xcrun")
+            process.arguments = ["simctl", "shutdown", udid]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            return (try? process.run()) == nil ? nil : process
+        }
+        let deadline = Date.now.addingTimeInterval(4)
+        for process in processes {
+            while process.isRunning, Date.now < deadline { usleep(50_000) }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+    }
+
     func captureScreenshot(of udid: String) async {
         let path = FileManager.default.temporaryDirectory.appending(path: "berth-simulator-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: path) }
