@@ -2,6 +2,7 @@ import BerthCore
 import Foundation
 import GhosttyTerminal
 import Observation
+import os
 
 struct ConversationDraft {
     var text = ""
@@ -61,6 +62,7 @@ final class ConversationModel {
     private var reportedContext: RemoteContext?
     private(set) var isTurnOpen = false
     private(set) var permissionMode: String?
+    private(set) var pickedMode: String?
     private(set) var lastChange = Date.now
     private(set) var queued: [String] = []
     private(set) var pending: [PendingPrompt] = []
@@ -78,6 +80,10 @@ final class ConversationModel {
     @ObservationIgnored private var end: Int?
     @ObservationIgnored private var queue: [String] = []
     @ObservationIgnored private var activity = TranscriptActivity()
+    @ObservationIgnored private var modeCycle = PermissionModeCycle()
+    @ObservationIgnored private var modeClicks = 0
+    @ObservationIgnored private var modeBeforeClicks: String?
+    @ObservationIgnored private var modeRecordsBeforeClicks = 0
     @ObservationIgnored private var agentLogs: [String: AgentLog] = [:]
     @ObservationIgnored private var isReading = false
     @ObservationIgnored private var needsRead = false
@@ -334,6 +340,29 @@ final class ConversationModel {
         }
     }
 
+    var shownPermissionMode: String? { pickedMode ?? permissionMode }
+
+    func cycleMode() {
+        guard let sessionID, let shown = shownPermissionMode else { return }
+
+        let start = ContinuousClock.now
+        let previous = pickedMode
+        if modeClicks == 0 {
+            modeBeforeClicks = shown
+            modeRecordsBeforeClicks = activity.permissionModeRecords
+        }
+        modeClicks += 1
+        pickedMode = modeCycle.next(after: shown) ?? pickedMode
+        guard case let .refused(message) = store.cycleMode(sessionID) else {
+            composerLog.info("mode chip \(shown, privacy: .public) to \(self.pickedMode ?? "unknown", privacy: .public), key sent in \(ContinuousClock.now - start, privacy: .public)")
+            return
+        }
+
+        modeClicks -= 1
+        pickedMode = previous
+        notice = message
+    }
+
     func isWorking(with live: LiveSession?) -> Bool {
         live?.activity == .working || isTurnOpen && !(live?.reportsWaiting ?? false)
     }
@@ -401,6 +430,8 @@ final class ConversationModel {
         shellTasks.removeAll()
         pickedModel = nil
         pickedEffort = nil
+        pickedMode = nil
+        modeClicks = 0
         rolloutApproval = nil
     }
 
@@ -504,6 +535,12 @@ final class ConversationModel {
         if let result {
             activity = result.activity
             if permissionMode != result.activity.permissionMode { permissionMode = result.activity.permissionMode }
+            if modeClicks > 0, result.activity.permissionModeRecords != modeRecordsBeforeClicks {
+                if modeClicks == 1, let from = modeBeforeClicks, let to = result.activity.permissionMode, from != to { modeCycle.learn(from: from, to: to) }
+                composerLog.info("mode chip reported \(result.activity.permissionMode ?? "none", privacy: .public) after \(self.modeClicks, privacy: .public) clicks, shown \(self.pickedMode ?? "none", privacy: .public)")
+                pickedMode = nil
+                modeClicks = 0
+            }
             agentLogs = result.logs
             if transcriptTasks != result.report.tasks { transcriptTasks = result.report.tasks }
             if reportedContext != result.report.context {

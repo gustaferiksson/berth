@@ -49,6 +49,7 @@ public struct TranscriptActivity: Sendable {
     var lastCompaction: Date?
     var effort: String?
     public private(set) var permissionMode: String?
+    public private(set) var permissionModeRecords = 0
 
     var commandWatch: PullRequestWatch?
     var watchEndedAt = Date.distantPast
@@ -158,6 +159,7 @@ public struct TranscriptActivity: Sendable {
                     if let found = find(Self.permissionModeKey) {
                         let value = UnsafeRawBufferPointer(rebasing: line[(line.baseAddress!.distance(to: found) + Self.permissionModeKey.count)...])
                         permissionMode = String(decoding: value.prefix { $0 != UInt8(ascii: "\"") }, as: UTF8.self)
+                        permissionModeRecords += 1
                     }
                     continue
                 }
