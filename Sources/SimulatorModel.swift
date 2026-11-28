@@ -9,7 +9,7 @@ nonisolated enum SimctlRunner {
     nonisolated(unsafe) static var stub: (@Sendable ([String]) -> String?)?
     #endif
 
-    static func run(executable: String = "/usr/bin/xcrun", arguments: [String], timeout: Duration = .seconds(30)) async -> (status: Int32, output: String) {
+    static func run(executable: String = "/usr/bin/xcrun", arguments: [String], stdin: Data? = nil, timeout: Duration = .seconds(30)) async -> (status: Int32, output: String) {
         #if DEBUG
         if let stub {
             guard let output = stub(arguments) else { return (1, "The stubbed simctl refuses \(arguments.joined(separator: " "))") }
@@ -17,18 +17,20 @@ nonisolated enum SimctlRunner {
             return (0, output)
         }
         #endif
-        return await Task.detached { SimctlProcess(executable: executable, arguments: arguments, timeout: timeout).run() }.value
+        return await Task.detached { SimctlProcess(executable: executable, arguments: arguments, stdin: stdin, timeout: timeout).run() }.value
     }
 }
 
 private final nonisolated class SimctlProcess: @unchecked Sendable {
     let executable: String
     let arguments: [String]
+    let stdin: Data?
     let timeout: Duration
 
-    init(executable: String, arguments: [String], timeout: Duration) {
+    init(executable: String, arguments: [String], stdin: Data?, timeout: Duration) {
         self.executable = executable
         self.arguments = arguments
+        self.stdin = stdin
         self.timeout = timeout
     }
 
@@ -39,7 +41,12 @@ private final nonisolated class SimctlProcess: @unchecked Sendable {
         let process = Process()
         process.executableURL = URL(filePath: executable)
         process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
+        let input = stdin.map { _ in Pipe() }
+        if let input {
+            process.standardInput = input
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
         let pipes = [Pipe(), Pipe()]
         process.standardOutput = pipes[0]
         process.standardError = pipes[1]
@@ -47,6 +54,15 @@ private final nonisolated class SimctlProcess: @unchecked Sendable {
             try process.run()
         } catch {
             return (-1, error.localizedDescription)
+        }
+
+        if let input, let stdin {
+            try? input.fileHandleForReading.close()
+            _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            DispatchQueue.global().async {
+                try? input.fileHandleForWriting.write(contentsOf: stdin)
+                try? input.fileHandleForWriting.close()
+            }
         }
 
         let collected = OSAllocatedUnfairLock(initialState: [Data(), Data()])
@@ -98,11 +114,14 @@ final class SimulatorModel {
     private(set) var devices: [SimulatorDevice] = []
     private(set) var ownership = SimulatorOwnership()
     private(set) var transitions: [String: String] = [:]
-    private(set) var hasAXe = false
+    private(set) var axePath: String?
+    private(set) var screenSizes: [String: CGSize] = [:]
     var errorMessage: String?
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
-    @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
+    @ObservationIgnored let axe = AxeRunner() @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
+
+    var hasAXe: Bool { axePath != nil }
 
     func detect() async {
         guard !hasSimctl else { return }
@@ -119,6 +138,24 @@ final class SimulatorModel {
     }
     #endif
 
+    func runAxe(udid: String, arguments: [String], stdin: Data? = nil) async -> Result<String, SimulatorError> {
+        guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with: brew install axe")) }
+
+        let result = await axe.run(executable: axePath, udid: udid, arguments: arguments, stdin: stdin)
+        guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "AXe failed" : result.output)) }
+
+        return .success(result.output)
+    }
+
+    func loadScreenSize(of udid: String) async -> CGSize? {
+        if let known = screenSizes[udid] { return known }
+
+        guard case let .success(outline) = await runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]), let size = AXeOutline.screenSize(Data(outline.utf8)) else { return nil }
+
+        screenSizes[udid] = size
+        return size
+    }
+
     func state(of device: SimulatorDevice) -> String {
         transitions[device.udid] ?? device.state
     }
@@ -128,7 +165,7 @@ final class SimulatorModel {
     }
 
     func refresh() async {
-        hasAXe = axeSearchPath.contains { FileManager.default.isExecutableFile(atPath: $0 + "/axe") }
+        axePath = AxeRunner.locate(in: axeSearchPath)
         let result = await SimctlRunner.run(arguments: ["simctl", "list", "devices", "--json"])
         guard result.status == 0 else {
             errorMessage = "Could not list simulators. \(result.output)"
@@ -174,7 +211,7 @@ final class SimulatorModel {
             return
         }
 
-        let ready = await SimctlRunner.run(arguments: ["simctl", "bootstatus", udid, "-b"], timeout: .seconds(300))
+        let ready = await SimctlRunner.run(arguments: ["simctl", "bootstatus", udid, "-b"], timeout: .seconds(180))
         if ready.status != 0 { errorMessage = "The simulator did not finish booting. \(ready.output)" }
         if wasShutdown { ownership.markBooted(udid) }
         await refresh()
@@ -188,6 +225,7 @@ final class SimulatorModel {
         let result = await SimctlRunner.run(arguments: ["simctl", "shutdown", udid])
         if result.status != 0, !result.output.contains("current state: Shutdown") { errorMessage = "Could not shut the simulator down. \(result.output)" }
         ownership.markShutdown(udid)
+        screenSizes[udid] = nil
         await refresh()
     }
 
