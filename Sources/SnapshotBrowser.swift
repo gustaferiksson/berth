@@ -216,6 +216,7 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotPaneWidths") { await probePaneWidths(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotRememberedSizes") { await probeRememberedSizes(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotModeSwitch") { await probeModeSwitch(store: store, window: window) }
+        if UserDefaults.standard.bool(forKey: "snapshotToolbarProbe") { await captureToolbarProbe(store: store, window: window) }
     }
 
     private static func probeModeSwitch(store: Store, window: NSWindow) async {
