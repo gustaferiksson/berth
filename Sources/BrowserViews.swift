@@ -52,7 +52,7 @@ struct BrowserPane: View {
                 // swiftlint:disable:next geometry_reader
                 GeometryReader { proxy in
                     let field = proxy[suggestion.bounds]
-                    let width = min(max(field.width, 320), max(0, proxy.size.width - 16))
+                    let width = min(field.width, proxy.size.width - 16)
                     let leading = max(8, min(field.minX, proxy.size.width - width - 8))
                     suggestion.list
                         .frame(width: width)
