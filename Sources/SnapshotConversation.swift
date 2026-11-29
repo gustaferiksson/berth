@@ -861,6 +861,17 @@ extension Snapshot {
             }
             for task in model.tasks { print("  running \(task.kind) \(task.title) \(task.agentType ?? "")") }
         }
+        if UserDefaults.standard.string(forKey: "snapshotConversationOpenTask") != nil {
+            let taskPaneDeadline = Date.now + 3
+            while store.shownPane != .tasks, Date.now < taskPaneDeadline {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            print("task row opened pane \(store.shownPane?.rawValue ?? "none"), selected \(store.selectedBackgroundTask(in: store.backgroundTasks)?.id ?? "none")")
+            if store.shownPane != .tasks {
+                FileHandle.standardError.write(Data("snapshot: conversation task row did not open the Background Tasks pane\n".utf8))
+                exit(1)
+            }
+        }
         if UserDefaults.standard.bool(forKey: "snapshotConversationSubagent") {
             if showsCodexTasks {
                 store.conversationModels[tab.id]?.openAgent(agentID: codexConversationChild, toolUseID: "fixture-agent")
