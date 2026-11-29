@@ -330,7 +330,7 @@ struct TranscriptActivityTests {
     @Test func aLearnedModeOrderReplacesTheDefaultOne() {
         var cycle = PermissionModeCycle()
         #expect(cycle.next(after: "acceptEdits") == "plan")
-        #expect(cycle.next(after: "auto") == nil)
+        #expect(cycle.next(after: "auto") == "default")
 
         cycle.learn(from: "acceptEdits", to: "auto")
         #expect(cycle.next(after: "acceptEdits") == "auto")

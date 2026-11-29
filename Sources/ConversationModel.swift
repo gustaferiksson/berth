@@ -80,7 +80,6 @@ final class ConversationModel {
     @ObservationIgnored private var end: Int?
     @ObservationIgnored private var queue: [String] = []
     @ObservationIgnored private var activity = TranscriptActivity()
-    @ObservationIgnored private var modeCycle = PermissionModeCycle()
     @ObservationIgnored private var modeClicks = 0
     @ObservationIgnored private var modeBeforeClicks: String?
     @ObservationIgnored private var modeRecordsBeforeClicks = 0
@@ -352,7 +351,7 @@ final class ConversationModel {
             modeRecordsBeforeClicks = activity.permissionModeRecords
         }
         modeClicks += 1
-        pickedMode = modeCycle.next(after: shown) ?? pickedMode
+        pickedMode = store.permissionModeCycle.next(after: shown) ?? pickedMode
         guard case let .refused(message) = store.cycleMode(sessionID) else {
             composerLog.info("mode chip \(shown, privacy: .public) to \(self.pickedMode ?? "unknown", privacy: .public), key sent in \(ContinuousClock.now - start, privacy: .public)")
             return
@@ -536,7 +535,7 @@ final class ConversationModel {
             activity = result.activity
             if permissionMode != result.activity.permissionMode { permissionMode = result.activity.permissionMode }
             if modeClicks > 0, result.activity.permissionModeRecords != modeRecordsBeforeClicks {
-                if modeClicks == 1, let from = modeBeforeClicks, let to = result.activity.permissionMode, from != to { modeCycle.learn(from: from, to: to) }
+                if modeClicks == 1, let from = modeBeforeClicks, let to = result.activity.permissionMode, from != to { store.permissionModeCycle.learn(from: from, to: to) }
                 composerLog.info("mode chip reported \(result.activity.permissionMode ?? "none", privacy: .public) after \(self.modeClicks, privacy: .public) clicks, shown \(self.pickedMode ?? "none", privacy: .public)")
                 pickedMode = nil
                 modeClicks = 0
