@@ -1,8 +1,19 @@
 #if DEBUG
 import AppKit
 import BerthCore
+import Darwin
+import Foundation
 
 extension Snapshot {
+    static let simulatorPressName = UserDefaults.standard.string(forKey: "snapshotSimulatorPress")
+    static var simulatorPressHandlers: [String: @MainActor () async -> Void] = [:]
+    static let simulatorHardwareUDID: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-snapshotSimulatorHardware") else { return nil }
+
+        return arguments.dropFirst(index + 1).first ?? ""
+    }()
+
     static let simulatorFixtures: [SessionSummary]? = {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: "snapshotSimulator") || defaults.bool(forKey: "snapshotSimulatorCap") else { return nil }
@@ -19,6 +30,7 @@ extension Snapshot {
         (kind: "ipad", udid: "A1B2C3D4-0003-4000-8000-000000000003", name: "iPad Pro 13-inch (M5)", type: "iPad-Pro-13-inch-M5-12GB", frame: CGSize(width: 1032, height: 1376)),
         (kind: "duo", udid: "A1B2C3D4-0005-4000-8000-000000000005", name: "iPhone Duo", type: "iPhone-Duo", frame: CGSize(width: 1398, height: 2034)),
         (kind: "old", udid: "A1B2C3D4-0004-4000-8000-000000000004", name: "iPhone 16e", type: "iPhone-16e", frame: CGSize(width: 390, height: 844)),
+        (kind: "home", udid: "A1B2C3D4-0006-4000-8000-000000000006", name: "iPhone 8", type: "iPhone-8", frame: CGSize(width: 375, height: 667)),
     ]
     private static var simulatorSelected: (kind: String, udid: String, name: String, type: String, frame: CGSize) {
         let defaults = UserDefaults.standard
@@ -51,7 +63,13 @@ extension Snapshot {
         let selected = simulatorSelected
         let points = selected.kind == "duo" ? CGSize(width: 466, height: 678) : selected.frame
         model.installStub(screenSizes: [selected.udid: points])
+        if simulatorPressName != nil || defaults.string(forKey: "snapshotSimulatorClick") != nil {
+            model.commandRecorder = { arguments in print("simulator snapshot axe \(arguments)") }
+        }
         await model.refresh()
+        if simulatorPressName != nil, let device = model.devices.first(where: { $0.udid == selected.udid }) {
+            await model.loadChrome(for: device)
+        }
 
         let parent = UUID()
         store.openShell(cwd: session.cwd, id: parent)
@@ -66,6 +84,49 @@ extension Snapshot {
         if let click = defaults.string(forKey: "snapshotSimulatorClick") {
             probeSimulatorClick(click, window: window, state: state)
         }
+        if let name = simulatorPressName {
+            window.contentView?.layoutSubtreeIfNeeded()
+            if let press = simulatorPressHandlers[name] {
+                await press()
+            } else {
+                print("simulator snapshot press \(name) could not find a drawn button")
+            }
+        }
+    }
+
+    static func probeSimulatorHardware(_ udid: String, store: Store) async -> Never {
+        let environment = ProcessInfo.processInfo.environment
+        guard !store.persistsTabs, let home = environment["CFFIXED_USER_HOME"], home.hasPrefix("/"),
+              let realHome = getpwuid(getuid()).map({ String(cString: $0.pointee.pw_dir) }),
+              UUID(uuidString: udid) != nil
+        else { fail("-snapshotSimulatorHardware needs a booted device UDID and a temporary CFFIXED_USER_HOME") }
+
+        let fixedHome = URL(filePath: home).resolvingSymlinksInPath().standardizedFileURL.path
+        let temporaryRoots = [URL(filePath: "/tmp"), FileManager.default.temporaryDirectory]
+        guard fixedHome != URL(filePath: realHome).resolvingSymlinksInPath().standardizedFileURL.path,
+              temporaryRoots.contains(where: { fixedHome.hasPrefix($0.resolvingSymlinksInPath().standardizedFileURL.path + "/") })
+        else { fail("-snapshotSimulatorHardware needs CFFIXED_USER_HOME in a temporary directory") }
+
+        let model = store.simulator
+        await model.detect()
+        guard model.hasSimctl else { fail("simctl is unavailable") }
+
+        if let error = await model.refresh() { fail(error.message) }
+        guard let device = model.devices.first(where: { $0.udid.caseInsensitiveCompare(udid) == .orderedSame && $0.isBooted }),
+              model.input.isAvailable
+        else { fail("-snapshotSimulatorHardware needs a booted device and AXe") }
+
+        for step in ["home", "lock", "unlock"] {
+            if step == "home" {
+                await model.sendHome(to: device.udid)
+            } else {
+                await model.sendLock(to: device.udid)
+            }
+            if let error = model.errorMessage { fail(error) }
+            FileHandle.standardOutput.write(Data("STEP \(step)\n".utf8))
+            if step != "unlock" { try? await Task.sleep(for: .seconds(6)) }
+        }
+        exit(0)
     }
 
     private static func probeSimulatorClick(_ click: String, window: NSWindow, state: String) {
