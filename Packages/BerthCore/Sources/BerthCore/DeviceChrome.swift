@@ -82,6 +82,43 @@ public struct DeviceChromeSpec: Decodable, Equatable, Sendable {
         public let sizing: Sizing
     }
 
+    public struct Input: Decodable, Equatable, Sendable {
+        private enum Anchor: String, Decodable, Sendable {
+            case left, right, top, bottom
+        }
+
+        private enum CodingKeys: CodingKey {
+            case image, onTop, anchor, align, offsets, normal, x, y
+        }
+
+        public let image: String
+        public let onTop: Bool
+        private let anchor: Anchor
+        private let align: String?
+        private let offset: CGPoint
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let offsets = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .offsets)
+            let normal = try offsets.nestedContainer(keyedBy: CodingKeys.self, forKey: .normal)
+            image = try container.decode(String.self, forKey: .image)
+            onTop = (try? container.decode(Bool.self, forKey: .onTop)) ?? false
+            anchor = try container.decode(Anchor.self, forKey: .anchor)
+            align = try? container.decode(String.self, forKey: .align)
+            offset = try CGPoint(x: normal.decode(Double.self, forKey: .x), y: normal.decode(Double.self, forKey: .y))
+        }
+
+        public func rect(buttonSize: CGSize, bodySize: CGSize) -> CGRect {
+            let origin = switch anchor {
+            case .left: CGPoint(x: offset.x - buttonSize.width, y: offset.y)
+            case .right: CGPoint(x: bodySize.width + offset.x, y: offset.y)
+            case .top: CGPoint(x: align == "trailing" ? bodySize.width + offset.x - buttonSize.width : offset.x, y: offset.y - buttonSize.height)
+            case .bottom: CGPoint(x: bodySize.width / 2 + offset.x - buttonSize.width / 2, y: bodySize.height + offset.y)
+            }
+            return CGRect(origin: origin, size: buttonSize)
+        }
+    }
+
     struct Paths: Decodable, Equatable {
         struct Border: Decodable, Equatable {
             let cornerRadiusX: Double
@@ -90,11 +127,31 @@ public struct DeviceChromeSpec: Decodable, Equatable, Sendable {
         let simpleOutsideBorder: Border?
     }
 
+    private enum CodingKeys: CodingKey {
+        case identifier, images, paths, inputs
+    }
+
     public let identifier: String
     public let images: Images
+    public let inputs: [Input]
     let paths: Paths?
 
     public var outerCornerRadius: Double { paths?.simpleOutsideBorder?.cornerRadiusX ?? 0 }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        identifier = try container.decode(String.self, forKey: .identifier)
+        images = try container.decode(Images.self, forKey: .images)
+        paths = try container.decodeIfPresent(Paths.self, forKey: .paths)
+
+        var inputs: [Input] = []
+        if var entries = try? container.nestedUnkeyedContainer(forKey: .inputs) {
+            while !entries.isAtEnd, let entry = try? entries.superDecoder() {
+                if let input = try? Input(from: entry) { inputs.append(input) }
+            }
+        }
+        self.inputs = inputs
+    }
 
     public static func parse(_ data: Data) -> Self? {
         try? JSONDecoder().decode(Self.self, from: data)
@@ -131,6 +188,11 @@ public struct DeviceChromeLayout: Equatable, Sendable {
     }
 
     public var aspect: CGFloat { size.height > 0 ? size.width / size.height : 1 }
+
+    public func expanded(toInclude rects: [CGRect]) -> (layout: Self, origin: CGPoint) {
+        let bounds = rects.reduce(CGRect(origin: .zero, size: size)) { $0.union($1) }
+        return (Self(size: bounds.size, screen: screen.offsetBy(dx: -bounds.minX, dy: -bounds.minY)), bounds.origin)
+    }
 
     public func fit(in container: CGSize) -> (body: CGRect, screen: CGRect) {
         guard size.width > 0, size.height > 0 else { return (.zero, .zero) }
