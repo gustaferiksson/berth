@@ -47,9 +47,32 @@ struct DeviceChromeTests {
         #expect(try DeviceProfile.displays(profile: plist(["modelIdentifier": "x"]), capabilities: nil).isEmpty)
     }
 
+    @Test func islandBoundsIgnoreCornersAndLowerRows() {
+        let unmasked = [UInt8](repeating: 255, count: 100 * 100 * 4)
+        var masked = unmasked
+        for y in [10] + Array(3..<8) {
+            for x in [0, 99] + Array(35..<65) {
+                let index = (y * 100 + x) * 4
+                masked.replaceSubrange(index..<(index + 3), with: [0, 0, 0])
+            }
+        }
+
+        #expect(DeviceIsland.bounds(masked: masked, unmasked: unmasked, width: 100, height: 100) == CGRect(x: 0.35, y: 0.03, width: 0.3, height: 0.05))
+        #expect(DeviceIsland.bounds(masked: masked, unmasked: masked, width: 100, height: 100) == nil)
+
+        for y in 0..<3 {
+            for x in 35..<65 {
+                let index = (y * 100 + x) * 4
+                masked.replaceSubrange(index..<(index + 3), with: [0, 0, 0])
+            }
+        }
+
+        #expect(DeviceIsland.bounds(masked: masked, unmasked: unmasked, width: 100, height: 100) == nil)
+    }
+
     private let chromeJSON = """
     {"identifier": "chrome.phone", "images": {"topLeft": "TL", "top": "T", "topRight": "TR", "right": "R", "bottomRight": "BR", "bottom": "B", "bottomLeft": "BL", "left": "L", "composite": "Composite", "screen": "Screen",
-     "sizing": {"leftWidth": 26, "rightWidth": 22, "topHeight": 14, "bottomHeight": 14}, "padding": {"width": 10, "height": 10}}, "paths": {"simpleOutsideBorder": {"insets": {"top": 0}, "cornerRadiusX": 81, "cornerRadiusY": 81}}, "inputs": []}
+     "sizing": {"leftWidth": 26, "rightWidth": 22, "topHeight": 14, "bottomHeight": 14}, "padding": {"width": 10, "height": 10}}, "paths": {"simpleOutsideBorder": {"insets": {"top": 0}, "cornerRadiusX": 81, "cornerRadiusY": 81}}}
     """
 
     @Test func chromeJSONNamesTheImagesAndTheBezelThickness() throws {
@@ -59,7 +82,31 @@ struct DeviceChromeTests {
         #expect(spec.images.composite == "Composite")
         #expect(spec.outerCornerRadius == 81)
         #expect(spec.images.sizing == DeviceChromeSpec.Sizing(leftWidth: 26, rightWidth: 22, topHeight: 14, bottomHeight: 14))
+        #expect(spec.inputs.isEmpty)
         #expect(DeviceChromeSpec.parse(Data("{}".utf8)) == nil)
+    }
+
+    @Test func phone11ButtonsProtrudeFromBothSidesOfTheBody() throws {
+        let json = """
+        \(chromeJSON.dropLast()), "inputs": [
+          {"image":"Mute BTN","onTop":false,"anchor":"left","align":"leading","offsets":{"normal":{"x":8,"y":160}}},
+          {},
+          {"image":"No Offset","anchor":"right"},
+          {"image":"X_Power BTN","onTop":false,"anchor":"right","align":"leading","offsets":{"normal":{"x":-8,"y":262}}}
+        ]}
+        """
+        let inputs = try #require(DeviceChromeSpec.parse(Data(json.utf8))).inputs
+        let layout = DeviceChromeLayout(size: CGSize(width: 436, height: 908), screen: CGRect(x: 26, y: 14, width: 388, height: 880))
+        let sizes = [CGSize(width: 16, height: 34), CGSize(width: 16, height: 101)]
+        let rects = zip(inputs, sizes).map { input, size in input.rect(buttonSize: size, bodySize: layout.size) }
+        let (expanded, origin) = layout.expanded(toInclude: rects)
+
+        #expect(inputs.map(\.image) == ["Mute BTN", "X_Power BTN"])
+        #expect(inputs.map(\.onTop) == [false, false])
+        #expect(rects == [CGRect(x: -8, y: 160, width: 16, height: 34), CGRect(x: 428, y: 262, width: 16, height: 101)])
+        #expect(expanded.size == CGSize(width: 452, height: 908))
+        #expect(expanded.screen == CGRect(x: 34, y: 14, width: 388, height: 880))
+        #expect(origin == CGPoint(x: -8, y: 0))
     }
 
     @Test func aCompositeDefinesTheScreenByInsettingItsSizing() throws {

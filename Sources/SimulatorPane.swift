@@ -16,6 +16,13 @@ struct SimulatorPane: View {
         let hasAXe: Bool
     }
 
+    private struct IslandLoad: Hashable {
+        let showsDeviceFrame: Bool
+        let udid: String?
+        let isBooted: Bool
+        let hasArt: Bool
+    }
+
     var body: some View {
         let model = store.simulator
         let session = store.sessionTab.map(BrowserModel.key(of:))
@@ -70,14 +77,17 @@ struct SimulatorPane: View {
     private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?) -> some View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
         let hugsScreen = state == "Booted" && aspect != nil
+        let udid = device?.udid
+        let art = store.showsDeviceFrame ? model.chrome(for: device, aspect: aspect) : nil
+        let island = art == nil ? nil : udid.flatMap { model.islands[$0] }
         let screen = SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, aspect: $aspect, isVisible: $isScreenVisible) { start, end, size in
-            guard state == "Booted", let udid = device?.udid else { return }
+            guard state == "Booted", let udid else { return }
 
             Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
         }
         return ZStack {
             if store.showsDeviceFrame, let aspect {
-                SimulatorDeviceFrame(art: model.chrome(for: device, aspect: aspect), aspect: aspect) { screen }
+                SimulatorDeviceFrame(art: art, aspect: aspect, island: island) { screen }
                     .opacity(state == "Booted" ? 1 : 0)
             } else {
                 screen
@@ -114,6 +124,11 @@ struct SimulatorPane: View {
         .clipShape(.rect(cornerRadius: hugsScreen ? 0 : CardBorder.radius, style: .continuous))
         .overlay { if !hugsScreen { CardBorder() } }
         .transaction { $0.animation = nil }
+        .task(id: IslandLoad(showsDeviceFrame: store.showsDeviceFrame, udid: udid, isBooted: state == "Booted", hasArt: art != nil)) {
+            guard store.showsDeviceFrame, state == "Booted", let udid, art != nil else { return }
+
+            await model.loadIsland(of: udid)
+        }
     }
 }
 
@@ -157,23 +172,28 @@ private struct SimulatorHeader: View {
 
     private var controls: some View {
         HStack(spacing: 8) {
-            Toggle(AppAction.toggleDeviceFrame.title, systemImage: AppAction.toggleDeviceFrame.symbol, isOn: $store.showsDeviceFrame)
-                .toggleStyle(.button)
-                .labelStyle(.iconOnly)
+            Button(AppAction.toggleDeviceFrame.title, systemImage: AppAction.toggleDeviceFrame.symbol) { store.showsDeviceFrame.toggle() }
+                .foregroundStyle(store.showsDeviceFrame ? Color.accentColor : Color.primary)
+                .frame(width: 22, height: 24)
+                .accessibilityLabel(store.showsDeviceFrame ? "Hide Device Frame" : AppAction.toggleDeviceFrame.title)
                 .help(AppAction.toggleDeviceFrame.title)
             action
         }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
     }
 
     @ViewBuilder private var action: some View {
         if let device, let state, let session {
             if state == "Booted" {
-                Button("Shut Down") { Task { await model.shutdown(udid: device.udid) } }
+                Button("Shut Down", systemImage: "stop.fill") { Task { await model.shutdown(udid: device.udid) } }
+                    .frame(width: 22, height: 24)
+                    .help("Shut Down")
             } else if state == "Shutdown" {
-                Button("Boot") { Task { await model.boot(udid: device.udid, for: session) } }
+                Button("Boot", systemImage: "power") { Task { await model.boot(udid: device.udid, for: session) } }
+                    .frame(width: 22, height: 24)
+                    .help("Boot")
             }
-        } else if let session {
-            Button("New Device") { Task { await model.createDevice(for: session) } }
         }
     }
 }
