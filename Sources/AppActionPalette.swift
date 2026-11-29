@@ -17,7 +17,7 @@ extension AppAction {
         guard store.shownPane == .browser else { return false }
 
         return switch self {
-        case .openLocation, .newBrowserTab: store.browser.sessionKey != nil
+        case .openLocation, .newBrowserTab, .showBrowserHistory: store.browser.sessionKey != nil
         case .closeBrowserTab: store.browser.shownTab != nil
         case .reopenBrowserTab: store.browser.canReopenClosedTab
         case .reloadPage: store.browser.shownTab?.loadedWebView != nil && store.browser.shownTab?.url != nil
@@ -184,7 +184,7 @@ extension AppAction {
              .groupBy, .showTriage, .hideTriage, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor,
              .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .simulatorScale,
              .homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance,
-             .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .reloadPage, .browserBack, .browserForward, .showWebInspector,
+             .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector,
              .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource,
              .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal,
              .save, .settings, .checkForUpdates, .goBack, .goForward, .previousChange, .nextChange, .caret:

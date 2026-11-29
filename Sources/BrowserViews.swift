@@ -61,6 +61,9 @@ struct BrowserPane: View {
                 }
             }
         }
+        .sheet(isPresented: Bindable(browser).showsHistory) {
+            BrowserHistoryView(browser: browser)
+        }
     }
 }
 
@@ -831,6 +834,7 @@ private struct BrowserAddressField: View {
                         }
                         ShareLink(item: url).help("Share this page")
                         BrowserLinkActions(browser: browser, url: url)
+                        Button("History", systemImage: AppAction.showBrowserHistory.symbol) { browser.perform(.showBrowserHistory) }
                         if developerTools, tab?.canShowInspector == true {
                             let action = AppAction.showWebInspector
                             Button(action.title, systemImage: action.symbol) { browser.perform(action) }

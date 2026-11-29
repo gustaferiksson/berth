@@ -598,6 +598,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     var selectedIDs: [String: BrowserTab.ID] = [:]
     var downloads: [BrowserDownload] = []
     var addressFocusRequests = 0
+    var showsHistory = false
     private(set) var history = BrowserHistory()
     @ObservationIgnored private var canSaveHistory = false
     @ObservationIgnored private var closedTabs: [String: [ClosedTab]] = [:]
@@ -842,6 +843,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
 
     func perform(_ action: AppAction) {
         if action == .openLocation { return focusAddress() }
+        if action == .showBrowserHistory { return showsHistory.toggle() }
         guard let key = sessionKey else { return }
 
         if action == .newBrowserTab {
