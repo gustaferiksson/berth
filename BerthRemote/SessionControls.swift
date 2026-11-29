@@ -799,11 +799,6 @@ struct ComposerLayout: Layout {
     private static let textGap: CGFloat = 8
     static let hitPadding = (hitSize - controlSize) / 2
 
-    private static var textLeading: CGFloat {
-        let font = UIFont.preferredFont(forTextStyle: .body)
-        return font.ascender - font.capHeight
-    }
-
     private var controlInset: CGFloat { isExpanded ? Self.expandedInset : Self.compactInset }
     private var controlsHeight: CGFloat { Self.controlSize + 2 * controlInset }
     private var hitInset: CGFloat { controlInset - Self.hitPadding }
@@ -844,7 +839,7 @@ struct ComposerLayout: Layout {
         }
 
         let tilesHeight = subviews.count > 3 ? subviews[3].sizeThatFits(ProposedViewSize(width: width, height: nil)).height : 0
-        let field = CGRect(x: fieldLeading, y: tilesHeight > 0 ? tilesHeight + Self.textGap : Self.expandedInset - Self.textLeading, width: fieldWidth, height: fieldHeight)
+        let field = CGRect(x: fieldLeading, y: tilesHeight > 0 ? tilesHeight + Self.textGap : Self.expandedInset, width: fieldWidth, height: fieldHeight)
         return (field.maxY + Self.textGap + Self.controlSize + controlInset, field, trailing, tilesHeight)
     }
 }
