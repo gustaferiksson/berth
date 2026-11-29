@@ -13,9 +13,10 @@ public enum PendingApproval: Equatable, Sendable {
 
     case permission(tool: String, target: String, detail: String?, edit: Edit?)
     case question(String, [Option])
+    case questions([RemoteQuestion])
     case plan(String)
     case loading
-    case unrepresentable
+    case unrepresentable(reason: String)
 
     public var remoteCall: RemoteEntry? {
         if case let .permission(tool, target, detail, _) = self {
@@ -45,24 +46,24 @@ public enum PendingApproval: Equatable, Sendable {
     public static let permissionPrompt = "permission prompt"
 
     public static func resolve(waitingFor: String?, call: ToolCall?) -> Self {
-        guard waitingFor == permissionPrompt else { return .unrepresentable }
+        guard waitingFor == permissionPrompt else { return .unrepresentable(reason: "waitingFor \(waitingFor ?? "none")") }
         guard let call else { return .loading }
 
         let name = call.use.name ?? ""
         let input = (try? JSONSerialization.jsonObject(with: Data(call.use.text.utf8))) as? [String: Any]
         if name == "AskUserQuestion" {
-            let questions = input?["questions"] as? [[String: Any]] ?? []
-            guard questions.count == 1, questions[0]["multiSelect"] as? Bool != true, let question = questions[0]["question"] as? String else { return .unrepresentable }
-
-            let options = (questions[0]["options"] as? [[String: Any]] ?? []).enumerated().map { index, option in
-                Option(label: option["label"] as? String ?? "Option \(index + 1)", detail: option["description"] as? String)
+            guard let questions = RemoteQuestion.parse(input) else {
+                let optionCounts = (input?["questions"] as? [[String: Any]] ?? []).map { ($0["options"] as? [Any])?.count ?? 0 }
+                return .unrepresentable(reason: "AskUserQuestion questions \(optionCounts.count) options \(optionCounts)")
             }
-            return (1...9).contains(options.count) ? .question(question, options) : .unrepresentable
+            guard questions.count == 1, !questions[0].isMultiSelect else { return .questions(questions) }
+
+            return .question(questions[0].text, questions[0].options.map { Option(label: $0.label, detail: $0.detail) })
         }
         if name == "ExitPlanMode" {
-            return (input?["plan"] as? String).map(Self.plan) ?? .unrepresentable
+            return (input?["plan"] as? String).map(Self.plan) ?? .unrepresentable(reason: "ExitPlanMode without a plan")
         }
-        guard let target = call.use.command ?? call.use.filePath ?? input?["url"] as? String ?? (call.use.text.isEmpty ? nil : call.use.text) else { return .unrepresentable }
+        guard let target = call.use.command ?? call.use.filePath ?? input?["url"] as? String ?? (call.use.text.isEmpty ? nil : call.use.text) else { return .unrepresentable(reason: "\(name) without a target") }
 
         let edit = call.use.newText.map { Edit(old: call.use.oldText ?? "", new: $0) }
         return .permission(tool: name, target: target, detail: call.use.detail.flatMap { $0.isEmpty ? nil : $0 }, edit: edit)
@@ -73,15 +74,15 @@ public enum ConversationFallback {
     public static let startGrace: TimeInterval = 10
     public static let detailGrace: TimeInterval = 4
 
-    public static func needsTerminal(live: LiveSession?, approval: PendingApproval?, tabAge: TimeInterval, now: Date) -> Bool {
-        guard let live else { return tabAge > startGrace }
-        guard live.status == "waiting" else { return false }
+    public static func terminalReason(live: LiveSession?, approval: PendingApproval?, tabAge: TimeInterval, now: Date) -> String? {
+        guard let live else { return tabAge > startGrace ? "no live session after \(Int(startGrace)) s" : nil }
+        guard live.status == "waiting" else { return nil }
 
         switch approval {
-        case nil: return false
-        case .unrepresentable: return true
-        case .loading: return live.statusUpdatedAt.map { now.timeIntervalSince1970 - $0 / 1000 > detailGrace } ?? false
-        case .permission, .question, .plan: return false
+        case nil: return nil
+        case let .unrepresentable(reason): return reason
+        case .loading: return live.statusUpdatedAt.map { now.timeIntervalSince1970 - $0 / 1000 > detailGrace } == true ? "tool call still loading after \(Int(detailGrace)) s" : nil
+        case .permission, .question, .questions, .plan: return nil
         }
     }
 

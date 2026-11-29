@@ -378,6 +378,19 @@ final class ConversationModel {
         notice = message
     }
 
+    func answer(_ keys: [RemoteKey], waitingFor: String?, since: Double?) async {
+        for key in keys {
+            guard let sessionID else { return }
+
+            if case let .refused(message) = store.press(key, in: sessionID, answering: waitingFor, since: since) {
+                notice = message
+                return
+            }
+
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
     func promptImage(entryID: String, index: Int) async -> Data? {
         guard let url, let line = imageLines[TranscriptImages.promptImageID(entryID: entryID, index: index)] else { return nil }
 
