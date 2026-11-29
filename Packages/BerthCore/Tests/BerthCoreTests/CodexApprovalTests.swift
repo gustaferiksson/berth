@@ -23,7 +23,7 @@ struct CodexApprovalTests {
             .init(label: "Blue", detail: "A cool color"),
         ]))
         let multi = #"{"type":"function_call","call_id":"multi","name":"request_user_input","arguments":"{\"questions\":[{\"question\":\"A\",\"options\":[]},{\"question\":\"B\",\"options\":[]}]}"}"#
-        #expect(try read([multi]) == .unrepresentable)
+        #expect(try read([multi]) == .unrepresentable(reason: "request_user_input shape"))
     }
 
     @Test func skipsAnsweredCallsAndStopsAtTheLatestUnrecognizedCall() throws {
