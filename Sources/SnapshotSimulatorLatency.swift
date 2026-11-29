@@ -48,6 +48,7 @@ extension Snapshot {
         }
         let firstFrameDeadline = ContinuousClock.now + .seconds(20)
         let streaming = Task { await stream.run(executable: axePath, udid: udid, sink: sink) }
+        model.axe.warmUp(executable: axePath, udid: udid)
 
         func resetHome() async throws(SimulatorError) {
             if case let .failure(error) = await model.runAxe(udid: udid, arguments: ["button", "home", "--udid", udid]) { throw error }
@@ -130,6 +131,7 @@ extension Snapshot {
             result = .failure(error)
         }
         streaming.cancel()
+        model.axe.coolDown(udid: udid)
         let streamReason = await streaming.value
         try? await Task.sleep(for: .seconds(1.5))
         let leftover = await SimctlRunner.run(executable: "/usr/bin/pgrep", arguments: ["-P", String(getpid()), "-f", "stream-video --udid \(udid)"])
