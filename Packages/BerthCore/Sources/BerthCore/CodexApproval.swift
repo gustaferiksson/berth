@@ -56,7 +56,7 @@ extension CodexTranscript {
         if name == "request_user_input" {
             guard let questions = (try? decoder.decode(QuestionArguments.self, from: arguments))?.questions,
                   questions.count == 1, let question = questions.first, (1...9).contains(question.options.count)
-            else { return .unrepresentable }
+            else { return .unrepresentable(reason: "request_user_input shape") }
 
             return .question(question.question, question.options.map { .init(label: $0.label, detail: $0.description) })
         }
@@ -73,7 +73,7 @@ extension CodexTranscript {
         } else {
             values["cmd"] ?? values["command"] ?? commands.joined(separator: "\n")
         }
-        guard !target.isEmpty else { return .unrepresentable }
+        guard !target.isEmpty else { return .unrepresentable(reason: "\(name) without a target") }
 
         let reason = values["justification"] ?? scriptStrings(input, after: #"\bjustification\s*:\s*"#, decoder: decoder).first
         return .permission(
