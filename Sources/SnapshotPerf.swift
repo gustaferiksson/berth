@@ -72,6 +72,23 @@ extension Snapshot {
         print("perf \(label): \(sorted.count) steps, main thread median \(String(format: "%.1f", sorted[sorted.count / 2])) ms, max \(String(format: "%.1f", sorted.last ?? 0)) ms, total \(String(format: "%.0f", sorted.reduce(0, +))) ms, process CPU \(String(format: "%.0f", cpu)) ms")
     }
 
+    @MainActor
+    private static func sampleHitches(from start: ContinuousClock.Instant) async -> (longest: Double, hitches: Int) {
+        let deadline = start + .milliseconds(250)
+        var previous = start
+        var longest = Duration.zero
+        var hitches = 0
+        while previous < deadline, !Task.isCancelled {
+            try? await Task.sleep(until: min(previous + .milliseconds(4), deadline), tolerance: .zero, clock: .continuous)
+            let now = ContinuousClock.now
+            let gap = now - previous
+            longest = max(longest, gap)
+            if gap > .milliseconds(12) { hitches += 1 }
+            previous = now
+        }
+        return (milliseconds(longest), hitches)
+    }
+
     private static func scrollPerformance(window: NSWindow, conversation: Bool = false) async {
         flushDisplay(window)
         let attachDelay = UserDefaults.standard.double(forKey: "snapshotPerfAttachDelay")
@@ -147,15 +164,41 @@ extension Snapshot {
             try? await Task.sleep(for: .milliseconds(150))
             reportPerformance(label, times, cpuMilliseconds() - cpuStart)
         }
-        func toggle(_ label: String, _ action: () -> Void) async {
-            try? await Task.sleep(for: .milliseconds(150))
+        func toggle(_ label: String, _ count: Int, _ action: (Int) -> Void) async {
             let cpuStart = cpuMilliseconds()
             var times: [Double] = []
-            for _ in 0..<rounds * 2 {
-                times.append(timed(action))
+            var mainTimes: [Double] = []
+            var stalls: [Double] = []
+            var hitches = 0
+            for index in 0..<count {
+                let mainStart = mainThreadMilliseconds()
+                let time = timed { action(index) }
+                let sampleStart = ContinuousClock.now
+                let sampler = Task { await sampleHitches(from: sampleStart) }
                 try? await Task.sleep(for: .milliseconds(600))
+                let mainTime = mainThreadMilliseconds() - mainStart
+                let sample = await sampler.value
+                times.append(time)
+                mainTimes.append(mainTime)
+                stalls.append(sample.longest)
+                hitches += sample.hitches
             }
             reportPerformance(label, times, cpuMilliseconds() - cpuStart)
+            mainTimes.sort()
+            stalls.sort()
+            print("perf \(label) settled: main thread CPU median \(String(format: "%.1f", mainTimes[count / 2])) ms, longest stall median \(String(format: "%.1f", stalls[count / 2])) ms, hitches >12 ms total \(hitches)")
+        }
+        func openTabs(count: Int) {
+            let sessions = store.groups.flatMap(\.sessions).filter { store.tab(forSession: $0.id) == nil }.prefix(max(count, 0))
+            for session in sessions {
+                let id = UUID()
+                store.openShell(cwd: session.cwd, id: id)
+                store.tabs = store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+                if store.liveBySession[session.id] == nil {
+                    store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: "idle"))
+                }
+            }
+            store.refreshLive()
         }
 
         print("perf setup: sidebar split controller \(sidebarSplit == nil ? "not found" : "found")")
@@ -163,6 +206,11 @@ extension Snapshot {
             if step == "closeDiff" { store.closeDiff() }
             if step == "hidePanel" { AppAction.hideChanges.perform(on: store) }
             if step == "hideSessions" { sidebarSplit?.toggleSidebar(nil) }
+            if step == "openTabs" {
+                let defaults = UserDefaults.standard
+                let count = defaults.object(forKey: "snapshotPerfTabs") == nil ? 6 : defaults.integer(forKey: "snapshotPerfTabs")
+                openTabs(count: count)
+            }
             try? await Task.sleep(for: .seconds(1))
         }
 
@@ -198,12 +246,28 @@ extension Snapshot {
             let ordered = (mainThreadMilliseconds() - start) / Double(calls)
             print("perf store layout: \(calls) calls, sidebarLayout \(String(format: "%.2f", layout)) ms, sidebarOrderedTabs \(String(format: "%.2f", ordered)) ms")
         }
+        if steps.contains("idle") {
+            await toggle("idle (no action)", rounds * 2) { _ in }
+        }
         if steps.contains("sidebar") {
-            await toggle("toggle session sidebar (\(rounds * 2) toggles)") { sidebarSplit?.toggleSidebar(nil) }
+            try? await Task.sleep(for: .milliseconds(150))
+            await toggle("toggle session sidebar (\(rounds * 2) toggles)", rounds * 2) { _ in sidebarSplit?.toggleSidebar(nil) }
         }
         if steps.contains("panel") {
-            await toggle("toggle Review panel (\(rounds * 2) toggles)") {
+            try? await Task.sleep(for: .milliseconds(150))
+            await toggle("toggle Review panel (\(rounds * 2) toggles)", rounds * 2) { _ in
                 (AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges).perform(on: store)
+            }
+        }
+        if steps.contains("select") {
+            openTabs(count: 6)
+            try? await Task.sleep(for: .seconds(1))
+            let selections = [
+                ("select tab", store.tabs.map { SidebarItem.tab($0.id) }),
+                ("select session row", store.tabs.compactMap(\.sessionID).map(SidebarItem.session)),
+            ]
+            for (label, items) in selections where !items.isEmpty {
+                await toggle(label, rounds * 12) { store.activate(items[$0 % items.count]) }
             }
         }
     }
