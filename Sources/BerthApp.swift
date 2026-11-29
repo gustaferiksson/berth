@@ -1,4 +1,5 @@
 import AppKit
+import BerthCore
 import GhosttyTerminal
 import SwiftUI
 import UserNotifications
@@ -86,6 +87,19 @@ struct BerthApp: App {
                         .disabled(!AppAction.showSimulator.isAvailable(in: appDelegate.store))
                     Toggle(AppAction.toggleDeviceFrame.title, isOn: Bindable(appDelegate.store).showsDeviceFrame)
                         .disabled(!AppAction.toggleDeviceFrame.isAvailable(in: appDelegate.store))
+                    Menu("Simulator Scale") {
+                        Picker("Simulator Scale", selection: Bindable(appDelegate.store).simulatorScale) {
+                            ForEach(SimulatorScale.allCases, id: \.self) { mode in
+                                let action = AppAction.simulatorScale(mode)
+                                Text(action.title)
+                                    .tag(mode)
+                                    .help(action.shortcutLabel ?? "")
+                            }
+                        }
+                        .labelsHidden()
+                    }
+                    .disabled(!AppAction.simulatorScale(.fit).isAvailable(in: appDelegate.store))
+                    .help("Scale uses Fit when the selected mode needs unavailable display measurements")
                 }
                 if isReviewEnabled {
                     AppAction.showChangesPane.menuButton(appDelegate.store)
@@ -226,6 +240,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let modifiers = EventModifiers([(NSEvent.ModifierFlags.command, EventModifiers.command), (.shift, .shift), (.option, .option), (.control, .control)].filter { flags.contains($0.0) }.map(\.1))
             let responder = event.window?.firstResponder as? NSView
             let ancestors = responder.map { Array(sequence(first: $0, next: \.superview)) } ?? []
+            if store.shownPane == .simulator, tabNumber != nil,
+               let key = event.charactersIgnoringModifiers?.first,
+               ancestors.contains(where: { $0 is NSHostingView<PaneHost> }),
+               let action = AppAction.simulatorScales.first(where: { $0.shortcut?.key.character == key }) {
+                action.perform(on: store)
+                return nil
+            }
             if store.shownPane == .browser, ancestors.contains(where: { $0 is NSHostingView<PaneHost> }) {
                 if isTabCycle {
                     store.browser.selectTab(offset: flags.contains(.shift) ? -1 : 1)

@@ -143,20 +143,23 @@ nonisolated enum DeviceChromeLoader {
 struct SimulatorDeviceFrame<Screen: View>: View {
     let art: DeviceChromeArt?
     let aspect: CGFloat
+    let screenSize: CGSize?
     @ViewBuilder let screen: Screen
     @State private var container = CGSize.zero
 
     var body: some View {
         let layout = art?.bezel?.layout ?? .generic(screenAspect: aspect)
-        let fit = layout.fit(in: container)
+        let fit = screenSize.map { layout.scaled(screenSize: $0) } ?? layout.fit(in: container)
         ZStack(alignment: .topLeading) {
             Color.clear
             bezel(in: fit.body, inset: fit.screen.minX - fit.body.minX, screenWidth: fit.screen.width)
+                .allowsHitTesting(false)
             screen
                 .frame(width: fit.screen.width, height: fit.screen.height)
                 .mask { screenMask(width: fit.screen.width) }
                 .offset(x: fit.screen.minX, y: fit.screen.minY)
         }
+        .frame(width: screenSize == nil ? nil : fit.body.width, height: screenSize == nil ? nil : fit.body.height)
         .onGeometryChange(for: CGSize.self, of: \.size) { container = $0 }
     }
 

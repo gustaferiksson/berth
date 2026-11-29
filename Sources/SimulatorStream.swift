@@ -9,10 +9,10 @@ final class SimulatorStream {
     private var process: Process?
 
     /// Returns why the stream ended, or nil when the calling task was cancelled.
-    func run(executable: String, udid: String, sink: SimulatorFrameSink) async -> String? {
+    func run(executable: String, udid: String, sink: SimulatorFrameSink, scale: Double = 0.5) async -> String? {
         let process = Process()
         process.executableURL = URL(filePath: executable)
-        process.arguments = ["stream-video", "--udid", udid, "--format", "mjpeg", "--fps", "10", "--scale", "0.5"]
+        process.arguments = ["stream-video", "--udid", udid, "--format", "mjpeg", "--fps", "10", "--scale", String(format: "%g", scale)]
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let pipe = Pipe()
@@ -33,6 +33,8 @@ final class SimulatorStream {
             Self.read(pipe.fileHandleForReading) { image in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        guard self.process === process else { return }
+
                         self.received += 1
                         self.lastReceived = .now
                         guard let image else { return }
@@ -61,10 +63,12 @@ final class SimulatorStream {
     }
 
     func stop() {
-        guard let process, process.isRunning else { return }
+        guard let process else { return }
+
+        self.process = nil
+        guard process.isRunning else { return }
 
         process.terminate()
-        self.process = nil
         DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }

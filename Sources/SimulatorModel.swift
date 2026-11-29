@@ -124,7 +124,7 @@ final class SimulatorModel {
     @ObservationIgnored let frames = SimulatorFrameSink()
     @ObservationIgnored let axe = AxeRunner()
     @ObservationIgnored private var stream: SimulatorStream?
-    @ObservationIgnored private var liveUDID: String?
+    @ObservationIgnored private var liveView: (udid: String, id: UUID)?
     @ObservationIgnored private var isInputBusy = false
     @ObservationIgnored private var loadingScreenSizes: Set<String> = []
     @ObservationIgnored private var developerDirectory = ""
@@ -132,6 +132,10 @@ final class SimulatorModel {
     @ObservationIgnored private var loadingChromes: Set<String> = []
     @ObservationIgnored private var bootTask: Task<Result<String, SimulatorError>, Never>?
     @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
+
+    #if DEBUG
+    @ObservationIgnored private var isStubbed = false
+    #endif
 
     var hasAXe: Bool { axePath != nil }
 
@@ -144,9 +148,11 @@ final class SimulatorModel {
     }
 
     #if DEBUG
-    func installStub() {
+    func installStub(screenSizes: [String: CGSize]) {
         hasSimctl = true
         axeSearchPath = []
+        self.screenSizes = screenSizes
+        isStubbed = true
     }
     #endif
 
@@ -373,22 +379,29 @@ final class SimulatorModel {
     }
 
     func refreshFrame(of udid: String) async {
-        guard liveUDID == udid, stream == nil else { return }
+        guard liveView?.udid == udid, stream == nil else { return }
 
         await captureScreenshot(of: udid)
     }
 
-    func showLive(of udid: String) async {
+    func showLive(of udid: String, scale: SimulatorScale) async {
+        guard !Task.isCancelled else { return }
+
+        stream?.stop()
+        stream = nil
         streamNote = nil
-        liveUDID = udid
-        defer { if liveUDID == udid { liveUDID = nil } }
+        let id = UUID()
+        liveView = (udid, id)
+        defer { if liveView?.id == id { liveView = nil } }
 
         if let axePath {
             Task { _ = await loadScreenSize(of: udid) }
             for attempt in 1...2 {
                 let live = SimulatorStream()
                 stream = live
-                let reason = await live.run(executable: axePath, udid: udid, sink: frames)
+                let reason = await live.run(executable: axePath, udid: udid, sink: frames, scale: scale == .fit ? 0.5 : 1)
+                guard liveView?.id == id else { return }
+
                 stream = nil
                 guard let reason else { return }
                 guard attempt == 1 else {
@@ -398,36 +411,51 @@ final class SimulatorModel {
 
                 streamNote = reason + ", trying again in 10 seconds"
                 try? await Task.sleep(for: .seconds(10))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, liveView?.id == id else { return }
             }
         }
-        while !Task.isCancelled {
+        while !Task.isCancelled, liveView?.id == id {
             await captureScreenshot(of: udid)
             try? await Task.sleep(for: .seconds(2))
         }
     }
 
-    func send(pointerFrom start: CGPoint, to end: CGPoint, in viewSize: CGSize, device udid: String) async {
-        guard hasAXe, !isInputBusy else { return }
+    func send(pointerFrom start: CGPoint, to end: CGPoint, in viewSize: CGSize, device udid: String) {
+        guard !isInputBusy else { return }
         guard let screen = screenSizes[udid] else {
-            Task { _ = await loadScreenSize(of: udid) }
+            if hasAXe { Task { _ = await loadScreenSize(of: udid) } }
             return
         }
-        guard let from = SimulatorScreen.deviceTap(viewPoint: start, viewSize: viewSize, screenPoints: screen),
-              let to = SimulatorScreen.deviceTap(viewPoint: end, viewSize: viewSize, screenPoints: screen)
-        else { return }
-
-        isInputBusy = true
-        defer { isInputBusy = false }
+        guard let from = BerthCore.SimulatorScreen.deviceTap(viewPoint: start, viewSize: viewSize, screenPoints: screen),
+              let to = BerthCore.SimulatorScreen.deviceTap(viewPoint: end, viewSize: viewSize, screenPoints: screen)
+        else {
+            #if DEBUG
+            if isStubbed { print("simulator snapshot click did not map to a device point") }
+            #endif
+            return
+        }
 
         let input: SimulatorInput = hypot(end.x - start.x, end.y - start.y) < 6 ? .tap(x: from.x, y: from.y) : .swipe(startX: from.x, startY: from.y, endX: to.x, endY: to.y)
         let command = AXeCommand.arguments(for: input, udid: udid)
-        if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments, stdin: command.stdin) {
-            errorMessage = error.message
+        #if DEBUG
+        if isStubbed {
+            print("simulator snapshot click device point \(from.x),\(from.y) · axe \(command.arguments.joined(separator: " "))")
             return
         }
+        #endif
+        guard hasAXe else { return }
 
-        await refreshFrame(of: udid)
+        isInputBusy = true
+        Task {
+            defer { isInputBusy = false }
+
+            if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments, stdin: command.stdin) {
+                errorMessage = error.message
+                return
+            }
+
+            await refreshFrame(of: udid)
+        }
     }
 
     func stopStream() {
@@ -458,6 +486,7 @@ final class SimulatorModel {
     }
 
     func captureScreenshot(of udid: String) async {
+        let liveID = liveView?.id
         let path = FileManager.default.temporaryDirectory.appending(path: "berth-simulator-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: path) }
 
@@ -465,7 +494,7 @@ final class SimulatorModel {
         guard result.status == 0 else { return }
 
         let image = await Task.detached { CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }.value
-        if let image { frames.push(image) }
+        if let image, liveView?.id == liveID, !Task.isCancelled { frames.push(image) }
     }
 }
 
