@@ -84,6 +84,8 @@ struct BerthApp: App {
                 AppAction.switchTerminal.menuButton(appDelegate.store)
                 AppAction.showBrowser.menuButton(appDelegate.store)
                     .disabled(!AppAction.showBrowser.isAvailable(in: appDelegate.store))
+                AppAction.showBrowserHistory.menuButton(appDelegate.store)
+                    .disabled(!AppAction.showBrowserHistory.isAvailable(in: appDelegate.store))
                 AppAction.showTasksPane.menuButton(appDelegate.store)
                     .disabled(!AppAction.showTasksPane.isAvailable(in: appDelegate.store))
                 if isSimulatorEnabled {

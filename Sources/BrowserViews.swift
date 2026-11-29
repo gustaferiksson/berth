@@ -47,6 +47,23 @@ struct BrowserPane: View {
             .clipShape(.rect(cornerRadius: CardBorder.radius, style: .continuous))
             .overlay { CardBorder() }
         }
+        .overlayPreferenceValue(BrowserSuggestionAnchor.self) { suggestion in
+            if let suggestion {
+                // swiftlint:disable:next geometry_reader
+                GeometryReader { proxy in
+                    let field = proxy[suggestion.bounds]
+                    let width = min(max(field.width, 320), max(0, proxy.size.width - 16))
+                    let leading = max(8, min(field.minX, proxy.size.width - width - 8))
+                    suggestion.list
+                        .frame(width: width)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .offset(x: leading, y: field.maxY + 5)
+                }
+            }
+        }
+        .sheet(isPresented: Bindable(browser).showsHistory) {
+            BrowserHistoryView(browser: browser)
+        }
     }
 }
 
@@ -204,13 +221,28 @@ struct BrowserHeader: View {
             iconButton("Back", symbol: "chevron.backward") { browser.perform(.browserBack) }
                 .disabled(tab?.canGoBack != true)
                 .help("Back (⌘[)")
+                .contextMenu {
+                    if let tab { navigationHistory(tab.backHistory.reversed(), in: tab) }
+                }
             Self.actionDivider
             iconButton("Forward", symbol: "chevron.forward") { browser.perform(.browserForward) }
                 .disabled(tab?.canGoForward != true)
                 .help("Forward (⌘])")
+                .contextMenu {
+                    if let tab { navigationHistory(tab.forwardHistory, in: tab) }
+                }
         }
         .glassEffect(.regular.interactive(), in: .capsule)
         .fixedSize()
+    }
+
+    private func navigationHistory(_ items: some RandomAccessCollection<WKBackForwardListItem>, in tab: BrowserTab) -> some View {
+        ForEach(items.prefix(20), id: \.self) { item in
+            Button(item.title.flatMap { $0.isEmpty ? nil : $0 } ?? item.url.host(percentEncoded: false) ?? item.url.absoluteString) {
+                tab.loadedWebView?.go(to: item)
+            }
+            .help(item.url.absoluteString)
+        }
     }
 
     private func trailingActions(tabs: [BrowserTab]) -> some View {
@@ -713,6 +745,11 @@ private struct BrowserTabDrop: DropDelegate {
 private struct BrowserAddressField: View {
     private static let placeholder = "Search or enter address"
 
+    private struct AddressEdit: Equatable {
+        let text: String
+        let selection: TextSelection?
+    }
+
     let browser: BrowserModel
     let tab: BrowserTab?
     let isMerged: Bool
@@ -722,6 +759,9 @@ private struct BrowserAddressField: View {
     @State private var address = ""
     @State private var isEditing = false
     @State private var selection: TextSelection?
+    @State private var suggestions: [BrowserSuggestions.Item] = []
+    @State private var highlightedSuggestion: Int?
+    @State private var inlineCompletion: (text: String, selection: TextSelection)?
     @State private var isHovering = false
     @State private var responderObservation: NSKeyValueObservation?
     @Environment(\.ghosttyTheme) private var theme
@@ -740,8 +780,28 @@ private struct BrowserAddressField: View {
                     .textFieldStyle(.plain)
                     .textContentType(.URL)
                     .focused($isFocused)
-                    .onSubmit(go)
+                    .onSubmit { go() }
+                    .onKeyPress(keys: [.downArrow, .upArrow]) { press in
+                        guard press.modifiers.isEmpty else { return .ignored }
+
+                        return moveHighlight(by: press.key == .downArrow ? 1 : -1)
+                    }
+                    .onKeyPress(.tab, phases: .down) { press in
+                        guard press.modifiers.isEmpty else { return .ignored }
+
+                        if let inlineCompletion, address == inlineCompletion.text, selection?.indices == inlineCompletion.selection.indices {
+                            self.inlineCompletion = nil
+                            selection = TextSelection(insertionPoint: address.endIndex)
+                            return .handled
+                        }
+                        return moveHighlight(by: 1)
+                    }
                     .onExitCommand {
+                        if !suggestions.isEmpty {
+                            suggestions = []
+                            highlightedSuggestion = nil
+                            return
+                        }
                         finishEditing("escape")
                         if let webView = tab?.loadedWebView { webView.window?.makeFirstResponder(webView) }
                     }
@@ -789,6 +849,7 @@ private struct BrowserAddressField: View {
                         }
                         ShareLink(item: url).help("Share this page")
                         BrowserLinkActions(browser: browser, url: url)
+                        Button("History", systemImage: AppAction.showBrowserHistory.symbol) { browser.perform(.showBrowserHistory) }
                         if developerTools, tab?.canShowInspector == true {
                             let action = AppAction.showWebInspector
                             Button(action.title, systemImage: action.symbol) { browser.perform(action) }
@@ -833,6 +894,13 @@ private struct BrowserAddressField: View {
             }
         }
         .glassEffect(.regular.interactive(), in: .capsule)
+        .anchorPreference(key: BrowserSuggestionAnchor.self, value: .bounds) { bounds in
+            guard isEditing, !suggestions.isEmpty else { return nil }
+
+            let list = BrowserSuggestionList(items: suggestions, highlight: highlightedSuggestion) { go($0) }
+            return BrowserSuggestionAnchor.Presentation(bounds: bounds, list: list)
+        }
+        .onChange(of: AddressEdit(text: address, selection: selection), updateSuggestions)
         .onHover { isHovering = $0 }
         .onChange(of: tab?.id, initial: true) {
             finishEditing("tab-change")
@@ -843,6 +911,11 @@ private struct BrowserAddressField: View {
         }
         .onChange(of: isEditing) {
             browserFocusLog.info("isEditing \(isEditing, privacy: .public) tab \(tab?.id.uuidString ?? "none", privacy: .public)")
+            if !isEditing {
+                suggestions = []
+                highlightedSuggestion = nil
+                inlineCompletion = nil
+            }
             onEditingChange(isEditing)
         }
         .onAppear {
@@ -936,10 +1009,59 @@ private struct BrowserAddressField: View {
         isEditing = false
     }
 
-    private func go() {
-        guard let key = browser.sessionKey, let url = WebAddress.resolve(address, searchTemplate: search.template) else { return }
+    private func updateSuggestions(from previous: AddressEdit, to current: AddressEdit) {
+        guard isEditing, previous.text != current.text, current.text != inlineCompletion?.text else { return }
 
-        if let tab { tab.load(url) } else { browser.open(url, in: key) }
+        inlineCompletion = nil
+        highlightedSuggestion = nil
+        guard !current.text.isEmpty, current.text != tab?.url?.absoluteString else {
+            suggestions = []
+            return
+        }
+
+        let openTabs = (browser.pinned + (browser.sessionKey.map(browser.tabs) ?? [])).compactMap { tab in
+            tab.url.map { BrowserSuggestions.OpenTab(id: tab.id.uuidString, url: $0, title: tab.displayTitle) }
+        }
+        let result = BrowserSuggestions.suggestions(for: current.text, history: browser.history, openTabs: openTabs, searchTitle: search.title, searchTemplate: search.template)
+        suggestions = result.items
+        guard let completion = result.completion else { return }
+
+        var previousLength = previous.text.count
+        if case let .selection(range) = previous.selection?.indices,
+           let start = range.lowerBound.samePosition(in: previous.text), let end = range.upperBound.samePosition(in: previous.text) {
+            previousLength -= previous.text.distance(from: start, to: end)
+        }
+        let length = current.text.count
+        guard length > previousLength, length < completion.count else { return }
+
+        let suffixStart = completion.index(completion.startIndex, offsetBy: length)
+        let suffix = TextSelection(range: suffixStart..<completion.endIndex)
+        inlineCompletion = (completion, suffix)
+        address = completion
+        selection = suffix
+    }
+
+    private func moveHighlight(by offset: Int) -> KeyPress.Result {
+        guard isEditing, !suggestions.isEmpty else { return .ignored }
+
+        let current = highlightedSuggestion ?? (offset > 0 ? -1 : suggestions.count)
+        highlightedSuggestion = min(max(current + offset, 0), suggestions.count - 1)
+        return .handled
+    }
+
+    private func go(_ picked: BrowserSuggestions.Item? = nil) {
+        guard let key = browser.sessionKey else { return }
+
+        let suggestion = picked ?? highlightedSuggestion.flatMap { suggestions.indices.contains($0) ? suggestions[$0] : nil }
+        if case let .openTab(id) = suggestion?.kind {
+            guard let target = (browser.pinned + browser.tabs(in: key)).first(where: { $0.id.uuidString == id }) else { return }
+
+            browser.select(target, in: key)
+        } else {
+            guard let url = suggestion?.url ?? WebAddress.resolve(address, searchTemplate: search.template) else { return }
+
+            if let tab { tab.load(url) } else { browser.open(url, in: key) }
+        }
         finishEditing("submit")
         guard let target = browser.selectedTab(in: key) else { return }
 

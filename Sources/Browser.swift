@@ -1,5 +1,6 @@
 import AppKit
 import BerthCore
+import Dispatch
 import os
 import SwiftUI
 import WebKit
@@ -92,12 +93,31 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     @ObservationIgnored private(set) var loadedWebView: BrowserPageWebView?
     @ObservationIgnored var isTakingScreenshot = false
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
-    @ObservationIgnored private var pendingNavigation: WKNavigation?
+    @ObservationIgnored private let agentNavigations = NSHashTable<WKNavigation>.weakObjects()
+    @ObservationIgnored private var opensFromAgent: Bool
+    @ObservationIgnored private var historyVisit: (navigation: WKNavigation?, url: URL)?
+
+    @ObservationIgnored private var pendingNavigation: WKNavigation? {
+        didSet {
+            if let pendingNavigation, isDrivenByAgent || !agentInteractions.isEmpty {
+                agentNavigations.add(pendingNavigation)
+            }
+        }
+    }
+
     @ObservationIgnored private(set) var navigationSequence = 0
     @ObservationIgnored private var navigationWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var consoleEntries: [ControlConsoleEntry] = []
     @ObservationIgnored private var consoleSequence = 0
     @ObservationIgnored private unowned let browser: BrowserModel
+
+    var backHistory: [WKBackForwardListItem] {
+        loadedWebView?.backForwardList.backList ?? []
+    }
+
+    var forwardHistory: [WKBackForwardListItem] {
+        loadedWebView?.backForwardList.forwardList ?? []
+    }
 
     var isHandlingAgentInteraction: Bool {
         guard isDrivenByAgent, let view = loadedWebView else { return false }
@@ -118,11 +138,14 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         }
     }
 
-    init(url: URL?, title: String = "", lockedURL: URL? = nil, browser: BrowserModel) {
+    init(url: URL?, title: String = "", lockedURL: URL? = nil, browser: BrowserModel, fromAgent: Bool = false) {
         self.url = url
         self.title = title
         self.lockedURL = lockedURL
         self.browser = browser
+        opensFromAgent = fromAgent
+        super.init()
+        isDrivenByAgent = fromAgent
     }
 
     var isLocked: Bool { lockedURL != nil }
@@ -172,7 +195,11 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             view.observe(\.canGoForward) { [weak self] view, _ in MainActor.assumeIsolated { self?.canGoForward = view.canGoForward } },
         ]
         loadedWebView = view
-        if let url, browser.mayLoad { pendingNavigation = view.load(URLRequest(url: url)) }
+        if let url, browser.mayLoad {
+            pendingNavigation = view.load(URLRequest(url: url))
+            if opensFromAgent, let pendingNavigation { agentNavigations.add(pendingNavigation) }
+            opensFromAgent = false
+        }
         return view
     }
 
@@ -224,6 +251,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         }
 
         self.url = url
+        opensFromAgent = false
         guard browser.mayLoad else { return }
 
         if let loadedWebView {
@@ -256,6 +284,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         needsPageFocus = false
         isLoading = false
         progress = 0
+        historyVisit = nil
         finishNavigation()
     }
 
@@ -328,11 +357,18 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         pendingNavigation = navigation
     }
 
-    func webView(_ webView: WKWebView, didCommit _: WKNavigation?) {
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation?) {
         guard webView === loadedWebView else { return }
 
         browserFocusLog.info("webview didCommit tab \(self.id.uuidString, privacy: .public)")
         loadError = nil
+        historyVisit = nil
+        guard !isDrivenByAgent, agentInteractions.isEmpty, !agentNavigations.allObjects.contains(where: { $0 === navigation }),
+              let url = webView.url, WebAddress.allows(url)
+        else { return }
+
+        browser.recordVisit(url: url, title: webView.title ?? "")
+        historyVisit = (navigation, url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
@@ -341,6 +377,12 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         browserFocusLog.info("webview didFinish tab \(self.id.uuidString, privacy: .public)")
         updateScrollerStyle(reinstallScripts: false)
         if navigation === pendingNavigation { finishNavigation() }
+        if let historyVisit, navigation === historyVisit.navigation {
+            self.historyVisit = nil
+            if !isDrivenByAgent, agentInteractions.isEmpty, let title = webView.title, !title.isEmpty {
+                browser.updateHistoryTitle(title, for: historyVisit.url)
+            }
+        }
         browser.save()
         Task { favicon = await browser.favicon(of: webView) ?? favicon }
     }
@@ -550,6 +592,8 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     private static let closedTabLimit = 20
     private static let ephemeralStore = WKWebsiteDataStore.nonPersistent()
     private static let faviconSession = URLSession(configuration: .ephemeral)
+    private static let historyFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "browser-history.json")
+    private static let historyWriter = DispatchQueue(label: "dev.gustaf.berth.browser-history", qos: .utility)
 
     private struct Saved: Codable {
         let url: URL?
@@ -562,6 +606,9 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     var selectedIDs: [String: BrowserTab.ID] = [:]
     var downloads: [BrowserDownload] = []
     var addressFocusRequests = 0
+    var showsHistory = false
+    private(set) var history = BrowserHistory()
+    @ObservationIgnored private var canSaveHistory = false
     @ObservationIgnored private var closedTabs: [String: [ClosedTab]] = [:]
     let access = BrowserAccess(subject: .browser)
     let scrollerStyle = SystemScrollerStyle()
@@ -649,8 +696,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
 
     @discardableResult
     func open(_ url: URL?, in key: String, title: String = "", selects: Bool = true, fromAgent: Bool = false) -> BrowserTab {
-        let tab = BrowserTab(url: url, title: title, browser: self)
-        tab.isDrivenByAgent = fromAgent
+        let tab = BrowserTab(url: url, title: title, browser: self, fromAgent: fromAgent)
         tab.focusesBlankAddress = !fromAgent
         if !selects, fromAgent, selectedIDs[key] == nil { selectedIDs[key] = selectedTab(in: key)?.id }
         sessionTabs[key, default: []].append(tab)
@@ -805,6 +851,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
 
     func perform(_ action: AppAction) {
         if action == .openLocation { return focusAddress() }
+        if action == .showBrowserHistory { return showsHistory.toggle() }
         guard let key = sessionKey else { return }
 
         if action == .newBrowserTab {
@@ -846,6 +893,61 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         }
         if let data = UserDefaults.standard.data(forKey: Self.sessionTabsKey), let saved = try? decoder.decode([String: [Saved]].self, from: data) {
             sessionTabs = saved.mapValues { tabs in tabs.map { BrowserTab(url: $0.url, title: $0.title, browser: self) } }
+        }
+        guard persistsHistory else { return }
+
+        let savedHistory = (try? Data(contentsOf: Self.historyFile)).flatMap { try? decoder.decode(BrowserHistory.self, from: $0) }
+        history = savedHistory ?? BrowserHistory()
+        canSaveHistory = savedHistory != nil
+    }
+
+    func recordVisit(url: URL, title: String) {
+        guard WebAddress.allows(url) else { return }
+
+        history.record(url: url, title: title, at: .now)
+        canSaveHistory = true
+        saveHistory()
+    }
+
+    func updateHistoryTitle(_ title: String, for url: URL) {
+        let previous = history
+        history.setTitle(title, for: url)
+        if history != previous { saveHistory() }
+    }
+
+    func clearHistory() {
+        guard !history.entries.isEmpty else { return }
+
+        history.clear()
+        saveHistory()
+    }
+
+    func removeHistory(ids: Set<String>) {
+        let count = history.entries.count
+        history.remove(ids: ids)
+        if history.entries.count != count { saveHistory() }
+    }
+
+    func seedHistory(_ history: BrowserHistory) {
+        self.history = history
+    }
+
+    private var persistsHistory: Bool {
+        guard store.persistsTabs, !isSnapshot else { return false }
+
+        let defaults = UserDefaults.standard
+        return defaults.object(forKey: "persistsTabs") == nil || defaults.bool(forKey: "persistsTabs")
+    }
+
+    private func saveHistory() {
+        guard canSaveHistory, persistsHistory else { return }
+
+        let file = Self.historyFile
+        Self.historyWriter.async { [history] in
+            guard let data = try? JSONEncoder().encode(history) else { return }
+
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
         }
     }
 
