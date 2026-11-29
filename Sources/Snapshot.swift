@@ -1059,7 +1059,6 @@ enum Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotBrowserApproval") { await captureBrowserApproval(store: store, window: window, output: output) }
         if browserFixtures != nil { await captureBrowser(store: store, window: window) }
         if simulatorFixtures != nil { await captureSimulator(store: store) }
-        if UserDefaults.standard.bool(forKey: "snapshotToolbarProbe") { await captureToolbarProbe(store: store, window: window, backgroundTasksFolder: backgroundTasksFolder) }
         if let url = UserDefaults.standard.string(forKey: "snapshotIncomingURL") { probeIncomingURL(url, store: store) }
         if let id = UserDefaults.standard.string(forKey: "snapshotContinueSession") { probeContinuedSession(id, store: store) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHost") { await captureHost(mode: mode, store: store, window: window, output: output) }
