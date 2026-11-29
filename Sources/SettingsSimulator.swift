@@ -15,7 +15,7 @@ struct SimulatorSettings: View {
                     ForEach(AgentBrowserPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
             } footer: {
-                Text("The Simulator pane needs Xcode and shows its iOS simulators next to the session. AXe adds a live view of the screen and lets you and agents tap and type. Install it with brew install axe. Without it the pane refreshes a screenshot every two seconds. Ask shows a prompt the first time each session’s agent uses the berth sim commands, and the answer lasts until Berth quits.")
+                Text("The Simulator pane needs Xcode. Its bundled helper provides a live view and handles input. Install AXe with brew install axe for agent input and as a fallback for the pane. Ask shows a prompt the first time each session’s agent uses the berth sim commands, and the answer lasts until Berth quits.")
             }
         }
         .formStyle(.grouped)

@@ -33,6 +33,8 @@ final class SimulatorStream {
             Self.read(pipe.fileHandleForReading) { image in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        guard self.process === process else { return }
+
                         self.received += 1
                         self.lastReceived = .now
                         guard let image else { return }
@@ -61,10 +63,12 @@ final class SimulatorStream {
     }
 
     func stop() {
-        guard let process, process.isRunning else { return }
+        guard let process else { return }
+
+        self.process = nil
+        guard process.isRunning else { return }
 
         process.terminate()
-        self.process = nil
         DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
