@@ -1,11 +1,47 @@
 import CoreGraphics
 import Foundation
 
+public enum SimulatorScale: String, Codable, CaseIterable, Sendable {
+    case fit, physical, point, pixel
+
+    public var title: String {
+        switch self {
+        case .fit: "Fit"
+        case .physical: "Physical Size"
+        case .point: "Point Accurate"
+        case .pixel: "Pixel Accurate"
+        }
+    }
+
+    public func screenSize(pixels: CGSize, points: CGSize, hdpi: Double, macPointsPerInch: CGFloat, backingScale: CGFloat) -> CGSize? {
+        let size: CGSize
+        switch self {
+        case .fit: return nil
+
+        case .physical:
+            guard hdpi > 0, macPointsPerInch > 0 else { return nil }
+
+            size = CGSize(width: pixels.width / hdpi * macPointsPerInch, height: pixels.height / hdpi * macPointsPerInch)
+
+        case .point: size = points
+
+        case .pixel:
+            guard backingScale > 0 else { return nil }
+
+            size = CGSize(width: pixels.width / backingScale, height: pixels.height / backingScale)
+        }
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return nil }
+
+        return size
+    }
+}
+
 public struct DeviceDisplayProfile: Equatable, Sendable {
     public let chromeIdentifier: String?
     public let maskName: String?
     public let pixelSize: CGSize
     public let scale: Double
+    public let hdpi: Double
 
     public var points: CGSize {
         guard scale > 0 else { return .zero }
@@ -35,6 +71,7 @@ public enum DeviceProfile {
                 let width: Double?
                 let height: Double?
                 let scale: Double?
+                let hdpi: Double?
             }
 
             let displays: [Display]?
@@ -47,17 +84,17 @@ public enum DeviceProfile {
         let decoder = PropertyListDecoder()
         let decoded = capabilities.flatMap { try? decoder.decode(Capabilities.self, from: $0) }?.capabilities.displays ?? []
         let integrated = decoded.filter { display in
-            display.displayType == "integrated" && display.chromeIdentifier != nil && (display.width ?? 0) > 0 && (display.height ?? 0) > 0
+            display.displayType == "integrated" && (display.width ?? 0) > 0 && (display.height ?? 0) > 0
         }
         if !integrated.isEmpty {
             return integrated.map { display in
-                DeviceDisplayProfile(chromeIdentifier: display.chromeIdentifier, maskName: display.framebufferMaskIdentifier, pixelSize: CGSize(width: display.width ?? 0, height: display.height ?? 0), scale: display.scale ?? 1)
+                DeviceDisplayProfile(chromeIdentifier: display.chromeIdentifier, maskName: display.framebufferMaskIdentifier, pixelSize: CGSize(width: display.width ?? 0, height: display.height ?? 0), scale: display.scale ?? 1, hdpi: display.hdpi ?? 0)
             }
         }
 
         guard let single = try? decoder.decode(Profile.self, from: profile), single.chromeIdentifier != nil else { return [] }
 
-        return [DeviceDisplayProfile(chromeIdentifier: single.chromeIdentifier, maskName: single.framebufferMask, pixelSize: .zero, scale: 1)]
+        return [DeviceDisplayProfile(chromeIdentifier: single.chromeIdentifier, maskName: single.framebufferMask, pixelSize: .zero, scale: 1, hdpi: 0)]
     }
 }
 
@@ -200,6 +237,15 @@ public struct DeviceChromeLayout: Equatable, Sendable {
         let scale = min(container.width / size.width, container.height / size.height)
         let body = CGRect(x: (container.width - size.width * scale) / 2, y: 0, width: size.width * scale, height: size.height * scale)
         let screen = CGRect(x: body.minX + screen.minX * scale, y: body.minY + screen.minY * scale, width: screen.width * scale, height: screen.height * scale)
+        return (body, screen)
+    }
+
+    public func scaled(screenSize: CGSize) -> (body: CGRect, screen: CGRect) {
+        guard screen.width > 0 else { return (.zero, .zero) }
+
+        let factor = screenSize.width / screen.width
+        let body = CGRect(x: 0, y: 0, width: size.width * factor, height: size.height * factor)
+        let screen = CGRect(origin: CGPoint(x: screen.minX * factor, y: screen.minY * factor), size: screenSize)
         return (body, screen)
     }
 }
