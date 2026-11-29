@@ -421,8 +421,10 @@ private struct BrowserSessionTabs: View {
     private func widths(width: CGFloat, count: Int) -> (active: CGFloat, inactive: CGFloat) {
         guard selection != nil else { return (0, min(Self.maximumTabWidth, max(Self.minimumTabWidth, width / CGFloat(max(1, count))))) }
 
+        if isEditing { return (width, 0) }
+
         let inactiveCount = CGFloat(count - 1)
-        if let frozenTabWidth, !isEditing { return (frozenTabWidth, frozenTabWidth) }
+        if let frozenTabWidth { return (frozenTabWidth, frozenTabWidth) }
 
         let equal = width / CGFloat(count)
         let active = min(Self.maximumTabWidth, max(Self.minimumActiveWidth, equal))
@@ -439,10 +441,12 @@ private struct BrowserSessionTabs: View {
                 HStack(spacing: 0) {
                     ForEach(tabs.enumerated(), id: \.element.id) { index, tab in
                         let isSelected = tab === selection
+                        let isCollapsed = isEditing && !isSelected
                         BrowserHeaderTab(browser: browser, tab: tab, isPinned: false, isSelected: isSelected, isCompact: isCompact, showsTitle: inactiveWidth >= Self.minimumTitleWidth, onHoverChange: { hovering in hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID) }, editingTabID: $editingTabID, select: { select(tab) })
                             .frame(width: isSelected ? activeWidth : inactiveWidth)
+                            .clipped()
                             .overlay(alignment: .leading) {
-                                if index > 0 {
+                                if !isEditing, index > 0 {
                                     let previous = tabs[index - 1]
                                     let isVisible = !isSelected && previous !== selection && !isHovered(tab) && !isHovered(previous)
                                     Hairline(axis: .vertical)
@@ -452,10 +456,14 @@ private struct BrowserSessionTabs: View {
                                         .allowsHitTesting(false)
                                 }
                             }
+                            .opacity(isCollapsed ? 0 : 1)
+                            .allowsHitTesting(!isCollapsed)
+                            .accessibilityHidden(isCollapsed)
                             .id(tab.id)
                     }
                 }
                 .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: tabs.map(\.id))
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: isEditing)
             }
             .scrollIndicators(.hidden)
             .frame(width: width, height: BrowserHeader.controlSize - 2)
@@ -480,6 +488,9 @@ private struct BrowserSessionTabs: View {
                 if let selectedID { proxy.scrollTo(selectedID, anchor: .center) }
             }
             .onChange(of: width) {
+                if let selectedID { proxy.scrollTo(selectedID, anchor: .center) }
+            }
+            .onChange(of: isEditing) {
                 if let selectedID { proxy.scrollTo(selectedID, anchor: .center) }
             }
             .padding(Self.capsuleInset)
