@@ -21,18 +21,21 @@ struct SessionToolbar: ToolbarContent {
     }
 }
 
-// Declared in the detail or the pane sidebar by mode; a shared id moved one live item between hosts and stranded it (#441).
 struct ChangesToolbar: ToolbarContent {
-    let store: Store
-    let host: String
-    let flips: Int
-    let isRebuilding: Bool
+    let switcher: ModeSwitcher
+    let gapWidth: CGFloat
+    let isTrailing: Bool
 
     var body: some ToolbarContent {
-        if store.showsSessionToolbar, !isRebuilding {
+        if !isTrailing {
             ToolbarSpacer(.flexible, placement: .primaryAction)
-            ToolbarItem(id: "session-mode-switcher-\(host)-\(flips)", placement: .primaryAction) { ModeSwitcher(store: store, itemID: "\(host)-\(flips)") }
+            ToolbarItem(id: "session-mode-gap", placement: .primaryAction) {
+                Color.clear.frame(width: gapWidth, height: 24)
+                    .accessibilityHidden(true)
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
+        ToolbarItem(id: "session-mode-switcher", placement: isTrailing ? .navigation : .primaryAction) { switcher }
     }
 }
 
