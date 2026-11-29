@@ -1461,7 +1461,8 @@ final class Store {
     }
 
     var sessionTab: Tab? {
-        tabs.first { $0.id == mainTabID && $0.kind == .claude }
+        let main = mainTabID
+        return tabs.first { $0.id == main && $0.kind == .claude }
     }
 
     var sessionPane: SessionPane {
