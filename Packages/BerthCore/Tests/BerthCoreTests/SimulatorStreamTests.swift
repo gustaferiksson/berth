@@ -1,4 +1,5 @@
 @testable import BerthCore
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -101,6 +102,13 @@ struct SimulatorStreamTests {
         #expect(AXeOutline.screenSize(json) == CGSize(width: 402, height: 874))
         #expect(AXeOutline.screenSize(Data(#"[{"type":"Application","frame":null,"children":[]}]"#.utf8)) == nil)
         #expect(AXeOutline.screenSize(Data("oops".utf8)) == nil)
+    }
+
+    @Test func frameOfLabelFindsANestedElement() {
+        let json = Data(#"[{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[{"AXLabel":"Dock","children":[{"AXLabel":"Settings","frame":{"x":300,"y":780,"width":60,"height":60},"children":[]}]}]}]"#.utf8)
+
+        #expect(AXeOutline.frame(ofLabel: "Settings", in: json) == CGRect(x: 300, y: 780, width: 60, height: 60))
+        #expect(AXeOutline.frame(ofLabel: "Missing", in: json) == nil)
     }
 
     @Test func unreadableOutlineIsEmpty() {

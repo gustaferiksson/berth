@@ -94,3 +94,54 @@ final class AxeInputBackend: SimulatorInputBackend {
         await model.refreshFrame(of: udid)
     }
 }
+
+final class HelperInputBackend: SimulatorInputBackend {
+    weak var model: SimulatorModel?
+    private let fallback: AxeInputBackend
+
+    init(fallback: AxeInputBackend) {
+        self.fallback = fallback
+    }
+
+    var isAvailable: Bool { model?.hasActiveHelper == true || fallback.isAvailable }
+
+    func touch(phase: SimulatorTouchPhase, x: Double, y: Double, device udid: String) async {
+        guard let helper = model?.activeHelper(for: udid) else { return await fallback.touch(phase: phase, x: x, y: y, device: udid) }
+
+        switch phase {
+        case .down: helper.send(.down(x: x, y: y))
+
+        case .move: helper.send(.move(x: x, y: y))
+
+        case .up: helper.send(.up(x: x, y: y))
+        }
+    }
+
+    func button(usagePage: Int, usage: Int, isDown: Bool, device udid: String) async {
+        guard let helper = model?.activeHelper(for: udid) else {
+            return await fallback.button(usagePage: usagePage, usage: usage, isDown: isDown, device: udid)
+        }
+        guard let page = UInt16(exactly: usagePage), let usage = UInt16(exactly: usage) else { return }
+
+        let direction: SimulatorHelperProtocol.Direction = isDown ? .down : .up
+        switch (page, usage) {
+        case (12, 64): helper.send(.button(.home, direction))
+
+        case (12, 48): helper.send(.button(.lock, direction))
+
+        case (12, 207): helper.send(.button(.siri, direction))
+
+        default: helper.send(.hid(page: page, usage: usage, direction))
+        }
+    }
+
+    func key(usage: Int, isDown: Bool, device udid: String) async {
+        guard let helper = model?.activeHelper(for: udid), let usage = UInt16(exactly: usage) else { return }
+
+        helper.send(.key(usage, isDown ? .down : .up))
+    }
+
+    func supportsButton(usagePage: Int, usage: Int) -> Bool {
+        model?.hasActiveHelper == true ? usagePage == 12 : fallback.supportsButton(usagePage: usagePage, usage: usage)
+    }
+}

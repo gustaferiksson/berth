@@ -43,7 +43,7 @@ struct BerthApp: App {
                 .environment(appDelegate.store)
         }
         .defaultSize(width: 1200, height: 760)
-        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil && simulatorHardwareProbe == nil ? .presented : .suppressed)
+        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil && simulatorHardwareProbe == nil && !Snapshot.probesSimulatorLatency ? .presented : .suppressed)
         .commands {
             CommandGroup(after: .appInfo) {
                 AppAction.checkForUpdates.menuButton(appDelegate.store)
@@ -209,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appearanceObservation: NSKeyValueObservation?
 
     func applicationWillFinishLaunching(_: Notification) {
-        guard simulatorHardwareProbe == nil, Snapshot.output != nil || settingsSnapshot != nil else { return }
+        guard simulatorHardwareProbe == nil, Snapshot.output != nil || settingsSnapshot != nil || Snapshot.probesSimulatorLatency else { return }
 
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
     }
@@ -219,6 +219,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let simulatorHardwareProbe {
             store.persistsTabs = false
             Task { await Snapshot.probeSimulatorHardware(simulatorHardwareProbe, store: store) }
+            return
+        }
+        if Snapshot.probesSimulatorLatency {
+            store.persistsTabs = SnapshotPullRequests.persists
+            Task { await Snapshot.captureSimulatorLatency(store: store) }
             return
         }
         #endif

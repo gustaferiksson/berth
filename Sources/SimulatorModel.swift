@@ -2,7 +2,9 @@ import AppKit
 import BerthCore
 import Foundation
 import ImageIO
+import IOSurface
 import os
+import QuartzCore
 
 nonisolated enum SimctlRunner {
     #if DEBUG
@@ -93,23 +95,94 @@ private final nonisolated class SimctlProcess: @unchecked Sendable {
     }
 }
 
-final class SimulatorFrameSink {
+final class SimulatorFrameSink: NSObject {
     private(set) var latest: CGImage?
-    var onFrame: ((CGImage?) -> Void)?
+    private var surface: IOSurface?
+    private(set) weak var view: NSView?
+    private var displayLink: CADisplayLink?
+    var onFrame: (() -> Void)?
+
+    #if DEBUG
+    private(set) var surfaceAssignments = 0
+    #endif
+
+    var aspect: CGFloat? {
+        if let surface { return CGFloat(IOSurfaceGetWidth(surface)) / CGFloat(IOSurfaceGetHeight(surface)) }
+
+        return latest.map { CGFloat($0.width) / CGFloat($0.height) }
+    }
+
+    func attach(to view: NSView, screen: NSScreen? = nil, onFrame: (() -> Void)? = nil) {
+        displayLink?.invalidate()
+        self.view = view
+        self.onFrame = onFrame
+        let selector = #selector(presentSurface(_:))
+        let link = screen?.displayLink(target: self, selector: selector) ?? view.displayLink(target: self, selector: selector)
+        link.isPaused = true
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+        view.layer?.contents = latest
+        damage()
+    }
+
+    func detach(from view: NSView) {
+        guard self.view === view else { return }
+
+        displayLink?.invalidate()
+        displayLink = nil
+        self.view = nil
+        onFrame = nil
+    }
 
     func push(_ image: CGImage) {
+        surface = nil
+        displayLink?.isPaused = true
         latest = image
-        onFrame?(image)
+        view?.layer?.contents = image
+        onFrame?()
+    }
+
+    func push(_ surface: IOSurface) {
+        latest = nil
+        self.surface = surface
+        damage()
+        onFrame?()
+    }
+
+    func damage() {
+        guard surface != nil else { return }
+
+        displayLink?.isPaused = false
+    }
+
+    @objc private func presentSurface(_ link: CADisplayLink) {
+        link.isPaused = true
+        guard let surface, let layer = view?.layer else { return }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = surface
+        CATransaction.commit()
+        #if DEBUG
+        surfaceAssignments += 1
+        #endif
     }
 
     func clear() {
         latest = nil
-        onFrame?(nil)
+        surface = nil
+        displayLink?.isPaused = true
+        view?.layer?.contents = nil
+        onFrame?()
     }
 }
 
 @Observable
 final class SimulatorModel {
+    enum TouchPhase {
+        case began, moved, ended
+    }
+
     private(set) var hasSimctl = false
     private(set) var devices: [SimulatorDevice] = []
     private(set) var allDevices: [SimulatorDevice] = []
@@ -118,6 +191,8 @@ final class SimulatorModel {
     private(set) var axePath: String?
     private(set) var screenSizes: [String: CGSize] = [:]
     private(set) var streamNote: String?
+    private var activeHelper: SimulatorHelperClient?
+    private(set) var helperFailed = false
     private(set) var chromes: [String: [DeviceChromeArt]] = [:]
     private(set) var capRefusal: SimulatorCap.Refusal?
     private(set) var screenshotMessage: String?
@@ -127,7 +202,9 @@ final class SimulatorModel {
     @ObservationIgnored let frames = SimulatorFrameSink()
     @ObservationIgnored let axe = AxeRunner()
     @ObservationIgnored private var stream: SimulatorStream?
-    @ObservationIgnored private var liveView: (udid: String, id: UUID)?
+    @ObservationIgnored private var helper: SimulatorHelperClient?
+    @ObservationIgnored private var liveID: UUID?
+    @ObservationIgnored private var liveUDID: String?
     @ObservationIgnored private var isInputBusy = false
     @ObservationIgnored private var loadingScreenSizes: Set<String> = []
     @ObservationIgnored private var developerDirectory = ""
@@ -145,12 +222,19 @@ final class SimulatorModel {
     #endif
 
     init() {
-        let backend = AxeInputBackend()
-        input = backend
-        backend.model = self
+        let axe = AxeInputBackend()
+        let router = HelperInputBackend(fallback: axe)
+        input = router
+        axe.model = self
+        router.model = self
     }
 
     var hasAXe: Bool { axePath != nil }
+    var helperExecutable: URL? {
+        guard Snapshot.output == nil, !Snapshot.probesSimulatorLatency else { return nil }
+
+        return SimulatorHelperClient.executable
+    }
 
     func detect() async {
         guard !hasSimctl else { return }
@@ -190,7 +274,9 @@ final class SimulatorModel {
 
         defer { loadingScreenSizes.remove(udid) }
 
-        guard case let .success(outline) = await runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]), let size = AXeOutline.screenSize(Data(outline.utf8)) else { return nil }
+        let result = await runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid])
+        if let known = screenSizes[udid] { return known }
+        guard case let .success(outline) = result, let size = AXeOutline.screenSize(Data(outline.utf8)) else { return nil }
 
         screenSizes[udid] = size
         return size
@@ -399,20 +485,62 @@ final class SimulatorModel {
     }
 
     func refreshFrame(of udid: String) async {
-        guard liveView?.udid == udid, stream == nil else { return }
+        guard liveUDID == udid, let liveID, helper == nil, stream == nil else { return }
 
-        await captureScreenshot(of: udid)
+        await captureScreenshot(of: udid, liveID: liveID)
     }
 
     func showLive(of udid: String, scale: SimulatorScale) async {
         guard !Task.isCancelled else { return }
 
-        stream?.stop()
-        stream = nil
+        stopStream()
+        let liveID = UUID()
+        self.liveID = liveID
+        liveUDID = udid
         streamNote = nil
-        let id = UUID()
-        liveView = (udid, id)
-        defer { if liveView?.id == id { liveView = nil } }
+        helperFailed = false
+        defer {
+            if self.liveID == liveID { stopStream() }
+        }
+
+        if let executable = helperExecutable {
+            for attempt in 1...2 {
+                let client = SimulatorHelperClient()
+                helper = client
+                let reason = await client.run(executable: executable, udid: udid) { event in
+                    guard self.liveID == liveID else { return }
+
+                    switch event {
+                    case let .ready(points, _, surface, _):
+                        screenSizes[udid] = points
+                        activeHelper = client
+                        frames.push(surface)
+
+                    case let .surface(surface):
+                        frames.push(surface)
+
+                    case .frame:
+                        frames.damage()
+
+                    case .ended:
+                        break
+                    }
+                }
+                guard self.liveID == liveID, !Task.isCancelled, let reason else { return }
+
+                activeHelper = nil
+                helper = nil
+                if attempt == 2 {
+                    helperFailed = true
+                    let reason = reason.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                    streamNote = hasAXe ? "\(reason), so input and the live view use AXe." : "\(reason)."
+                    break
+                }
+
+                try? await Task.sleep(for: .seconds(1))
+                guard self.liveID == liveID, !Task.isCancelled else { return }
+            }
+        }
 
         if let axePath {
             Task { _ = await loadScreenSize(of: udid) }
@@ -420,10 +548,9 @@ final class SimulatorModel {
                 let live = SimulatorStream()
                 stream = live
                 let reason = await live.run(executable: axePath, udid: udid, sink: frames, scale: scale == .fit ? 0.5 : 1)
-                guard liveView?.id == id else { return }
+                guard self.liveID == liveID, !Task.isCancelled, let reason else { return }
 
                 stream = nil
-                guard let reason else { return }
                 guard attempt == 1 else {
                     streamNote = reason + ", so the screen refreshes every two seconds"
                     break
@@ -431,16 +558,62 @@ final class SimulatorModel {
 
                 streamNote = reason + ", trying again in 10 seconds"
                 try? await Task.sleep(for: .seconds(10))
-                guard !Task.isCancelled, liveView?.id == id else { return }
+                guard self.liveID == liveID, !Task.isCancelled else { return }
             }
         }
-        while !Task.isCancelled, liveView?.id == id {
-            await captureScreenshot(of: udid)
+        while self.liveID == liveID, !Task.isCancelled {
+            await captureScreenshot(of: udid, liveID: liveID)
             try? await Task.sleep(for: .seconds(2))
         }
     }
 
-    func send(pointerFrom start: CGPoint, to end: CGPoint, in viewSize: CGSize, device udid: String) {
+    var hasActiveHelper: Bool { activeHelper?.isRunning == true }
+
+    func activeHelper(for udid: String) -> SimulatorHelperClient? {
+        guard let activeHelper, liveUDID == udid, activeHelper.isRunning else { return nil }
+
+        return activeHelper
+    }
+
+    func touch(_ phase: TouchPhase, at point: CGPoint, in viewSize: CGSize, device udid: String) -> CGPoint? {
+        guard let helper = activeHelper(for: udid), let screen = screenSizes[udid],
+              viewSize.width > 0, viewSize.height > 0 else { return nil }
+
+        var location = point
+        if phase != .began {
+            let scale = min(viewSize.width / screen.width, viewSize.height / screen.height)
+            let insetX = (viewSize.width - screen.width * scale) / 2
+            let insetY = (viewSize.height - screen.height * scale) / 2
+            location.x = min(max(point.x, insetX), insetX + screen.width * scale)
+            location.y = min(max(point.y, insetY), insetY + screen.height * scale)
+        }
+        guard let mapped = BerthCore.SimulatorScreen.deviceTap(viewPoint: location, viewSize: viewSize, screenPoints: screen) else { return nil }
+
+        let command: SimulatorHelperProtocol.Command = switch phase {
+        case .began: .down(x: mapped.x, y: mapped.y)
+        case .moved: .move(x: mapped.x, y: mapped.y)
+        case .ended: .up(x: mapped.x, y: mapped.y)
+        }
+        helper.send(command)
+        return location
+    }
+
+    func press(button: SimulatorHelperProtocol.Button, direction: SimulatorHelperProtocol.Direction? = nil) {
+        guard let activeHelper else { return }
+
+        if let direction {
+            activeHelper.send(.button(button, direction))
+        } else {
+            activeHelper.send(.button(button, .down))
+            activeHelper.send(.button(button, .up))
+        }
+    }
+
+    func key(usage: UInt16, direction: SimulatorHelperProtocol.Direction) {
+        activeHelper?.send(.key(usage, direction))
+    }
+
+    func send(pointerFrom start: CGPoint, to end: CGPoint, in viewSize: CGSize, device udid: String) async {
         guard !isInputBusy else { return }
         guard let screen = screenSizes[udid] else {
             if hasAXe { Task { _ = await loadScreenSize(of: udid) } }
@@ -462,12 +635,10 @@ final class SimulatorModel {
         if isStubbed { print("simulator snapshot click device point \(from.x),\(from.y)") }
         #endif
         isInputBusy = true
-        Task {
-            defer { isInputBusy = false }
+        defer { isInputBusy = false }
 
-            await backend.touch(phase: .down, x: from.x, y: from.y, device: udid)
-            await backend.touch(phase: .up, x: to.x, y: to.y, device: udid)
-        }
+        await backend.touch(phase: .down, x: from.x, y: from.y, device: udid)
+        await backend.touch(phase: .up, x: to.x, y: to.y, device: udid)
     }
 
     func sendHome(to udid: String) async {
@@ -557,7 +728,13 @@ final class SimulatorModel {
     }
 
     func stopStream() {
+        liveID = nil
+        liveUDID = nil
+        activeHelper = nil
+        helper?.stop()
+        helper = nil
         stream?.stop()
+        stream = nil
     }
 
     func shutDownBootedByBerth() {
@@ -583,15 +760,14 @@ final class SimulatorModel {
         for process in processes where process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
 
-    func captureScreenshot(of udid: String) async {
-        let liveID = liveView?.id
+    private func captureScreenshot(of udid: String, liveID: UUID) async {
         let path = FileManager.default.temporaryDirectory.appending(path: "berth-simulator-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: path) }
 
         guard case .success = await Self.writeScreenshot(of: udid, to: path.path, mask: "black") else { return }
 
         let image = await Task.detached { CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }.value
-        if let image, liveView?.id == liveID, !Task.isCancelled { frames.push(image) }
+        if self.liveID == liveID, !Task.isCancelled, let image { frames.push(image) }
     }
 }
 

@@ -113,20 +113,68 @@ extension Snapshot {
 
         if let error = await model.refresh() { fail(error.message) }
         guard let device = model.devices.first(where: { $0.udid.caseInsensitiveCompare(udid) == .orderedSame && $0.isBooted }),
-              model.input.isAvailable
-        else { fail("-snapshotSimulatorHardware needs a booted device and AXe") }
+              model.helperExecutable != nil
+        else { fail("-snapshotSimulatorHardware needs a booted device and the bundled helper") }
 
-        for step in ["home", "lock", "unlock"] {
-            if step == "home" {
-                await model.sendHome(to: device.udid)
-            } else {
-                await model.sendLock(to: device.udid)
-            }
-            if let error = model.errorMessage { fail(error) }
-            FileHandle.standardOutput.write(Data("STEP \(step)\n".utf8))
-            if step != "unlock" { try? await Task.sleep(for: .seconds(6)) }
+        let live = Task { await model.showLive(of: device.udid, scale: .fit) }
+        let deadline = ContinuousClock.now + .seconds(20)
+        while model.activeHelper(for: device.udid) == nil, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
         }
+        guard model.activeHelper(for: device.udid) != nil else { fail("the helper did not become ready") }
+
+        let hold = { (page: Int, usage: Int, seconds: Double) async in
+            await model.input.button(usagePage: page, usage: usage, isDown: true, device: device.udid)
+            try? await Task.sleep(for: .seconds(seconds))
+            await model.input.button(usagePage: page, usage: usage, isDown: false, device: device.udid)
+        }
+        let steps: [(name: String, page: Int, usage: Int, seconds: Double)] = [
+            ("home", 12, 64, 0.05), ("lock", 12, 48, 0.05), ("unlock", 12, 48, 0.05), ("powerhold", 12, 48, 3),
+            ("volume-up", 12, 233, 0.05), ("volume-down", 12, 234, 0.05), ("mute", 11, 46, 0.05), ("action", 11, 45, 0.05),
+        ]
+        let only = UserDefaults.standard.string(forKey: "snapshotSimulatorHardwareOnly")?.split(separator: ",").map(String.init)
+        for step in steps where only?.contains(step.name) ?? true {
+            await hold(step.page, step.usage, step.seconds)
+            FileHandle.standardOutput.write(Data("STEP \(step.name)\n".utf8))
+            try? await Task.sleep(for: .seconds(5))
+        }
+        if only == nil { await probeSimulatorMapping(model: model, device: device) }
+        live.cancel()
         exit(0)
+    }
+
+    private static func probeSimulatorMapping(model: SimulatorModel, device: SimulatorDevice) async {
+        let udid = device.udid
+        let outline = { () async -> Data in
+            guard case let .success(text) = await model.runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]) else { return Data() }
+
+            return Data(text.utf8)
+        }
+        guard let points = model.screenSizes[udid], points.height > 0 else { fail("the helper reported no screen size") }
+
+        await model.loadChrome(for: device)
+        let display = model.chrome(for: device, aspect: points.width / points.height)?.display
+        for scale in SimulatorScale.allCases {
+            await model.sendHome(to: udid)
+            try? await Task.sleep(for: .seconds(2))
+            guard let target = await AXeOutline.frame(ofLabel: "Settings", in: outline()) else {
+                print("MAP \(scale.rawValue) FAIL no Settings icon on the home screen")
+                continue
+            }
+
+            let container = CGSize(width: 700, height: 500)
+            let viewSize = display.flatMap { scale.screenSize(pixels: $0.pixelSize, points: $0.points, hdpi: $0.hdpi, macPointsPerInch: 110, backingScale: 2) } ?? container
+            let factor = min(viewSize.width / points.width, viewSize.height / points.height)
+            let origin = CGPoint(x: (viewSize.width - points.width * factor) / 2, y: (viewSize.height - points.height * factor) / 2)
+            let click = CGPoint(x: origin.x + target.midX * factor, y: origin.y + target.midY * factor)
+            _ = model.touch(.began, at: click, in: viewSize, device: udid)
+            try? await Task.sleep(for: .milliseconds(80))
+            _ = model.touch(.ended, at: click, in: viewSize, device: udid)
+            try? await Task.sleep(for: .seconds(2.5))
+            let opened = await AXeOutline.frame(ofLabel: "Calendar", in: outline()) == nil
+            print("MAP \(scale.rawValue) \(opened ? "PASS" : "FAIL") view \(Int(viewSize.width))x\(Int(viewSize.height)) click \(Int(click.x)),\(Int(click.y)) element \(target.midX),\(target.midY)")
+        }
+        await model.sendHome(to: udid)
     }
 
     private static func probeSimulatorClick(_ click: String, window: NSWindow, state: String) {
