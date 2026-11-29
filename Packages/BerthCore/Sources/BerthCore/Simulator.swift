@@ -62,18 +62,18 @@ public enum SimulatorCatalog {
     }
 
     public static func devices(from data: Data) -> [SimulatorDevice] {
-        guard let list = try? JSONDecoder().decode(DeviceList.self, from: data) else { return [] }
+        (try? allDevices(from: data))?.filter { $0.isAvailable && $0.runtimeID.hasPrefix(runtimePrefix + "iOS-") } ?? []
+    }
 
+    public static func allDevices(from data: Data) throws -> [SimulatorDevice] {
+        let list = try JSONDecoder().decode(DeviceList.self, from: data)
         let devices = list.devices.flatMap { runtimeID, entries -> [SimulatorDevice] in
-            guard runtimeID.hasPrefix(runtimePrefix) else { return [] }
-
-            let parts = runtimeID.dropFirst(runtimePrefix.count).split(separator: "-")
-            guard parts.first == "iOS" else { return [] }
-
-            let runtimeName = "iOS " + parts.dropFirst().prefix { $0.allSatisfy(\.isNumber) }.joined(separator: ".")
-            let available = entries.filter { $0.isAvailable == true }
-            return available.map { entry in
-                SimulatorDevice(udid: entry.udid, name: entry.name, runtimeID: runtimeID, runtimeName: runtimeName, state: entry.state, isAvailable: true, deviceTypeID: entry.deviceTypeIdentifier)
+            let identifier = runtimeID.hasPrefix(runtimePrefix) ? String(runtimeID.dropFirst(runtimePrefix.count)) : runtimeID
+            let parts = identifier.split(separator: "-")
+            let version = parts.dropFirst().prefix { $0.allSatisfy(\.isNumber) }.joined(separator: ".")
+            let runtimeName = version.isEmpty ? identifier : "\(parts[0]) \(version)"
+            return entries.map { entry in
+                SimulatorDevice(udid: entry.udid, name: entry.name, runtimeID: runtimeID, runtimeName: runtimeName, state: entry.state, isAvailable: entry.isAvailable == true, deviceTypeID: entry.deviceTypeIdentifier)
             }
         }
         return devices.sorted { ($0.name, $0.udid) < ($1.name, $1.udid) }

@@ -102,7 +102,7 @@ public enum SimulatorAppearance: String, Codable, Sendable {
 public struct SimulatorOwnership: Equatable, Sendable {
     private var created: Set<String> = []
     private var picked: Set<String> = []
-    private var booted: Set<String> = []
+    public private(set) var booted: [String] = []
     private var sessionDevices: [String: String] = [:]
 
     public init() {}
@@ -113,6 +113,10 @@ public struct SimulatorOwnership: Equatable, Sendable {
 
     public func sessionDevice(for session: String) -> String? {
         sessionDevices[session]
+    }
+
+    public func session(owning udid: String) -> String? {
+        sessionDevices.lazy.filter { $0.value == udid }.map(\.key).min()
     }
 
     public mutating func claim(udid: String, session: String, created isCreated: Bool) {
@@ -133,11 +137,13 @@ public struct SimulatorOwnership: Equatable, Sendable {
     }
 
     public mutating func markBooted(_ udid: String) {
-        booted.insert(udid)
+        guard !booted.contains(udid) else { return }
+
+        booted.append(udid)
     }
 
     public mutating func markShutdown(_ udid: String) {
-        booted.remove(udid)
+        booted.removeAll { $0 == udid }
     }
 
     public func devicesToShutDownOnQuit(devices: [SimulatorDevice]) -> [String] {
