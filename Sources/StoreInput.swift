@@ -1,6 +1,7 @@
 import BerthCore
 import Foundation
 import GhosttyTerminal
+import os
 
 enum InputOutcome: Equatable {
     case sent
@@ -320,6 +321,7 @@ extension Store {
         guard let presses = permissionModeCycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
         guard presses > 0 else { return .sent }
 
+        remoteLog.info("permissionMode \(sessionID, privacy: .public) from \(current, privacy: .public) to \(target, privacy: .public), \(presses, privacy: .public) presses")
         return cycleMode(sessionID, times: presses)
     }
 
