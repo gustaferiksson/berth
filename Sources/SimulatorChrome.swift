@@ -83,7 +83,15 @@ nonisolated enum DeviceChromeLoader {
             (bottomLeft, CGRect(origin: .zero, size: sizes[bottomLeft])),
             (bottomRight, CGRect(origin: CGPoint(x: size.width - sizes[bottomRight].width, y: 0), size: sizes[bottomRight])),
         ]
-        for (index, rect) in edges + corners where rect.width > 0 && rect.height > 0 { draw(pages[index], in: rect, of: context) }
+        for (index, rect) in edges where rect.width > 0 && rect.height > 0 {
+            let columns = sizes[index].width < sizes[index].height ? sizes[index].width : 1
+            let rows = sizes[index].height < sizes[index].width ? sizes[index].height : 1
+            context.saveGState()
+            context.clip(to: rect)
+            draw(pages[index], in: CGRect(x: rect.minX, y: rect.minY, width: rect.width * columns, height: rect.height * rows), of: context)
+            context.restoreGState()
+        }
+        for (index, rect) in corners { draw(pages[index], in: rect, of: context) }
     }
 
     private static func maskImage(_ page: CGPDFPage) -> CGImage? {
