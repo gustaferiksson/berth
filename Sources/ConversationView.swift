@@ -594,7 +594,7 @@ private struct ConversationTaskList: View {
             ForEach(tasks) { task in
                 let stoppable = task.kind == RemoteTask.agent || task.kind == RemoteTask.monitor ? store.backgroundTask(matching: task.id).flatMap { background in store.subagentStop(for: background).map { (background, $0) } } : nil
                 HStack(spacing: 0) {
-                    ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close) {
+                    ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close, taskID: task.id) {
                         HStack(spacing: 10) {
                             Image(systemName: task.symbol)
                                 .foregroundStyle(task.kind == RemoteTask.agent ? AgentTint.color(for: task.title) : theme.secondary)
@@ -611,22 +611,21 @@ private struct ConversationTaskList: View {
                             ConversationElapsed(since: task.started)
                                 .font(.caption)
                                 .foregroundStyle(theme.secondary)
-                            if task.kind == RemoteTask.shell {
-                                let backgroundTask = store.backgroundTasks.first { $0.id == task.id || $0.toolUseID == task.id }
-                                let canStop = backgroundTask.map(store.canStop) ?? false
-                                Button("Stop Shell", systemImage: "stop.fill") { store.stopBackgroundTask(task.id) }
-                                    .labelStyle(.iconOnly)
-                                    .buttonStyle(.borderless)
-                                    .disabled(!canStop)
-                                    .help(canStop ? "Stop Shell" : "Berth can't identify this shell's process, so it can't be stopped here")
-                            }
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .modifier(PopoverRowHover())
-                        .accessibilityElement(children: task.kind == RemoteTask.shell ? .contain : .combine)
+                        .modifier(PopoverRowHover(isEnabled: task.kind == RemoteTask.agent))
+                        .accessibilityElement(children: .combine)
                     }
-                    if let (background, mode) = stoppable {
+                    if task.kind == RemoteTask.shell {
+                        let canStop = store.backgroundTask(matching: task.id).map(store.canStop) ?? false
+                        Button("Stop Shell", systemImage: "stop.fill") { store.stopBackgroundTask(task.id) }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .disabled(!canStop)
+                            .help(canStop ? "Stop Shell" : "Berth can't identify this shell's process, so it can't be stopped here")
+                            .padding(.trailing, 8)
+                    } else if let (background, mode) = stoppable {
                         Button(mode.title, systemImage: "stop.fill") { store.stopSubagent(background) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
