@@ -2,35 +2,59 @@ import SwiftUI
 
 struct PermissionModeChip: View {
     let mode: String
+    let modes: [String]?
     let isEnabled: Bool
     let cycle: () -> Void
+    let select: (String) -> Void
 
-    @State private var cycles = 0
+    @State private var changes = 0
 
     var body: some View {
         let style = Style.of(mode)
+        let label = Label(style.title, systemImage: style.symbol)
+            .font(.subheadline)
+            .foregroundStyle(style.color)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(height: ComposerLayout.controlSize)
+            .background(style.color.opacity(0.14), in: .capsule)
+            .frame(minWidth: ComposerLayout.hitSize)
+            .padding(.trailing, ComposerLayout.hitPadding)
+            .frame(height: ComposerLayout.hitSize)
+            .contentShape(.rect)
 
-        Button {
-            cycles += 1
-            cycle()
-        } label: {
-            Label(style.title, systemImage: style.symbol)
-                .font(.subheadline)
-                .foregroundStyle(style.color)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(height: ComposerLayout.controlSize)
-                .background(style.color.opacity(0.14), in: .capsule)
-                .frame(minWidth: ComposerLayout.hitSize)
-                .padding(.trailing, ComposerLayout.hitPadding)
-                .frame(height: ComposerLayout.hitSize)
-                .contentShape(.rect)
+        Group {
+            if let modes {
+                Menu {
+                    Picker("Permission mode", selection: Binding { mode } set: { picked in
+                        guard picked != mode else { return }
+
+                        changes += 1
+                        select(picked)
+                    }) {
+                        ForEach(modes, id: \.self) { Label(Style.of($0).title, systemImage: Style.of($0).symbol).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    label
+                }
+                .menuIndicator(.hidden)
+                .accessibilityHint("Opens the list of modes")
+            } else {
+                Button {
+                    changes += 1
+                    cycle()
+                } label: {
+                    label
+                }
+                .accessibilityHint("Switches to the next mode")
+            }
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .sensoryFeedback(.selection, trigger: cycles)
+        .sensoryFeedback(.selection, trigger: changes)
         .accessibilityLabel("Permission mode, \(style.title)")
-        .accessibilityHint("Switches to the next mode")
     }
 }
 

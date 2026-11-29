@@ -13,6 +13,7 @@ struct SessionControls: View {
     let approval: RemoteApproval?
     let context: RemoteContext?
     let permissionMode: String?
+    let permissionModes: [String]?
     let openContext: (() -> Void)?
     let isKeyboardUp: Bool
 
@@ -43,6 +44,7 @@ struct SessionControls: View {
                     },
                     context: context,
                     permissionMode: permissionMode,
+                    permissionModes: permissionModes,
                     isWaiting: session?.status == "waiting",
                     openContext: openContext,
                     isKeyboardUp: isKeyboardUp,
@@ -238,6 +240,7 @@ private struct Composer: View {
     let declining: RemoteSession?
     let context: RemoteContext?
     let permissionMode: String?
+    let permissionModes: [String]?
     let isWaiting: Bool
     let openContext: (() -> Void)?
     let isKeyboardUp: Bool
@@ -356,9 +359,13 @@ private struct Composer: View {
                     modelMenu(context, openContext: openContext)
                 }
                 if isExpanded, let permissionMode, client.features.contains(RemotePermissionModeFeature.name) {
-                    PermissionModeChip(mode: permissionMode, isEnabled: !isWaiting && client.state == .connected) {
-                        client.send(.key(sessionID: sessionID, key: .shiftTab, waitingFor: nil, waitingSince: nil))
-                    }
+                    PermissionModeChip(
+                        mode: permissionMode,
+                        modes: client.features.contains(RemotePermissionModeFeature.menuName) ? permissionModes : nil,
+                        isEnabled: !isWaiting && client.state == .connected,
+                        cycle: { client.send(.key(sessionID: sessionID, key: .shiftTab, waitingFor: nil, waitingSince: nil)) },
+                        select: { client.send(.permissionMode(sessionID: sessionID, from: permissionMode, to: $0)) }
+                    )
                 }
             }
             trailingControls(isExpanded: isExpanded)
