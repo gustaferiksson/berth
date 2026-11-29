@@ -38,7 +38,7 @@ struct BerthApp: App {
                 .environment(appDelegate.store)
         }
         .defaultSize(width: 1200, height: 760)
-        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil ? .presented : .suppressed)
+        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil && !Snapshot.probesSimulatorLatency ? .presented : .suppressed)
         .commands {
             CommandGroup(after: .appInfo) {
                 AppAction.checkForUpdates.menuButton(appDelegate.store)
@@ -185,12 +185,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appearanceObservation: NSKeyValueObservation?
 
     func applicationWillFinishLaunching(_: Notification) {
-        guard Snapshot.output != nil || settingsSnapshot != nil else { return }
+        guard Snapshot.output != nil || settingsSnapshot != nil || Snapshot.probesSimulatorLatency else { return }
 
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
     }
 
     func applicationDidFinishLaunching(_: Notification) {
+        #if DEBUG
+        if Snapshot.probesSimulatorLatency {
+            store.persistsTabs = SnapshotPullRequests.persists
+            Task { await Snapshot.captureSimulatorLatency(store: store) }
+            return
+        }
+        #endif
         appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance) { [store] _, _ in
             MainActor.assumeIsolated { store.reloadTheme() }
         }
