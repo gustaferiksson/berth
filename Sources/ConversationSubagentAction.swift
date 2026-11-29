@@ -33,7 +33,7 @@ struct ConversationAgentButton<Content: View>: View {
                 content()
                     .contentShape(.rect)
             }
-            .buttonStyle(PopoverRowButtonStyle(isSelectable: beforeOpen != nil))
+            .buttonStyle(PopoverRowButtonStyle())
             .focusEffectDisabled(beforeOpen != nil)
             .accessibilityLabel("Open agent conversation for \(title)")
             .help("Open agent conversation")
@@ -46,7 +46,7 @@ struct ConversationAgentButton<Content: View>: View {
                 content()
                     .contentShape(.rect)
             }
-            .buttonStyle(PopoverRowButtonStyle(isSelectable: true))
+            .buttonStyle(PopoverRowButtonStyle())
             .focusEffectDisabled()
             .accessibilityLabel("Show \(title) in Background Tasks")
             .help("Show in Background Tasks")
@@ -73,23 +73,8 @@ struct PopoverRowHover: ViewModifier {
 }
 
 private struct PopoverRowButtonStyle: ButtonStyle {
-    let isSelectable: Bool
-
     func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration, isSelectable: isSelectable)
-    }
-
-    private struct Row: View {
-        let configuration: ButtonStyleConfiguration
-        let isSelectable: Bool
-        @State private var isHovering = false
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            let opacity = configuration.isPressed ? 0.12 : isSelectable && (isHovering || isFocused) ? 0.08 : 0
-            configuration.label
-                .background(Color.primary.opacity(opacity), in: .rect(cornerRadius: 8))
-                .onHover { isHovering = $0 }
-        }
+        configuration.label
+            .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0), in: .rect(cornerRadius: 8))
     }
 }
