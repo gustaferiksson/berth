@@ -102,7 +102,10 @@ extension ControlService {
         case .simScreenshot:
             guard let path = request.path, path.hasPrefix("/") else { return .failure("Missing absolute screenshot path") }
 
-            arguments = ["io", udid, "screenshot", "--type=png", path]
+            switch await SimulatorModel.writeScreenshot(of: udid, to: path) {
+            case let .success(path): return ControlResponse(text: path)
+            case let .failure(error): return .failure(error.message)
+            }
 
         case .simInstall:
             var isDirectory: ObjCBool = false
@@ -126,7 +129,10 @@ extension ControlService {
         case .simAppearance:
             guard let appearance = request.text.flatMap(SimulatorAppearance.init(rawValue:)) else { return .failure("Pass light or dark") }
 
-            arguments = ["ui", udid, "appearance", appearance.rawValue]
+            switch await SimulatorModel.setAppearance(appearance, of: udid) {
+            case let .success(output): return ControlResponse(text: output)
+            case let .failure(error): return .failure(error.message)
+            }
 
         case .simLog:
             guard let seconds = request.lastSeconds, (1...86_400).contains(seconds) else { return .failure("Pass a duration from 1 second to 24 hours") }
@@ -146,11 +152,6 @@ extension ControlService {
 
         let output = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         switch request.operation {
-        case .simScreenshot:
-            guard let path = request.path, FileManager.default.fileExists(atPath: path) else { return .failure("simctl did not write the screenshot") }
-
-            return ControlResponse(text: path)
-
         case .simInstall: return ControlResponse(text: "Installed \(URL(filePath: request.path ?? "").lastPathComponent) on \(device.name)")
 
         case .simLog:

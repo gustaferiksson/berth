@@ -3,9 +3,18 @@ import BerthCore
 import SwiftUI
 
 struct DeviceChromeArt: Sendable {
+    struct ButtonLayer: Sendable {
+        let input: DeviceChromeSpec.Input
+        let normal: CGImage
+        let down: CGImage?
+        let normalRect: CGRect
+        let rolloverRect: CGRect
+    }
+
     struct Bezel: Sendable {
         let image: CGImage
         let layout: DeviceChromeLayout
+        let buttons: [ButtonLayer]
     }
 
     let display: DeviceDisplayProfile
@@ -57,26 +66,36 @@ nonisolated enum DeviceChromeLoader {
             drawBody = { ninePatch(pages, in: layout.size, cornerRadius: spec.outerCornerRadius, of: $0) }
         }
 
-        let inputs = spec.inputs.compactMap { input -> (page: CGPDFPage, rect: CGRect, onTop: Bool)? in
+        let inputs = spec.inputs.compactMap { input -> (input: DeviceChromeSpec.Input, page: CGPDFPage, rect: CGRect)? in
             guard let page = page(resources.appending(path: input.image + ".pdf")) else { return nil }
 
             let rect = input.rect(buttonSize: page.getBoxRect(.mediaBox).size, bodySize: layout.size)
-            return (page, rect, input.onTop)
+            return (input, page, rect)
         }
         let (expanded, origin) = layout.expanded(toInclude: inputs.map(\.rect))
-        let buttons = inputs.map { input in
-            let rect = input.rect
-            return (page: input.page, rect: CGRect(x: rect.minX - origin.x, y: expanded.size.height - (rect.maxY - origin.y), width: rect.width, height: rect.height), onTop: input.onTop)
+        let buttons = inputs.compactMap { input, normal, rect -> DeviceChromeArt.ButtonLayer? in
+            let bounds = CGRect(origin: .zero, size: rect.size)
+            guard let normalImage = raster(size: bounds.size, scale: scale, draw: { draw(normal, in: bounds, of: $0) }) else { return nil }
+
+            let downImage = input.imageDown.flatMap { page(resources.appending(path: $0 + ".pdf")) }.flatMap { down in
+                raster(size: bounds.size, scale: scale) { draw(down, in: bounds, of: $0) }
+            }
+            let rollover = input.rect(buttonSize: bounds.size, bodySize: layout.size, position: .rollover)
+            return DeviceChromeArt.ButtonLayer(
+                input: input,
+                normal: normalImage,
+                down: downImage,
+                normalRect: rect.offsetBy(dx: -origin.x, dy: -origin.y),
+                rolloverRect: rollover.offsetBy(dx: -origin.x, dy: -origin.y)
+            )
         }
 
         return raster(size: expanded.size, scale: scale) { context in
-            for button in buttons where !button.onTop { draw(button.page, in: button.rect, of: context) }
             context.saveGState()
             context.translateBy(x: -origin.x, y: expanded.size.height - (layout.size.height - origin.y))
             drawBody(context)
             context.restoreGState()
-            for button in buttons where button.onTop { draw(button.page, in: button.rect, of: context) }
-        }.map { .init(image: $0, layout: expanded) }
+        }.map { .init(image: $0, layout: expanded, buttons: buttons) }
     }
 
     private static func ninePatch(_ pages: [CGPDFPage], in size: CGSize, cornerRadius: Double, of context: CGContext) {
@@ -144,6 +163,8 @@ struct SimulatorDeviceFrame<Screen: View>: View {
     let art: DeviceChromeArt?
     let aspect: CGFloat
     let screenSize: CGSize?
+    let input: (any SimulatorInputBackend)?
+    let udid: String?
     @ViewBuilder let screen: Screen
     @State private var container = CGSize.zero
 
@@ -152,15 +173,38 @@ struct SimulatorDeviceFrame<Screen: View>: View {
         let fit = screenSize.map { layout.scaled(screenSize: $0) } ?? layout.fit(in: container)
         ZStack(alignment: .topLeading) {
             Color.clear
+            buttons(on: .behindBody, fit: fit.body, scale: fit.body.width / layout.size.width)
             bezel(in: fit.body, inset: fit.screen.minX - fit.body.minX, screenWidth: fit.screen.width)
                 .allowsHitTesting(false)
             screen
                 .frame(width: fit.screen.width, height: fit.screen.height)
                 .mask { screenMask(width: fit.screen.width) }
                 .offset(x: fit.screen.minX, y: fit.screen.minY)
+            buttons(on: .aboveScreen, fit: fit.body, scale: fit.body.width / layout.size.width)
         }
         .frame(width: screenSize == nil ? nil : fit.body.width, height: screenSize == nil ? nil : fit.body.height)
         .onGeometryChange(for: CGSize.self, of: \.size) { container = $0 }
+    }
+
+    private enum ButtonPlane {
+        case behindBody, aboveScreen
+    }
+
+    @ViewBuilder
+    private func buttons(on plane: ButtonPlane, fit: CGRect, scale: CGFloat) -> some View {
+        if let layers = art?.bezel?.buttons, scale > 0 {
+            ForEach(layers.indices.filter { layers[$0].input.onTop == (plane == .aboveScreen) }, id: \.self) { index in
+                let layer = layers[index]
+                let backend: (any SimulatorInputBackend, String)? = if let input, let udid, let usagePage = layer.input.usagePage, let usage = layer.input.usage,
+                                                                       input.supportsButton(usagePage: usagePage, usage: usage) {
+                    (input, udid)
+                } else {
+                    nil
+                }
+                SimulatorFrameButton(layer: layer, fit: fit, scale: scale, backend: backend)
+                    .id(udid)
+            }
+        }
     }
 
     @ViewBuilder
@@ -187,4 +231,108 @@ struct SimulatorDeviceFrame<Screen: View>: View {
             RoundedRectangle(cornerRadius: width * 0.12, style: .continuous)
         }
     }
+}
+
+private struct SimulatorFrameButton: View {
+    let layer: DeviceChromeArt.ButtonLayer
+    let fit: CGRect
+    let scale: CGFloat
+    let backend: (any SimulatorInputBackend, String)?
+    @State private var isHovered = false
+    @State private var release: (@MainActor () async -> Void)?
+
+    #if DEBUG
+    @State private var isSnapshotPressed = false
+    #endif
+
+    var body: some View {
+        #if DEBUG
+        let pressed = release != nil || isSnapshotPressed
+        #else
+        let pressed = release != nil
+        #endif
+        let rect = (isHovered || pressed ? layer.rolloverRect : layer.normalRect).applying(CGAffineTransform(scaleX: scale, y: scale))
+        let down = pressed ? layer.down : nil
+        ZStack(alignment: .topLeading) {
+            ZStack {
+                if let down, layer.input.imageDownDrawMode == "compositeUnder" {
+                    Image(decorative: down, scale: 1).resizable()
+                    Image(decorative: layer.normal, scale: 1).resizable()
+                } else {
+                    Image(decorative: down ?? layer.normal, scale: 1).resizable()
+                }
+            }
+            .frame(width: rect.width, height: rect.height)
+            .offset(x: fit.minX + rect.minX, y: fit.minY + rect.minY)
+            .allowsHitTesting(false)
+
+            if backend != nil {
+                let hit = layer.normalRect.union(layer.rolloverRect)
+                    .applying(CGAffineTransform(scaleX: scale, y: scale))
+                    .insetBy(dx: -3, dy: -3)
+                Color.clear
+                    .frame(width: hit.width, height: hit.height)
+                    .contentShape(.interaction, Rectangle())
+                    .pointerStyle(.link)
+                    .onHover { isHovered = $0 }
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { _ in startPress() }
+                        .onEnded { _ in endPress() })
+                    .accessibilityElement()
+                    .accessibilityLabel(layer.input.accessibilityTitle)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction {
+                        startPress()
+                        endPress()
+                    }
+                    .onDisappear {
+                        isHovered = false
+                        endPress()
+                    }
+                    .offset(x: fit.minX + hit.minX, y: fit.minY + hit.minY)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        #if DEBUG
+        .onAppear {
+            if Snapshot.simulatorPressName == layer.input.name {
+                Snapshot.simulatorPressHandlers[layer.input.name] = probePress
+            }
+        }
+        .onDisappear {
+            Snapshot.simulatorPressHandlers[layer.input.name] = nil
+        }
+        #endif
+    }
+
+    private func startPress() {
+        guard release == nil, let (input, udid) = backend, let page = layer.input.usagePage, let usage = layer.input.usage else { return }
+
+        let down = Task { await input.button(usagePage: page, usage: usage, isDown: true, device: udid) }
+        release = {
+            await down.value
+            await input.button(usagePage: page, usage: usage, isDown: false, device: udid)
+        }
+    }
+
+    @discardableResult
+    private func endPress() -> Task<Void, Never>? {
+        guard let release else { return nil }
+
+        self.release = nil
+        return Task { await release() }
+    }
+
+    #if DEBUG
+    private func probePress() async {
+        let page = layer.input.usagePage.map(String.init) ?? "unknown"
+        let usage = layer.input.usage.map(String.init) ?? "unknown"
+        print("simulator snapshot press \(layer.input.name) usagePage \(page) usage \(usage) interactive \(backend != nil)")
+        guard backend != nil else { return }
+
+        startPress()
+        isSnapshotPressed = true
+        await endPress()?.value
+    }
+    #endif
 }

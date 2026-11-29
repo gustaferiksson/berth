@@ -119,7 +119,9 @@ final class SimulatorModel {
     private(set) var streamNote: String?
     private(set) var chromes: [String: [DeviceChromeArt]] = [:]
     private(set) var capRefusal: SimulatorCap.Refusal?
+    private(set) var screenshotMessage: String?
     var errorMessage: String?
+    var input: any SimulatorInputBackend
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
     @ObservationIgnored let axe = AxeRunner()
@@ -131,11 +133,21 @@ final class SimulatorModel {
     @ObservationIgnored private var deviceTypeBundles: [String: String]?
     @ObservationIgnored private var loadingChromes: Set<String> = []
     @ObservationIgnored private var bootTask: Task<Result<String, SimulatorError>, Never>?
+    @ObservationIgnored private var screenshotMessageTask: Task<Void, Never>?
+    @ObservationIgnored private var savingScreenshots: Set<String> = []
+    @ObservationIgnored private var changingAppearances: Set<String> = []
     @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
 
     #if DEBUG
     @ObservationIgnored private var isStubbed = false
+    @ObservationIgnored var commandRecorder: (([String]) -> Void)?
     #endif
+
+    init() {
+        let backend = AxeInputBackend()
+        input = backend
+        backend.model = self
+    }
 
     var hasAXe: Bool { axePath != nil }
 
@@ -157,7 +169,13 @@ final class SimulatorModel {
     #endif
 
     func runAxe(udid: String, arguments: [String], stdin: Data? = nil) async -> Result<String, SimulatorError> {
-        guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with: brew install axe")) }
+        #if DEBUG
+        if let commandRecorder {
+            commandRecorder(arguments)
+            return .success("")
+        }
+        #endif
+        guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with brew install axe")) }
 
         let result = await axe.run(executable: axePath, udid: udid, arguments: arguments, stdin: stdin)
         guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "AXe failed" : result.output)) }
@@ -435,27 +453,108 @@ final class SimulatorModel {
             return
         }
 
-        let input: SimulatorInput = hypot(end.x - start.x, end.y - start.y) < 6 ? .tap(x: from.x, y: from.y) : .swipe(startX: from.x, startY: from.y, endX: to.x, endY: to.y)
-        let command = AXeCommand.arguments(for: input, udid: udid)
-        #if DEBUG
-        if isStubbed {
-            print("simulator snapshot click device point \(from.x),\(from.y) · axe \(command.arguments.joined(separator: " "))")
-            return
-        }
-        #endif
-        guard hasAXe else { return }
+        let backend = input
+        guard backend.isAvailable else { return }
 
+        #if DEBUG
+        if isStubbed { print("simulator snapshot click device point \(from.x),\(from.y)") }
+        #endif
         isInputBusy = true
         Task {
             defer { isInputBusy = false }
 
-            if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments, stdin: command.stdin) {
-                errorMessage = error.message
-                return
-            }
-
-            await refreshFrame(of: udid)
+            await backend.touch(phase: .down, x: from.x, y: from.y, device: udid)
+            await backend.touch(phase: .up, x: to.x, y: to.y, device: udid)
         }
+    }
+
+    func sendHome(to udid: String) async {
+        let backend = input
+        errorMessage = nil
+        await backend.button(usagePage: 12, usage: 64, isDown: true, device: udid)
+        await backend.button(usagePage: 12, usage: 64, isDown: false, device: udid)
+    }
+
+    func sendLock(to udid: String) async {
+        let backend = input
+        errorMessage = nil
+        await backend.button(usagePage: 12, usage: 48, isDown: true, device: udid)
+        await backend.button(usagePage: 12, usage: 48, isDown: false, device: udid)
+    }
+
+    func sendSiri(to udid: String) async {
+        errorMessage = nil
+        let command = AXeCommand.arguments(for: .button("siri"), udid: udid)
+        if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments) {
+            errorMessage = error.message
+            return
+        }
+        await refreshFrame(of: udid)
+    }
+
+    func saveScreenshot(of device: SimulatorDevice) async {
+        errorMessage = nil
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let name = device.name.replacing("/", with: "-")
+        let stem = "Simulator Screenshot - \(name) - \(formatter.string(from: .now))"
+        let desktop = URL.desktopDirectory
+        var path = desktop.appending(path: stem + ".png").path
+        var index = 2
+        while savingScreenshots.contains(path) || FileManager.default.fileExists(atPath: path) {
+            path = desktop.appending(path: "\(stem) (\(index)).png").path
+            index += 1
+        }
+        savingScreenshots.insert(path)
+        defer { savingScreenshots.remove(path) }
+
+        switch await Self.writeScreenshot(of: device.udid, to: path, mask: "black") {
+        case let .failure(error): errorMessage = error.message
+
+        case .success:
+            screenshotMessageTask?.cancel()
+            screenshotMessage = "Saved \(path)"
+            screenshotMessageTask = Task {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled { screenshotMessage = nil }
+            }
+        }
+    }
+
+    static func writeScreenshot(of udid: String, to path: String, mask: String? = nil) async -> Result<String, SimulatorError> {
+        let maskArguments = mask.map { ["--mask=\($0)"] } ?? []
+        let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png"] + maskArguments + [path])
+        guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "Could not save the screenshot" : result.output)) }
+        guard FileManager.default.fileExists(atPath: path) else { return .failure(SimulatorError("simctl did not write the screenshot")) }
+
+        return .success(path)
+    }
+
+    func toggleAppearance(of udid: String) async {
+        guard changingAppearances.insert(udid).inserted else { return }
+
+        defer { changingAppearances.remove(udid) }
+        errorMessage = nil
+        let result = await SimctlRunner.run(arguments: ["simctl", "ui", udid, "appearance"])
+        guard result.status == 0, let appearance = SimulatorAppearance(rawValue: result.output.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            errorMessage = result.status == 0 || result.output.isEmpty ? "Could not read the simulator appearance" : result.output
+            return
+        }
+
+        if case let .failure(error) = await Self.setAppearance(appearance == .light ? .dark : .light, of: udid) {
+            errorMessage = error.message
+            return
+        }
+        await refreshFrame(of: udid)
+    }
+
+    static func setAppearance(_ appearance: SimulatorAppearance, of udid: String) async -> Result<String, SimulatorError> {
+        let result = await SimctlRunner.run(arguments: ["simctl", "ui", udid, "appearance", appearance.rawValue])
+        guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "Could not set the simulator appearance" : result.output)) }
+
+        let output = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .success(output.isEmpty ? "Done" : output)
     }
 
     func stopStream() {
@@ -490,8 +589,7 @@ final class SimulatorModel {
         let path = FileManager.default.temporaryDirectory.appending(path: "berth-simulator-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: path) }
 
-        let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png", "--mask=black", path.path])
-        guard result.status == 0 else { return }
+        guard case .success = await Self.writeScreenshot(of: udid, to: path.path, mask: "black") else { return }
 
         let image = await Task.detached { CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }.value
         if let image, liveView?.id == liveID, !Task.isCancelled { frames.push(image) }
@@ -501,6 +599,15 @@ final class SimulatorModel {
 extension Store {
     var isSimulatorAvailable: Bool {
         UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) && simulator.hasSimctl
+    }
+
+    var bootedSimulatorDevice: SimulatorDevice? {
+        guard shownPane == .simulator, let sessionTab,
+              let device = simulator.selectedDevice(for: BrowserModel.key(of: sessionTab)),
+              simulator.state(of: device) == "Booted"
+        else { return nil }
+
+        return device
     }
 
     func showSimulatorPane() {
