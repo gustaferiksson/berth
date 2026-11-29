@@ -315,23 +315,29 @@ extension Store {
         return .sent
     }
 
-    func setMode(_ sessionID: String, to target: String, reportedMode: String?) -> InputOutcome {
+    func setMode(_ sessionID: String, to target: String, reportedMode: String?) async -> InputOutcome {
         let shownMode = tab(forSession: sessionID).flatMap { conversationModels[$0.id]?.shownPermissionMode }
         guard let current = shownMode ?? reportedMode else { return .refused("Berth doesn’t know this session’s mode yet, so the key wasn’t sent") }
         guard let presses = permissionModeCycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
         guard presses > 0 else { return .sent }
 
         remoteLog.info("permissionMode \(sessionID, privacy: .public) from \(current, privacy: .public) to \(target, privacy: .public), \(presses, privacy: .public) presses")
-        return cycleMode(sessionID, times: presses)
+        for index in 0..<presses {
+            if index > 0 { try? await Task.sleep(for: .milliseconds(150)) }
+
+            let outcome = cycleMode(sessionID)
+            guard outcome == .sent else { return outcome }
+        }
+        return .sent
     }
 
-    func cycleMode(_ sessionID: String, times: Int = 1) -> InputOutcome {
+    func cycleMode(_ sessionID: String) -> InputOutcome {
         refreshLive()
         guard let tab = tab(forSession: sessionID), tab.agent.harness.supports(.permissionModes) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
         guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(tab.agent.harness.name) is waiting for an answer, so the key wasn’t sent") }
 
         lastKeyInput = .now
-        for _ in 0..<times { tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift)) }
+        tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
         return .sent
     }
 
