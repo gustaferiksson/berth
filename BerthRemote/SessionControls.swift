@@ -362,7 +362,9 @@ private struct Composer: View {
                     PermissionModeChip(
                         mode: permissionMode,
                         modes: client.features.contains(RemotePermissionModeFeature.menuName) ? permissionModes : nil,
-                        isEnabled: !isWaiting && client.state == .connected,
+                        isEnabled: client.state == .connected,
+                        isWaiting: isWaiting,
+                        explainWaiting: { client.notice = "Answer the approval first, then change the mode" },
                         cycle: { client.send(.key(sessionID: sessionID, key: .shiftTab, waitingFor: nil, waitingSince: nil)) },
                         select: { client.send(.permissionMode(sessionID: sessionID, to: $0)) }
                     )
