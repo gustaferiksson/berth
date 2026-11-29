@@ -777,14 +777,17 @@ final class Store {
     }
 
     func refreshLocalClones() {
-        guard Snapshot.output == nil, cloneScan == nil else { return }
+        guard Snapshot.output == nil || Snapshot.tasksReviewLinkedRepos, cloneScan == nil else { return }
 
         let roots = Set(summaries.compactMap { repositoryRoots[$0.checkout] })
         guard roots != scannedCloneRoots || clonesScannedAt.timeIntervalSinceNow < -300 else { return }
 
         cloneScan = Task {
             let found = await Task.detached { await RepositoryRoot.gitHubSiblingClones(of: roots) }.value
-            if siblingClones != found { siblingClones = found }
+            if siblingClones != found {
+                siblingClones = found
+                prepareReviewModel()
+            }
             scannedCloneRoots = roots
             clonesScannedAt = .now
             cloneScan = nil
@@ -794,16 +797,6 @@ final class Store {
 
     func waitForLocalClones() async {
         while let cloneScan, !Task.isCancelled { await cloneScan.value }
-    }
-
-    func sessions(for pullRequest: PullRequestLink) -> [SessionSummary] {
-        let repository = pullRequest.repository.lowercased()
-        return (activeSessions + archivedSessions)
-            .filter { session in
-                session.pullRequests.contains { $0.number == pullRequest.number && $0.repository.lowercased() == repository }
-                    || self.pullRequests(of: session).contains { $0.number == pullRequest.number && $0.repository.lowercased() == repository }
-            }
-            .sorted { $0.lastActivity > $1.lastActivity }
     }
 
     func opening(of pullRequest: PullRequestLink) -> PullRequestOpening {
@@ -1771,7 +1764,10 @@ final class Store {
             model.onOpen = { [weak self] in self?.activeReviewRoots[sessionID] = Self.sessionFilesRoot }
             reviewModels[filesKey] = model
         }
-        if reviewRepositories[sessionID] ?? [] != shown { reviewRepositories[sessionID] = shown }
+        if reviewRepositories[sessionID] ?? [] != shown {
+            reviewRepositories[sessionID] = shown
+            if shown.contains(where: { repositories[$0.root] == nil }) { resolvePullRequests() }
+        }
     }
 
     private func reviewRepositories(of sessionID: String, folder: String) -> [ReviewRepository] {
@@ -1782,10 +1778,11 @@ final class Store {
 
             return ReviewRepository(root: root, folder: member.cwd, isEdited: false)
         }
+        let linked = linkedReviewRepositories(of: sessionID, members: members, excluding: repositories[own] ?? nil)
         let edited = (editedRepositories[sessionID] ?? [:]).sorted { $0.key < $1.key }.map { ReviewRepository(root: $0.key, folder: $0.value, isEdited: true) }
         var seen: Set<String> = [own]
         let opened = (openedWorktrees[sessionID] ?? []).map { ReviewRepository(root: $0, folder: $0, isEdited: true) }
-        return (tasked + edited).filter { seen.insert($0.root).inserted } + opened
+        return (tasked + linked + edited).filter { seen.insert($0.root).inserted } + opened
     }
 
     func openWorktreeFile(_ path: String, in worktree: CheckedOutWorktree, origin: ReviewPullRequestOrigin, from source: ReviewModel) async -> Bool {

@@ -61,39 +61,6 @@ public enum DeviceProfile {
     }
 }
 
-public enum DeviceIsland {
-    public static func bounds(masked: [UInt8], unmasked: [UInt8], width: Int, height: Int) -> CGRect? {
-        guard width > 0, height > 0, width <= masked.count / 4 / height,
-              masked.count == width * height * 4, unmasked.count == masked.count
-        else { return nil }
-
-        let inset = (width + 4) / 5
-        let endColumn = width - inset
-        guard inset < endColumn else { return nil }
-
-        var minX = width
-        var minY = height
-        var maxX = 0
-        var maxY = 0
-        for y in 0..<(height / 10) {
-            for x in inset..<endColumn {
-                let index = (y * width + x) * 4
-                guard masked[index] < 3, masked[index + 1] < 3, masked[index + 2] < 3,
-                      unmasked[index] > 12 || unmasked[index + 1] > 12 || unmasked[index + 2] > 12
-                else { continue }
-
-                minX = min(minX, x)
-                minY = min(minY, y)
-                maxX = max(maxX, x + 1)
-                maxY = max(maxY, y + 1)
-            }
-        }
-        guard minX < maxX, minY > 0 else { return nil }
-
-        return CGRect(x: CGFloat(minX) / CGFloat(width), y: CGFloat(minY) / CGFloat(height), width: CGFloat(maxX - minX) / CGFloat(width), height: CGFloat(maxY - minY) / CGFloat(height))
-    }
-}
-
 public struct DeviceChromeSpec: Decodable, Equatable, Sendable {
     public struct Sizing: Decodable, Equatable, Sendable {
         public let leftWidth: Double

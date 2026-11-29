@@ -143,7 +143,6 @@ nonisolated enum DeviceChromeLoader {
 struct SimulatorDeviceFrame<Screen: View>: View {
     let art: DeviceChromeArt?
     let aspect: CGFloat
-    let island: CGRect?
     @ViewBuilder let screen: Screen
     @State private var container = CGSize.zero
 
@@ -157,13 +156,6 @@ struct SimulatorDeviceFrame<Screen: View>: View {
                 .frame(width: fit.screen.width, height: fit.screen.height)
                 .mask { screenMask(width: fit.screen.width) }
                 .offset(x: fit.screen.minX, y: fit.screen.minY)
-            if let island {
-                Capsule()
-                    .fill(.black)
-                    .frame(width: island.width * fit.screen.width, height: island.height * fit.screen.height)
-                    .offset(x: fit.screen.minX + island.minX * fit.screen.width, y: fit.screen.minY + island.minY * fit.screen.height)
-                    .allowsHitTesting(false)
-            }
         }
         .onGeometryChange(for: CGSize.self, of: \.size) { container = $0 }
     }
