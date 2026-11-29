@@ -90,7 +90,7 @@ private struct BrowserLoadErrorView: View {
     }
 }
 
-private struct BrowserHeader: View {
+struct BrowserHeader: View {
     static let controlSize: CGFloat = 32
     private static let wideSpacing: CGFloat = 8
     private static let compactSpacing: CGFloat = 6
@@ -224,7 +224,7 @@ private struct BrowserHeader: View {
                 .contextMenu {
                     if let tab { navigationHistory(tab.backHistory.reversed(), in: tab) }
                 }
-            actionDivider
+            Self.actionDivider
             iconButton("Forward", symbol: "chevron.forward") { browser.perform(.browserForward) }
                 .disabled(tab?.canGoForward != true)
                 .help("Forward (⌘])")
@@ -248,21 +248,21 @@ private struct BrowserHeader: View {
     private func trailingActions(tabs: [BrowserTab]) -> some View {
         HStack(spacing: 0) {
             shareMenu
-            actionDivider
+            Self.actionDivider
             iconButton("New Tab", symbol: "plus") {
                 if let key = browser.sessionKey { browser.open(nil, in: key) }
             }
             .disabled(browser.sessionKey == nil)
             .help("New Tab (⌘T)")
             .dropDestination(for: String.self, action: dropIntoSession)
-            actionDivider
+            Self.actionDivider
             overviewMenu(tabs: tabs)
         }
         .glassEffect(.regular.interactive(), in: .capsule)
         .fixedSize()
     }
 
-    private var actionDivider: some View {
+    static var actionDivider: some View {
         Hairline(axis: .vertical)
             .frame(height: 18)
             .allowsHitTesting(false)
@@ -276,7 +276,7 @@ private struct BrowserHeader: View {
                 BrowserLinkActions(browser: browser, url: url)
             }
         } label: {
-            controlIcon("square.and.arrow.up")
+            Self.controlIcon("square.and.arrow.up")
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
@@ -306,7 +306,7 @@ private struct BrowserHeader: View {
                 BrowserAgentAccessButton(browser: browser, key: key)
             }
         } label: {
-            controlIcon("square.on.square")
+            Self.controlIcon("square.on.square")
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
@@ -317,14 +317,14 @@ private struct BrowserHeader: View {
     }
 
     private func iconButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { controlIcon(symbol) }
+        Button(action: action) { Self.controlIcon(symbol) }
             .accessibilityLabel(title)
     }
 
-    private func controlIcon(_ symbol: String) -> some View {
+    static func controlIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 13, weight: .medium))
-            .frame(width: Self.controlSize, height: Self.controlSize)
+            .frame(width: controlSize, height: controlSize)
             .contentShape(.rect)
             .accessibilityHidden(true)
     }
