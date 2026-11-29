@@ -211,8 +211,8 @@ final class RemoteServer {
         case let .key(sessionID, key, waitingFor, waitingSince):
             press(key, in: sessionID, answering: waitingFor, since: waitingSince, from: connection)
 
-        case let .permissionMode(sessionID, current, target):
-            setPermissionMode(target, from: current, in: sessionID, from: connection)
+        case let .permissionMode(sessionID, target):
+            setPermissionMode(target, in: sessionID, from: connection)
 
         case let .setting(sessionID, setting, current):
             Task { await change(setting, from: current, in: sessionID, from: connection) }
@@ -759,10 +759,12 @@ final class RemoteServer {
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
 
-    private func setPermissionMode(_ target: String, from current: String, in sessionID: String, from connection: NWConnection) {
+    private func setPermissionMode(_ target: String, in sessionID: String, from connection: NWConnection) {
         let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
         guard harness.supports(.permissionModes) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) has no permission modes to switch")), to: connection) }
-        guard case let .refused(message) = store.setMode(sessionID, from: current, to: target) else { return }
+
+        let reportedMode = clients.values.first { $0.sessionID == sessionID }?.activity.permissionMode
+        guard case let .refused(message) = store.setMode(sessionID, to: target, reportedMode: reportedMode) else { return }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }

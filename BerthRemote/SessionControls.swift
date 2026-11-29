@@ -364,7 +364,7 @@ private struct Composer: View {
                         modes: client.features.contains(RemotePermissionModeFeature.menuName) ? permissionModes : nil,
                         isEnabled: !isWaiting && client.state == .connected,
                         cycle: { client.send(.key(sessionID: sessionID, key: .shiftTab, waitingFor: nil, waitingSince: nil)) },
-                        select: { client.send(.permissionMode(sessionID: sessionID, from: permissionMode, to: $0)) }
+                        select: { client.send(.permissionMode(sessionID: sessionID, to: $0)) }
                     )
                 }
             }
