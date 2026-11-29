@@ -166,6 +166,7 @@ struct HoverExcerpt: Sendable {
 
 struct SessionHoverCard: View {
     static let contentPadding = 12.0
+    static let visiblePullRequests = 5
 
     let session: SessionSummary
     let pullRequests: [SessionPullRequest]
@@ -185,7 +186,13 @@ struct SessionHoverCard: View {
             }
             if !pullRequests.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(pullRequests, id: \.self) { pullRequestRow(for: $0) }
+                    ForEach(pullRequests.prefix(Self.visiblePullRequests), id: \.self) { pullRequestRow(for: $0) }
+                    let hidden = pullRequests.count - Self.visiblePullRequests
+                    if hidden > 0 {
+                        Text("\(hidden) more")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             if let watch {
