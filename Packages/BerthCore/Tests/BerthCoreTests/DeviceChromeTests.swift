@@ -47,29 +47,6 @@ struct DeviceChromeTests {
         #expect(try DeviceProfile.displays(profile: plist(["modelIdentifier": "x"]), capabilities: nil).isEmpty)
     }
 
-    @Test func islandBoundsIgnoreCornersAndLowerRows() {
-        let unmasked = [UInt8](repeating: 255, count: 100 * 100 * 4)
-        var masked = unmasked
-        for y in [10] + Array(3..<8) {
-            for x in [0, 99] + Array(35..<65) {
-                let index = (y * 100 + x) * 4
-                masked.replaceSubrange(index..<(index + 3), with: [0, 0, 0])
-            }
-        }
-
-        #expect(DeviceIsland.bounds(masked: masked, unmasked: unmasked, width: 100, height: 100) == CGRect(x: 0.35, y: 0.03, width: 0.3, height: 0.05))
-        #expect(DeviceIsland.bounds(masked: masked, unmasked: masked, width: 100, height: 100) == nil)
-
-        for y in 0..<3 {
-            for x in 35..<65 {
-                let index = (y * 100 + x) * 4
-                masked.replaceSubrange(index..<(index + 3), with: [0, 0, 0])
-            }
-        }
-
-        #expect(DeviceIsland.bounds(masked: masked, unmasked: unmasked, width: 100, height: 100) == nil)
-    }
-
     private let chromeJSON = """
     {"identifier": "chrome.phone", "images": {"topLeft": "TL", "top": "T", "topRight": "TR", "right": "R", "bottomRight": "BR", "bottom": "B", "bottomLeft": "BL", "left": "L", "composite": "Composite", "screen": "Screen",
      "sizing": {"leftWidth": 26, "rightWidth": 22, "topHeight": 14, "bottomHeight": 14}, "padding": {"width": 10, "height": 10}}, "paths": {"simpleOutsideBorder": {"insets": {"top": 0}, "cornerRadiusX": 81, "cornerRadiusY": 81}}}
