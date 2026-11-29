@@ -157,23 +157,28 @@ private struct SimulatorHeader: View {
 
     private var controls: some View {
         HStack(spacing: 8) {
-            Toggle(AppAction.toggleDeviceFrame.title, systemImage: AppAction.toggleDeviceFrame.symbol, isOn: $store.showsDeviceFrame)
-                .toggleStyle(.button)
-                .labelStyle(.iconOnly)
+            Button(AppAction.toggleDeviceFrame.title, systemImage: AppAction.toggleDeviceFrame.symbol) { store.showsDeviceFrame.toggle() }
+                .foregroundStyle(store.showsDeviceFrame ? Color.accentColor : Color.primary)
+                .frame(width: 22, height: 24)
+                .accessibilityLabel(store.showsDeviceFrame ? "Hide Device Frame" : AppAction.toggleDeviceFrame.title)
                 .help(AppAction.toggleDeviceFrame.title)
             action
         }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
     }
 
     @ViewBuilder private var action: some View {
         if let device, let state, let session {
             if state == "Booted" {
-                Button("Shut Down") { Task { await model.shutdown(udid: device.udid) } }
+                Button("Shut Down", systemImage: "stop.fill") { Task { await model.shutdown(udid: device.udid) } }
+                    .frame(width: 22, height: 24)
+                    .help("Shut Down")
             } else if state == "Shutdown" {
-                Button("Boot") { Task { await model.boot(udid: device.udid, for: session) } }
+                Button("Boot", systemImage: "power") { Task { await model.boot(udid: device.udid, for: session) } }
+                    .frame(width: 22, height: 24)
+                    .help("Boot")
             }
-        } else if let session {
-            Button("New Device") { Task { await model.createDevice(for: session) } }
         }
     }
 }
