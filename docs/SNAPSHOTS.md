@@ -49,7 +49,9 @@ Add `-snapshotPaneWidths YES -reviewEnabled YES -languageServersEnabled NO` to t
 
 Add `-snapshotRememberedSizes YES -snapshotBrowser YES -reviewEnabled YES -languageServersEnabled NO -snapshotWindowWidth 1800` (plus `-sidebarPosition right` or `-reviewTerminalBelow YES`) and a temp `CFFIXED_USER_HOME` to drag the session/pane divider, hide and show the pane in every mode, switch to a second session in another mode, restore both sidebars and shrink the window, printing `PASS` or `FAIL` for each size.
 
-Add `-snapshotModeSwitch YES -snapshotBrowser YES -reviewEnabled YES -languageServersEnabled NO` to run `Store.selectPane` (the toolbar's call) from Browser after opening, navigating, pinning and selecting tabs, then between every pair of Changes, Files, Browser and Terminal, printing `PASS` or `FAIL` for the mode and the visible column. It can't cover the toolbar itself, which the snapshot window doesn't have.
+Add `-snapshotModeSwitch YES -snapshotBrowser YES -reviewEnabled YES -languageServersEnabled NO` to run `Store.selectPane` (the toolbar's call) from Browser after opening, navigating, pinning and selecting tabs, then between every pair of Changes, Files, Browser and Terminal, printing `PASS` or `FAIL` for the mode and the visible column.
+
+Add `-snapshotToolbarProbe YES -reviewEnabled YES -languageServersEnabled NO` to check SwiftUI's real toolbar in the offscreen `-snapshot` window. It uses `Store.selectPane` for each directed switch among Changes, Files, Browser and Terminal. Use `-snapshotBackgroundTasks YES` or `-snapshotSimulator YES` to include that fixture's mode. It checks visibility, identity and frame stability on main run loop turns and after Core Animation's run loop flush. It prints failing samples and a `PASS` or `FAIL` summary, exiting nonzero on failure.
 
 For PR pill layout, `-snapshotLongNames YES -snapshotLinkedPullRequests YES -snapshotChecks "running|passed|passed|passed" -snapshotFakeStatus YES` gives a top-level row with a "+3" pill and the open, merged, draft and closed variants.
 
