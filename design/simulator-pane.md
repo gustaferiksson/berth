@@ -19,8 +19,8 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 
 ## AXe findings
 
-- No reusable input session: `axe batch --stdin` reads to EOF. Each tap, type or swipe is one process, so `AxeRunner` runs one per device at a time, in order.
-- Cold start: the first call takes 12 to 14 s, later calls 0.5 to 4.6 s. Right after boot or a cold start AXe can fail with "Timed out creating the simulator remote automation session"; `AxeRunner` retries once after 3 s.
+- `axe batch --stdin` runs global setup at launch, then reads steps to EOF before loading HID and running them. In the measured run, a pre-warmed batch fed one step and EOF finished 0.2 s after the feed. `AxeRunner` runs one input command per device at a time, in order.
+- Cold cost per input is 1.9 to 2.8 s, including 1.1 to 1.8 s of global setup and 0.5 to 0.9 s of HID setup. Right after boot or a cold start AXe can fail with "Timed out creating the simulator remote automation session". `AxeRunner` retries up to three times, waiting 4 s before each retry.
 - `stream-video`, `describe-ui` and taps work at the same time on one device.
 - `describe-ui` returns the accessibility tree with frames in points; the root frame is the screen size (402x874 on this device), which maps pane clicks to device points. `berth sim snapshot` renders it as a flat outline with tap points, capped at 400 lines.
 - Text goes through `axe type --stdin`, so a leading dash is never an option. Printable ASCII and newlines only. Settings' search field capitalised the first letter of typed text.
@@ -30,9 +30,9 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 
 - `SimulatorStream` runs one `stream-video` process per device and only while the Simulator pane is shown for that session, the device is Booted, AXe is present and the window is visible. Booting never starts it; the pane attaches once the device is booted.
 - Frames pass through `MJPEGFrames`, a frame equal to the previous one is dropped, the rest decode off the main thread with ImageIO and reach `SimulatorFrameSink`, which sets the layer contents.
-- It stops (SIGTERM, SIGKILL after 1 s) when the task is cancelled: pane hidden, window occluded, session switched, tab closed, device shut down or deleted. Quit stops it too.
+- The live view keeps a warm AXe batch process waiting for input and replenishes it after each batch. The stream and spare stop (SIGTERM, SIGKILL after 1 s) when the live view ends because the pane is hidden, the window is occluded, the session switches, the tab closes or the device shuts down or is deleted. Quit stops both.
 - If the process exits, or no frame arrives for 15 s, the pane tries once more after 10 s, then falls back to a `simctl io screenshot` every 2 s and shows a one-line note. Without AXe the pane uses the same loop and a banner explains why input is off.
-- Pointer input: a click taps and a drag swipes, at most one input in flight (extra clicks are dropped). The screen size comes from `describe-ui`, fetched once per booted device. No keyboard handling in the pane.
+- A click taps and a drag swipes. While a batch runs, the pane queues up to 20 inputs and sends them together in the next batch. The screen size comes from `describe-ui`, fetched once per booted device. No keyboard handling in the pane.
 
 ## Device frame
 
@@ -51,14 +51,14 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 
 ## Quit
 
-`SimulatorModel.shutDownBootedByBerth` runs from `applicationWillTerminate` before `ProcessAncestry.hangUpDescendants` (which would kill the shutdown children), never in snapshot mode. It stops the stream and runs `xcrun simctl shutdown` for each Berth-booted device at once, waiting 4 s in total and killing stragglers. The simulator is not a Berth descendant, so the hang-up does not reach it (design/app-lifecycle.md).
+`SimulatorModel.shutDownBootedByBerth` runs from `applicationWillTerminate` before `ProcessAncestry.hangUpDescendants` (which would kill the shutdown children), never in snapshot mode. It stops the stream and AXe spare and runs `xcrun simctl shutdown` for each Berth-booted device at once, waiting 4 s in total and killing stragglers. The simulator is not a Berth descendant, so the hang-up does not reach it (design/app-lifecycle.md).
 
 ## Rejected
 
 - Polling `simctl io screenshot` alone: 1.4 to 7 s per frame, no input. Kept only as the fallback.
 - Linking CoreSimulator or SimulatorKit in process: private, breaks per Xcode, and needs the `disable-library-validation` entitlement.
 - Hosting Simulator.app's window (needs Screen Recording, steals focus) and Xcode's own embedding (not callable).
-- A long-lived helper session (idb, a persistent AXe): AXe has none, and idb was not tried.
+- A long-lived helper session (idb, a persistent AXe): AXe has none, and idb was not tried. serve-sim's helper uses private HID outside of AXe and needs Device Hub frontmost on Xcode 27, so Berth did not adopt it.
 
 ## Unknown
 

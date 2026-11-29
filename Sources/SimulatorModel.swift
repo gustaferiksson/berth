@@ -124,8 +124,10 @@ final class SimulatorModel {
     @ObservationIgnored let frames = SimulatorFrameSink()
     @ObservationIgnored let axe = AxeRunner()
     @ObservationIgnored private var stream: SimulatorStream?
-    @ObservationIgnored private var liveUDID: String?
-    @ObservationIgnored private var isInputBusy = false
+    @ObservationIgnored private var liveView: (udid: String, id: UUID)?
+    @ObservationIgnored private(set) var isSendingInput = false
+    @ObservationIgnored private var inputUDID: String?
+    @ObservationIgnored private var pendingInputs: [SimulatorInput] = []
     @ObservationIgnored private var loadingScreenSizes: Set<String> = []
     @ObservationIgnored private var developerDirectory = ""
     @ObservationIgnored private var deviceTypeBundles: [String: String]?
@@ -288,22 +290,38 @@ final class SimulatorModel {
     }
 
     func refreshFrame(of udid: String) async {
-        guard liveUDID == udid, stream == nil else { return }
+        guard liveView?.udid == udid, stream == nil else { return }
 
         await captureScreenshot(of: udid)
     }
 
     func showLive(of udid: String) async {
+        guard !Task.isCancelled else { return }
+
+        stream?.stop()
+        stream = nil
+        if let previous = liveView, previous.udid != udid || axePath == nil {
+            axe.coolDown(udid: previous.udid)
+        }
         streamNote = nil
-        liveUDID = udid
-        defer { if liveUDID == udid { liveUDID = nil } }
+        let id = UUID()
+        liveView = (udid, id)
+        defer {
+            if liveView?.id == id {
+                axe.coolDown(udid: udid)
+                liveView = nil
+            }
+        }
 
         if let axePath {
+            axe.warmUp(executable: axePath, udid: udid)
             Task { _ = await loadScreenSize(of: udid) }
             for attempt in 1...2 {
                 let live = SimulatorStream()
                 stream = live
                 let reason = await live.run(executable: axePath, udid: udid, sink: frames)
+                guard liveView?.id == id else { return }
+
                 stream = nil
                 guard let reason else { return }
                 guard attempt == 1 else {
@@ -313,17 +331,17 @@ final class SimulatorModel {
 
                 streamNote = reason + ", trying again in 10 seconds"
                 try? await Task.sleep(for: .seconds(10))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, liveView?.id == id else { return }
             }
         }
-        while !Task.isCancelled {
+        while !Task.isCancelled, liveView?.id == id {
             await captureScreenshot(of: udid)
             try? await Task.sleep(for: .seconds(2))
         }
     }
 
     func send(pointerFrom start: CGPoint, to end: CGPoint, in viewSize: CGSize, device udid: String) async {
-        guard hasAXe, !isInputBusy else { return }
+        guard let axePath, inputUDID == nil || inputUDID == udid, pendingInputs.count < 20 else { return }
         guard let screen = screenSizes[udid] else {
             Task { _ = await loadScreenSize(of: udid) }
             return
@@ -332,21 +350,35 @@ final class SimulatorModel {
               let to = SimulatorScreen.deviceTap(viewPoint: end, viewSize: viewSize, screenPoints: screen)
         else { return }
 
-        isInputBusy = true
-        defer { isInputBusy = false }
-
         let input: SimulatorInput = hypot(end.x - start.x, end.y - start.y) < 6 ? .tap(x: from.x, y: from.y) : .swipe(startX: from.x, startY: from.y, endX: to.x, endY: to.y)
-        let command = AXeCommand.arguments(for: input, udid: udid)
-        if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments, stdin: command.stdin) {
-            errorMessage = error.message
-            return
-        }
+        pendingInputs.append(input)
+        guard !isSendingInput else { return }
 
-        await refreshFrame(of: udid)
+        isSendingInput = true
+        inputUDID = udid
+        defer {
+            inputUDID = nil
+            isSendingInput = false
+        }
+        while !pendingInputs.isEmpty {
+            let steps = pendingInputs.compactMap(AXeCommand.batchStep(for:))
+            pendingInputs.removeAll(keepingCapacity: true)
+            let result = await axe.batch(executable: axePath, udid: udid, steps: steps)
+            guard result.status == 0 else {
+                errorMessage = result.output.isEmpty ? "AXe failed" : result.output
+                pendingInputs.removeAll(keepingCapacity: true)
+                return
+            }
+
+            if pendingInputs.isEmpty { await refreshFrame(of: udid) }
+        }
     }
 
     func stopStream() {
         stream?.stop()
+        stream = nil
+        if let liveView { axe.coolDown(udid: liveView.udid) }
+        liveView = nil
     }
 
     func shutDownBootedByBerth() {

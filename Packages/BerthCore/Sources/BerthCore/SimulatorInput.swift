@@ -67,22 +67,37 @@ public enum SimulatorInput: Codable, Equatable, Sendable {
 }
 
 public enum AXeCommand {
+    public static func batchStep(for input: SimulatorInput) -> String? {
+        switch input {
+        case .tap, .swipe:
+            command(for: input).arguments.joined(separator: " ")
+
+        case .tapLabel, .tapID, .type, .button:
+            nil
+        }
+    }
+
     /// Arguments for an already validated input; text travels on stdin so a leading dash is never an option.
     public static func arguments(for input: SimulatorInput, udid: String) -> (arguments: [String], stdin: Data?) {
+        let command = command(for: input)
+        return (command.arguments + ["--udid", udid], command.stdin)
+    }
+
+    private static func command(for input: SimulatorInput) -> (arguments: [String], stdin: Data?) {
         let number = { (value: Double) in String(format: "%g", value) }
         switch input {
-        case let .tap(x, y): return (["tap", "-x", number(x), "-y", number(y), "--udid", udid], nil)
+        case let .tap(x, y): return (["tap", "-x", number(x), "-y", number(y)], nil)
 
-        case let .tapLabel(label): return (["tap", "--label", label, "--udid", udid], nil)
+        case let .tapLabel(label): return (["tap", "--label", label], nil)
 
-        case let .tapID(id): return (["tap", "--id", id, "--udid", udid], nil)
+        case let .tapID(id): return (["tap", "--id", id], nil)
 
-        case let .type(text): return (["type", "--stdin", "--udid", udid], Data(text.utf8))
+        case let .type(text): return (["type", "--stdin"], Data(text.utf8))
 
         case let .swipe(startX, startY, endX, endY):
-            return (["swipe", "--start-x", number(startX), "--start-y", number(startY), "--end-x", number(endX), "--end-y", number(endY), "--udid", udid], nil)
+            return (["swipe", "--start-x", number(startX), "--start-y", number(startY), "--end-x", number(endX), "--end-y", number(endY)], nil)
 
-        case let .button(name): return (["button", name, "--udid", udid], nil)
+        case let .button(name): return (["button", name], nil)
         }
     }
 }

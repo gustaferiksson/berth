@@ -78,6 +78,11 @@ struct SimulatorInputTests {
         #expect(AXeCommand.arguments(for: .tap(x: 1, y: 2), udid: "U").stdin == nil)
     }
 
+    @Test func pointerInputsBuildAXeBatchSteps() {
+        #expect(AXeCommand.batchStep(for: .tap(x: 200, y: 400.5)) == "tap -x 200 -y 400.5")
+        #expect(AXeCommand.batchStep(for: .swipe(startX: 200.5, startY: 600, endX: 200, endY: 300)) == "swipe --start-x 200.5 --start-y 600 --end-x 200 --end-y 300")
+    }
+
     @Test func openURLAllowsWebAndAppSchemesOnly() throws {
         for good in ["https://example.com", "http://localhost:3000/x", "myapp://open?id=1", "com.example.app+v2://x"] {
             #expect(try SimulatorOpenURL.allows(#require(URL(string: good))), "\(good)")
