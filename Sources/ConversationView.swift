@@ -1,5 +1,8 @@
 import BerthCore
+import OSLog
 import SwiftUI
+
+private let conversationLog = Logger(subsystem: "dev.gustaf.berth", category: "conversation")
 
 struct ConversationView: View {
     let model: ConversationModel
@@ -38,13 +41,19 @@ struct ConversationView: View {
         let approval = resolvedApproval ?? (waitingFor == nil ? nil : .loading)
         let waiting = live.flatMap { $0.status == "waiting" ? (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) : nil }
         let showsStart = model.hasLoaded && model.turns.isEmpty && model.queued.isEmpty && model.pending.isEmpty && approval == nil && waiting == nil
-        let needsTerminal = (harness.liveSource == .sessionFiles || live != nil) && model.hasLoaded && ConversationFallback.needsTerminal(live: live, approval: resolvedApproval, tabAge: now.timeIntervalSince(tab.opened), now: now)
+        let terminalReason = (harness.liveSource == .sessionFiles || live != nil) && model.hasLoaded ? ConversationFallback.terminalReason(live: live, approval: resolvedApproval, tabAge: now.timeIntervalSince(tab.opened), now: now) : nil
+        let needsTerminal = terminalReason != nil
 
         let canDeny = harness.approvalKeys.deny == .escape || approval?.isPermission == true
         let denial = canDeny ? waiting : nil
 
         keyboard(transcript(isWorking: isWorking, showsStatus: isBusy, waitingFor: waitingFor, since: since), approval: approval, waiting: waiting)
-            .onChange(of: needsTerminal, initial: true) { if needsTerminal { store.suspendConversation(tab.id) } }
+            .onChange(of: needsTerminal, initial: true) {
+                guard let terminalReason else { return }
+
+                conversationLog.notice("showing the terminal, \(terminalReason, privacy: .public)")
+                store.suspendConversation(tab.id)
+            }
             .task(id: live?.statusUpdatedAt) {
                 now = .now
                 try? await Task.sleep(for: .seconds(4.5))
@@ -86,6 +95,7 @@ struct ConversationView: View {
                     composerFocus: $composerFocus,
                     jump: { _ = scrollToLatest() },
                     answer: { _ = answer($0, waiting) },
+                    answerAll: { keys in Task { await model.answer(keys, waitingFor: waiting?.waitingFor, since: waiting?.since) } },
                     deny: { _ = deny(denial) }
                 )
             }
@@ -205,6 +215,7 @@ struct ConversationView: View {
     private func keyboard(_ content: some View, approval: PendingApproval?, waiting: (waitingFor: String?, since: Double?)?) -> some View {
         let isDraftEmpty = model.draft.isEmpty
         let isActionable = approval?.isActionable ?? false
+        let isQuestionSet = if case .questions? = approval { true } else { false }
         let keys = tab.agent.harness.approvalKeys
         let canDeny = keys.deny == .escape || approval?.isPermission == true
 
@@ -220,7 +231,7 @@ struct ConversationView: View {
                 return .handled
             }
             .onKeyPress(.downArrow, phases: .down) { press in press.modifiers == .command ? scrollToLatest() : .ignored }
-            .onKeyPress(.return) { isActionable && isDraftEmpty ? answer(keys.approve, waiting) : .ignored }
+            .onKeyPress(.return) { isActionable && isDraftEmpty && !isQuestionSet ? answer(keys.approve, waiting) : .ignored }
             .onKeyPress(.escape) { isActionable && canDeny ? deny(waiting) : .ignored }
             .onKeyPress(characters: .decimalDigits, phases: .down) { press in
                 guard case let .question(_, options)? = approval, isDraftEmpty, let digit = Int(press.characters), (1...options.count).contains(digit) else { return .ignored }
@@ -651,7 +662,7 @@ private extension PendingApproval {
 
     var isActionable: Bool {
         switch self {
-        case .permission, .question, .plan: true
+        case .permission, .question, .questions, .plan: true
         case .loading, .unrepresentable: false
         }
     }
@@ -673,6 +684,7 @@ private struct ConversationBottomBar: View {
     @Binding var composerFocus: Int
     let jump: () -> Void
     let answer: (RemoteKey) -> Void
+    let answerAll: ([RemoteKey]) -> Void
     let deny: () -> Void
 
     @Environment(Store.self) private var store
@@ -727,6 +739,7 @@ private struct ConversationBottomBar: View {
                     harness: harness,
                     since: waiting?.since.map { Date(timeIntervalSince1970: $0 / 1000) },
                     answer: answer,
+                    answerAll: answerAll,
                     deny: denial == nil ? nil : deny,
                     declineWithMessage: { composerFocus += 1 },
                     showTerminal: { AppAction.showTerminal.perform(on: store) }

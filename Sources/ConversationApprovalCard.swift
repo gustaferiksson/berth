@@ -7,6 +7,7 @@ struct ConversationApprovalCard: View {
     let harness: Harness
     let since: Date?
     let answer: (RemoteKey) -> Void
+    let answerAll: ([RemoteKey]) -> Void
     let deny: (() -> Void)?
     let declineWithMessage: () -> Void
     let showTerminal: () -> Void
@@ -57,7 +58,23 @@ struct ConversationApprovalCard: View {
     }
 
     private var isQuestion: Bool {
-        if case .question = approval { true } else { false }
+        switch approval {
+        case .question, .questions: true
+        default: false
+        }
+    }
+
+    @ViewBuilder private var dismissButton: some View {
+        if let deny {
+            HStack {
+                Spacer()
+                Button(action: deny) {
+                    keyLabel("Dismiss", "⎋")
+                }
+                .buttonStyle(.borderless)
+                .help("Dismiss (⎋)")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -121,16 +138,12 @@ struct ConversationApprovalCard: View {
                     }
                 }
             }
-            if let deny {
-                HStack {
-                    Spacer()
-                    Button(action: deny) {
-                        keyLabel("Dismiss", "⎋")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Dismiss (⎋)")
-                }
-            }
+            dismissButton
+
+        case let .questions(questions):
+            ConversationQuestionsForm(questions: questions, send: answerAll)
+                .id(questions.map(\.text))
+            dismissButton
 
         case let .plan(plan):
             Text("Ready to start?")
