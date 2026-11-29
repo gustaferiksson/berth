@@ -264,6 +264,8 @@ Add `-snapshotLauncherLoading YES` to `-snapshotIssues ""` or `-snapshotPullRequ
 
 `-snapshotConversation YES` (needs an empty `CFFIXED_USER_HOME`; pass `-reviewEnabled NO`, `-conversationEnabled YES`; `-snapshotConversationStatus busy|waiting|idle`, `-snapshotConversationMode auto|plan|acceptEdits|default` (the permission mode the status bar shows; for the branch counts make `/private/tmp/berth-conversation-fixture` a git repo with an upstream), `-snapshotConversationExpanded YES`, `-snapshotConversationTasks YES` (shows the tasks pill), `-snapshotConversationTasksExpanded YES` (starts with the pill expanded into its panel), `-snapshotConversationHeight <pt>`) seeds an invented transcript, saves `<out>.conversation.png` and `<out>.terminal.png` and prints the surface identity across toggles.
 
+Use `-snapshotConversationOpenTask <task id>` (`bg-migration`) with `-snapshotConversationTasksExpanded YES` to run that non-agent row's action when the tasks popover appears. The snapshot prints the pane and selected task ID, and exits with an error if the Background Tasks pane fails to open.
+
 Add `-snapshotConversationEmpty YES` to open a session with zero turns, and use `-snapshotConversationWidth <pt>` to set the capture width (1100 pt by default).
 
 Add `-snapshotConversationSlashCommands YES` to capture the Claude composer with `/co` and the picker open. The flag seeds a command in the fixture home. `-snapshotConversationSlashText "<text>"` sets the draft (`|` marks the caret, for a slash typed mid-text), and `-snapshotConversationSlashAccept YES` accepts the first match and saves `<out>.slash-accepted.png` (the open picker is `<out>.slash-open.png`).
