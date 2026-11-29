@@ -16,6 +16,13 @@ struct SimulatorPane: View {
         let hasAXe: Bool
     }
 
+    private struct IslandLoad: Hashable {
+        let showsDeviceFrame: Bool
+        let udid: String?
+        let isBooted: Bool
+        let hasArt: Bool
+    }
+
     var body: some View {
         let model = store.simulator
         let session = store.sessionTab.map(BrowserModel.key(of:))
@@ -70,14 +77,17 @@ struct SimulatorPane: View {
     private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?) -> some View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
         let hugsScreen = state == "Booted" && aspect != nil
+        let udid = device?.udid
+        let art = store.showsDeviceFrame ? model.chrome(for: device, aspect: aspect) : nil
+        let island = art == nil ? nil : udid.flatMap { model.islands[$0] }
         let screen = SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, aspect: $aspect, isVisible: $isScreenVisible) { start, end, size in
-            guard state == "Booted", let udid = device?.udid else { return }
+            guard state == "Booted", let udid else { return }
 
             Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
         }
         return ZStack {
             if store.showsDeviceFrame, let aspect {
-                SimulatorDeviceFrame(art: model.chrome(for: device, aspect: aspect), aspect: aspect) { screen }
+                SimulatorDeviceFrame(art: art, aspect: aspect, island: island) { screen }
                     .opacity(state == "Booted" ? 1 : 0)
             } else {
                 screen
@@ -114,6 +124,11 @@ struct SimulatorPane: View {
         .clipShape(.rect(cornerRadius: hugsScreen ? 0 : CardBorder.radius, style: .continuous))
         .overlay { if !hugsScreen { CardBorder() } }
         .transaction { $0.animation = nil }
+        .task(id: IslandLoad(showsDeviceFrame: store.showsDeviceFrame, udid: udid, isBooted: state == "Booted", hasArt: art != nil)) {
+            guard store.showsDeviceFrame, state == "Booted", let udid, art != nil else { return }
+
+            await model.loadIsland(of: udid)
+        }
     }
 }
 
