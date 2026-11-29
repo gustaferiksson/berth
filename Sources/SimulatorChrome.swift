@@ -46,15 +46,37 @@ nonisolated enum DeviceChromeLoader {
         guard let layout = DeviceChromeLayout(sizing: images.sizing, composite: compositeSize, screenPoints: screenPoints) else { return nil }
 
         let scale = min(3, 2400 / max(layout.size.width, layout.size.height))
+        let drawBody: (CGContext) -> Void
         if let composite, compositeSize == layout.size {
-            return raster(size: layout.size, scale: scale) { draw(composite, in: CGRect(origin: .zero, size: layout.size), of: $0) }.map { .init(image: $0, layout: layout) }
+            drawBody = { draw(composite, in: CGRect(origin: .zero, size: layout.size), of: $0) }
+        } else {
+            let names = [images.topLeft, images.top, images.topRight, images.right, images.bottomRight, images.bottom, images.bottomLeft, images.left]
+            let pages = names.compactMap { page(resources.appending(path: $0 + ".pdf")) }
+            guard pages.count == names.count else { return nil }
+
+            drawBody = { ninePatch(pages, in: layout.size, cornerRadius: spec.outerCornerRadius, of: $0) }
         }
 
-        let names = [images.topLeft, images.top, images.topRight, images.right, images.bottomRight, images.bottom, images.bottomLeft, images.left]
-        let pages = names.compactMap { page(resources.appending(path: $0 + ".pdf")) }
-        guard pages.count == names.count else { return nil }
+        let inputs = spec.inputs.compactMap { input -> (page: CGPDFPage, rect: CGRect, onTop: Bool)? in
+            guard let page = page(resources.appending(path: input.image + ".pdf")) else { return nil }
 
-        return raster(size: layout.size, scale: scale) { ninePatch(pages, in: layout.size, cornerRadius: spec.outerCornerRadius, of: $0) }.map { .init(image: $0, layout: layout) }
+            let rect = input.rect(buttonSize: page.getBoxRect(.mediaBox).size, bodySize: layout.size)
+            return (page, rect, input.onTop)
+        }
+        let (expanded, origin) = layout.expanded(toInclude: inputs.map(\.rect))
+        let buttons = inputs.map { input in
+            let rect = input.rect
+            return (page: input.page, rect: CGRect(x: rect.minX - origin.x, y: expanded.size.height - (rect.maxY - origin.y), width: rect.width, height: rect.height), onTop: input.onTop)
+        }
+
+        return raster(size: expanded.size, scale: scale) { context in
+            for button in buttons where !button.onTop { draw(button.page, in: button.rect, of: context) }
+            context.saveGState()
+            context.translateBy(x: -origin.x, y: expanded.size.height - (layout.size.height - origin.y))
+            drawBody(context)
+            context.restoreGState()
+            for button in buttons where button.onTop { draw(button.page, in: button.rect, of: context) }
+        }.map { .init(image: $0, layout: expanded) }
     }
 
     private static func ninePatch(_ pages: [CGPDFPage], in size: CGSize, cornerRadius: Double, of context: CGContext) {
