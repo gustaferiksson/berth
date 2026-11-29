@@ -87,6 +87,29 @@ struct DeviceChromeTests {
         #expect(origin == CGPoint(x: -8, y: 0))
     }
 
+    @Test func volumeButtonDecodesItsConsumerUsageAndRolloverOffset() throws {
+        let json = """
+        \(chromeJSON.dropLast()), "inputs": [
+          {"name":"volume-up","accessibilityTitle":"Volume Up","usagePage":12,"usage":233,
+           "image":"Volume","imageDown":"Volume Down","imageDownDrawMode":"replace","anchor":"left",
+           "offsets":{"normal":{"x":8,"y":160},"rollover":{"x":3,"y":160}}}
+        ]}
+        """
+        let spec = try #require(DeviceChromeSpec.parse(Data(json.utf8)))
+        let input = try #require(spec.inputs.first)
+        let buttonSize = CGSize(width: 16, height: 34)
+        let bodySize = CGSize(width: 436, height: 908)
+
+        #expect(input.name == "volume-up")
+        #expect(input.accessibilityTitle == "Volume Up")
+        #expect(input.usagePage == 12)
+        #expect(input.usage == 233)
+        #expect(input.imageDown == "Volume Down")
+        #expect(input.imageDownDrawMode == "replace")
+        #expect(input.rect(buttonSize: buttonSize, bodySize: bodySize) == CGRect(x: -8, y: 160, width: 16, height: 34))
+        #expect(input.rect(buttonSize: buttonSize, bodySize: bodySize, position: .rollover) == CGRect(x: -13, y: 160, width: 16, height: 34))
+    }
+
     @Test func aCompositeDefinesTheScreenByInsettingItsSizing() throws {
         let sizing = try #require(DeviceChromeSpec.parse(Data(chromeJSON.utf8))).images.sizing
 

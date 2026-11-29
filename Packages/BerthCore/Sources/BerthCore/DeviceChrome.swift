@@ -120,32 +120,60 @@ public struct DeviceChromeSpec: Decodable, Equatable, Sendable {
     }
 
     public struct Input: Decodable, Equatable, Sendable {
+        public enum Position: Sendable {
+            case normal, rollover
+        }
+
         private enum Anchor: String, Decodable, Sendable {
             case left, right, top, bottom
         }
 
         private enum CodingKeys: CodingKey {
-            case image, onTop, anchor, align, offsets, normal, x, y
+            case name, accessibilityTitle, usagePage, usage, image, imageDown, imageDownDrawMode, onTop, anchor, align, offsets, normal, rollover, x, y
         }
 
+        public let name: String
+        public let accessibilityTitle: String
+        public let usagePage: Int?
+        public let usage: Int?
         public let image: String
+        public let imageDown: String?
+        public let imageDownDrawMode: String?
         public let onTop: Bool
         private let anchor: Anchor
         private let align: String?
         private let offset: CGPoint
+        private let rolloverOffset: CGPoint?
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             let offsets = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .offsets)
             let normal = try offsets.nestedContainer(keyedBy: CodingKeys.self, forKey: .normal)
             image = try container.decode(String.self, forKey: .image)
+            name = try container.decodeIfPresent(String.self, forKey: .name) ?? image
+            accessibilityTitle = try container.decodeIfPresent(String.self, forKey: .accessibilityTitle) ?? name
+            usagePage = try container.decodeIfPresent(Int.self, forKey: .usagePage)
+            usage = try container.decodeIfPresent(Int.self, forKey: .usage)
+            imageDown = try container.decodeIfPresent(String.self, forKey: .imageDown)
+            imageDownDrawMode = try container.decodeIfPresent(String.self, forKey: .imageDownDrawMode)
             onTop = (try? container.decode(Bool.self, forKey: .onTop)) ?? false
             anchor = try container.decode(Anchor.self, forKey: .anchor)
             align = try? container.decode(String.self, forKey: .align)
             offset = try CGPoint(x: normal.decode(Double.self, forKey: .x), y: normal.decode(Double.self, forKey: .y))
+            if let rollover = try? offsets.nestedContainer(keyedBy: CodingKeys.self, forKey: .rollover),
+               let x = try? rollover.decode(Double.self, forKey: .x),
+               let y = try? rollover.decode(Double.self, forKey: .y) {
+                rolloverOffset = CGPoint(x: x, y: y)
+            } else {
+                rolloverOffset = nil
+            }
         }
 
-        public func rect(buttonSize: CGSize, bodySize: CGSize) -> CGRect {
+        public func rect(buttonSize: CGSize, bodySize: CGSize, position: Position = .normal) -> CGRect {
+            let offset = switch position {
+            case .normal: self.offset
+            case .rollover: rolloverOffset ?? self.offset
+            }
             let origin = switch anchor {
             case .left: CGPoint(x: offset.x - buttonSize.width, y: offset.y)
             case .right: CGPoint(x: bodySize.width + offset.x, y: offset.y)
