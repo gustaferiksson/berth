@@ -46,61 +46,69 @@ struct SimulatorPane: View {
         let chrome = model.chrome(for: device, aspect: aspect)
         let screenSize = scaledScreenSize(display: chrome?.display, screenPoints: device.flatMap { model.screenSizes[$0.udid] })
         let scaleHelp = store.simulatorScale != .fit && screenSize == nil ? "Scale uses Fit until display measurements are available" : "Scale"
-        VStack(alignment: .leading, spacing: 8) {
+        let refusal = model.capRefusal
+        let error = model.errorMessage == refusal?.message ? nil : model.errorMessage
+        let needsAXe = !model.hasAXe && (model.helperExecutable == nil || model.helperFailed)
+        VStack(alignment: .leading, spacing: 0) {
             SimulatorHeader(store: store, model: model, device: device, state: state, session: session, scaleHelp: scaleHelp)
-            if let message = model.errorMessage, message != model.capRefusal?.message {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-                    .textSelection(.enabled)
-            }
-            if let message = model.screenshotMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .textSelection(.enabled)
-            }
-            if let refusal = model.capRefusal {
-                Text(refusal.message)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                HStack {
-                    if let oldest = refusal.oldestBootedByBerth {
-                        Button("Shut Down \(oldest.name)") {
-                            Task {
-                                guard model.capRefusal?.oldestBootedByBerth?.udid == oldest.udid,
-                                      model.ownership.booted.contains(oldest.udid),
-                                      model.transitions[oldest.udid] == nil
-                                else { return }
-
-                                await model.shutdown(udid: oldest.udid)
-                                model.clearCapRefusal()
-                            }
-                        }
-                        .disabled(model.transitions[oldest.udid] != nil)
+            if error != nil || model.screenshotMessage != nil || refusal != nil || needsAXe || model.streamNote != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let error {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
                     }
-                    Button("Dismiss") { model.clearCapRefusal() }
+                    if let message = model.screenshotMessage {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                    }
+                    if let refusal {
+                        Text(refusal.message)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                        HStack {
+                            if let oldest = refusal.oldestBootedByBerth {
+                                Button("Shut Down \(oldest.name)") {
+                                    Task {
+                                        guard model.capRefusal?.oldestBootedByBerth?.udid == oldest.udid,
+                                              model.ownership.booted.contains(oldest.udid),
+                                              model.transitions[oldest.udid] == nil
+                                        else { return }
+
+                                        await model.shutdown(udid: oldest.udid)
+                                        model.clearCapRefusal()
+                                    }
+                                }
+                                .disabled(model.transitions[oldest.udid] != nil)
+                            }
+                            Button("Dismiss") { model.clearCapRefusal() }
+                        }
+                        .controlSize(.small)
+                    }
+                    if needsAXe {
+                        Text("Live view and input need AXe. Install it with \(Text("brew install axe").monospaced())")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    if let note = model.streamNote {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .controlSize(.small)
-            }
-            if !model.hasAXe, model.helperExecutable == nil || model.helperFailed {
-                Text("Live view and input need AXe. Install it with \(Text("brew install axe").monospaced())")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
-            if let note = model.streamNote {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
             }
             card(model: model, device: device, state: state, session: session, chrome: chrome, screenSize: screenSize)
         }
-        .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             aspect = model.frames.aspect
@@ -142,7 +150,6 @@ struct SimulatorPane: View {
 
     private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?, chrome: DeviceChromeArt?, screenSize: CGSize?) -> some View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
-        let hugsScreen = state == "Booted" && aspect != nil
         let screen = SimulatorScreen(
             frames: model.frames,
             hasFrame: $hasFrame,
@@ -201,10 +208,11 @@ struct SimulatorPane: View {
                 ContentUnavailableView("No Simulator", systemImage: AppAction.showSimulator.symbol, description: Text("Pick a device in the sidebar, or create one with New Device."))
             }
         }
+        .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(hugsScreen ? Color.clear : background)
-        .clipShape(.rect(cornerRadius: hugsScreen ? 0 : CardBorder.radius, style: .continuous))
-        .overlay { if !hugsScreen { CardBorder() } }
+        .background(background)
+        .clipShape(.rect(cornerRadius: CardBorder.radius, style: .continuous))
+        .overlay { CardBorder() }
         .transaction { $0.animation = nil }
     }
 
@@ -235,20 +243,19 @@ private struct SimulatorHeader: View {
     let scaleHelp: String
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
                 title
-                Spacer(minLength: 8)
-                controls
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                title
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 controls
             }
         }
-        .controlSize(.small)
-        .padding(.horizontal, 4)
-        .frame(minHeight: 28)
+        .frame(height: BrowserHeader.controlSize + 4)
+        .buttonStyle(.plain)
+        .font(.callout)
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
     }
 
     private var title: some View {
@@ -266,12 +273,14 @@ private struct SimulatorHeader: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 8) {
-            Button(AppAction.toggleDeviceFrame.title, systemImage: AppAction.toggleDeviceFrame.symbol) { store.showsDeviceFrame.toggle() }
-                .foregroundStyle(store.showsDeviceFrame ? Color.accentColor : Color.primary)
-                .frame(width: 22, height: 24)
-                .accessibilityLabel(store.showsDeviceFrame ? "Hide Device Frame" : AppAction.toggleDeviceFrame.title)
-                .help(AppAction.toggleDeviceFrame.title)
+        HStack(spacing: 0) {
+            Button { store.showsDeviceFrame.toggle() } label: {
+                BrowserHeader.controlIcon(AppAction.toggleDeviceFrame.symbol)
+            }
+            .foregroundStyle(store.showsDeviceFrame ? Color.accentColor : Color.primary)
+            .accessibilityLabel(store.showsDeviceFrame ? "Hide Device Frame" : AppAction.toggleDeviceFrame.title)
+            .help(AppAction.toggleDeviceFrame.title)
+            BrowserHeader.actionDivider
             Menu {
                 Picker("Scale", selection: $store.simulatorScale) {
                     ForEach(SimulatorScale.allCases, id: \.self) { mode in
@@ -283,12 +292,14 @@ private struct SimulatorHeader: View {
                 }
                 .labelsHidden()
             } label: {
-                Label("Scale", systemImage: AppAction.simulatorScale(.fit).symbol)
+                BrowserHeader.controlIcon(AppAction.simulatorScale(.fit).symbol)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
-            .frame(width: 22, height: 24)
+            .fixedSize()
+            .accessibilityLabel("Scale")
             .help(scaleHelp)
+            BrowserHeader.actionDivider
             Menu {
                 ForEach(AppAction.simulatorDeviceActions, id: \.self) { action in
                     action.simulatorMenuButton(store)
@@ -297,29 +308,35 @@ private struct SimulatorHeader: View {
                     Button("Side Button") { model.press(button: .side) }
                 }
             } label: {
-                Label("Device", systemImage: "ellipsis.circle")
+                BrowserHeader.controlIcon("ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
-            .frame(width: 22, height: 24)
+            .fixedSize()
+            .accessibilityLabel("Device")
             .help("Device")
             .disabled(state != "Booted")
             action
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .fixedSize()
     }
 
     @ViewBuilder private var action: some View {
-        if let device, let state, let session {
+        if let device, let state, let session, state == "Booted" || state == "Shutdown" {
+            BrowserHeader.actionDivider
             if state == "Booted" {
-                Button("Shut Down", systemImage: "stop.fill") { Task { await model.shutdown(udid: device.udid) } }
-                    .frame(width: 22, height: 24)
-                    .help("Shut Down")
-            } else if state == "Shutdown" {
-                Button("Boot", systemImage: "power") { Task { await model.boot(udid: device.udid, for: session) } }
-                    .frame(width: 22, height: 24)
-                    .help("Boot")
+                Button { Task { await model.shutdown(udid: device.udid) } } label: {
+                    BrowserHeader.controlIcon("stop.fill")
+                }
+                .accessibilityLabel("Shut Down")
+                .help("Shut Down")
+            } else {
+                Button { Task { await model.boot(udid: device.udid, for: session) } } label: {
+                    BrowserHeader.controlIcon("power")
+                }
+                .accessibilityLabel("Boot")
+                .help("Boot")
             }
         }
     }
