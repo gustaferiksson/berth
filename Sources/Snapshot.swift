@@ -337,8 +337,9 @@ enum Snapshot {
         let usage = IssueRef(repository: "acme/billing", number: 57)
         let rounding = IssueRef(repository: "acme/billing", number: 58)
         let cleanup = (212...217).map { PullRequestLink(repository: "acme/billing", number: $0) }
+        let usageLinks = linkedFixtureLinks + tasksReviewLinkedPullRequests.keys.sorted { $0.number > $1.number }
         let sessions = [
-            SessionSummary(id: "task-usage-api", cwd: "\(code)/billing", title: "Add the usage export CSV endpoint", lastActivity: .now - 300, branch: "usage-export", pullRequests: linkedFixtureLinks, issueRefs: [usage]),
+            SessionSummary(id: "task-usage-api", cwd: "\(code)/billing", title: "Add the usage export CSV endpoint", lastActivity: .now - 300, branch: "usage-export", pullRequests: usageLinks, issueRefs: [usage]),
             SessionSummary(id: "task-usage-web", cwd: "\(code)/web", title: "Add the usage export button to the dashboard", lastActivity: .now - 1200, branch: "feat/export-button", issueRefs: [usage]),
             SessionSummary(id: "task-rounding", cwd: "\(code)/billing", title: "Fix rounding in invoice totals", lastActivity: .now - 2400, branch: "fix/invoice-rounding", pullRequests: [cleanup[0]]),
             SessionSummary(id: "task-rounding-web", cwd: "\(code)/web", title: "Show rounded totals on the invoice page", lastActivity: .now - 3600, branch: "feat/rounded-totals", pullRequests: [cleanup[0]]),
@@ -520,6 +521,7 @@ enum Snapshot {
     }) { first, _ in first }
     static let fixtureInbox = launcherLoading ? nil : inboxFixtures?.inbox
     static let fixtureLinkedPullRequests = linkedFixtures.merging(reviewSessionPullRequests) { _, fixture in fixture }
+        .merging(tasksReviewLinkedPullRequests) { _, fixture in fixture }
     #else
     static let fixtureSessions: [SessionSummary]? = nil
     static let fixtureTasks: TaskState? = nil

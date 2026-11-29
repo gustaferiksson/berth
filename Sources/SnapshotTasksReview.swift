@@ -58,6 +58,12 @@ extension Snapshot {
     git checkout -q -b ci-cache
     printf 'name: ci\\ncache: true\\n' > ci.yml
     printf 'cache: v1\\n' > cache.yml
+    for name in ledger mobile docs; do
+      repository "$1" "$name"
+      printf '# %s\\n' "$name" > README.md
+      git add . && git commit -q -m init
+      git remote add origin "https://github.com/acme/$name.git"
+    done
     """
 
     static let tasksReviewFolder: String = {
@@ -74,6 +80,26 @@ extension Snapshot {
     static let tasksReviewParent = NSTemporaryDirectory() + "berth-tasks-review-parent"
 
     static let tasksReviewSession = UserDefaults.standard.string(forKey: "snapshotTasksReviewSession") ?? "task-usage-api"
+
+    static var tasksReviewLinkedRepos: Bool { UserDefaults.standard.bool(forKey: "snapshotTasksReviewLinkedRepos") }
+
+    static let tasksReviewLinkedPullRequests: [PullRequestLink: PullRequest] = {
+        guard UserDefaults.standard.bool(forKey: "snapshotTasksReview"), tasksReviewLinkedRepos else { return [:] }
+
+        let rows: [(repository: String, number: Int, title: String, state: PullRequestState)] = [
+            ("acme/ledger", 71, "Track usage in the ledger", .merged),
+            ("acme/ledger", 72, "Include adjustments in usage totals", .open),
+            ("acme/mobile", 81, "Show invoice usage on mobile", .merged),
+            ("acme/mobile", 82, "Add the mobile export action", .open),
+            ("acme/docs", 91, "Document invoice usage", .merged),
+            ("acme/docs", 92, "Explain the CSV export format", .open),
+        ]
+        return Dictionary(uniqueKeysWithValues: rows.map { row in
+            let link = PullRequestLink(repository: row.repository, number: row.number)
+            let url = URL(string: "https://github.com/\(row.repository)/pull/\(row.number)")!
+            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state))
+        })
+    }()
 
     static func prepareTasksReview(store: Store) {
         let session = tasksReviewSession
@@ -94,6 +120,8 @@ extension Snapshot {
 
     static func captureTasksReview(store: Store, window: NSWindow, output: URL) async {
         let own = tasksReviewSession
+        let linkedRepos = tasksReviewLinkedRepos
+        if linkedRepos { await store.waitForLocalClones() }
         let save = { (suffix: String) in
             guard let image = image(of: window) else { return }
 
@@ -112,6 +140,12 @@ extension Snapshot {
             print("session \(own): task \(title), repositories \(repositories.map { "\($0.name)\($0.isEdited ? " (edited)" : "")" })")
             save(".stack.png")
             return
+        }
+        if linkedRepos, let session = store.sessionsByID[own] {
+            let ownName = URL(filePath: store.repositoryRoot(ofSession: own) ?? session.cwd).lastPathComponent
+            let names = [ownName] + (store.reviewRepositories[own]?.map(\.name) ?? [])
+            print("review repos: \(names.joined(separator: ", "))")
+            print("badge PRs: \(store.pullRequests(of: session).count)")
         }
         let key = { (name: String) in Store.reviewKey(own, root: RepositoryRoot.resolve(tasksReviewFolder + "/" + name)) }
         let models = [("billing", store.reviewModels[own]), ("web", store.reviewModels[key("web")]), ("infra", store.reviewModels[key("infra")])]
@@ -226,5 +260,9 @@ extension Snapshot {
         print("infra uncommitted files before touching its folder \(before), after the watcher reloaded \(infraModel?.changes?.uncommitted.count ?? -1)")
         try? FileManager.default.removeItem(atPath: tasksReviewFolder + "/infra/watched.txt")
     }
+}
+#else
+extension Snapshot {
+    static let tasksReviewLinkedRepos = false
 }
 #endif

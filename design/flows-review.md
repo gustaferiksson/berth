@@ -64,8 +64,9 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   or flat toggle, home-relative paths with `~`): the files the session wrote through Edit, Write,
   MultiEdit or NotebookEdit (`TranscriptEdits.existingFiles`, from the local transcript only,
   Claude sessions only, subagent lines skipped) that exist and that no loaded Uncommitted or
-  Committed list shows (own repository and every edited or task repository, by resolved absolute
-  path). It covers non-git folders, git-ignored files and files in repositories with nothing
+  Committed list shows by resolved absolute path across Review’s repositories, including local
+  clones linked by pull requests from the session or its task members.
+  It covers non-git folders, git-ignored files and files in repositories with nothing
   to diff. A file that no longer exists is dropped, not dimmed: it can't be opened. In a session
   whose folder isn't a git repository the panel shows this section instead of "No Git
   Repository". It is hidden while a task's single repository tab is picked. The transcript scan
