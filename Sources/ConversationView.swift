@@ -593,7 +593,7 @@ private struct ConversationTaskList: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(tasks) { task in
                 let stoppable = task.kind == RemoteTask.agent || task.kind == RemoteTask.monitor ? store.backgroundTask(matching: task.id).flatMap { background in store.subagentStop(for: background).map { (background, $0) } } : nil
-                HStack(spacing: 0) {
+                HStack(spacing: 8) {
                     ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close, taskID: task.id) {
                         HStack(spacing: 10) {
                             Image(systemName: task.symbol)
@@ -612,26 +612,24 @@ private struct ConversationTaskList: View {
                                 .font(.caption)
                                 .foregroundStyle(theme.secondary)
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.leading, 8)
                         .padding(.vertical, 6)
-                        .modifier(PopoverRowHover(isEnabled: task.kind == RemoteTask.agent))
                         .accessibilityElement(children: .combine)
                     }
                     if task.kind == RemoteTask.shell {
                         let canStop = store.backgroundTask(matching: task.id).map(store.canStop) ?? false
-                        Button("Stop Shell", systemImage: "stop.fill") { store.stopBackgroundTask(task.id) }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
+                        StopButton(title: "Stop Shell") { store.stopBackgroundTask(task.id) }
                             .disabled(!canStop)
                             .help(canStop ? "Stop Shell" : "Berth can't identify this shell's process, so it can't be stopped here")
-                            .padding(.trailing, 8)
                     } else if let (background, mode) = stoppable {
-                        Button(mode.title, systemImage: "stop.fill") { store.stopSubagent(background) }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
+                        StopButton(title: mode.title) { store.stopSubagent(background) }
                             .help(mode.title)
+                    } else {
+                        Color.clear.frame(width: 20, height: 20)
                     }
                 }
+                .padding(.trailing, 8)
+                .modifier(PopoverRowHover())
             }
             Divider()
                 .padding(.vertical, 4)
@@ -651,6 +649,23 @@ private struct ConversationTaskList: View {
         }
         .padding([.horizontal, .bottom], 8)
         .transaction { $0.animation = nil }
+    }
+
+    private struct StopButton: View {
+        let title: String
+        let action: () -> Void
+
+        @Environment(\.ghosttyTheme) private var theme
+        @State private var isHovering = false
+
+        var body: some View {
+            Button(title, systemImage: "stop.circle", action: action)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(isHovering ? .red : theme.secondary)
+                .frame(width: 20, height: 20)
+                .onHover { isHovering = $0 }
+        }
     }
 }
 
