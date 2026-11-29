@@ -22,13 +22,20 @@ struct SessionToolbar: ToolbarContent {
 }
 
 struct ChangesToolbar: ToolbarContent {
-    let store: Store
+    let switcher: ModeSwitcher
+    let gapWidth: CGFloat
+    let isTrailing: Bool
 
     var body: some ToolbarContent {
-        if store.showsSessionToolbar {
+        if !isTrailing {
             ToolbarSpacer(.flexible, placement: .primaryAction)
-            ToolbarItem(id: "session-mode-switcher", placement: .primaryAction) { ModeSwitcher(store: store) }
+            ToolbarItem(id: "session-mode-gap", placement: .primaryAction) {
+                Color.clear.frame(width: gapWidth, height: 24)
+                    .accessibilityHidden(true)
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
+        ToolbarItem(id: "session-mode-switcher", placement: isTrailing ? .navigation : .primaryAction) { switcher }
     }
 }
 

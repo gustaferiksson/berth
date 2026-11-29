@@ -43,6 +43,10 @@ struct ContentView: View {
         let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
         let handoffSessionID = store.selectedSessionID
         let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
+        let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
+        // The measured toolbar adds 12 pt to the switcher and 8 pt per inset or item boundary.
+        let switcherToolbarWidth = modeSwitcher.minimumWidth + 12
+        let modeGap = !isTrailing && showsPanelSidebar ? max(0, paneSidebarWidth - switcherToolbarWidth - 2 * 8) : 0
         NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelSidebar ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
             if isTrailing {
                 measuredSessionPanel
@@ -140,7 +144,9 @@ struct ContentView: View {
                     if isReviewEnabled, !isTrailing, !store.showsSessionToolbar {
                         ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") }
                     }
-                    ChangesToolbar(store: store)
+                    if store.showsSessionToolbar {
+                        ChangesToolbar(switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing)
+                    }
                     if isTrailing, !showsSessions {
                         if store.showsSessionToolbar { ToolbarSpacer(.fixed, placement: .primaryAction) }
                         ToolbarItem(placement: .primaryAction) { sessionsToggle }

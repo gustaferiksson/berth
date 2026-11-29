@@ -95,11 +95,13 @@ struct SessionPanel: View {
 
 struct ModeSwitcher: View {
     let store: Store
-    @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
-    @AppStorage(SimulatorSettings.enabledKey) private var isSimulatorEnabled = false
+    let isSimulatorEnabled: Bool
+    private let modes: [SessionPane]
 
-    var body: some View {
-        let modes = SessionPane.allCases.filter { mode in
+    init(store: Store, isReviewEnabled: Bool, isSimulatorEnabled: Bool) {
+        self.store = store
+        self.isSimulatorEnabled = isSimulatorEnabled
+        modes = SessionPane.allCases.filter { mode in
             switch mode {
             case .changes, .files: isReviewEnabled
             case .browser, .terminal: true
@@ -107,8 +109,13 @@ struct ModeSwitcher: View {
             case .simulator: isSimulatorEnabled && store.simulator.hasSimctl
             }
         }
+    }
+
+    var minimumWidth: CGFloat { CGFloat(modes.count) * 36 }
+
+    var body: some View {
         ModeSegments(modes: modes, selected: store.shownPane, choose: store.selectPane)
-            .frame(minWidth: CGFloat(modes.count) * 36, minHeight: 24)
+            .frame(minWidth: minimumWidth, minHeight: 24)
             .fixedSize()
             .task(id: isSimulatorEnabled) {
                 if isSimulatorEnabled { await store.simulator.detect() }
