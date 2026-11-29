@@ -7,16 +7,18 @@ public struct SimulatorDevice: Equatable, Sendable {
     public let runtimeName: String
     public let state: String
     public let isAvailable: Bool
+    public let deviceTypeID: String?
 
     public var isBooted: Bool { state == "Booted" }
 
-    public init(udid: String, name: String, runtimeID: String, runtimeName: String, state: String, isAvailable: Bool) {
+    public init(udid: String, name: String, runtimeID: String, runtimeName: String, state: String, isAvailable: Bool, deviceTypeID: String? = nil) {
         self.udid = udid
         self.name = name
         self.runtimeID = runtimeID
         self.runtimeName = runtimeName
         self.state = state
         self.isAvailable = isAvailable
+        self.deviceTypeID = deviceTypeID
     }
 }
 
@@ -35,6 +37,7 @@ public enum SimulatorCatalog {
             let name: String
             let state: String
             let isAvailable: Bool?
+            let deviceTypeIdentifier: String?
         }
 
         let devices: [String: [Entry]]
@@ -70,10 +73,25 @@ public enum SimulatorCatalog {
             let runtimeName = "iOS " + parts.dropFirst().prefix { $0.allSatisfy(\.isNumber) }.joined(separator: ".")
             let available = entries.filter { $0.isAvailable == true }
             return available.map { entry in
-                SimulatorDevice(udid: entry.udid, name: entry.name, runtimeID: runtimeID, runtimeName: runtimeName, state: entry.state, isAvailable: true)
+                SimulatorDevice(udid: entry.udid, name: entry.name, runtimeID: runtimeID, runtimeName: runtimeName, state: entry.state, isAvailable: true, deviceTypeID: entry.deviceTypeIdentifier)
             }
         }
         return devices.sorted { ($0.name, $0.udid) < ($1.name, $1.udid) }
+    }
+
+    public static func deviceTypeBundles(from data: Data) -> [String: String] {
+        struct Types: Decodable {
+            struct Entry: Decodable {
+                let identifier: String
+                let bundlePath: String?
+            }
+
+            let devicetypes: [Entry]
+        }
+
+        guard let types = try? JSONDecoder().decode(Types.self, from: data) else { return [:] }
+
+        return Dictionary(types.devicetypes.compactMap { entry in entry.bundlePath.map { (entry.identifier, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
     public static func creationPair(runtimes data: Data) -> SimulatorCreationPair? {
