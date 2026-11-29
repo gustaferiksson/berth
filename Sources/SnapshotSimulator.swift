@@ -26,12 +26,13 @@ extension Snapshot {
         return simulatorFixtureDevices.first { $0.kind == kind } ?? simulatorFixtureDevices[0]
     }
 
-    static func captureSimulator(store: Store) async {
+    static func captureSimulator(store: Store, window: NSWindow) async {
         guard let session = simulatorFixtures?.first else { return }
 
         let defaults = UserDefaults.standard
         let cap = defaults.bool(forKey: "snapshotSimulatorCap")
         let state = cap ? "shutdown" : defaults.string(forKey: "snapshotSimulatorState") ?? "booted"
+        store.simulatorScale = defaults.string(forKey: "snapshotSimulatorScale").flatMap(SimulatorScale.init(rawValue:)) ?? .fit
         var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         arguments[SimulatorSettings.enabledKey] = true
         if cap { arguments[SimulatorSettings.maxRunningKey] = 1 }
@@ -47,7 +48,9 @@ extension Snapshot {
 
             return arguments.starts(with: ["simctl", "list", "devices"]) ? String(decoding: listing, as: UTF8.self) : nil
         }
-        model.installStub()
+        let selected = simulatorSelected
+        let points = selected.kind == "duo" ? CGSize(width: 466, height: 678) : selected.frame
+        model.installStub(screenSizes: [selected.udid: points])
         await model.refresh()
 
         let parent = UUID()
@@ -60,6 +63,34 @@ extension Snapshot {
         if cap { await model.boot(udid: simulatorSelected.udid, for: session.id) }
         try? await Task.sleep(for: .seconds(1.5))
         print("simulator snapshot \(state): \(model.devices.count) devices, pane \(store.shownPane?.rawValue ?? "hidden"), AXe \(model.hasAXe)")
+        if let click = defaults.string(forKey: "snapshotSimulatorClick") {
+            probeSimulatorClick(click, window: window, state: state)
+        }
+    }
+
+    private static func probeSimulatorClick(_ click: String, window: NSWindow, state: String) {
+        let fractions = click.split(separator: ",", omittingEmptySubsequences: false)
+        guard fractions.count == 2, let x = Double(fractions[0]), let y = Double(fractions[1]), (0...1).contains(x), (0...1).contains(y) else {
+            print("simulator snapshot click needs two fractions from 0 to 1")
+            return
+        }
+        guard state == "booted", let content = window.contentView else {
+            print("simulator snapshot click needs a booted device and a screen")
+            return
+        }
+
+        content.layoutSubtreeIfNeeded()
+        var views = [content]
+        while let view = views.popLast() {
+            if let screen = view as? SimulatorScreen.ScreenView, !screen.bounds.isEmpty {
+                let size = screen.bounds.size
+                let point = CGPoint(x: x * size.width, y: y * size.height)
+                screen.onPointer(point, point, size)
+                return
+            }
+            views.append(contentsOf: view.subviews)
+        }
+        print("simulator snapshot click could not find the screen")
     }
 
     private static func simulatorDevicesJSON(selectedState: String, outsideUDID: String?) -> String {

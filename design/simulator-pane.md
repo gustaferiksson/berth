@@ -40,7 +40,17 @@ Ownership is kept in memory for the current launch. Devices Berth booted in an e
 - Frames pass through `MJPEGFrames`, a frame equal to the previous one is dropped, the rest decode off the main thread with ImageIO and reach `SimulatorFrameSink`, which sets the layer contents.
 - It stops (SIGTERM, SIGKILL after 1 s) when the task is cancelled: pane hidden, window occluded, session switched, tab closed, device shut down or deleted. Quit stops it too.
 - If the process exits, or no frame arrives for 15 s, the pane tries once more after 10 s, then falls back to a `simctl io screenshot` every 2 s and shows a one-line note. Without AXe the pane uses the same loop and a banner explains why input is off.
-- Pointer input: a click taps and a drag swipes, at most one input in flight (extra clicks are dropped). The screen size comes from `describe-ui`, fetched once per booted device. No keyboard handling in the pane.
+- Pointer input: a click taps and a drag swipes, at most one input in flight (extra clicks are dropped). The screen size comes from `describe-ui`, fetched once per booted device.
+
+## Scale
+
+Fit is the default. It sizes the screen and optional bezel to the pane. Point Accurate uses one Mac point per device point, with device points calculated by dividing device pixels by the display scale. Pixel Accurate divides device pixels by the Mac backing scale, giving one Mac backing pixel per device pixel. Physical Size divides device pixels by the device `hdpi` to get inches and multiplies by the Mac display's points per inch.
+
+Device pixel dimensions, scale and `hdpi` come from the integrated display in `capabilities.plist` that matches the frame aspect. When the profile is unavailable, Point Accurate uses the point size from `describe-ui` with the frame's aspect and orientation. The Mac points per inch come from the window's `NSScreen` backing pixel width divided by its backing scale and the width in inches from `CGDisplayScreenSize`. A missing physical display size uses 110 points per inch. If the selected mode lacks the device measurements it needs, the pane uses Fit and the Scale control's help explains the fallback.
+
+The three explicit sizes center the screen and bezel on each axis with room to spare and scroll on either axis that overflows. The mouse handler measures the screen view's own bounds at every scale and maps them to device points. The bezel takes no clicks. The AXe stream restarts on a scale change. It requests `--scale 0.5` in Fit and `--scale 1` in the other modes. Pixel Accurate shows AXe's capture at full resolution up to what AXe delivers.
+
+The header menu, View menu and palette offer all four modes. Physical Size uses ⌘1, Point Accurate ⌘2, Pixel Accurate ⌘3 and Fit ⌘4. The shortcuts are from memory of Simulator.app's Window menu. Simulator.app is absent from this Xcode install, so the menu was unavailable for verification. The key monitor handles these chords only when the Simulator pane is shown and its hosting view contains the first responder. The Browser retains its own pane-focused shortcuts, and ⌘1 through ⌘9 select session tabs elsewhere.
 
 ## Device frame
 
