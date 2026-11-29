@@ -6,6 +6,7 @@ public nonisolated enum RemoteQuestionsFeature {
 
 public nonisolated enum RemotePermissionModeFeature {
     public static let name = "permissionMode"
+    public static let menuName = "permissionModeMenu"
 }
 
 public nonisolated struct RemoteQuestion: Equatable, Sendable, Identifiable {

@@ -237,12 +237,14 @@ public struct RemoteActivity: Codable, Sendable, Hashable {
     public let context: RemoteContext?
     public let approval: RemoteApproval?
     public let permissionMode: String?
+    public let permissionModes: [String]?
 
-    public init(tasks: [RemoteTask], context: RemoteContext?, approval: RemoteApproval? = nil, permissionMode: String? = nil) {
+    public init(tasks: [RemoteTask], context: RemoteContext?, approval: RemoteApproval? = nil, permissionMode: String? = nil, permissionModes: [String]? = nil) {
         self.tasks = tasks
         self.context = context
         self.approval = approval
         self.permissionMode = permissionMode
+        self.permissionModes = permissionModes
     }
 }
 
@@ -659,6 +661,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case subscribe(sessionID: String)
     case prompt(sessionID: String, text: String, attachments: [String]?)
     case key(sessionID: String, key: RemoteKey, waitingFor: String?, waitingSince: Double?)
+    case permissionMode(sessionID: String, from: String, to: String)
     case newSession(folder: String, prompt: String)
     case session(sessionID: String, action: RemoteSessionAction)
     case refresh
