@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import BerthCore
+import SwiftUI
 import WebKit
 
 extension Snapshot {
@@ -11,6 +12,42 @@ extension Snapshot {
         let folder = NSTemporaryDirectory() + "berth-browser"
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         return [SessionSummary(id: "fixture-browser", cwd: folder, title: "Export invoices as CSV", lastActivity: .now)]
+    }()
+
+    static let browserSuggestionQuery = output != nil && UserDefaults.standard.bool(forKey: "snapshotBrowser") ? UserDefaults.standard.string(forKey: "snapshotBrowserSuggest") : nil
+    private static let browserSuggestionTabURL = URL(string: "https://export.acme.test/api")!
+
+    private static let browserHistoryFixture: BrowserHistory = {
+        let visits: [(address: String, title: String, daysAgo: Int, count: Int)] = [
+            ("export.acme.test", "Acme Export", 0, 9),
+            ("code.acme.test/billing/invoices", "Invoices · acme/billing", 0, 6),
+            ("docs.acme.test/billing", "Billing documentation", 0, 4),
+            ("status.acme.test", "Acme Status", 0, 2),
+            ("acme.test/blog/export-csv", "Export invoices as CSV", 1, 5),
+            ("docs.acme.test/api/invoices", "Invoice API reference", 1, 7),
+            ("code.acme.test/billing/pull/418", "Add an invoice export endpoint", 1, 3),
+            ("acme.test/changelog", "Acme changelog", 1, 1),
+            ("docs.acme.test/api/pagination", "API pagination", 3, 4),
+            ("status.acme.test/incidents", "Incident history", 3, 2),
+            ("code.acme.test/billing/issues/29", "Preserve currency in CSV exports", 5, 3),
+            ("acme.test/blog/webhooks", "Getting started with webhooks", 5, 1),
+            ("docs.acme.test/quickstart", "Acme quickstart", 8, 5),
+            ("acme.test", "Acme", 12, 2),
+        ]
+        let now = Date.now
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        var history = BrowserHistory()
+        for (index, visit) in visits.enumerated() {
+            let url = URL(string: "https://\(visit.address)")!
+            let day = calendar.date(byAdding: .day, value: -visit.daysAgo, to: today)!
+            let lastVisit = min(now, day.addingTimeInterval(Double(visits.count - index) * 3600))
+            for daysBeforeLastVisit in (0..<visit.count).reversed() {
+                let date = calendar.date(byAdding: .day, value: -daysBeforeLastVisit, to: lastVisit)!
+                history.record(url: url, title: visit.title, at: date)
+            }
+        }
+        return history
     }()
 
     private static let browserPages: [(file: String, title: String, color: String, body: String)] = [
@@ -79,10 +116,13 @@ extension Snapshot {
         exit(0)
     }
 
-    static func captureBrowser(store: Store, window: NSWindow) async {
+    static func captureBrowser(store: Store, window: NSWindow, output: URL) async {
         guard let session = browserFixtures?.first else { return }
 
-        let showsError = UserDefaults.standard.bool(forKey: "snapshotBrowserError")
+        let defaults = UserDefaults.standard
+        let showsError = defaults.bool(forKey: "snapshotBrowserError")
+        let showsHistoryList = defaults.bool(forKey: "snapshotBrowser") && defaults.bool(forKey: "snapshotBrowserHistoryList")
+        if browserSuggestionQuery != nil || showsHistoryList { store.browser.seedHistory(browserHistoryFixture) }
         let folder = URL(filePath: session.cwd)
         for page in browserPages {
             let icon = "data:image/svg+xml;base64," + Data("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='\(page.color)'/></svg>".utf8).base64EncodedString()
@@ -115,7 +155,6 @@ extension Snapshot {
             tabs.prefix(2).forEach { store.browser.pin($0) }
             store.browser.select(tabs[0], in: session.id)
         } else if scenario == "grid" {
-            let defaults = UserDefaults.standard
             let pinnedCount = defaults.integer(forKey: "snapshotBrowserPinned")
             let sessionCount = defaults.integer(forKey: "snapshotBrowserSessions")
             let tabs = (0..<(pinnedCount + sessionCount)).map { index in
@@ -130,7 +169,8 @@ extension Snapshot {
             store.browser.pin(docs)
         } else {
             for (index, page) in browserPages.enumerated() {
-                let tab = store.browser.open(folder.appending(path: page.file), in: session.id, title: page.title)
+                let url = browserSuggestionQuery != nil && page.file == "api.html" ? browserSuggestionTabURL : folder.appending(path: page.file)
+                let tab = store.browser.open(url, in: session.id, title: page.title)
                 if index < 2 { store.browser.pin(tab) }
             }
             store.browser.select(store.browser.tabs(in: session.id)[extraTabs], in: session.id)
@@ -142,7 +182,7 @@ extension Snapshot {
             store.browser.open(URL(string: "http://\(BrowserModel.snapshotErrorHost)")!, in: session.id)
         }
         store.showBrowserPane()
-        for tab in store.browser.pinned + store.browser.tabs(in: session.id) where tab.url != nil {
+        for tab in store.browser.pinned + store.browser.tabs(in: session.id) where tab.url != nil && tab.url != browserSuggestionTabURL {
             let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
             print("browser occlusion SPI \(tab.webView.responds(to: selector))")
             if tab.webView.responds(to: selector) { tab.webView.perform(selector, with: nil) }
@@ -165,7 +205,7 @@ extension Snapshot {
             }
         }
 
-        if UserDefaults.standard.bool(forKey: "snapshotBrowserFocusAddress") {
+        if defaults.bool(forKey: "snapshotBrowserFocusAddress") || browserSuggestionQuery != nil {
             let keyWindow: @convention(block) (NSApplication) -> NSWindow? = { _ in window }
             let isKey: @convention(block) (NSWindow) -> Bool = { $0 === window }
             method_setImplementation(class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow))!, imp_implementationWithBlock(keyWindow))
@@ -173,6 +213,28 @@ extension Snapshot {
             window.becomeKey()
             AppAction.openLocation.perform(on: store)
             try? await Task.sleep(for: .seconds(1))
+        }
+        if let query = browserSuggestionQuery {
+            guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+                  editor.selectedRange() == NSRange(location: 0, length: editor.string.utf16.count)
+            else { fail("could not select the browser address for suggestions") }
+
+            for character in query {
+                editor.insertText(String(character), replacementRange: editor.selectedRange())
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            let items = BrowserSuggestionList.snapshotItems
+            let text = editor.string
+            let completion = text.hasPrefix(query) && text != query && editor.selectedRange().length > 0 ? text : "-"
+            let first = switch items.first?.kind {
+            case .openTab: "openTab"
+            case .history: "history"
+            case .url: "url"
+            case .search: "search"
+            case nil: "-"
+            }
+            print("browser suggest: \(items.count) rows, completion \(completion), first \(first)")
         }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserNewTab") { await probeNewTabKeyViewLoop(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserTabFocus") { await probeTabFocus(store: store, window: window) }
@@ -217,6 +279,26 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotRememberedSizes") { await probeRememberedSizes(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotModeSwitch") { await probeModeSwitch(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotToolbarProbe") { await captureToolbarProbe(store: store, window: window) }
+        if showsHistoryList {
+            let host = NSHostingView(rootView: BrowserHistoryView(browser: store.browser).background(Color(nsColor: .windowBackgroundColor)).environment(\.ghosttyTheme, store.theme).preferredColorScheme(store.theme.isDark ? .dark : .light))
+            host.sizingOptions = []
+            let sheetWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
+            sheetWindow.isReleasedWhenClosed = false
+            sheetWindow.appearance = NSAppearance(named: store.theme.isDark ? .darkAqua : .aqua)
+            sheetWindow.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .seconds(1))
+            host.layoutSubtreeIfNeeded()
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { fail("could not capture the browser history list") }
+
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]),
+                  (try? png.write(to: output)) != nil
+            else { fail("could not write \(output.path)") }
+
+            ProcessAncestry.hangUpDescendants()
+            exit(0)
+        }
     }
 
     private static func probeModeSwitch(store: Store, window: NSWindow) async {

@@ -16,6 +16,10 @@ struct BrowserSuggestionAnchor: PreferenceKey {
 }
 
 struct BrowserSuggestionList: View {
+    #if DEBUG
+    private(set) static var snapshotItems: [BrowserSuggestions.Item] = []
+    #endif
+
     let items: [BrowserSuggestions.Item]
     let highlight: Int?
     let onPick: (BrowserSuggestions.Item) -> Void
@@ -73,5 +77,13 @@ struct BrowserSuggestionList: View {
         .padding(4)
         .background { RoundedRectangle(cornerRadius: 10).fill(.regularMaterial) }
         .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+        #if DEBUG
+        .onChange(of: items, initial: true) {
+            if Snapshot.browserSuggestionQuery != nil { Self.snapshotItems = items }
+        }
+        .onDisappear {
+            if Snapshot.browserSuggestionQuery != nil { Self.snapshotItems = [] }
+        }
+        #endif
     }
 }
