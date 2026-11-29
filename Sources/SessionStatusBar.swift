@@ -41,8 +41,8 @@ struct SessionStatusBar: View {
                     }
                     .help("\(summary.branch), \(summary.ahead) ahead and \(summary.behind) behind")
                 }
-                if let mode = model.permissionMode.map(PermissionModeStyle.of) {
-                    PermissionModeButton(style: mode, isEnabled: harness.supports(.permissionModes) && live?.status != "waiting", cycle: cycle)
+                if let mode = model.shownPermissionMode.map(PermissionModeStyle.of) {
+                    PermissionModeButton(style: mode, isEnabled: harness.supports(.permissionModes) && live?.status != "waiting", cycle: model.cycleMode)
                         .lineLimit(1)
                         .layoutPriority(1)
                 }
@@ -74,12 +74,6 @@ struct SessionStatusBar: View {
         .font(.caption)
         .padding(.horizontal, 16)
         .frame(height: 26)
-    }
-
-    private func cycle() {
-        guard let sessionID = tab.sessionID else { return }
-
-        _ = store.cycleMode(sessionID)
     }
 }
 

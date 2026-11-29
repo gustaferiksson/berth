@@ -10,7 +10,7 @@ public enum ControlInstall {
     public static let skill = """
     ---
     name: berth
-    description: Drive the Berth workspace this session runs in. Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, open Claude sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
+    description: Drive the Berth workspace this session runs in. Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, boot and drive an iOS Simulator, open Claude sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
     ---
 
     # Berth
@@ -43,6 +43,9 @@ public enum ControlInstall {
     - `berth browser back [--tab <id>] [--json]` goes back in the tab’s history.
     - `berth browser forward [--tab <id>] [--json]` goes forward in the tab’s history.
     - `berth browser eval <js> [--tab <id>] [--json]` runs an async JavaScript body in the page for cases the other commands do not cover. Use `return` to return a JSON value, for example `return document.title`. Results are limited to 100000 characters.
+    - `berth sim devices [--json]` lists the iOS simulators; `*` marks this session’s. `berth sim boot [<name|udid>]` boots this session’s simulator (creating one Berth owns if it has none) and shows the Simulator pane. By name it only boots a device Berth created or the user picked. `berth sim shutdown` and `berth sim delete` act on this session’s device only, and delete only on one Berth created.
+    - `berth sim screenshot [--out <path>]` saves a PNG and prints its path. `berth sim install <app-path>`, `launch <bundle-id> [-- <args>]`, `openurl <url>`, `appearance light|dark` and `log [--last <n>s|m|h] [--process <name>]` wrap simctl on that device.
+    - `berth sim snapshot` prints the screen’s accessibility outline with labels, ids and tap points. `berth sim tap (<x> <y> | --label <text> | --id <id>)`, `type <text>`, `swipe <x1> <y1> <x2> <y2>` and `button home|lock|side-button|siri` need AXe (`brew install axe`) and a booted device.
     - `berth show-pr <number|url> [--repo <path>] [--json]` expands a GitHub pull request in the current session’s Review panel and opens its first changed file. A number uses the origin of your current repo or `--repo`. For a URL such as `https://github.com/acme/api/pull/42`, Berth looks for a matching local clone. Use `--repo` if the clone is elsewhere.
     - `berth review mark <path>:<start>[-<end>] [--note <text>] ... [--base <ref>] [--json]` opens each file in the current session’s Review diff, scrolls to the first mark and marks the line ranges with a faint tint and a note icon in the gutter. Hovering the icon shows the note. Paths are relative to the session’s repo and line numbers are on the new side of the diff. A `--note` belongs to the mark before it. Pass up to 50 marks in one call, with notes up to 500 characters. The session must be the one shown in Berth. `--base <ref>` (a commit, tag or branch) first narrows Review to what changed since that ref, so marks land on the diff against it; the header shows `since <sha>` and the user clears it there.
     - `berth review marks clear [--json]` removes all marks for the session.
@@ -66,6 +69,8 @@ public enum ControlInstall {
     Browser commands see only the current session’s tabs and omit pinned tabs. `--tab` accepts a unique id prefix. When omitted, Berth uses the selected session tab or falls back to the last session tab.
 
     The first browser command in a session may wait up to 2 minutes while the user approves it in Berth. Don't retry it meanwhile. If it fails because access was denied or agent browser control is off, tell the user instead of retrying.
+
+    Use `berth sim` for every UI action on the simulator (boot, tap, type, swipe, snapshot), never raw `simctl` or `axe` for taps or typing, so the user sees the same device in Berth’s Simulator pane. Raw `simctl` and `xcodebuild` are fine for building, installing and reading logs. Snapshot first, then tap by `--label` or `--id`. The first sim command in a session may wait up to 2 minutes for the user’s approval and AXe’s first call can take 15 seconds, so don’t retry meanwhile. If access was denied or the Simulator is off, tell the user.
 
     You can only send to and close terminal and session tabs you opened. Close them when you are done with them. Output of a command that has exited is gone, so redirect it to a file if you need it.
     """

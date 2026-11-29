@@ -92,9 +92,15 @@ final class Store {
     static let codexDirectory = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
 
     let updater = AppUpdater()
+    @ObservationIgnored var permissionModeCycle = {
+        let settings = try? Data(contentsOf: Store.claudeDirectory.appending(path: "settings.json"))
+        return PermissionModeCycle(available: settings.map(PermissionModeCycle.available(settings:)) ?? [])
+    }()
+
     @ObservationIgnored lazy var remote = RemoteServer(store: self)
     @ObservationIgnored lazy var control = ControlService(store: self)
     @ObservationIgnored lazy var browser = BrowserModel(store: self)
+    @ObservationIgnored lazy var simulator = SimulatorModel()
 
     var tabs: [Tab] = [] {
         didSet {
@@ -177,6 +183,12 @@ final class Store {
             guard oldValue, !isHarborShown else { return }
 
             DispatchQueue.main.async { [weak self] in self?.focusSelected() }
+        }
+    }
+
+    var showsDeviceFrame = UserDefaults.standard.object(forKey: SimulatorSettings.deviceFrameKey) as? Bool ?? true {
+        didSet {
+            if persistsTabs { UserDefaults.standard.set(showsDeviceFrame, forKey: SimulatorSettings.deviceFrameKey) }
         }
     }
 
@@ -1488,6 +1500,7 @@ final class Store {
 
     var shownPane: SessionPane? {
         if isHarborShown { return nil }
+        if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }
         if [.terminal, .browser, .tasks].contains(sessionPane) { return sessionPane }
         return UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && showsReviewPanel ? sessionPane : nil
     }
@@ -2449,7 +2462,15 @@ extension Store {
     }
 
     func canShowAgentBrowser(in key: String) -> Bool {
-        guard browser.sessionKey == key, !isHarborShown, launcherMode == nil else { return false }
+        browser.sessionKey == key && canShowAgentPane
+    }
+
+    func canShowAgentSimulator(in key: String) -> Bool {
+        sessionTab.map(BrowserModel.key(of:)) == key && canShowAgentPane
+    }
+
+    private var canShowAgentPane: Bool {
+        guard !isHarborShown, launcherMode == nil else { return false }
         guard let pane = sessionPaneView, let responder = pane.window?.firstResponder as? NSView else { return true }
 
         if responder.isDescendant(of: pane) || (responder as? NSTextView)?.isFieldEditor == true { return false }

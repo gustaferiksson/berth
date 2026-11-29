@@ -278,9 +278,38 @@ extension Snapshot {
 
             do { try await measureConversationStream(model: model, window: window) } catch { conversationPerfFailure("stream fixture: \(error)") }
         }
+        if steps.contains("mode") {
+            guard canStream, let sessionID = tab.sessionID else { conversationPerfFailure("mode requires the Claude conversation fixture") }
+
+            do { try await measureModeChip(store: store, sessionID: sessionID, model: model) } catch { conversationPerfFailure("mode fixture: \(error)") }
+        }
         if steps.contains("scroll") { await scrollPerformance(window: window, conversation: true) }
         let otherSteps = steps.filter { ["resize", "sidebar", "panel"].contains($0) }
         if !otherSteps.isEmpty { await measurePerformance(window: window, store: store, requestedSteps: otherSteps) }
+    }
+
+    private static func measureModeChip(store _: Store, sessionID _: String, model: ConversationModel) async throws {
+        let transcript = conversationTranscript.resolvingSymlinksInPath()
+        guard model.permissionMode == "acceptEdits" else { conversationPerfFailure("mode requires -snapshotConversationMode acceptEdits") }
+
+        let lagMilliseconds = max(UserDefaults.standard.integer(forKey: "snapshotPerfModeLag"), 0)
+        let handle = try FileHandle(forWritingTo: transcript)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+
+        let start = ContinuousClock.now
+        model.cycleMode()
+        let clicked = ContinuousClock.now
+        let lagged = Task {
+            try? await Task.sleep(for: .milliseconds(lagMilliseconds))
+            try? handle.write(contentsOf: Data(#"{"type":"permission-mode","permissionMode":"plan","sessionId":"\#(conversationSession)"}"#.utf8 + [10]))
+            model.refresh()
+        }
+        let labelled = await waitForConversation("chip label") { model.shownPermissionMode == "plan" }
+        await lagged.value
+        let reported = await waitForConversation("reported mode") { model.permissionMode == "plan" }
+        let labelMilliseconds = milliseconds(labelled - start)
+        print("perf conversation mode chip: click handler \(String(format: "%.1f", milliseconds(clicked - start))) ms, label changed \(String(format: "%.1f", labelMilliseconds)) ms after click (transcript record lagged \(lagMilliseconds) ms, reported \(String(format: "%.1f", milliseconds(reported - start))) ms), \(labelMilliseconds < 50 && model.pickedMode == nil && model.shownPermissionMode == "plan" ? "PASS" : "FAIL")")
     }
 
     private static func measureConversationStream(model: ConversationModel, window: NSWindow) async throws {

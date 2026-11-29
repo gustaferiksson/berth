@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @AppStorage("showsTrailingSidebar") private var showsTrailingSidebar = true
     @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
+    @AppStorage(SimulatorSettings.enabledKey) private var isSimulatorEnabled = false
     @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
     @AppStorage(GeneralSettings.languageServersKey) private var areLanguageServersEnabled = false
     @AppStorage(GeneralSettings.terminalBelowKey) private var isTerminalBelow = false
@@ -100,8 +101,8 @@ struct ContentView: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(.default, value: store.preparingPullRequests)
-                .animation(.default, value: store.updater.pendingRestart?.deadline)
+                .animation(.easeOut(duration: 0.2), value: store.preparingPullRequests)
+                .animation(.easeOut(duration: 0.2), value: store.updater.pendingRestart?.deadline)
                 .background {
                     if windowBackground == .theme || matchesTheme, windowTransparency == 0 {
                         (windowChrome ?? .clear).ignoresSafeArea()
@@ -225,6 +226,9 @@ struct ContentView: View {
                 store.activeReviewRoots = [:]
             }
         }
+        .onChange(of: isSimulatorEnabled) {
+            if !isSimulatorEnabled { store.resetSimulatorPanes() }
+        }
         .onChange(of: isConversationEnabled) { store.syncConversations() }
         .onChange(of: areLanguageServersEnabled) {
             guard !areLanguageServersEnabled else { return }
@@ -249,6 +253,7 @@ struct ContentView: View {
             activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
         }
         .overlay { AgentBrowserPrompt(access: store.browser.access) }
+        .overlay { AgentBrowserPrompt(access: store.simulator.access) }
         .sheet(item: $store.editingGroup) { GroupEditor(group: $0) }
         .confirmationDialog("Delete “\(store.deletingGroup?.name ?? "")”?", isPresented: Binding(get: { store.deletingGroup != nil }, set: { if !$0 { store.deletingGroup = nil } }), presenting: store.deletingGroup) { group in
             Button("Delete Group", role: .destructive) { store.customGroups.removeAll { $0.id == group.id } }

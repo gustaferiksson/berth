@@ -322,7 +322,7 @@ private struct TaskDetailView: View {
                     Section("Tool Calls") {
                         ForEach(rows) { row in
                             Button {
-                                withAnimation(.snappy) {
+                                withAnimation(.snappy(duration: 0.2)) {
                                     if !expanded.insert(row.id).inserted { expanded.remove(row.id) }
                                 }
                             } label: {

@@ -99,14 +99,15 @@ struct AttachmentTile: View {
             Button(action: remove) {
                 Image(systemName: "xmark")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                     .frame(width: 22, height: 22)
-                    .background(Color.primary.opacity(0.06), in: .circle)
-                    .background(.background, in: .circle)
+                    .background(Color(.systemBackground).opacity(0.7), in: .circle)
+                    .overlay(Circle().strokeBorder(.primary.opacity(0.6), lineWidth: 1))
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .environment(\.colorScheme, .dark)
             .accessibilityLabel("Remove \(attachment.name)")
             .offset(x: 16, y: -16)
         }

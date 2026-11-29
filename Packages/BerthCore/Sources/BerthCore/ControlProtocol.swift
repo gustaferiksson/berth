@@ -10,8 +10,12 @@ public enum ControlOp: String, Codable, Sendable {
     case browserOpen = "browser-open", browserClick = "browser-click", browserFill = "browser-fill", browserType = "browser-type", browserPress = "browser-press"
     case browserSelect = "browser-select", browserHover = "browser-hover", browserScroll = "browser-scroll", browserWait = "browser-wait"
     case browserBack = "browser-back", browserForward = "browser-forward", browserEval = "browser-eval"
+    case simDevices = "sim-devices", simBoot = "sim-boot", simShutdown = "sim-shutdown", simDelete = "sim-delete", simScreenshot = "sim-screenshot"
+    case simInstall = "sim-install", simLaunch = "sim-launch", simOpenURL = "sim-openurl", simAppearance = "sim-appearance", simLog = "sim-log"
+    case simSnapshot = "sim-snapshot", simTap = "sim-tap", simType = "sim-type", simSwipe = "sim-swipe", simButton = "sim-button"
 
     public var isBrowser: Bool { rawValue.hasPrefix("browser-") }
+    public var isSimulator: Bool { rawValue.hasPrefix("sim-") }
 }
 
 public struct ControlRequest: Codable, Equatable, Sendable {
@@ -40,8 +44,12 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var load: Bool?
     public var marks: [ControlReviewMark]?
     public var base: String?
+    public var input: SimulatorInput?
+    public var arguments: [String]?
+    public var process: String?
+    public var lastSeconds: Int?
 
-    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil) {
+    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil, input: SimulatorInput? = nil, arguments: [String]? = nil, process: String? = nil, lastSeconds: Int? = nil) {
         self.token = token
         self.caller = caller
         self.operation = operation
@@ -67,6 +75,10 @@ public struct ControlRequest: Codable, Equatable, Sendable {
         self.load = load
         self.marks = marks
         self.base = base
+        self.input = input
+        self.arguments = arguments
+        self.process = process
+        self.lastSeconds = lastSeconds
     }
 }
 
@@ -106,6 +118,22 @@ public struct ControlBrowserTab: Codable, Equatable, Sendable {
     }
 }
 
+public struct ControlSimulatorDevice: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let runtime: String
+    public let state: String
+    public let isSession: Bool
+
+    public init(id: String, name: String, runtime: String, state: String, isSession: Bool) {
+        self.id = id
+        self.name = name
+        self.runtime = runtime
+        self.state = state
+        self.isSession = isSession
+    }
+}
+
 public struct ControlConsoleEntry: Codable, Equatable, Sendable {
     public static let bufferCapacity = 500
 
@@ -132,8 +160,9 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var browserTabs: [ControlBrowserTab]?
     public var console: [ControlConsoleEntry]?
     public var consoleHasMore: Bool?
+    public var devices: [ControlSimulatorDevice]?
 
-    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil) {
+    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil) {
         self.succeeded = succeeded
         self.error = error
         self.tabs = tabs
@@ -143,6 +172,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.browserTabs = browserTabs
         self.console = console
         self.consoleHasMore = consoleHasMore
+        self.devices = devices
     }
 
     public static func failure(_ message: String) -> Self {

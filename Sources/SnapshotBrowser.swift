@@ -256,8 +256,8 @@ extension Snapshot {
             await check("browser after \(step)", expects: .changes)
         }
 
-        for from in SessionPane.allCases where from != .tasks {
-            for to in SessionPane.allCases where to != .tasks && to != from {
+        for from in SessionPane.allCases where from != .tasks && from != .simulator {
+            for to in SessionPane.allCases where to != .tasks && to != .simulator && to != from {
                 store.selectPane(from)
                 await settle()
                 await check(from.title, expects: to)
@@ -314,6 +314,7 @@ extension Snapshot {
             case .browser: store.showBrowserPane()
             case .terminal: store.showTerminalPane()
             case .tasks: store.showTasksPane()
+            case .simulator: store.showSimulatorPane()
             }
             try? await Task.sleep(for: .milliseconds(600))
             root.layoutSubtreeIfNeeded()
@@ -334,6 +335,7 @@ extension Snapshot {
                 case .browser: store.showBrowserPane()
                 case .terminal: store.showTerminalPane()
                 case .tasks: store.showTasksPane()
+                case .simulator: store.showSimulatorPane()
                 }
                 for fraction in [0.1, 0.9, 0.5] {
                     split.setPosition(fraction * (split.isVertical ? split.bounds.width : split.bounds.height), ofDividerAt: 0)
@@ -368,6 +370,7 @@ extension Snapshot {
             case .browser: store.showBrowserPane()
             case .terminal: store.showTerminalPane()
             case .tasks: store.showTasksPane()
+            case .simulator: store.showSimulatorPane()
             }
         }
 

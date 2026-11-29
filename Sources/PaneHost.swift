@@ -3,7 +3,7 @@ import os
 import SwiftUI
 
 enum SessionPane: String, CaseIterable {
-    case changes, files, browser, terminal, tasks
+    case changes, files, browser, terminal, tasks, simulator
 
     var title: String {
         rawValue.capitalized
@@ -16,6 +16,7 @@ enum SessionPane: String, CaseIterable {
         case .browser: .showBrowser
         case .terminal: .switchTerminal
         case .tasks: .showTasksPane
+        case .simulator: .showSimulator
         }
     }
 }
@@ -41,6 +42,7 @@ struct PaneHost: View {
             .opacity(isTerminal ? 1 : 0)
             if store.sessionPane == .browser { BrowserPane(store: store) }
             if store.shownPane == .tasks { BackgroundTaskPane(store: store) }
+            if store.shownPane == .simulator { SimulatorPane(store: store) }
         }
         .environment(store)
         .environment(\.openURL, store.linkOpeningAction)
@@ -86,6 +88,7 @@ struct SessionPanel: View {
         case .terminal: TerminalList()
         case .files: FilesPanel()
         case .tasks: BackgroundTaskSidebar(store: store)
+        case .simulator: SimulatorSidebar()
         case .changes, .browser: ReviewPanel()
         }
     }
@@ -95,6 +98,7 @@ struct ModeSwitcher: View {
     let store: Store
     let itemID: String
     @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
+    @AppStorage(SimulatorSettings.enabledKey) private var isSimulatorEnabled = false
 
     var body: some View {
         let modes = SessionPane.allCases.filter { mode in
@@ -102,11 +106,15 @@ struct ModeSwitcher: View {
             case .changes, .files: isReviewEnabled
             case .browser, .terminal: true
             case .tasks: store.canShowTasksPane
+            case .simulator: isSimulatorEnabled && store.simulator.hasSimctl
             }
         }
         ModeSegments(modes: modes, selected: store.shownPane, choose: store.selectPane)
             .frame(minWidth: CGFloat(modes.count) * 36, minHeight: 24)
             .fixedSize()
+            .task(id: isSimulatorEnabled) {
+                if isSimulatorEnabled { await store.simulator.detect() }
+            }
             .onAppear { paneLog.info("mode switcher created \(itemID, privacy: .public) \(ProcessInfo.processInfo.systemUptime, privacy: .public)") }
             .onDisappear { paneLog.info("mode switcher removed \(itemID, privacy: .public) \(ProcessInfo.processInfo.systemUptime, privacy: .public)") }
     }
@@ -149,7 +157,7 @@ private struct ModeSegments: NSViewRepresentable {
         context.coordinator.choose = choose
         control.segmentCount = modes.count
         for (index, mode) in modes.enumerated() {
-            let keys = ["changes": "⇧⌘D", "files": "⇧⌘E", "browser": "⇧⌘B", "terminal": "⌘J", "tasks": "⇧⌘A"][mode.rawValue] ?? ""
+            let keys = ["changes": "⇧⌘D", "files": "⇧⌘E", "browser": "⇧⌘B", "terminal": "⌘J", "tasks": "⇧⌘A", "simulator": "⇧⌘I"][mode.rawValue] ?? ""
             control.setImage(NSImage(systemSymbolName: mode.action.symbol, accessibilityDescription: mode.title), forSegment: index)
             control.setToolTip("\(mode.title) (\(keys))", forSegment: index)
             control.setWidth(32, forSegment: index)

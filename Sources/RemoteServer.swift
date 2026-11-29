@@ -211,6 +211,9 @@ final class RemoteServer {
         case let .key(sessionID, key, waitingFor, waitingSince):
             press(key, in: sessionID, answering: waitingFor, since: waitingSince, from: connection)
 
+        case let .permissionMode(sessionID, target):
+            setPermissionMode(target, in: sessionID, from: connection)
+
         case let .setting(sessionID, setting, current):
             Task { await change(setting, from: current, in: sessionID, from: connection) }
 
@@ -607,7 +610,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + triage + layout.groups.map(section) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemoteLaunchOptions.feature, RemoteInbox.feature] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
     }
 
     #if DEBUG
@@ -686,6 +689,7 @@ final class RemoteServer {
         let queue = client.queue
         let live = store.liveBySession[sessionID]
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
+        let modeCycle = store.permissionModeCycle
         let previous = url == client.transcript ? client.activity : activities[url]?.activity ?? TranscriptActivity()
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
@@ -703,7 +707,7 @@ final class RemoteServer {
                 return (chunk, previous, previousLogs, RemoteActivity(tasks: tasks, context: context, approval: approval))
             }
 
-            let result = TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory)
+            let result = TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, modeCycle: modeCycle)
             return (chunk, result.activity, result.logs, result.report)
         }.value
         guard let current = clients[id] else { return }
@@ -751,6 +755,16 @@ final class RemoteServer {
         let isModeChange = key == .shiftTab && waitingFor == nil
         guard harness.supports(isModeChange ? .permissionModes : .approvals) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: isModeChange ? "\(harness.name) has no permission modes to switch" : "Answer \(harness.name) on your Mac")), to: connection) }
         guard case let .refused(message) = store.press(key, in: sessionID, answering: waitingFor, since: waitingSince) else { return }
+
+        send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
+    }
+
+    private func setPermissionMode(_ target: String, in sessionID: String, from connection: NWConnection) {
+        let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
+        guard harness.supports(.permissionModes) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) has no permission modes to switch")), to: connection) }
+
+        let reportedMode = clients.values.first { $0.sessionID == sessionID }?.activity.permissionMode
+        guard case let .refused(message) = store.setMode(sessionID, to: target, reportedMode: reportedMode) else { return }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
