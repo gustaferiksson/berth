@@ -4,6 +4,8 @@ struct PermissionModeChip: View {
     let mode: String
     let modes: [String]?
     let isEnabled: Bool
+    let isWaiting: Bool
+    let explainWaiting: () -> Void
     let cycle: () -> Void
     let select: (String) -> Void
 
@@ -24,7 +26,13 @@ struct PermissionModeChip: View {
             .contentShape(.rect)
 
         Group {
-            if let modes {
+            if isWaiting {
+                Button(action: explainWaiting) {
+                    label
+                }
+                .opacity(0.4)
+                .accessibilityHint("Explains why the mode can’t change yet")
+            } else if let modes {
                 Menu {
                     Picker("Permission mode", selection: Binding { mode } set: { picked in
                         guard picked != mode else { return }
