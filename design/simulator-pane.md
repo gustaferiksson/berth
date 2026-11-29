@@ -17,6 +17,14 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 - `shutdown` acts on the session's device. `delete` only on one Berth created for this session, after shutting it down. Nothing acts on "all".
 - Berth records which devices it booted (they were Shutdown before). On quit it shuts those down, never deletes them.
 
+## Running cap
+
+Maximum running simulators in Settings > Simulator defaults to 2 and accepts 1 through 6. Every booted CoreSimulator device on the Mac counts. Each booted iPhone simulator holds about 2.2 GB (phys_footprint summed with `footprint` over the device's launchd_sim process tree, 202 processes, a few seconds after boot at the home screen; summed RSS reads 24 GB because the shared dyld cache is counted per process). The default of 2 therefore protects about 4.5 GB.
+
+The pane, sidebar and `berth sim boot` check the cap before booting. The agent also checks before creating a device for boot. At the cap, the pane can offer to shut down the oldest device Berth booted that is still running. Raw `simctl` and other tools boot devices outside Berth and can exceed the cap.
+
+Ownership is kept in memory for the current launch. Devices Berth booted in an earlier launch show as Started outside Berth. New Device creates a Shutdown device that holds no running simulator memory, so the cap applies when a device boots.
+
 ## AXe findings
 
 - No reusable input session: `axe batch --stdin` reads to EOF. Each tap, type or swipe is one process, so `AxeRunner` runs one per device at a time, in order.

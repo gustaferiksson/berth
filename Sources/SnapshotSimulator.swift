@@ -4,7 +4,8 @@ import BerthCore
 
 extension Snapshot {
     static let simulatorFixtures: [SessionSummary]? = {
-        guard UserDefaults.standard.bool(forKey: "snapshotSimulator") else { return nil }
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "snapshotSimulator") || defaults.bool(forKey: "snapshotSimulatorCap") else { return nil }
 
         let folder = NSTemporaryDirectory() + "berth-simulator"
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -20,7 +21,8 @@ extension Snapshot {
         (kind: "old", udid: "A1B2C3D4-0004-4000-8000-000000000004", name: "iPhone 16e", type: "iPhone-16e", frame: CGSize(width: 390, height: 844)),
     ]
     private static var simulatorSelected: (kind: String, udid: String, name: String, type: String, frame: CGSize) {
-        let kind = UserDefaults.standard.string(forKey: "snapshotSimulatorDevice") ?? "iphone"
+        let defaults = UserDefaults.standard
+        let kind = defaults.bool(forKey: "snapshotSimulatorCap") ? "iphone" : defaults.string(forKey: "snapshotSimulatorDevice") ?? "iphone"
         return simulatorFixtureDevices.first { $0.kind == kind } ?? simulatorFixtureDevices[0]
     }
 
@@ -28,15 +30,18 @@ extension Snapshot {
         guard let session = simulatorFixtures?.first else { return }
 
         let defaults = UserDefaults.standard
-        let state = defaults.string(forKey: "snapshotSimulatorState") ?? "booted"
+        let cap = defaults.bool(forKey: "snapshotSimulatorCap")
+        let state = cap ? "shutdown" : defaults.string(forKey: "snapshotSimulatorState") ?? "booted"
         var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         arguments[SimulatorSettings.enabledKey] = true
+        if cap { arguments[SimulatorSettings.maxRunningKey] = 1 }
         defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
 
         let selectedState = ["shutdown": "Shutdown", "booting": "Booting"][state] ?? "Booted"
         let model = store.simulator
         await model.detect()
-        let listing = Data(simulatorDevicesJSON(selectedState: selectedState).utf8)
+        let outsideUDID = cap ? simulatorFixtureDevices.first { $0.kind == "air" }?.udid : nil
+        let listing = Data(simulatorDevicesJSON(selectedState: selectedState, outsideUDID: outsideUDID).utf8)
         SimctlRunner.stub = { arguments in
             if arguments.starts(with: ["simctl", "list", "devicetypes"]) { return realSimctl(arguments) }
 
@@ -52,13 +57,22 @@ extension Snapshot {
         if state != "none" { model.pick(udid: simulatorSelected.udid, for: session.id) }
         if state == "booted", let frame = simulatorFrame() { model.frames.push(frame) }
         store.showSimulatorPane()
+        if cap { await model.boot(udid: simulatorSelected.udid, for: session.id) }
         try? await Task.sleep(for: .seconds(1.5))
         print("simulator snapshot \(state): \(model.devices.count) devices, pane \(store.shownPane?.rawValue ?? "hidden"), AXe \(model.hasAXe)")
     }
 
-    private static func simulatorDevicesJSON(selectedState: String) -> String {
+    private static func simulatorDevicesJSON(selectedState: String, outsideUDID: String?) -> String {
+        let selectedUDID = simulatorSelected.udid
         let entries = simulatorFixtureDevices.map { device in
-            ["udid": device.udid, "name": device.name, "state": device.udid == simulatorSelected.udid ? selectedState : "Shutdown", "isAvailable": true, "deviceTypeIdentifier": simulatorTypePrefix + device.type] as [String: Any]
+            let state = if device.udid == outsideUDID {
+                "Booted"
+            } else if device.udid == selectedUDID {
+                selectedState
+            } else {
+                "Shutdown"
+            }
+            return ["udid": device.udid, "name": device.name, "state": state, "isAvailable": true, "deviceTypeIdentifier": simulatorTypePrefix + device.type] as [String: Any]
         }
         let devices = ["com.apple.CoreSimulator.SimRuntime.iOS-27-2": entries]
         let data = try? JSONSerialization.data(withJSONObject: ["devices": devices])
