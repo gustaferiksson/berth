@@ -68,7 +68,8 @@ extension Snapshot {
             let milliseconds = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
             let sample = ToolbarProbeSample(window: window)
             let issues = result.record(sample, against: baseline)
-            if !issues.isEmpty {
+            if !issues.isEmpty, result.reported < 3 {
+                result.reported += 1
                 print("\(label) tick=\(result.ticks) ms=\(String(format: "%.2f", milliseconds)) \(issues.joined(separator: ", "))")
             }
         }
@@ -149,6 +150,7 @@ private struct ToolbarProbeResult {
     var frameChanges = 0
     var maxFrameDelta: CGFloat = 0
     var sawFailure = false
+    var reported = 0
 
     mutating func record(_ sample: ToolbarProbeSample, against baseline: ToolbarProbeSample) -> [String] {
         ticks += 1
