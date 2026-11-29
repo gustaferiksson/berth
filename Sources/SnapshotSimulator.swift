@@ -29,7 +29,6 @@ extension Snapshot {
 
         let defaults = UserDefaults.standard
         let state = defaults.string(forKey: "snapshotSimulatorState") ?? "booted"
-        let masks = defaults.string(forKey: "snapshotSimulatorMasks").map { URL(filePath: $0) }
         var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         arguments[SimulatorSettings.enabledKey] = true
         defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
@@ -40,11 +39,6 @@ extension Snapshot {
         let listing = Data(simulatorDevicesJSON(selectedState: selectedState).utf8)
         SimctlRunner.stub = { arguments in
             if arguments.starts(with: ["simctl", "list", "devicetypes"]) { return realSimctl(arguments) }
-            if let masks, arguments.count == 6, arguments.starts(with: ["simctl", "io"]), arguments[3] == "screenshot",
-               let name = ["--mask=black": "black.png", "--mask=ignored": "ignored.png"][arguments[4]] {
-                let destination = URL(filePath: arguments[5])
-                return (try? FileManager.default.copyItem(at: masks.appending(path: name), to: destination)) != nil ? "" : nil
-            }
 
             return arguments.starts(with: ["simctl", "list", "devices"]) ? String(decoding: listing, as: UTF8.self) : nil
         }

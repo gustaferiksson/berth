@@ -118,7 +118,6 @@ final class SimulatorModel {
     private(set) var screenSizes: [String: CGSize] = [:]
     private(set) var streamNote: String?
     private(set) var chromes: [String: [DeviceChromeArt]] = [:]
-    private(set) var islands: [String: CGRect] = [:]
     var errorMessage: String?
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
@@ -130,7 +129,6 @@ final class SimulatorModel {
     @ObservationIgnored private var developerDirectory = ""
     @ObservationIgnored private var deviceTypeBundles: [String: String]?
     @ObservationIgnored private var loadingChromes: Set<String> = []
-    @ObservationIgnored private var loadingIslands: Set<String> = []
     @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
 
     var hasAXe: Bool { axePath != nil }
@@ -381,56 +379,6 @@ final class SimulatorModel {
 
         let image = await Task.detached { CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }.value
         if let image { frames.push(image) }
-    }
-
-    func loadIsland(of udid: String) async {
-        guard islands[udid] == nil, loadingIslands.insert(udid).inserted else { return }
-
-        defer { loadingIslands.remove(udid) }
-
-        let prefix = "berth-simulator-\(UUID().uuidString)"
-        let directory = FileManager.default.temporaryDirectory
-        let black = directory.appending(path: prefix + "-black.png")
-        let ignored = directory.appending(path: prefix + "-ignored.png")
-        defer {
-            try? FileManager.default.removeItem(at: black)
-            try? FileManager.default.removeItem(at: ignored)
-        }
-
-        let masked = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--mask=black", black.path])
-        guard masked.status == 0 else { return }
-
-        let unmasked = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--mask=ignored", ignored.path])
-        guard unmasked.status == 0 else { return }
-
-        let island = await Task.detached { () -> CGRect? in
-            let images = [black, ignored].compactMap { path in
-                CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
-            }
-            guard images.count == 2, let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-
-            let width = images[0].width
-            let height = images[0].height
-            guard images[1].width == width, images[1].height == height else { return nil }
-
-            let bytesPerRow = width * 4
-            let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-            let rect = CGRect(x: 0, y: 0, width: width, height: height)
-            let buffers = images.compactMap { image -> [UInt8]? in
-                var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
-                let decoded = pixels.withUnsafeMutableBytes { buffer in
-                    guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: bitmapInfo) else { return false }
-
-                    context.draw(image, in: rect)
-                    return true
-                }
-                return decoded ? pixels : nil
-            }
-            guard buffers.count == 2 else { return nil }
-
-            return DeviceIsland.bounds(masked: buffers[0], unmasked: buffers[1], width: width, height: height)
-        }.value
-        if let island { islands[udid] = island }
     }
 }
 
