@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SimulatorSettings: View {
     static let enabledKey = "simulatorEnabled"
+    static let deviceFrameKey = "simulatorShowsDeviceFrame"
 
     @AppStorage(Self.enabledKey) private var isEnabled = false
     @AppStorage(BrowserAccess.Subject.simulator.policyKey) private var agentControl = AgentBrowserPolicy.ask

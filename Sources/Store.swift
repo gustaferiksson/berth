@@ -181,6 +181,12 @@ final class Store {
         }
     }
 
+    var showsDeviceFrame = UserDefaults.standard.object(forKey: SimulatorSettings.deviceFrameKey) as? Bool ?? true {
+        didSet {
+            if persistsTabs { UserDefaults.standard.set(showsDeviceFrame, forKey: SimulatorSettings.deviceFrameKey) }
+        }
+    }
+
     var rendersMarkdown = UserDefaults.standard.bool(forKey: "rendersMarkdown") {
         didSet {
             if persistsTabs { UserDefaults.standard.set(rendersMarkdown, forKey: "rendersMarkdown") }
