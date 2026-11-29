@@ -777,7 +777,7 @@ final class Store {
     }
 
     func refreshLocalClones() {
-        guard Snapshot.output == nil, cloneScan == nil else { return }
+        guard Snapshot.output == nil || Snapshot.tasksReviewLinkedRepos, cloneScan == nil else { return }
 
         let roots = Set(summaries.compactMap { repositoryRoots[$0.checkout] })
         guard roots != scannedCloneRoots || clonesScannedAt.timeIntervalSinceNow < -300 else { return }
