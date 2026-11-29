@@ -67,3 +67,14 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 - AXe's licence, so Berth does not bundle it.
 - Pinch, multi-touch, hardware keyboard routing and non-ASCII text.
 - The pane's click mapping and live view were not exercised against a real device in an offscreen snapshot; the control probe covers the stream and every `berth sim` command.
+
+## Private API helper
+
+- `berth-simhelper` runs beside Berth and loads CoreSimulator from `/Library/Developer/PrivateFrameworks` with `dlopen`.
+- It resolves Xcode with `xcode-select -p` and loads SimulatorKit from its `SharedFrameworks`, with a fallback to the developer directory's `Library/PrivateFrameworks`.
+- `SimServiceContext` uses `sharedServiceContextForDeveloperDir:error:` and `defaultDeviceSetWithError:` to find the Booted device by UDID.
+- `SimulatorKit.SimDeviceLegacyHIDClient` uses `initWithDevice:error:` and `sendWithMessage:freeWhenDone:completionQueue:completion:` for Indigo touch, button and keyboard messages.
+- The device's `io` and `updateIOPorts` expose display descriptors. The helper selects by native pixel size and uses `registerScreenCallbacksWithUUID:callbackQueue:frameCallback:surfacesChangedCallback:propertiesChangedCallback:` to track damage and surface replacement.
+- The helper waits for a warm-up touch acknowledgement before reporting `ready`. Its Mach service hands out the cached IOSurface port, and a `surface` notice prompts the client to request it again.
+- The Mach request is a bare header with a send-once reply right. The complex reply carries one IOSurface port descriptor with `COPY_SEND`.
+- Every helper failure emits `error <reason>` and exits non-zero so Berth can fall back to AXe. An idle display can go without frame callbacks.

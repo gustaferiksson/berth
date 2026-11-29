@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "BerthCore", targets: ["BerthCore"]),
         .executable(name: "berth-host", targets: ["berth-host"]),
         .executable(name: "berth-cli", targets: ["berth-cli"]),
+        .executable(name: "berth-simhelper", targets: ["berth-simhelper"]),
     ],
     dependencies: [
         .package(url: "https://github.com/tree-sitter/swift-tree-sitter", exact: "0.25.0"),
@@ -25,6 +26,7 @@ let package = Package(
         .target(name: "BerthCore", swiftSettings: strict),
         .executableTarget(name: "berth-host", dependencies: ["BerthCore"], swiftSettings: strict),
         .executableTarget(name: "berth-cli", dependencies: ["BerthCore"], swiftSettings: strict),
+        .executableTarget(name: "berth-simhelper", dependencies: ["BerthCore"], swiftSettings: strict + [.swiftLanguageMode(.v5)]),
         .testTarget(
             name: "BerthCoreTests",
             dependencies: [
