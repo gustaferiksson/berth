@@ -49,7 +49,7 @@ struct DeviceChromeTests {
 
     private let chromeJSON = """
     {"identifier": "chrome.phone", "images": {"topLeft": "TL", "top": "T", "topRight": "TR", "right": "R", "bottomRight": "BR", "bottom": "B", "bottomLeft": "BL", "left": "L", "composite": "Composite", "screen": "Screen",
-     "sizing": {"leftWidth": 26, "rightWidth": 22, "topHeight": 14, "bottomHeight": 14}, "padding": {"width": 10, "height": 10}}, "inputs": []}
+     "sizing": {"leftWidth": 26, "rightWidth": 22, "topHeight": 14, "bottomHeight": 14}, "padding": {"width": 10, "height": 10}}, "paths": {"simpleOutsideBorder": {"insets": {"top": 0}, "cornerRadiusX": 81, "cornerRadiusY": 81}}, "inputs": []}
     """
 
     @Test func chromeJSONNamesTheImagesAndTheBezelThickness() throws {
@@ -57,6 +57,7 @@ struct DeviceChromeTests {
 
         #expect(spec.identifier == "chrome.phone")
         #expect(spec.images.composite == "Composite")
+        #expect(spec.outerCornerRadius == 81)
         #expect(spec.images.sizing == DeviceChromeSpec.Sizing(leftWidth: 26, rightWidth: 22, topHeight: 14, bottomHeight: 14))
         #expect(DeviceChromeSpec.parse(Data("{}".utf8)) == nil)
     }

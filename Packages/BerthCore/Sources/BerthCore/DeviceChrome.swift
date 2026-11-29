@@ -82,8 +82,19 @@ public struct DeviceChromeSpec: Decodable, Equatable, Sendable {
         public let sizing: Sizing
     }
 
+    struct Paths: Decodable, Equatable {
+        struct Border: Decodable, Equatable {
+            let cornerRadiusX: Double
+        }
+
+        let simpleOutsideBorder: Border?
+    }
+
     public let identifier: String
     public let images: Images
+    let paths: Paths?
+
+    public var outerCornerRadius: Double { paths?.simpleOutsideBorder?.cornerRadiusX ?? 0 }
 
     public static func parse(_ data: Data) -> Self? {
         try? JSONDecoder().decode(Self.self, from: data)

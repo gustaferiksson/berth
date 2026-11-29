@@ -54,10 +54,10 @@ nonisolated enum DeviceChromeLoader {
         let pages = names.compactMap { page(resources.appending(path: $0 + ".pdf")) }
         guard pages.count == names.count else { return nil }
 
-        return raster(size: layout.size, scale: scale) { ninePatch(pages, in: layout.size, of: $0) }.map { .init(image: $0, layout: layout) }
+        return raster(size: layout.size, scale: scale) { ninePatch(pages, in: layout.size, cornerRadius: spec.outerCornerRadius, of: $0) }.map { .init(image: $0, layout: layout) }
     }
 
-    private static func ninePatch(_ pages: [CGPDFPage], in size: CGSize, of context: CGContext) {
+    private static func ninePatch(_ pages: [CGPDFPage], in size: CGSize, cornerRadius: Double, of context: CGContext) {
         let sizes = pages.map { $0.getBoxRect(.mediaBox).size }
         let topLeft = 0
         let top = 1
@@ -68,7 +68,9 @@ nonisolated enum DeviceChromeLoader {
         let bottomLeft = 6
         let left = 7
         context.setFillColor(.black)
-        context.fill(CGRect(origin: .zero, size: size))
+        let radius = min(cornerRadius, size.width / 2, size.height / 2)
+        context.addPath(CGPath(roundedRect: CGRect(origin: .zero, size: size), cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.fillPath()
         let edges = [
             (left, CGRect(x: 0, y: sizes[bottomLeft].height, width: sizes[left].width, height: size.height - sizes[bottomLeft].height - sizes[topLeft].height)),
             (right, CGRect(x: size.width - sizes[right].width, y: sizes[bottomRight].height, width: sizes[right].width, height: size.height - sizes[bottomRight].height - sizes[topRight].height)),
