@@ -92,6 +92,11 @@ final class Store {
     static let codexDirectory = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
 
     let updater = AppUpdater()
+    @ObservationIgnored var permissionModeCycle = {
+        let settings = try? Data(contentsOf: Store.claudeDirectory.appending(path: "settings.json"))
+        return PermissionModeCycle(available: settings.map(PermissionModeCycle.available(settings:)) ?? [])
+    }()
+
     @ObservationIgnored lazy var remote = RemoteServer(store: self)
     @ObservationIgnored lazy var control = ControlService(store: self)
     @ObservationIgnored lazy var browser = BrowserModel(store: self)

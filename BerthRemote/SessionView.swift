@@ -117,6 +117,7 @@ struct SessionView: View {
                     approval: activity?.approval,
                     context: activity?.context,
                     permissionMode: activity?.permissionMode,
+                    permissionModes: activity?.permissionModes,
                     openContext: { isShowingContext = true },
                     isKeyboardUp: isKeyboardUp
                 )
