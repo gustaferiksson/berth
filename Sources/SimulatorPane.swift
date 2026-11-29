@@ -22,7 +22,7 @@ struct SimulatorPane: View {
         let device = session.flatMap { model.selectedDevice(for: $0) }
         let state = device.map { model.state(of: $0) }
         VStack(alignment: .leading, spacing: 8) {
-            SimulatorHeader(model: model, device: device, state: state, session: session)
+            SimulatorHeader(store: store, model: model, device: device, state: state, session: session)
             if let message = model.errorMessage {
                 Text(message)
                     .font(.caption)
@@ -50,6 +50,11 @@ struct SimulatorPane: View {
             aspect = model.frames.latest.map { CGFloat($0.width) / CGFloat($0.height) }
         }
         .task { await model.refresh() }
+        .task(id: store.showsDeviceFrame ? device?.deviceTypeID : nil) {
+            guard let device else { return }
+
+            await model.loadChrome(for: device)
+        }
         .task(id: LiveView(udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe)) {
             guard isScreenVisible, state == "Booted", let udid = device?.udid else { return }
 
@@ -65,17 +70,23 @@ struct SimulatorPane: View {
     private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?) -> some View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
         let hugsScreen = state == "Booted" && aspect != nil
-        return ZStack {
-            SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, aspect: $aspect, isVisible: $isScreenVisible) { start, end, size in
-                guard state == "Booted", let udid = device?.udid else { return }
+        let screen = SimulatorScreen(frames: model.frames, hasFrame: $hasFrame, aspect: $aspect, isVisible: $isScreenVisible) { start, end, size in
+            guard state == "Booted", let udid = device?.udid else { return }
 
-                Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
+            Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) }
+        }
+        return ZStack {
+            if store.showsDeviceFrame, let aspect {
+                SimulatorDeviceFrame(art: model.chrome(for: device, aspect: aspect), aspect: aspect) { screen }
+                    .opacity(state == "Booted" ? 1 : 0)
+            } else {
+                screen
+                    .aspectRatio(aspect ?? 0.5, contentMode: .fit)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+                    .clipShape(.rect(cornerRadius: screenWidth * 0.12, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .opacity(state == "Booted" ? 1 : 0)
             }
-            .aspectRatio(aspect ?? 0.5, contentMode: .fit)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-            .clipShape(.rect(cornerRadius: screenWidth * 0.12, style: .continuous))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .opacity(state == "Booted" ? 1 : 0)
             if let device, let state, let session {
                 switch state {
                 case "Booted":
@@ -102,10 +113,12 @@ struct SimulatorPane: View {
         .background(hugsScreen ? Color.clear : background)
         .clipShape(.rect(cornerRadius: hugsScreen ? 0 : CardBorder.radius, style: .continuous))
         .overlay { if !hugsScreen { CardBorder() } }
+        .transaction { $0.animation = nil }
     }
 }
 
 private struct SimulatorHeader: View {
+    @Bindable var store: Store
     let model: SimulatorModel
     let device: SimulatorDevice?
     let state: String?
@@ -116,11 +129,11 @@ private struct SimulatorHeader: View {
             HStack(spacing: 10) {
                 title
                 Spacer(minLength: 8)
-                action
+                controls
             }
             VStack(alignment: .leading, spacing: 6) {
                 title
-                action
+                controls
             }
         }
         .controlSize(.small)
@@ -139,6 +152,16 @@ private struct SimulatorHeader: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            Toggle(AppAction.toggleDeviceFrame.title, systemImage: AppAction.toggleDeviceFrame.symbol, isOn: $store.showsDeviceFrame)
+                .toggleStyle(.button)
+                .labelStyle(.iconOnly)
+                .help(AppAction.toggleDeviceFrame.title)
+            action
         }
     }
 

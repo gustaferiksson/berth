@@ -117,6 +117,7 @@ final class SimulatorModel {
     private(set) var axePath: String?
     private(set) var screenSizes: [String: CGSize] = [:]
     private(set) var streamNote: String?
+    private(set) var chromes: [String: [DeviceChromeArt]] = [:]
     var errorMessage: String?
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
@@ -125,6 +126,9 @@ final class SimulatorModel {
     @ObservationIgnored private var liveUDID: String?
     @ObservationIgnored private var isInputBusy = false
     @ObservationIgnored private var loadingScreenSizes: Set<String> = []
+    @ObservationIgnored private var developerDirectory = ""
+    @ObservationIgnored private var deviceTypeBundles: [String: String]?
+    @ObservationIgnored private var loadingChromes: Set<String> = []
     @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
 
     var hasAXe: Bool { axePath != nil }
@@ -133,7 +137,7 @@ final class SimulatorModel {
         guard !hasSimctl else { return }
 
         let selected = await SimctlRunner.run(executable: "/usr/bin/xcode-select", arguments: ["-p"], timeout: .seconds(5))
-        let developerDirectory = selected.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        developerDirectory = selected.output.trimmingCharacters(in: .whitespacesAndNewlines)
         hasSimctl = selected.status == 0 && FileManager.default.isExecutableFile(atPath: developerDirectory + "/usr/bin/simctl")
     }
 
@@ -163,6 +167,27 @@ final class SimulatorModel {
 
         screenSizes[udid] = size
         return size
+    }
+
+    func loadChrome(for device: SimulatorDevice) async {
+        guard let typeID = device.deviceTypeID, chromes[typeID] == nil, loadingChromes.insert(typeID).inserted else { return }
+
+        defer { loadingChromes.remove(typeID) }
+
+        if deviceTypeBundles == nil {
+            let types = await SimctlRunner.run(arguments: ["simctl", "list", "devicetypes", "--json"])
+            deviceTypeBundles = types.status == 0 ? SimulatorCatalog.deviceTypeBundles(from: Data(types.output.utf8)) : nil
+        }
+
+        let bundle = deviceTypeBundles?[typeID]
+        let developer = developerDirectory
+        chromes[typeID] = await Task.detached { bundle.map { DeviceChromeLoader.load(profileBundle: $0, developerDirectory: developer) } ?? [] }.value
+    }
+
+    func chrome(for device: SimulatorDevice?, aspect: CGFloat?) -> DeviceChromeArt? {
+        guard let typeID = device?.deviceTypeID, let aspect else { return nil }
+
+        return chromes[typeID]?.first { $0.display.matches(aspect: aspect) }
     }
 
     func state(of device: SimulatorDevice) -> String {

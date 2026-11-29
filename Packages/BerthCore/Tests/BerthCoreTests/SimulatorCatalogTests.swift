@@ -34,6 +34,31 @@ struct SimulatorCatalogTests {
         #expect(devices[0].state == "Shutting Down")
     }
 
+    @Test func devicesCarryTheirDeviceType() {
+        let json = Data("""
+        {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+          {"udid":"A-1","name":"Phone","state":"Booted","isAvailable":true,"deviceTypeIdentifier":"com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"},
+          {"udid":"B-2","name":"Old","state":"Shutdown","isAvailable":true}
+        ]}}
+        """.utf8)
+
+        let devices = SimulatorCatalog.devices(from: json)
+
+        #expect(devices.map(\.deviceTypeID) == [nil, "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"])
+    }
+
+    @Test func deviceTypeBundlesMapIdentifiersToProfileFolders() {
+        let json = Data("""
+        {"devicetypes": [
+          {"identifier":"type.a","name":"A","bundlePath":"/profiles/A.simdevicetype"},
+          {"identifier":"type.b","name":"B"}
+        ]}
+        """.utf8)
+
+        #expect(SimulatorCatalog.deviceTypeBundles(from: json) == ["type.a": "/profiles/A.simdevicetype"])
+        #expect(SimulatorCatalog.deviceTypeBundles(from: Data("nope".utf8)).isEmpty)
+    }
+
     @Test func garbageGivesNoDevices() {
         #expect(SimulatorCatalog.devices(from: Data("nope".utf8)).isEmpty)
     }

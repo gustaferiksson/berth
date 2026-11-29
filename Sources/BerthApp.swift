@@ -84,6 +84,8 @@ struct BerthApp: App {
                 if isSimulatorEnabled {
                     AppAction.showSimulator.menuButton(appDelegate.store)
                         .disabled(!AppAction.showSimulator.isAvailable(in: appDelegate.store))
+                    Toggle(AppAction.toggleDeviceFrame.title, isOn: Bindable(appDelegate.store).showsDeviceFrame)
+                        .disabled(!AppAction.toggleDeviceFrame.isAvailable(in: appDelegate.store))
                 }
                 if isReviewEnabled {
                     AppAction.showChangesPane.menuButton(appDelegate.store)
