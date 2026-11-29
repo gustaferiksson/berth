@@ -34,6 +34,20 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 - If the process exits, or no frame arrives for 15 s, the pane tries once more after 10 s, then falls back to a `simctl io screenshot` every 2 s and shows a one-line note. Without AXe the pane uses the same loop and a banner explains why input is off.
 - Pointer input: a click taps and a drag swipes, at most one input in flight (extra clicks are dropped). The screen size comes from `describe-ui`, fetched once per booted device. No keyboard handling in the pane.
 
+## Device frame
+
+- `Store.showsDeviceFrame` (stored `simulatorShowsDeviceFrame` behind the `persistsTabs` gate, default on), toggled by the pane header button, View > Show Device Frame and the palette (`AppAction.toggleDeviceFrame`). Off is the plain rounded screen. No animation on toggle.
+- The art is never bundled. `SimulatorModel.loadChrome` finds the device type's `bundlePath` from `simctl list devicetypes --json`, and `DeviceChromeLoader` (off the main thread) reads that bundle's `profile.plist` and `capabilities.plist`. Each integrated display in `capabilities.plist` names a `chromeIdentifier` and a `framebufferMaskIdentifier` (a PDF in the same Resources folder). The chrome bundle `<last identifier part>.devicechrome` is searched under `xcode-select -p`/Platforms/*/Library/Developer/DeviceKit/Chrome, then /Library/Developer/DeviceKit/Chrome (where Xcode 27.2 keeps them).
+- `chrome.json` gives the bezel thickness (`images.sizing`). With a `composite` PDF (iPhones) the screen is the composite inset by the sizing; without one (iPads) the bezel is nine-patched from the edge and corner PDFs around the display's point size. Both are rasterised once per device type, the mask too, and the frame is drawn under the screen with the mask applied to it. `DeviceChromeLayout` in BerthCore holds the inset and fit math.
+- A frame picks its display by aspect ratio (`DeviceDisplayProfile.matches`), which is how the iPhone Duo's two screens get different bezels. A rotated frame matches none and gets the drawn fallback.
+- Fallback when chrome, mask or profile can't be read, or before they load: a drawn black rounded body around the screen, clipped by the mask when there is one, else a corner radius of 12% of the width. Input maps through the screen view only, so the bezel takes no clicks. Not drawn: hardware buttons, the Dynamic Island (`sensorBarImage` is an empty PDF on this install), rotation.
+
+## iPhone Duo
+
+- Xcode 27.2 ships an "iPhone Duo" device type (iPhone19,4, its own runtime `iOS-27-2-iPhone19-4`) with two integrated displays in `capabilities.plist`: screen 1 "primary" (1398x2034, chrome phone15) and screen 3 "primary-1" (2007x2853, native rotation 270, chrome phone14), plus TV out, CarPlay and a resizable scene (`com.apple.CoreSimulator.display.resizableScene`).
+- `simctl io <udid> enumerate` lists both. `simctl io <udid> screenshot|recordVideo --display=primary|primary-1` captures either, and `simctl io <udid> screenConfig --display=<name|id> power on|off` accepted the power command for each screen; with screen 1 off, a screenshot without `--display` defaulted to screen 3. There is no fold, posture or hinge verb in `simctl` or its `io` help.
+- Not verified: a device created from this type booted but failed with "Data Migration Failed" and showed black frames, so whether the guest reacts to a screen power change, and whether AXe follows the powered screen, is unknown. Simulator.app is not present in this Xcode install, so no menu was inspected. No `berth sim` command was added for this.
+
 ## Quit
 
 `SimulatorModel.shutDownBootedByBerth` runs from `applicationWillTerminate` before `ProcessAncestry.hangUpDescendants` (which would kill the shutdown children), never in snapshot mode. It stops the stream and runs `xcrun simctl shutdown` for each Berth-booted device at once, waiting 4 s in total and killing stragglers. The simulator is not a Berth descendant, so the hang-up does not reach it (design/app-lifecycle.md).
