@@ -18,8 +18,7 @@ extension ControlService {
         guard model.hasSimctl else { return .failure("Xcode’s simctl isn’t available. Install Xcode and select it with xcode-select") }
 
         model.errorMessage = nil
-        await model.refresh()
-        if let error = model.errorMessage { return .failure(error) }
+        if let error = await model.refresh() { return .failure(error.message) }
 
         if request.operation == .simBoot { return await bootSimulator(request, key: key) }
 
@@ -64,8 +63,9 @@ extension ControlService {
 
     private func bootSimulator(_ request: ControlRequest, key: String) async -> ControlResponse {
         let model = store.simulator
-        let udid: String
+        let targetUDID: String?
         if let target = request.target {
+            let udid: String
             switch model.ownership.resolve(nameOrUDID: target, devices: model.devices) {
             case let .failure(error): return .failure(error.message)
 
@@ -76,20 +76,22 @@ extension ControlService {
                 let choices = owned.isEmpty ? "Berth has none for you yet, run berth sim boot to create one" : "Devices you can use: " + owned.joined(separator: ", ")
                 return .failure("\(target) wasn’t created or picked for Berth. \(choices)")
             }
+
+            targetUDID = udid
         } else if let current = model.selectedDevice(for: key) {
-            udid = current.udid
+            targetUDID = current.udid
         } else {
-            model.errorMessage = nil
-            guard let created = await model.createDevice(for: key) else { return .failure(model.errorMessage ?? "Could not create a simulator") }
+            if let refusal = model.refuseBootIfAtCap(udid: nil) { return .failure(refusal.message) }
 
-            udid = created
+            targetUDID = nil
         }
-        model.errorMessage = nil
-        await model.boot(udid: udid, for: key)
-        if let error = model.errorMessage { return .failure(error) }
+        switch await model.boot(udid: targetUDID, for: key) {
+        case let .failure(error): return .failure(error.message)
 
-        if store.canShowAgentSimulator(in: key) { store.showSimulatorPane() }
-        return ControlResponse(text: "Booted \(model.devices.first { $0.udid == udid }?.name ?? udid) (\(udid))")
+        case let .success(udid):
+            if store.canShowAgentSimulator(in: key) { store.showSimulatorPane() }
+            return ControlResponse(text: "Booted \(model.devices.first { $0.udid == udid }?.name ?? udid) (\(udid))")
+        }
     }
 
     private func simctl(_ request: ControlRequest, on device: SimulatorDevice) async -> ControlResponse {

@@ -1,4 +1,5 @@
 import BerthCore
+import GhosttyTerminal
 import SwiftUI
 
 struct SimulatorSidebar: View {
@@ -51,6 +52,7 @@ private struct SimulatorRow: View {
     let device: SimulatorDevice
     let session: String?
     let isSelected: Bool
+    @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -66,6 +68,17 @@ private struct SimulatorRow: View {
                     .font(.caption)
                     .foregroundStyle(device.isBooted ? Color.green : Color.secondary)
                     .lineLimit(1)
+                Group {
+                    if device.isBooted, !model.ownership.booted.contains(device.udid) {
+                        Text("Started outside Berth")
+                    }
+                    if let ownerTitle {
+                        Text(ownerTitle)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -90,5 +103,14 @@ private struct SimulatorRow: View {
                 }
             }
         }
+    }
+
+    private var ownerTitle: String? {
+        guard let owner = model.ownership.session(owning: device.udid) else { return nil }
+
+        if let title = store.sessionsByID[owner]?.title { return title }
+        guard let tab = store.tabs.first(where: { BrowserModel.key(of: $0) == owner || $0.id.uuidString == owner }) else { return nil }
+
+        return tab.title(terminalTitle: tab.terminal.title, sessionTitle: store.sessionTitle(of: tab))
     }
 }

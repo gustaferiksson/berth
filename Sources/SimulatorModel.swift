@@ -118,6 +118,7 @@ final class SimulatorModel {
     private(set) var screenSizes: [String: CGSize] = [:]
     private(set) var streamNote: String?
     private(set) var chromes: [String: [DeviceChromeArt]] = [:]
+    private(set) var capRefusal: SimulatorCap.Refusal?
     var errorMessage: String?
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
@@ -129,6 +130,7 @@ final class SimulatorModel {
     @ObservationIgnored private var developerDirectory = ""
     @ObservationIgnored private var deviceTypeBundles: [String: String]?
     @ObservationIgnored private var loadingChromes: Set<String> = []
+    @ObservationIgnored private var bootTask: Task<Result<String, SimulatorError>, Never>?
     @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
 
     var hasAXe: Bool { axePath != nil }
@@ -198,15 +200,48 @@ final class SimulatorModel {
         ownership.sessionDevice(for: session).flatMap { udid in devices.first { $0.udid == udid } }
     }
 
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> SimulatorError? {
         axePath = AxeRunner.locate(in: axeSearchPath)
         let result = await SimctlRunner.run(arguments: ["simctl", "list", "devices", "--json"])
-        guard result.status == 0 else {
-            errorMessage = "Could not list simulators. \(result.output)"
-            return
+        guard result.status == 0, let listed = try? SimulatorCatalog.allDevices(from: Data(result.output.utf8)) else {
+            let message = result.status == 0 ? "Could not read the simulator list" : "Could not list simulators. \(result.output)"
+            errorMessage = message
+            return SimulatorError(message)
         }
 
-        devices = SimulatorCatalog.devices(from: Data(result.output.utf8))
+        let previousCount = devices.count(where: \.isBooted)
+        devices = listed
+        for udid in ownership.booted where transitions[udid] != "Booting" {
+            if !listed.contains(where: { $0.udid == udid && $0.state != "Shutdown" }) { ownership.markShutdown(udid) }
+        }
+
+        if let refusal = capRefusal {
+            let decision = SimulatorCap.decision(booting: nil, devices: listed, limit: SimulatorSettings.maximumRunning, bootOrder: ownership.booted)
+            if listed.count(where: \.isBooted) >= previousCount, case let .refused(updated) = decision {
+                capRefusal = updated
+                if errorMessage == refusal.message { errorMessage = updated.message }
+            } else {
+                clearCapRefusal()
+            }
+        }
+        return nil
+    }
+
+    func refuseBootIfAtCap(udid: String?) -> SimulatorCap.Refusal? {
+        let decision = SimulatorCap.decision(booting: udid, devices: devices, limit: SimulatorSettings.maximumRunning, bootOrder: ownership.booted)
+        guard case let .refused(refusal) = decision else { return nil }
+
+        capRefusal = refusal
+        errorMessage = refusal.message
+        return refusal
+    }
+
+    func clearCapRefusal() {
+        guard let capRefusal else { return }
+
+        if errorMessage == capRefusal.message { errorMessage = nil }
+        self.capRefusal = nil
     }
 
     @discardableResult
@@ -231,24 +266,68 @@ final class SimulatorModel {
         return udid
     }
 
-    func boot(udid: String, for session: String) async {
+    @discardableResult
+    func boot(udid: String?, for session: String) async -> Result<String, SimulatorError> {
+        let task = Task { [previous = bootTask] in
+            _ = await previous?.value
+            return await performBoot(udid: udid, for: session)
+        }
+        bootTask = task
+        return await task.value
+    }
+
+    private func performBoot(udid requested: String?, for session: String) async -> Result<String, SimulatorError> {
         errorMessage = nil
-        pick(udid: udid, for: session)
-        let wasShutdown = devices.first { $0.udid == udid }?.state == "Shutdown"
+        if let error = await refresh() { return .failure(error) }
+
+        let target = requested ?? selectedDevice(for: session)?.udid
+        if let target { pick(udid: target, for: session) }
+        if let refusal = refuseBootIfAtCap(udid: target) { return .failure(SimulatorError(refusal.message)) }
+
+        let udid: String
+        if let target {
+            udid = target
+        } else {
+            guard let created = await createDevice(for: session) else {
+                return .failure(SimulatorError(errorMessage ?? "Could not create a simulator"))
+            }
+
+            if let refusal = refuseBootIfAtCap(udid: created) {
+                await delete(udid: created, for: session)
+                let cleanupError = errorMessage.flatMap { $0 == refusal.message ? nil : $0 }
+                let message = cleanupError.map { "\(refusal.message) \($0)" } ?? refusal.message
+                return .failure(SimulatorError(message))
+            }
+
+            udid = created
+        }
+
+        let device = devices.first { $0.udid == udid }
         transitions[udid] = "Booting"
         defer { transitions[udid] = nil }
 
-        let booted = await SimctlRunner.run(arguments: ["simctl", "boot", udid])
-        if booted.status != 0, !booted.output.contains("current state: Booted") {
-            errorMessage = "Could not boot the simulator. \(booted.output)"
-            await refresh()
-            return
+        if device?.isBooted != true {
+            let booted = await SimctlRunner.run(arguments: ["simctl", "boot", udid])
+            guard booted.status == 0 || booted.output.contains("current state: Booted") else {
+                let message = "Could not boot the simulator. \(booted.output)"
+                errorMessage = message
+                await refresh()
+                return .failure(SimulatorError(message))
+            }
+
+            if booted.status == 0, target == nil || device?.state == "Shutdown" { ownership.markBooted(udid) }
         }
 
-        let ready = await SimctlRunner.run(arguments: ["simctl", "bootstatus", udid, "-b"], timeout: .seconds(180))
-        if ready.status != 0 { errorMessage = "The simulator did not finish booting. \(ready.output)" }
-        if wasShutdown { ownership.markBooted(udid) }
-        await refresh()
+        clearCapRefusal()
+        let ready = await SimctlRunner.run(arguments: ["simctl", "bootstatus", udid], timeout: .seconds(180))
+        if let error = await refresh() { return .failure(error) }
+        guard ready.status == 0 else {
+            let message = "The simulator did not finish booting. \(ready.output)"
+            errorMessage = message
+            return .failure(SimulatorError(message))
+        }
+
+        return .success(udid)
     }
 
     func shutdown(udid: String) async {
@@ -257,7 +336,12 @@ final class SimulatorModel {
         defer { transitions[udid] = nil }
 
         let result = await SimctlRunner.run(arguments: ["simctl", "shutdown", udid])
-        if result.status != 0, !result.output.contains("current state: Shutdown") { errorMessage = "Could not shut the simulator down. \(result.output)" }
+        guard result.status == 0 || result.output.contains("current state: Shutdown") else {
+            errorMessage = "Could not shut the simulator down. \(result.output)"
+            await refresh()
+            return
+        }
+
         ownership.markShutdown(udid)
         screenSizes[udid] = nil
         await refresh()
@@ -273,8 +357,11 @@ final class SimulatorModel {
         defer { transitions[udid] = nil }
 
         let result = await SimctlRunner.run(arguments: ["simctl", "delete", udid])
-        if result.status != 0 { errorMessage = "Could not delete the simulator. \(result.output)" }
-        ownership.markShutdown(udid)
+        if result.status == 0 {
+            ownership.markShutdown(udid)
+        } else {
+            errorMessage = "Could not delete the simulator. \(result.output)"
+        }
         await refresh()
     }
 

@@ -23,12 +23,37 @@ struct SimulatorPane: View {
         let state = device.map { model.state(of: $0) }
         VStack(alignment: .leading, spacing: 8) {
             SimulatorHeader(store: store, model: model, device: device, state: state, session: session)
-            if let message = model.errorMessage {
+            if let message = model.errorMessage, message != model.capRefusal?.message {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.red)
                     .lineLimit(2)
                     .textSelection(.enabled)
+            }
+            if let refusal = model.capRefusal {
+                Text(refusal.message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack {
+                    if let oldest = refusal.oldestBootedByBerth {
+                        Button("Shut Down \(oldest.name)") {
+                            Task {
+                                guard model.capRefusal?.oldestBootedByBerth?.udid == oldest.udid,
+                                      model.ownership.booted.contains(oldest.udid),
+                                      model.transitions[oldest.udid] == nil
+                                else { return }
+
+                                await model.shutdown(udid: oldest.udid)
+                                model.clearCapRefusal()
+                            }
+                        }
+                        .disabled(model.transitions[oldest.udid] != nil)
+                    }
+                    Button("Dismiss") { model.clearCapRefusal() }
+                }
+                .controlSize(.small)
             }
             if !model.hasAXe {
                 Text("Live view and input need AXe. Install it with \(Text("brew install axe").monospaced())")
