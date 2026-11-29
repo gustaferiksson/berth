@@ -5,7 +5,7 @@ import SwiftUI
 enum AppAction: Hashable {
     case commandPalette, filterSidebar, newSession, pullRequests, showPullRequestInReview, searchSessions, newTerminal, newTerminalForSession, switchTerminal, findInTerminal, clearTerminal, archiveCurrentSession, flagCurrentSession, unflagCurrentSession
     case groupBy(GroupingMode)
-    case showTriage, hideTriage, newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
+    case showTriage, hideTriage, newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
     case goBack, goForward, previousChange, nextChange
     case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, reloadPage, browserBack, browserForward, showWebInspector
     case closeTerminal, copyTerminal, pasteTerminal, selectAllInTerminal, nextTab, previousTab
@@ -17,7 +17,7 @@ enum AppAction: Hashable {
     case caret(CaretAction)
 
     private static let launcherActions: [Self] = [.filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
-    private static let workspaceActions: [Self] = [.showTriage, .hideTriage, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
+    private static let workspaceActions: [Self] = [.showTriage, .hideTriage, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
     static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + browser
@@ -56,6 +56,7 @@ enum AppAction: Hashable {
         case .showTasksPane: "Show Tasks Pane"
         case .showBrowser: "Show Browser"
         case .showSimulator: "Show Simulator"
+        case .toggleDeviceFrame: "Show Device Frame"
         case .openLocation: "Open Location…"
         case .newBrowserTab: "New Browser Tab"
         case .closeBrowserTab: "Close Browser Tab"
@@ -158,6 +159,7 @@ enum AppAction: Hashable {
         case .showTasksPane: "background tasks agents shells output pane column"
         case .showBrowser: "web page url tabs pane localhost"
         case .showSimulator: "ios iphone ipad simulator xcode device pane screen"
+        case .toggleDeviceFrame: "ios iphone ipad simulator bezel chrome frame phone look hide"
         case .openPreview: "browser web localhost dev server pick element review"
         case .showSideBySide, .showInline: "review diff layout split unified inline toggle"
         case .wrapLines: "review diff soft wrap long lines word wrap horizontal scroll"
@@ -245,6 +247,7 @@ enum AppAction: Hashable {
         case .showFilesPane: "folder"
         case .showTasksPane: "list.bullet.rectangle"
         case .showSimulator: "iphone"
+        case .toggleDeviceFrame: "iphone.gen3"
         case .openPreview, .showBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .reloadPage, .showWebInspector: "globe"
         case .browserBack: "chevron.backward"
         case .browserForward: "chevron.forward"
@@ -427,6 +430,8 @@ enum AppAction: Hashable {
 
         case .showSimulator: store.sessionTab != nil && store.isSimulatorAvailable
 
+        case .toggleDeviceFrame: store.isSimulatorAvailable
+
         case _ where store.launcherMode == .palette && Self.browser.contains(self): isBrowserActionAvailableInPalette(in: store)
 
         case .openLocation: store.shownPane == .browser
@@ -517,7 +522,7 @@ enum AppAction: Hashable {
 
         case .showChanges, .showChangesPane, .showFilesPane: store.showReviewPane(self == .showFilesPane ? .files : .changes)
 
-        case .showBrowser, .showSimulator: togglePane(in: store)
+        case .showBrowser, .showSimulator, .toggleDeviceFrame: togglePane(in: store)
 
         case .openLocation: openBrowserLocation(in: store)
 
@@ -579,6 +584,11 @@ enum AppAction: Hashable {
     }
 
     private func togglePane(in store: Store) {
+        guard self != .toggleDeviceFrame else {
+            store.showsDeviceFrame.toggle()
+            return
+        }
+
         let pane: SessionPane = self == .showBrowser ? .browser : .simulator
         if store.shownPane == pane {
             store.hideSessionPanel()
@@ -612,6 +622,7 @@ enum AppAction: Hashable {
         if self == .toggleIgnoredFiles { return currentFiles(in: store)?.showsIgnored == true ? "Hide Ignored Files" : "Show Ignored Files" }
         if self == .showBrowser, store.shownPane == .browser { return "Hide Browser" }
         if self == .showSimulator, store.shownPane == .simulator { return "Hide Simulator" }
+        if self == .toggleDeviceFrame, store.showsDeviceFrame { return "Hide Device Frame" }
         guard !store.multiSelection.isEmpty else { return title }
 
         let label: String.LocalizationValue
