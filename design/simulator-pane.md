@@ -46,7 +46,8 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 
 - Xcode 27.2 ships an "iPhone Duo" device type (iPhone19,4, its own runtime `iOS-27-2-iPhone19-4`) with two integrated displays in `capabilities.plist`: screen 1 "primary" (1398x2034, chrome phone15) and screen 3 "primary-1" (2007x2853, native rotation 270, chrome phone14), plus TV out, CarPlay and a resizable scene (`com.apple.CoreSimulator.display.resizableScene`).
 - `simctl io <udid> enumerate` lists both. `simctl io <udid> screenshot|recordVideo --display=primary|primary-1` captures either, and `simctl io <udid> screenConfig --display=<name|id> power on|off` accepted the power command for each screen; with screen 1 off, a screenshot without `--display` defaulted to screen 3. There is no fold, posture or hinge verb in `simctl` or its `io` help.
-- Not verified: a device created from this type booted but failed with "Data Migration Failed" and showed black frames, so whether the guest reacts to a screen power change, and whether AXe follows the powered screen, is unknown. Simulator.app is not present in this Xcode install, so no menu was inspected. No `berth sim` command was added for this.
+- After `screenConfig --display=primary power off`, a screenshot of screen 1 failed with "Timeout waiting for screen surfaces" while screen 3 still captured, so the power command reaches the display, but it is a screen power switch, not a fold or posture event the guest sees as one.
+- Not verified: on two fresh devices of this type (iOS 27.2, 24B91016s) `bootstatus` ended with "Data Migration Failed" and every frame was black, so what the guest does when a screen powers down, and whether AXe follows the powered screen, is unknown. Simulator.app is not present in this Xcode install, so no menu was inspected. No `berth sim` command was added for this.
 
 ## Quit
 
