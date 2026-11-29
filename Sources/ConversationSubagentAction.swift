@@ -18,9 +18,11 @@ struct ConversationAgentButton<Content: View>: View {
     let toolUseID: String?
     let title: String
     var beforeOpen: (() -> Void)?
+    var taskID: String?
     @ViewBuilder let content: () -> Content
 
     @Environment(\.openAgentConversation) private var open
+    @Environment(Store.self) private var store
 
     var body: some View {
         if isAgent {
@@ -35,6 +37,24 @@ struct ConversationAgentButton<Content: View>: View {
             .focusEffectDisabled(beforeOpen != nil)
             .accessibilityLabel("Open agent conversation for \(title)")
             .help("Open agent conversation")
+        } else if let taskID {
+            let showTask = {
+                beforeOpen?()
+                store.showTasksPane(selecting: taskID)
+            }
+            Button(action: showTask) {
+                content()
+                    .contentShape(.rect)
+            }
+            .buttonStyle(PopoverRowButtonStyle(isSelectable: true))
+            .focusEffectDisabled()
+            .accessibilityLabel("Show \(title) in Background Tasks")
+            .help("Show in Background Tasks")
+            #if DEBUG
+            .onAppear {
+                if UserDefaults.standard.string(forKey: "snapshotConversationOpenTask") == taskID { showTask() }
+            }
+            #endif
         } else {
             content()
         }
@@ -42,11 +62,12 @@ struct ConversationAgentButton<Content: View>: View {
 }
 
 struct PopoverRowHover: ViewModifier {
+    var isEnabled = true
     @State private var isHovering = false
 
     func body(content: Content) -> some View {
         content
-            .background(Color.primary.opacity(isHovering ? 0.08 : 0), in: .rect(cornerRadius: 8))
+            .background(Color.primary.opacity(isEnabled && isHovering ? 0.08 : 0), in: .rect(cornerRadius: 8))
             .onHover { isHovering = $0 }
     }
 }

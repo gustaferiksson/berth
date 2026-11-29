@@ -49,7 +49,9 @@ Add `-snapshotPaneWidths YES -reviewEnabled YES -languageServersEnabled NO` to t
 
 Add `-snapshotRememberedSizes YES -snapshotBrowser YES -reviewEnabled YES -languageServersEnabled NO -snapshotWindowWidth 1800` (plus `-sidebarPosition right` or `-reviewTerminalBelow YES`) and a temp `CFFIXED_USER_HOME` to drag the session/pane divider, hide and show the pane in every mode, switch to a second session in another mode, restore both sidebars and shrink the window, printing `PASS` or `FAIL` for each size.
 
-Add `-snapshotModeSwitch YES -snapshotBrowser YES -reviewEnabled YES -languageServersEnabled NO` to run `Store.selectPane` (the toolbar's call) from Browser after opening, navigating, pinning and selecting tabs, then between every pair of Changes, Files, Browser and Terminal, printing `PASS` or `FAIL` for the mode and the visible column. It can't cover the toolbar itself, which the snapshot window doesn't have.
+Add `-snapshotModeSwitch YES -snapshotBrowser YES -reviewEnabled YES -languageServersEnabled NO` to run `Store.selectPane` (the toolbar's call) from Browser after opening, navigating, pinning and selecting tabs, then between every pair of Changes, Files, Browser and Terminal, printing `PASS` or `FAIL` for the mode and the visible column.
+
+Add `-snapshotToolbarProbe YES -reviewEnabled YES -languageServersEnabled NO -snapshotWindowWidth 1500` to check SwiftUI's real toolbar in the offscreen `-snapshot` window. Each directed switch among Changes, Files, Browser and Terminal goes through the segmented control's own action. Use `-snapshotBackgroundTasks YES` or `-snapshotSimulator YES` to include that fixture's mode. The probe checks switcher visibility, identity and frame stability and tracks the spacer's identity on main run loop turns and after Core Animation's run loop flush. Each transition reports the settled switcher, panel and button positions and checks that they line up with the expected columns. Repeat with `-sidebarPosition right` and with `-reviewTerminalBelow YES` to cover the other layouts. The probe prints a `PASS` or `FAIL` summary and exits nonzero on failure.
 
 For PR pill layout, `-snapshotLongNames YES -snapshotLinkedPullRequests YES -snapshotChecks "running|passed|passed|passed" -snapshotFakeStatus YES` gives a top-level row with a "+3" pill and the open, merged, draft and closed variants.
 
@@ -155,7 +157,9 @@ Fixture: `Packages/BerthCore` with a scratch type error, or a copy of the packag
 
 `-snapshotDrop YES` opens two claude tabs and two shells running `cat`, drops two files and a group drag on three of them in turn and prints the drop destination and what each received. `-snapshotOrphan <pid>` (with a `CFFIXED_USER_HOME` holding a session file for that pid and its transcript) prints orphaned and locked, clicks the top session and prints whether the pid died, the notice and the probed `openClaude` calls. `-snapshotActivateFocus YES` prints the first responder before and after `Store.activate` for an already open and a new tab.
 
-`-snapshotPerf YES` (`SnapshotPerf.swift`) times, as main-thread ms and process CPU, window resizes (a sweep down to 900 pt and back, and across the 801 pt sidebar yield), the session sidebar toggle and the Review panel toggle; `-snapshotPerfRounds <n>` (toggle pairs, default 1), `-snapshotPerfSteps resize,sidebar,panel` (default all) and `-snapshotPerfSetup closeDiff,hidePanel,hideSessions` (run first). Release timing needs `SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG`.
+`-snapshotPerf YES` (`SnapshotPerf.swift`) times, as main-thread ms and process CPU, window resizes (a sweep down to 900 pt and back, and across the 801 pt sidebar yield), the session sidebar toggle and the Review panel toggle; `-snapshotPerfRounds <n>` (toggle pairs, default 1), `-snapshotPerfSteps resize,sidebar,panel` (default all) and `-snapshotPerfSetup closeDiff,hidePanel,hideSessions,openTabs` (run first; `openTabs` opens `-snapshotPerfTabs <n>` shell-backed claude tabs, default 6). Release timing needs `SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG`.
+
+`-snapshotPerfSteps select,idle,sidebar,panel` times everyday navigation. `select` cycles `Store.activate` over the open tabs (`select tab`) and over their sessions (`select session row`, the sidebar click path), `idle` does nothing as a control. Each prints the usual wall line plus a `settled` line: main-thread CPU over the 600 ms after the action, the longest main-thread stall in the first 250 ms (a 4 ms sampler task) and how many gaps exceeded 12 ms. Subtract the `idle` line, which includes the sampler's own wakeups.
 
 `-snapshotPerfSteps resize,scroll` adds an opt-in scroll step that times 40 steps from bottom to top and 40 back in the window’s tallest scroll document. The Conversation snapshot also accepts `-snapshotPerfSteps scroll`.
 
@@ -263,6 +267,8 @@ Add `-snapshotLauncherLoading YES` to `-snapshotIssues ""` or `-snapshotPullRequ
 ### Conversation view
 
 `-snapshotConversation YES` (needs an empty `CFFIXED_USER_HOME`; pass `-reviewEnabled NO`, `-conversationEnabled YES`; `-snapshotConversationStatus busy|waiting|idle`, `-snapshotConversationMode auto|plan|acceptEdits|default` (the permission mode the status bar shows; for the branch counts make `/private/tmp/berth-conversation-fixture` a git repo with an upstream), `-snapshotConversationExpanded YES`, `-snapshotConversationTasks YES` (shows the tasks pill), `-snapshotConversationTasksExpanded YES` (starts with the pill expanded into its panel), `-snapshotConversationHeight <pt>`) seeds an invented transcript, saves `<out>.conversation.png` and `<out>.terminal.png` and prints the surface identity across toggles.
+
+Use `-snapshotConversationOpenTask <task id>` (`bg-migration`) with `-snapshotConversationTasksExpanded YES` to run that non-agent row's action when the tasks popover appears. The snapshot prints the pane and selected task ID, and exits with an error if the Background Tasks pane fails to open.
 
 Add `-snapshotConversationEmpty YES` to open a session with zero turns, and use `-snapshotConversationWidth <pt>` to set the capture width (1100 pt by default).
 

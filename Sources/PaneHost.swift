@@ -1,5 +1,4 @@
 import GhosttyTerminal
-import os
 import SwiftUI
 
 enum SessionPane: String, CaseIterable {
@@ -96,12 +95,13 @@ struct SessionPanel: View {
 
 struct ModeSwitcher: View {
     let store: Store
-    let itemID: String
-    @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
-    @AppStorage(SimulatorSettings.enabledKey) private var isSimulatorEnabled = false
+    let isSimulatorEnabled: Bool
+    private let modes: [SessionPane]
 
-    var body: some View {
-        let modes = SessionPane.allCases.filter { mode in
+    init(store: Store, isReviewEnabled: Bool, isSimulatorEnabled: Bool) {
+        self.store = store
+        self.isSimulatorEnabled = isSimulatorEnabled
+        modes = SessionPane.allCases.filter { mode in
             switch mode {
             case .changes, .files: isReviewEnabled
             case .browser, .terminal: true
@@ -109,14 +109,17 @@ struct ModeSwitcher: View {
             case .simulator: isSimulatorEnabled && store.simulator.hasSimctl
             }
         }
+    }
+
+    var minimumWidth: CGFloat { CGFloat(modes.count) * 36 }
+
+    var body: some View {
         ModeSegments(modes: modes, selected: store.shownPane, choose: store.selectPane)
-            .frame(minWidth: CGFloat(modes.count) * 36, minHeight: 24)
+            .frame(minWidth: minimumWidth, minHeight: 24)
             .fixedSize()
             .task(id: isSimulatorEnabled) {
                 if isSimulatorEnabled { await store.simulator.detect() }
             }
-            .onAppear { paneLog.info("mode switcher created \(itemID, privacy: .public) \(ProcessInfo.processInfo.systemUptime, privacy: .public)") }
-            .onDisappear { paneLog.info("mode switcher removed \(itemID, privacy: .public) \(ProcessInfo.processInfo.systemUptime, privacy: .public)") }
     }
 }
 
@@ -153,17 +156,19 @@ private struct ModeSegments: NSViewRepresentable {
     }
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.modes = modes
         context.coordinator.choose = choose
-        control.segmentCount = modes.count
-        for (index, mode) in modes.enumerated() {
-            let keys = ["changes": "⇧⌘D", "files": "⇧⌘E", "browser": "⇧⌘B", "terminal": "⌘J", "tasks": "⇧⌘A", "simulator": "⇧⌘I"][mode.rawValue] ?? ""
-            control.setImage(NSImage(systemSymbolName: mode.action.symbol, accessibilityDescription: mode.title), forSegment: index)
-            control.setToolTip("\(mode.title) (\(keys))", forSegment: index)
-            control.setWidth(32, forSegment: index)
-            control.setSelected(mode == selected, forSegment: index)
+        if context.coordinator.modes != modes {
+            context.coordinator.modes = modes
+            if control.segmentCount != modes.count { control.segmentCount = modes.count }
+            for (index, mode) in modes.enumerated() {
+                let keys = ["changes": "⇧⌘D", "files": "⇧⌘E", "browser": "⇧⌘B", "terminal": "⌘J", "tasks": "⇧⌘A", "simulator": "⇧⌘I"][mode.rawValue] ?? ""
+                control.setImage(NSImage(systemSymbolName: mode.action.symbol, accessibilityDescription: mode.title), forSegment: index)
+                control.setToolTip("\(mode.title) (\(keys))", forSegment: index)
+                control.setWidth(32, forSegment: index)
+            }
         }
-        if selected == nil { control.selectedSegment = -1 }
+        let selectedIndex = selected.flatMap { modes.firstIndex(of: $0) } ?? -1
+        if control.selectedSegment != selectedIndex { control.selectedSegment = selectedIndex }
     }
 }
 
