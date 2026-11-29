@@ -212,7 +212,7 @@ final class RemoteClient {
 
         let now = Date.now
         let isAsking = UserDefaults.standard.bool(forKey: "snapshotDemoQuestions")
-        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isAsking ? "waiting" : "idle", waitingFor: isAsking ? "permission prompt" : nil, waitingSince: isAsking ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: .legacyClaude)
+        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isAsking ? "waiting" : UserDefaults.standard.bool(forKey: "snapshotDemoBusy") ? "busy" : "idle", waitingFor: isAsking ? "permission prompt" : nil, waitingSince: isAsking ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: .legacyClaude)
         groups = Self.showsDemoList ? demoListGroups(session: session, now: now) : [RemoteGroup(id: "recent:active", title: "Active", sessions: [session])]
         entries[session.id] = [
             RemoteEntry(id: "prompt-1", kind: .prompt, text: "Find out why the activity feed jumps when a new entry arrives."),
