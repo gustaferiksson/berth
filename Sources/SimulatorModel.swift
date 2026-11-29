@@ -210,7 +210,7 @@ final class SimulatorModel {
 
     var hasAXe: Bool { axePath != nil }
     var helperExecutable: URL? {
-        guard Snapshot.output == nil, SettingsSnapshot.output == nil, !Snapshot.probesSimulatorLatency else { return nil }
+        guard Snapshot.output == nil, !Snapshot.probesSimulatorLatency else { return nil }
 
         return SimulatorHelperClient.executable
     }
