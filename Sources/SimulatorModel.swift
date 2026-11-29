@@ -374,7 +374,7 @@ final class SimulatorModel {
         let path = FileManager.default.temporaryDirectory.appending(path: "berth-simulator-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: path) }
 
-        let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png", path.path])
+        let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png", "--mask=black", path.path])
         guard result.status == 0 else { return }
 
         let image = await Task.detached { CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }.value
