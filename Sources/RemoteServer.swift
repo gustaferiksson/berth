@@ -4,6 +4,9 @@ import CryptoKit
 import Foundation
 import Network
 import Observation
+import os
+
+let remoteLog = Logger(subsystem: "dev.gustaf.berth", category: "remote")
 
 @Observable
 final class RemoteServer {
@@ -212,7 +215,7 @@ final class RemoteServer {
             press(key, in: sessionID, answering: waitingFor, since: waitingSince, from: connection)
 
         case let .permissionMode(sessionID, target):
-            setPermissionMode(target, in: sessionID, from: connection)
+            Task { await setPermissionMode(target, in: sessionID, from: connection) }
 
         case let .setting(sessionID, setting, current):
             Task { await change(setting, from: current, in: sessionID, from: connection) }
@@ -765,12 +768,14 @@ final class RemoteServer {
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
 
-    private func setPermissionMode(_ target: String, in sessionID: String, from connection: NWConnection) {
+    private func setPermissionMode(_ target: String, in sessionID: String, from connection: NWConnection) async {
         let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
         guard harness.supports(.permissionModes) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) has no permission modes to switch")), to: connection) }
 
         let reportedMode = clients.values.first { $0.sessionID == sessionID }?.activity.permissionMode
-        guard case let .refused(message) = store.setMode(sessionID, to: target, reportedMode: reportedMode) else { return }
+        let outcome = await store.setMode(sessionID, to: target, reportedMode: reportedMode)
+        remoteLog.info("permissionMode \(sessionID, privacy: .public) to \(target, privacy: .public), reported \(reportedMode ?? "none", privacy: .public), \(String(describing: outcome), privacy: .public)")
+        guard case let .refused(message) = outcome else { return }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
