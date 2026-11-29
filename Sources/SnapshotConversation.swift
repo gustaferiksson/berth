@@ -501,9 +501,17 @@ extension Snapshot {
         let call: [String: Any]
         switch UserDefaults.standard.string(forKey: "snapshotConversationPending") ?? "" {
         case "bash": call = use("tp", "Bash", ["command": "rm -rf .build && swift build -c release 2>&1 | tail -20", "description": "Clean and rebuild in release mode"])
+
         case "edit": call = use("tp", "Edit", ["file_path": file, "old_string": "let formatter = DateFormatter()\nformatter.dateFormat = \"yyyy-MM-dd\"\nreturn rows.map { formatter.string(from: $0.date) }", "new_string": "let formatter = DateFormatter()\nformatter.dateFormat = \"yyyy-MM-dd\"\nformatter.timeZone = TimeZone(identifier: \"UTC\")\nreturn rows.map { formatter.string(from: $0.date) }"])
+
         case "question": call = use("tp", "AskUserQuestion", ["questions": [["question": "Which time zone should the export use?", "header": "Zone", "multiSelect": false, "options": [["label": "Europe/Stockholm", "description": "Matches the Mac the export is built on"], ["label": "UTC", "description": "Matches the CI runner"], ["label": "Per account", "description": "Read it from each account's settings"]]]]])
+
+        case "questions": call = use("tp", "AskUserQuestion", ["questions": [["question": "Which format should the export use?", "header": "Format", "multiSelect": false, "options": [["label": "CSV", "description": "Opens in any spreadsheet"], ["label": "JSON", "description": "Keeps nested fields"]]], ["question": "Which fields should it include?", "header": "Fields", "multiSelect": true, "options": [["label": "Name"], ["label": "Email"], ["label": "Plan", "description": "The account's plan name"]]]]])
+
+        case "planless": call = use("tp", "ExitPlanMode", [:])
+
         case "plan": call = use("tp", "ExitPlanMode", ["plan": "## Plan\n\n1. Add a `planName` column to `Row`\n2. Fill it in `exportRows(for:)` from the account\n3. Update the CSV header and the two export tests\n\nNothing else reads `Row`, so the change stays inside `Export.swift` and `ExportTests.swift`.\n\n```swift\nlet planName: String\n```"])
+
         default: return []
         }
         return [result("t9", "1\tdocs", 1, [:]), assistant(2, [call])]
@@ -519,6 +527,19 @@ extension Snapshot {
     private static var conversationComposer: ComposerTextView? {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         return NSApp.windows.lazy.compactMap(\.contentView).flatMap(descendants).compactMap { $0 as? ComposerTextView }.first
+    }
+
+    private static func answerChoice(_ step: String, _ argument: String, store: Store, tab: Tab, shown: (waitingFor: String?, since: Double?)?) async {
+        guard step == "answers" else {
+            store.conversationModels[tab.id]?.answer(RemoteKey(rawValue: "digit\(argument)") ?? .digit1, waitingFor: shown?.waitingFor, since: shown?.since)
+            return
+        }
+
+        let picks = argument.split(separator: ";", omittingEmptySubsequences: false).map { $0.split(separator: ",").compactMap { Int($0) } }
+        let live = store.liveBySession[conversationSession]
+        guard case let .questions(questions)? = store.conversationModels[tab.id]?.approval(for: live, harness: .claude), let keys = RemoteQuestion.keys(answering: questions, with: picks) else { return print("  answers: no question set") }
+
+        await store.conversationModels[tab.id]?.answer(keys, waitingFor: shown?.waitingFor, since: shown?.since)
     }
 
     private static func driveConversation(_ script: String, store: Store, tab: Tab, rawLog: String?, save: (String) -> Void) async {
@@ -580,7 +601,7 @@ extension Snapshot {
 
             case "deny": store.conversationModels[tab.id]?.answer(.escape, waitingFor: shown?.waitingFor, since: shown?.since)
 
-            case "choose": store.conversationModels[tab.id]?.answer(RemoteKey(rawValue: "digit\(argument)") ?? .digit1, waitingFor: shown?.waitingFor, since: shown?.since)
+            case "choose", "answers": await answerChoice(name, argument, store: store, tab: tab, shown: shown)
 
             case "show": shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
 
