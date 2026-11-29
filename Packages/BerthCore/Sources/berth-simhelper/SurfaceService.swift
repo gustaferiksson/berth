@@ -1,11 +1,10 @@
+import BerthCore
 import Darwin
 import Dispatch
 import IOSurface
 
 final class SurfaceService {
     private typealias BootstrapRegister = @convention(c) (mach_port_t, UnsafePointer<CChar>, mach_port_t, UInt64) -> kern_return_t
-    private typealias Request = (header: mach_msg_header_t, trailer: mach_msg_trailer_t)
-    private typealias Reply = (header: mach_msg_header_t, body: mach_msg_body_t, port: mach_msg_port_descriptor_t)
 
     private let receive: mach_port_t
     private let source: any DispatchSourceMachReceive
@@ -28,7 +27,7 @@ final class SurfaceService {
                 throw HelperFailure("Register Mach service \(name) failed with bootstrap status \(result)")
             }
         } catch {
-            Self.releaseReceiveRight(port)
+            SimulatorSurfacePort.releaseReceiveRight(port)
             throw error
         }
 
@@ -36,15 +35,11 @@ final class SurfaceService {
         self.frames = frames
         source = DispatchSource.makeMachReceiveSource(port: port, queue: DispatchQueue(label: "berth.simhelper.surface"))
         source.setEventHandler { [weak self] in self?.receiveRequests() }
-        source.setCancelHandler { [port] in Self.releaseReceiveRight(port) }
+        source.setCancelHandler { [port] in SimulatorSurfacePort.releaseReceiveRight(port) }
         source.activate()
     }
 
     deinit { source.cancel() }
-
-    private static func releaseReceiveRight(_ port: mach_port_t) {
-        mach_port_mod_refs(mach_task_self_, port, MACH_PORT_RIGHT_RECEIVE, -1)
-    }
 
     private static func check(_ result: kern_return_t, operation: String) throws {
         guard result == KERN_SUCCESS else {
@@ -53,7 +48,7 @@ final class SurfaceService {
     }
 
     private func receiveRequests() {
-        var request: Request = (mach_msg_header_t(), mach_msg_trailer_t())
+        var request: SimulatorSurfacePort.Request = (mach_msg_header_t(), mach_msg_trailer_t())
         while true {
             let result = withUnsafeMutableBytes(of: &request) { bytes in
                 mach_msg(bytes.baseAddress?.assumingMemoryBound(to: mach_msg_header_t.self), MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, mach_msg_size_t(bytes.count), receive, 0, 0)
@@ -95,8 +90,8 @@ final class SurfaceService {
 
         defer { mach_port_deallocate(mach_task_self_, sendPort) }
 
-        let size = mach_msg_size_t(MemoryLayout<Reply>.size)
-        var reply: Reply = (mach_msg_header_t(), mach_msg_body_t(), mach_msg_port_descriptor_t())
+        let size = mach_msg_size_t(MemoryLayout<SimulatorSurfacePort.Reply>.size)
+        var reply: SimulatorSurfacePort.Reply = (mach_msg_header_t(), mach_msg_body_t(), mach_msg_port_descriptor_t())
         reply.header.msgh_bits = MACH_MSGH_BITS_COMPLEX | mach_msg_bits_t(MACH_MSG_TYPE_MOVE_SEND_ONCE)
         reply.header.msgh_size = size
         reply.header.msgh_remote_port = destination
