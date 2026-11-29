@@ -661,7 +661,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case subscribe(sessionID: String)
     case prompt(sessionID: String, text: String, attachments: [String]?)
     case key(sessionID: String, key: RemoteKey, waitingFor: String?, waitingSince: Double?)
-    case permissionMode(sessionID: String, from: String, to: String)
+    case permissionMode(sessionID: String, to: String)
     case newSession(folder: String, prompt: String)
     case session(sessionID: String, action: RemoteSessionAction)
     case refresh
