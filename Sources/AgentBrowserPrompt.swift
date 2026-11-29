@@ -9,7 +9,7 @@ struct AgentBrowserPrompt: View {
             ZStack {
                 Color.black.opacity(0.12)
                     .allowsHitTesting(false)
-                AgentBrowserApproval(request: request) { access.resolve(request, with: $0) }
+                AgentBrowserApproval(request: request, subject: access.subject) { access.resolve(request, with: $0) }
                     .glassEffect(.regular, in: .rect(cornerRadius: 26))
             }
             .transition(.opacity)
@@ -19,14 +19,15 @@ struct AgentBrowserPrompt: View {
 
 struct AgentBrowserApproval: View {
     let request: BrowserAccess.Request
+    let subject: BrowserAccess.Subject
     let decide: (BrowserAccess.Decision) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Allow Browser Access?")
+                Text(subject.promptTitle)
                     .font(.headline)
-                Text("This agent wants to open and control pages in Berth’s browser.")
+                Text(subject.promptMessage)
                     .fixedSize(horizontal: false, vertical: true)
             }
             sessionCard

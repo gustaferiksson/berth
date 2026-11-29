@@ -75,7 +75,7 @@ struct SessionListView: View {
                             }
                             if hiddenCount > 0 {
                                 Button {
-                                    withAnimation {
+                                    withAnimation(.smooth(duration: 0.2)) {
                                         if showsAll {
                                             groupsShowingAll.remove(group.id)
                                         } else {
@@ -273,7 +273,7 @@ private struct SessionSectionHeader: View {
 
     var body: some View {
         Button {
-            withAnimation { isExpanded.toggle() }
+            withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
         } label: {
             HStack(spacing: 8) {
                 Text(title)

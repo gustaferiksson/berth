@@ -182,7 +182,7 @@ extension AppAction {
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions,
              .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession,
              .groupBy, .showTriage, .hideTriage, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor,
-             .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser,
+             .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame,
              .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .reloadPage, .browserBack, .browserForward, .showWebInspector,
              .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource,
              .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal,

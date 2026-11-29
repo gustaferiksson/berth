@@ -2341,7 +2341,7 @@ struct ReviewDiffColumn: View {
                     .onChange(of: model.selectedTabID, initial: true) { _, id in
                         guard let id else { return }
 
-                        withAnimation { proxy.scrollTo(id) }
+                        proxy.scrollTo(id)
                     }
                 }
                 previewTabButton(in: model, style: style)

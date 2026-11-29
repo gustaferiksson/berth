@@ -14,7 +14,7 @@ final class ControlService {
     private static let browserTabLeftSession = "The browser tab is no longer in this session"
 
     private(set) var failure: String?
-    @ObservationIgnored private unowned let store: Store
+    @ObservationIgnored unowned let store: Store
     @ObservationIgnored private var server: ControlServer?
     @ObservationIgnored private var token = ""
     @ObservationIgnored private var openedBy: [UUID: UUID] = [:]
@@ -79,6 +79,8 @@ final class ControlService {
         if request.operation == .open || request.operation == .openSession { return open(request, for: caller) }
 
         if request.operation == .openPath { return openPath(request, for: caller) }
+
+        if request.operation.isSimulator { return await simulator(request, for: caller) }
 
         let isBrowserCommand = request.operation == .openURL || request.operation == .browserOpen || request.operation.isBrowser
         if isBrowserCommand, let session = browserSession(for: caller) {
@@ -212,7 +214,7 @@ final class ControlService {
         return ControlResponse(text: "Opened \(url?.absoluteString ?? "a blank tab") in the session’s browser")
     }
 
-    private func browserSession(for caller: UUID) -> Tab? {
+    func browserSession(for caller: UUID) -> Tab? {
         guard let tab = store.tabs.first(where: { $0.id == caller }) else { return nil }
 
         if tab.kind == .claude { return tab }

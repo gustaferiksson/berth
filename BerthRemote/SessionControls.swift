@@ -13,6 +13,7 @@ struct SessionControls: View {
     let approval: RemoteApproval?
     let context: RemoteContext?
     let permissionMode: String?
+    let permissionModes: [String]?
     let openContext: (() -> Void)?
     let isKeyboardUp: Bool
 
@@ -43,6 +44,7 @@ struct SessionControls: View {
                     },
                     context: context,
                     permissionMode: permissionMode,
+                    permissionModes: permissionModes,
                     isWaiting: session?.status == "waiting",
                     openContext: openContext,
                     isKeyboardUp: isKeyboardUp,
@@ -238,6 +240,7 @@ private struct Composer: View {
     let declining: RemoteSession?
     let context: RemoteContext?
     let permissionMode: String?
+    let permissionModes: [String]?
     let isWaiting: Bool
     let openContext: (() -> Void)?
     let isKeyboardUp: Bool
@@ -305,29 +308,49 @@ private struct Composer: View {
 
     private func composer(matches: [SlashCommand], selected: SlashCommand?) -> some View {
         let isExpanded = isFocused || !draft.isEmpty || !attachments.isEmpty
-        let isShell = agent.canRunBash == true && draft.hasPrefix("!")
+        let isShell = isShellDraft
+        let placeholder = declining != nil ? "Decline with a message…" : isShell ? "Run a shell command" : isWorking ? "Queue for after this turn…" : "Message \(agent.name)"
+        let shownText = Binding {
+            isShell ? String(draft.dropFirst()) : draft
+        } set: { text in
+            setDraft(isShell ? "!" + text : text)
+        }
         let shape = isKeyboardUp ? AnyShape(.rect(cornerRadius: ComposerLayout.keyboardCornerRadius, style: .continuous)) : AnyShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerLayout.cornerRadius)), isUniform: true))
 
         return ComposerLayout(isExpanded: isExpanded, hasAttachmentMenu: agent.canAttach) {
-            TextField(declining != nil ? "Decline with a message…" : isWorking ? "Queue for after this turn…" : "Message \(agent.name)", text: $draft, selection: $selection, axis: .vertical)
-                .font(isShell ? .body.monospaced() : .body)
-                .textFieldStyle(.plain)
-                .lineLimit(1...(isExpanded ? 6 : 1))
-                .focused($isFocused)
-                .onKeyPress(keys: [.upArrow, .downArrow, .tab, .return, .escape], phases: [.down, .repeat]) { press in
-                    guard press.modifiers.isEmpty, let selected, let index = matches.firstIndex(of: selected) else { return .ignored }
-
-                    if press.key == .escape {
-                        dismissedSlashQuery = slashQuery
-                    } else if press.key == .return || press.key == .tab {
-                        complete(selected)
-                    } else {
-                        let step = press.key == .upArrow ? -1 : 1
-                        selectedSlashCommand = matches[(index + step + matches.count) % matches.count].name
-                    }
-                    return .handled
+            HStack(alignment: .top, spacing: 6) {
+                if isShell {
+                    Text(verbatim: "!")
+                        .font(.body.monospaced())
+                        .foregroundStyle(.pink)
+                        .accessibilityHidden(true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                TextField(placeholder, text: shownText, selection: $selection, axis: .vertical)
+                    .font(isShell ? .body.monospaced() : .body)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...(isExpanded ? 6 : 1))
+                    .focused($isFocused)
+                    .onKeyPress(.delete) {
+                        guard isShell, case let .selection(range)? = selection?.indices, range.isEmpty, range.lowerBound == draft.dropFirst().startIndex else { return .ignored }
+
+                        draft = String(draft.dropFirst())
+                        return .handled
+                    }
+                    .onKeyPress(keys: [.upArrow, .downArrow, .tab, .return, .escape], phases: [.down, .repeat]) { press in
+                        guard press.modifiers.isEmpty, let selected, let index = matches.firstIndex(of: selected) else { return .ignored }
+
+                        if press.key == .escape {
+                            dismissedSlashQuery = slashQuery
+                        } else if press.key == .return || press.key == .tab {
+                            complete(selected)
+                        } else {
+                            let step = press.key == .upArrow ? -1 : 1
+                            selectedSlashCommand = matches[(index + step + matches.count) % matches.count].name
+                        }
+                        return .handled
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
                 if agent.canAttach {
                     attachmentMenu
@@ -336,9 +359,13 @@ private struct Composer: View {
                     modelMenu(context, openContext: openContext)
                 }
                 if isExpanded, let permissionMode, client.features.contains(RemotePermissionModeFeature.name) {
-                    PermissionModeChip(mode: permissionMode, isEnabled: !isWaiting && client.state == .connected) {
-                        client.send(.key(sessionID: sessionID, key: .shiftTab, waitingFor: nil, waitingSince: nil))
-                    }
+                    PermissionModeChip(
+                        mode: permissionMode,
+                        modes: client.features.contains(RemotePermissionModeFeature.menuName) ? permissionModes : nil,
+                        isEnabled: !isWaiting && client.state == .connected,
+                        cycle: { client.send(.key(sessionID: sessionID, key: .shiftTab, waitingFor: nil, waitingSince: nil)) },
+                        select: { client.send(.permissionMode(sessionID: sessionID, to: $0)) }
+                    )
                 }
             }
             trailingControls(isExpanded: isExpanded)
@@ -363,7 +390,7 @@ private struct Composer: View {
         .shadow(color: .black.opacity(isExpanded ? 0.08 : 0), radius: 10, y: 2)
         .overlay { shape.stroke(.pink.opacity(0.6), lineWidth: 1).opacity(isShell ? 1 : 0) }
         .animation(.smooth(duration: 0.2), value: isShell)
-        .animation(.smooth(duration: 0.3), value: isExpanded)
+        .animation(.smooth(duration: 0.25), value: isExpanded)
         .onChange(of: draft) {
             attachments.removeAll { $0.number.map { !draft.contains("[Image #\($0)]") } ?? false }
         }
@@ -394,6 +421,11 @@ private struct Composer: View {
         }
         #if DEBUG
         .task { await attachForSnapshot() }
+        .task {
+            guard let text = UserDefaults.standard.string(forKey: "snapshotDemoDraft") else { return }
+
+            setDraft(text)
+        }
         #if DEBUG
         .task {
             guard UserDefaults.standard.bool(forKey: "snapshotDemoFocus") else { return }
@@ -411,6 +443,17 @@ private struct Composer: View {
             isFocused = true
         }
         #endif
+    }
+
+    private var isShellDraft: Bool { agent.canRunBash == true && draft.hasPrefix("!") }
+
+    private func setDraft(_ text: String) {
+        guard agent.canRunBash == true, text.hasPrefix("!") else {
+            draft = text
+            return
+        }
+
+        draft = "!" + text.dropFirst().drop(while: \.isWhitespace)
     }
 
     private var attachmentMenu: some View {
@@ -450,7 +493,7 @@ private struct Composer: View {
     }
 
     private func trailingControls(isExpanded _: Bool) -> some View {
-        let isEmpty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
+        let isEmpty = (isShellDraft ? String(draft.dropFirst()) : draft).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
         let showsStop = isWorking && isEmpty
         let canSend = !isEmpty && attachments.allSatisfy { client.uploads[$0.id] == .done }
         let isAvailable = client.state == .connected && (showsStop || canSend)
@@ -553,6 +596,7 @@ private struct Composer: View {
                 .frame(height: ComposerLayout.controlSize)
                 .background(controlFill, in: .capsule)
                 .frame(minWidth: ComposerLayout.hitSize)
+                .padding(.trailing, ComposerLayout.hitPadding)
                 .frame(height: ComposerLayout.hitSize)
                 .contentShape(.rect)
         }
@@ -753,7 +797,7 @@ struct ComposerLayout: Layout {
     static let tileRadius = cornerRadius - expandedInset
 
     private static let textGap: CGFloat = 8
-    private static let hitPadding = (hitSize - controlSize) / 2
+    static let hitPadding = (hitSize - controlSize) / 2
 
     private var controlInset: CGFloat { isExpanded ? Self.expandedInset : Self.compactInset }
     private var controlsHeight: CGFloat { Self.controlSize + 2 * controlInset }

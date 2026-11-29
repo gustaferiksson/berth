@@ -563,7 +563,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     var downloads: [BrowserDownload] = []
     var addressFocusRequests = 0
     @ObservationIgnored private var closedTabs: [String: [ClosedTab]] = [:]
-    let access = BrowserAccess()
+    let access = BrowserAccess(subject: .browser)
     let scrollerStyle = SystemScrollerStyle()
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var appearanceObserver: (any NSObjectProtocol)?
