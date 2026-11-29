@@ -221,13 +221,28 @@ private struct BrowserHeader: View {
             iconButton("Back", symbol: "chevron.backward") { browser.perform(.browserBack) }
                 .disabled(tab?.canGoBack != true)
                 .help("Back (⌘[)")
+                .contextMenu {
+                    if let tab { navigationHistory(tab.backHistory.reversed(), in: tab) }
+                }
             actionDivider
             iconButton("Forward", symbol: "chevron.forward") { browser.perform(.browserForward) }
                 .disabled(tab?.canGoForward != true)
                 .help("Forward (⌘])")
+                .contextMenu {
+                    if let tab { navigationHistory(tab.forwardHistory, in: tab) }
+                }
         }
         .glassEffect(.regular.interactive(), in: .capsule)
         .fixedSize()
+    }
+
+    private func navigationHistory(_ items: some RandomAccessCollection<WKBackForwardListItem>, in tab: BrowserTab) -> some View {
+        ForEach(items.prefix(20), id: \.self) { item in
+            Button(item.title.flatMap { $0.isEmpty ? nil : $0 } ?? item.url.host(percentEncoded: false) ?? item.url.absoluteString) {
+                tab.loadedWebView?.go(to: item)
+            }
+            .help(item.url.absoluteString)
+        }
     }
 
     private func trailingActions(tabs: [BrowserTab]) -> some View {

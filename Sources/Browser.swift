@@ -111,6 +111,14 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     @ObservationIgnored private var consoleSequence = 0
     @ObservationIgnored private unowned let browser: BrowserModel
 
+    var backHistory: [WKBackForwardListItem] {
+        loadedWebView?.backForwardList.backList ?? []
+    }
+
+    var forwardHistory: [WKBackForwardListItem] {
+        loadedWebView?.backForwardList.forwardList ?? []
+    }
+
     var isHandlingAgentInteraction: Bool {
         guard isDrivenByAgent, let view = loadedWebView else { return false }
 
