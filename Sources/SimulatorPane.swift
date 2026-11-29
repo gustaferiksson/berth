@@ -55,6 +55,13 @@ struct SimulatorPane: View {
                     .lineLimit(2)
                     .textSelection(.enabled)
             }
+            if let message = model.screenshotMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+            }
             if let refusal = model.capRefusal {
                 Text(refusal.message)
                     .font(.caption)
@@ -146,7 +153,8 @@ struct SimulatorPane: View {
             let display = MacDisplay(screen: screen ?? NSScreen.main)
             Task { if macDisplay != display { macDisplay = display } }
         }
-        let surface = screenSurface(screen, chrome: chrome, screenSize: screenSize)
+        let input = state == "Booted" && model.input.isAvailable ? model.input : nil
+        let surface = screenSurface(screen, chrome: chrome, screenSize: screenSize, input: input, udid: device?.udid)
         return ZStack {
             if screenSize != nil {
                 ScrollView([.horizontal, .vertical]) { surface }
@@ -188,9 +196,9 @@ struct SimulatorPane: View {
     }
 
     @ViewBuilder
-    private func screenSurface(_ screen: SimulatorScreen, chrome: DeviceChromeArt?, screenSize: CGSize?) -> some View {
+    private func screenSurface(_ screen: SimulatorScreen, chrome: DeviceChromeArt?, screenSize: CGSize?, input: (any SimulatorInputBackend)?, udid: String?) -> some View {
         if store.showsDeviceFrame, let aspect {
-            SimulatorDeviceFrame(art: chrome, aspect: aspect, screenSize: screenSize) { screen }
+            SimulatorDeviceFrame(art: chrome, aspect: aspect, screenSize: screenSize, input: input, udid: udid) { screen }
         } else if let screenSize {
             screen
                 .frame(width: screenSize.width, height: screenSize.height)
@@ -268,6 +276,18 @@ private struct SimulatorHeader: View {
             .menuIndicator(.hidden)
             .frame(width: 22, height: 24)
             .help(scaleHelp)
+            Menu {
+                ForEach(AppAction.simulatorDeviceActions, id: \.self) { action in
+                    action.simulatorMenuButton(store)
+                }
+            } label: {
+                Label("Device", systemImage: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 22, height: 24)
+            .help("Device")
+            .disabled(state != "Booted")
             action
         }
         .labelStyle(.iconOnly)

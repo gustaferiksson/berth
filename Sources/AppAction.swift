@@ -6,6 +6,7 @@ enum AppAction: Hashable {
     case commandPalette, filterSidebar, newSession, pullRequests, showPullRequestInReview, searchSessions, newTerminal, newTerminalForSession, switchTerminal, findInTerminal, clearTerminal, archiveCurrentSession, flagCurrentSession, unflagCurrentSession
     case groupBy(GroupingMode)
     case simulatorScale(SimulatorScale)
+    case homeButton, lockDevice, siriButton, saveSimulatorScreenshot, toggleSimulatorAppearance
     case showTriage, hideTriage, newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
     case goBack, goForward, previousChange, nextChange
     case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, reloadPage, browserBack, browserForward, showWebInspector
@@ -21,9 +22,11 @@ enum AppAction: Hashable {
     private static let workspaceActions: [Self] = [.showTriage, .hideTriage, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
-    static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + browser + simulatorScales
+    static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + browser + simulatorScales + simulatorDeviceActions
     static let browser: [Self] = [.openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .reloadPage, .browserBack, .browserForward, .showWebInspector]
     static let simulatorScales = SimulatorScale.allCases.map(Self.simulatorScale)
+    static let simulatorDeviceActions: [Self] = [.homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance]
+    static let simulatorPaneShortcuts = simulatorScales + simulatorDeviceActions.filter { $0.shortcut != nil }
     static let carets = CaretAction.allCases.map(Self.caret)
     static let routedPastTerminal = ([.commandPalette] + launcherActions + groupingActions + workspaceActions + carets + reviewNavigationActions).filter { $0.shortcut != nil }
 
@@ -60,6 +63,11 @@ enum AppAction: Hashable {
         case .showSimulator: "Show Simulator"
         case .toggleDeviceFrame: "Show Device Frame"
         case let .simulatorScale(mode): mode.title
+        case .homeButton: "Home"
+        case .lockDevice: "Lock"
+        case .siriButton: "Siri"
+        case .saveSimulatorScreenshot: "Save Screenshot"
+        case .toggleSimulatorAppearance: "Toggle Appearance"
         case .openLocation: "Open Location…"
         case .newBrowserTab: "New Browser Tab"
         case .closeBrowserTab: "Close Browser Tab"
@@ -164,6 +172,11 @@ enum AppAction: Hashable {
         case .showSimulator: "ios iphone ipad simulator xcode device pane screen"
         case .toggleDeviceFrame: "ios iphone ipad simulator bezel chrome frame phone look hide"
         case .simulatorScale: "ios iphone ipad simulator scale screen zoom resize"
+        case .homeButton: "simulator device hardware button springboard"
+        case .lockDevice: "simulator device hardware power sleep wake unlock"
+        case .siriButton: "simulator device voice assistant"
+        case .saveSimulatorScreenshot: "simulator device screen capture png desktop"
+        case .toggleSimulatorAppearance: "simulator device dark light mode theme"
         case .openPreview: "browser web localhost dev server pick element review"
         case .showSideBySide, .showInline: "review diff layout split unified inline toggle"
         case .wrapLines: "review diff soft wrap long lines word wrap horizontal scroll"
@@ -253,6 +266,11 @@ enum AppAction: Hashable {
         case .showSimulator: "iphone"
         case .toggleDeviceFrame: "iphone.gen3"
         case .simulatorScale: "arrow.up.left.and.down.right.magnifyingglass"
+        case .homeButton: "house"
+        case .lockDevice: "lock"
+        case .siriButton: "waveform"
+        case .saveSimulatorScreenshot: "camera"
+        case .toggleSimulatorAppearance: "circle.lefthalf.filled"
         case .openPreview, .showBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .reloadPage, .showWebInspector: "globe"
         case .browserBack: "chevron.backward"
         case .browserForward: "chevron.forward"
@@ -349,6 +367,10 @@ enum AppAction: Hashable {
         case .simulatorScale(.point): KeyboardShortcut("2")
         case .simulatorScale(.pixel): KeyboardShortcut("3")
         case .simulatorScale(.fit): KeyboardShortcut("4")
+        case .homeButton: KeyboardShortcut("h", modifiers: [.command, .shift])
+        case .lockDevice: KeyboardShortcut("l")
+        case .saveSimulatorScreenshot: KeyboardShortcut("s")
+        case .siriButton, .toggleSimulatorAppearance: nil
         case .openLocation: KeyboardShortcut("l")
         case .newBrowserTab: KeyboardShortcut("t")
         case .closeBrowserTab: KeyboardShortcut("w")
@@ -443,6 +465,14 @@ enum AppAction: Hashable {
 
         case .simulatorScale: store.isSimulatorAvailable && store.shownPane == .simulator
 
+        case .homeButton, .lockDevice:
+            store.bootedSimulatorDevice != nil && store.simulator.input.isAvailable
+                && store.simulator.input.supportsButton(usagePage: 12, usage: self == .homeButton ? 64 : 48)
+
+        case .siriButton: store.bootedSimulatorDevice != nil && store.simulator.hasAXe
+
+        case .saveSimulatorScreenshot, .toggleSimulatorAppearance: store.bootedSimulatorDevice != nil
+
         case _ where store.launcherMode == .palette && Self.browser.contains(self): isBrowserActionAvailableInPalette(in: store)
 
         case .openLocation: store.shownPane == .browser
@@ -533,7 +563,9 @@ enum AppAction: Hashable {
 
         case .showChanges, .showChangesPane, .showFilesPane: store.showReviewPane(self == .showFilesPane ? .files : .changes)
 
-        case .showBrowser, .showSimulator, .toggleDeviceFrame, .simulatorScale: performPaneAction(on: store)
+        case .showBrowser, .showSimulator, .toggleDeviceFrame, .simulatorScale,
+             .homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance:
+            performPaneAction(on: store)
 
         case .openLocation: openBrowserLocation(in: store)
 
@@ -599,6 +631,23 @@ enum AppAction: Hashable {
         case .toggleDeviceFrame: store.showsDeviceFrame.toggle()
 
         case let .simulatorScale(mode): store.simulatorScale = mode
+
+        case .homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance:
+            guard isAvailable(in: store), let device = store.bootedSimulatorDevice else { return }
+
+            let model = store.simulator
+            Task {
+                guard model.state(of: device) == "Booted" else { return }
+
+                switch self {
+                case .homeButton: await model.sendHome(to: device.udid)
+                case .lockDevice: await model.sendLock(to: device.udid)
+                case .siriButton: await model.sendSiri(to: device.udid)
+                case .saveSimulatorScreenshot: await model.saveScreenshot(of: device)
+                case .toggleSimulatorAppearance: await model.toggleAppearance(of: device.udid)
+                default: break
+                }
+            }
 
         default:
             let pane: SessionPane = self == .showBrowser ? .browser : .simulator
@@ -733,6 +782,12 @@ enum AppAction: Hashable {
     func menuButton(_ store: Store) -> some View {
         Button(title) { perform(on: store) }
             .keyboardShortcut(shortcut)
+    }
+
+    func simulatorMenuButton(_ store: Store) -> some View {
+        let label = shortcutLabel.map { "\(title)   \($0)" } ?? title
+        return Button(label) { perform(on: store) }
+            .disabled(!isAvailable(in: store))
     }
 }
 

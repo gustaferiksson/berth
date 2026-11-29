@@ -6,8 +6,10 @@ import UserNotifications
 
 #if DEBUG
 private let settingsSnapshot = SettingsSnapshot.output
+private let simulatorHardwareProbe = Snapshot.simulatorHardwareUDID
 #else
 private let settingsSnapshot: URL? = nil
+private let simulatorHardwareProbe: String? = nil
 #endif
 
 @main
@@ -18,6 +20,8 @@ struct BerthApp: App {
     @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
 
     init() {
+        guard simulatorHardwareProbe == nil else { return }
+
         GhosttyConfig.registerBundledFonts()
         NSApplication.shared.appearance = AppearanceMode.stored.appearance
         // The AutoFill heuristic controller loops in SwiftUI's key-view search and hangs the main thread; macOS 26 reads the first key, macOS 27 the second.
@@ -39,7 +43,7 @@ struct BerthApp: App {
                 .environment(appDelegate.store)
         }
         .defaultSize(width: 1200, height: 760)
-        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil ? .presented : .suppressed)
+        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil && simulatorHardwareProbe == nil ? .presented : .suppressed)
         .commands {
             CommandGroup(after: .appInfo) {
                 AppAction.checkForUpdates.menuButton(appDelegate.store)
@@ -87,6 +91,12 @@ struct BerthApp: App {
                         .disabled(!AppAction.showSimulator.isAvailable(in: appDelegate.store))
                     Toggle(AppAction.toggleDeviceFrame.title, isOn: Bindable(appDelegate.store).showsDeviceFrame)
                         .disabled(!AppAction.toggleDeviceFrame.isAvailable(in: appDelegate.store))
+                    Menu("Simulator") {
+                        ForEach(AppAction.simulatorDeviceActions, id: \.self) { action in
+                            action.simulatorMenuButton(appDelegate.store)
+                        }
+                    }
+                    .disabled(appDelegate.store.bootedSimulatorDevice == nil)
                     Menu("Simulator Scale") {
                         Picker("Simulator Scale", selection: Bindable(appDelegate.store).simulatorScale) {
                             ForEach(SimulatorScale.allCases, id: \.self) { mode in
@@ -199,12 +209,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appearanceObservation: NSKeyValueObservation?
 
     func applicationWillFinishLaunching(_: Notification) {
-        guard Snapshot.output != nil || settingsSnapshot != nil else { return }
+        guard simulatorHardwareProbe == nil, Snapshot.output != nil || settingsSnapshot != nil else { return }
 
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
     }
 
     func applicationDidFinishLaunching(_: Notification) {
+        #if DEBUG
+        if let simulatorHardwareProbe {
+            store.persistsTabs = false
+            Task { await Snapshot.probeSimulatorHardware(simulatorHardwareProbe, store: store) }
+            return
+        }
+        #endif
         appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance) { [store] _, _ in
             MainActor.assumeIsolated { store.reloadTheme() }
         }
@@ -240,11 +257,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let modifiers = EventModifiers([(NSEvent.ModifierFlags.command, EventModifiers.command), (.shift, .shift), (.option, .option), (.control, .control)].filter { flags.contains($0.0) }.map(\.1))
             let responder = event.window?.firstResponder as? NSView
             let ancestors = responder.map { Array(sequence(first: $0, next: \.superview)) } ?? []
-            if store.shownPane == .simulator, tabNumber != nil,
-               let key = event.charactersIgnoringModifiers?.first,
+            if store.shownPane == .simulator, flags.contains(.command),
+               let key = event.charactersIgnoringModifiers?.lowercased().first,
                ancestors.contains(where: { $0 is NSHostingView<PaneHost> }),
-               let action = AppAction.simulatorScales.first(where: { $0.shortcut?.key.character == key }) {
-                action.perform(on: store)
+               let action = AppAction.simulatorPaneShortcuts.first(where: { $0.shortcut?.key.character == key && $0.shortcut?.modifiers == modifiers }),
+               action.isAvailable(in: store) {
+                if !event.isARepeat { action.perform(on: store) }
                 return nil
             }
             if store.shownPane == .browser, ancestors.contains(where: { $0 is NSHostingView<PaneHost> }) {
