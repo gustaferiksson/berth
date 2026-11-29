@@ -92,6 +92,7 @@ final class Store {
     static let codexDirectory = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
 
     let updater = AppUpdater()
+    @ObservationIgnored var permissionModeCycle = PermissionModeCycle()
     @ObservationIgnored lazy var remote = RemoteServer(store: self)
     @ObservationIgnored lazy var control = ControlService(store: self)
     @ObservationIgnored lazy var browser = BrowserModel(store: self)

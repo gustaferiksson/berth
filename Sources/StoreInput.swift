@@ -314,13 +314,20 @@ extension Store {
         return .sent
     }
 
-    func cycleMode(_ sessionID: String) -> InputOutcome {
+    func setMode(_ sessionID: String, from current: String, to target: String) -> InputOutcome {
+        guard let presses = permissionModeCycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
+        guard presses > 0 else { return .sent }
+
+        return cycleMode(sessionID, times: presses)
+    }
+
+    func cycleMode(_ sessionID: String, times: Int = 1) -> InputOutcome {
         refreshLive()
         guard let tab = tab(forSession: sessionID), tab.agent.harness.supports(.permissionModes) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
         guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(tab.agent.harness.name) is waiting for an answer, so the key wasn’t sent") }
 
         lastKeyInput = .now
-        tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
+        for _ in 0..<times { tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift)) }
         return .sent
     }
 
