@@ -17,6 +17,14 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 - `shutdown` acts on the session's device. `delete` only on one Berth created for this session, after shutting it down. Nothing acts on "all".
 - Berth records which devices it booted (they were Shutdown before). On quit it shuts those down, never deletes them.
 
+## Running cap
+
+Maximum running simulators in Settings > Simulator defaults to 2 and accepts 1 through 6. Every booted CoreSimulator device on the Mac counts. Each booted iPhone simulator holds about 2.2 GB (phys_footprint summed with `footprint` over the device's launchd_sim process tree, 202 processes, a few seconds after boot at the home screen; summed RSS reads 24 GB because the shared dyld cache is counted per process). The default of 2 therefore protects about 4.5 GB.
+
+The pane, sidebar and `berth sim boot` check the cap before booting. The agent also checks before creating a device for boot. At the cap, the pane can offer to shut down the oldest device Berth booted that is still running. Raw `simctl` and other tools boot devices outside Berth and can exceed the cap.
+
+Ownership is kept in memory for the current launch. Devices Berth booted in an earlier launch show as Started outside Berth. New Device creates a Shutdown device that holds no running simulator memory, so the cap applies when a device boots.
+
 ## AXe findings
 
 - No reusable input session: `axe batch --stdin` reads to EOF. Each tap, type or swipe is one process, so `AxeRunner` runs one per device at a time, in order.
@@ -38,15 +46,35 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 
 - Mouse down, drag and up map the aspect-fit screen to device points and enqueue touch commands immediately. Trackpad and wheel scrolling start a touch at the pointer, move it by the reported scroll deltas and clamp it to the displayed screen. The touch ends at the trackpad phase end or after 80 ms without a wheel event. The simulator handles any fling after release.
 - With AXe, the pane sends a tap or swipe from mouse-up, with at most one input in flight. It uses the helper's cached point size when available or fetches it with `describe-ui`.
-- The Hardware Buttons menu sends Home, Lock, Side Button and Siri. Clicking the screen focuses it for ANSI keyboard input. Berth maps physical key codes to USB HID usages and routes Command shortcuts through its responder chain.
+- The header's Device menu sends Home, Lock, Siri and (with the helper) Side Button, next to the actions in Hardware controls. Clicking the screen focuses it for ANSI keyboard input. Berth maps physical key codes to USB HID usages and routes Command shortcuts through its responder chain.
+
+## Scale
+
+Fit is the default. It sizes the screen and optional bezel to the pane. Point Accurate uses one Mac point per device point, with device points calculated by dividing device pixels by the display scale. Pixel Accurate divides device pixels by the Mac backing scale, giving one Mac backing pixel per device pixel. Physical Size divides device pixels by the device `hdpi` to get inches and multiplies by the Mac display's points per inch.
+
+Device pixel dimensions, scale and `hdpi` come from the integrated display in `capabilities.plist` that matches the frame aspect. When the profile is unavailable, Point Accurate uses the point size from `describe-ui` with the frame's aspect and orientation. The Mac points per inch come from the window's `NSScreen` backing pixel width divided by its backing scale and the width in inches from `CGDisplayScreenSize`. A missing physical display size uses 110 points per inch. If the selected mode lacks the device measurements it needs, the pane uses Fit and the Scale control's help explains the fallback.
+
+The three explicit sizes center the screen and bezel on each axis with room to spare and scroll on either axis that overflows. The mouse handler measures the screen view's own bounds at every scale and maps them to device points. The AXe stream restarts on a scale change. It requests `--scale 0.5` in Fit and `--scale 1` in the other modes. Pixel Accurate shows AXe's capture at full resolution up to what AXe delivers.
+
+The header menu, View menu and palette offer all four modes. Physical Size uses ⌘1, Point Accurate ⌘2, Pixel Accurate ⌘3 and Fit ⌘4. The shortcuts are from memory of Simulator.app's Window menu. Simulator.app is absent from this Xcode install, so the menu was unavailable for verification. The key monitor handles these chords only when the Simulator pane is shown and its hosting view contains the first responder. The Browser retains its own pane-focused shortcuts, and ⌘1 through ⌘9 select session tabs elsewhere.
 
 ## Device frame
 
 - `Store.showsDeviceFrame` (stored `simulatorShowsDeviceFrame` behind the `persistsTabs` gate, default on), toggled by the pane header button, View > Show Device Frame and the palette (`AppAction.toggleDeviceFrame`). Off is the plain rounded screen. No animation on toggle.
 - The art is never bundled. `SimulatorModel.loadChrome` finds the device type's `bundlePath` from `simctl list devicetypes --json`, and `DeviceChromeLoader` (off the main thread) reads that bundle's `profile.plist` and `capabilities.plist`. Each integrated display in `capabilities.plist` names a `chromeIdentifier` and a `framebufferMaskIdentifier` (a PDF in the same Resources folder). The chrome bundle `<last identifier part>.devicechrome` is searched under `xcode-select -p`/Platforms/*/Library/Developer/DeviceKit/Chrome, then /Library/Developer/DeviceKit/Chrome (where Xcode 27.2 keeps them).
-- `chrome.json` gives the bezel thickness (`images.sizing`). With a `composite` PDF (iPhones) the screen is the composite inset by the sizing; without one (iPads) the bezel is nine-patched from the edge and corner PDFs around the display's point size. Both are rasterised once per device type, the mask too, and the frame is drawn under the screen with the mask applied to it. `DeviceChromeLayout` in BerthCore holds the inset and fit math.
+- `chrome.json` gives the bezel thickness (`images.sizing`). With a `composite` PDF (iPhones) the screen is the composite inset by the sizing. Without one (iPads) the bezel is nine-patched from the edge and corner PDFs around the display's point size. The body, mask and hardware buttons are rasterised once per device type. Buttons draw either behind the body or above the masked screen. `DeviceChromeLayout` in BerthCore holds the inset and fit math.
 - A frame picks its display by aspect ratio (`DeviceDisplayProfile.matches`), which is how the iPhone Duo's two screens get different bezels. A rotated frame matches none and gets the drawn fallback.
-- Fallback when chrome, mask or profile can't be read, or before they load: a drawn black rounded body around the screen, clipped by the mask when there is one, else a corner radius of 12% of the width. Input maps through the screen view only, so the bezel takes no clicks. The fallback body has no hardware button artwork. The hardware button menu works with either frame style. The screenshot fallback uses `--mask=black` for the display cutouts.
+- Fallback when chrome, mask or profile can't be read, or before they load: a drawn black rounded body around the screen, clipped by the mask when there is one, else a corner radius of 12% of the width. Input maps through the screen view only, so the bezel takes no clicks. The fallback body has no hardware button artwork. The Device menu works with either frame style. The screenshot fallback uses `--mask=black` for the display cutouts.
+
+## Hardware controls
+
+`SimulatorModel.input` is the `SimulatorInputBackend` every button, key and action goes through (device-point touch phases, HID usage page and usage buttons, keys). `HelperInputBackend` is the default: with a running `berth-simhelper` it sends `SimulatorHelperProtocol` commands, otherwise it hands over to `AxeInputBackend`.
+
+On the helper, the frame's power button (usage 12/48) is `button lock`, Home (12/64) `button home`, Siri (12/207) `button siri`, and every other consumer-page usage goes out as `hid <page> <usage> <down|up>`, which the helper encodes with `IndigoHIDMessageForHIDArbitrary`. A press is a real down and up, so holding the mouse holds the button. Measured on iOS 27.2: Home and Lock work, a 3 second power hold brings up Siri, and volume up and down (12/233, 12/234) show the volume HUD. Mute and the action button (page 11, usages 46 and 45) produced no response, so those two are drawn without interaction.
+
+With AXe only Lock, Home and Siri work. Lock and Home use `axe button` and hold it with `--duration` when the press exceeds half a second. AXe's `side-button` produced no visible response, and `axe key` sends keyboard-page codes only, so volume stays disabled on that path. Keys are unsupported there.
+
+Home (⇧⌘H), Lock (⌘L), Siri, Save Screenshot (⌘S) and Toggle Appearance are in View > Simulator, the header's Device menu (with a Side Button entry while the helper runs) and the command palette. The shortcuts are from memory of Simulator.app, which is absent from this Xcode install. The key monitor routes them when the Simulator pane has focus, so ⌘L still opens the Browser location field and ⌘S still saves edits in other panes. Toggle Appearance switches between Light and Dark. Screenshots use a black mask and save to `~/Desktop` as `Simulator Screenshot - <device name> - <yyyy-MM-dd> at <HH.mm.ss>.png`. Neither `simctl` nor AXe exposes a rotation command.
 
 ## iPhone Duo
 

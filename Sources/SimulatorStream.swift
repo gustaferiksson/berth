@@ -9,10 +9,10 @@ final class SimulatorStream {
     private var process: Process?
 
     /// Returns why the stream ended, or nil when the calling task was cancelled.
-    func run(executable: String, udid: String, sink: SimulatorFrameSink) async -> String? {
+    func run(executable: String, udid: String, sink: SimulatorFrameSink, scale: Double = 0.5) async -> String? {
         let process = Process()
         process.executableURL = URL(filePath: executable)
-        process.arguments = ["stream-video", "--udid", udid, "--format", "mjpeg", "--fps", "10", "--scale", "0.5"]
+        process.arguments = ["stream-video", "--udid", udid, "--format", "mjpeg", "--fps", "10", "--scale", String(format: "%g", scale)]
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let pipe = Pipe()

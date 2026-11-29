@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public struct MJPEGFrames {
@@ -129,6 +130,17 @@ public enum AXeOutline {
         guard let frame = (try? JSONDecoder().decode([Node].self, from: describeUI))?.first?.frame, frame.width > 0, frame.height > 0 else { return nil }
 
         return CGSize(width: frame.width, height: frame.height)
+    }
+
+    public static func frame(ofLabel label: String, in describeUI: Data) -> CGRect? {
+        var pending = (try? JSONDecoder().decode([Node].self, from: describeUI)) ?? []
+        while !pending.isEmpty {
+            let node = pending.removeFirst()
+            if node.label == label, let frame = node.frame { return CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height) }
+
+            pending.append(contentsOf: node.children)
+        }
+        return nil
     }
 
     private static func append(_ node: Node, depth: Int, to lines: inout [String]) {

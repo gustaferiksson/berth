@@ -11,7 +11,7 @@ struct DeviceChromeTests {
     private let foldable = [
         "capabilities": [
             "displays": [
-                ["displayType": "integrated", "chromeIdentifier": "chrome.outer", "framebufferMaskIdentifier": "OUTER", "width": 1398, "height": 2034, "scale": 3],
+                ["displayType": "integrated", "chromeIdentifier": "chrome.outer", "framebufferMaskIdentifier": "OUTER", "width": 1398, "height": 2034, "scale": 3, "hdpi": 420],
                 ["displayType": "integrated", "chromeIdentifier": "chrome.inner", "framebufferMaskIdentifier": "INNER", "width": 2007, "height": 2853, "scale": 3],
                 ["displayType": "tvOut", "width": 720, "height": 480, "scale": 1],
                 ["displayType": "scene", "width": 7680, "height": 4320, "scale": 3],
@@ -25,6 +25,7 @@ struct DeviceChromeTests {
         #expect(displays.map(\.chromeIdentifier) == ["chrome.outer", "chrome.inner"])
         #expect(displays.map(\.maskName) == ["OUTER", "INNER"])
         #expect(displays[0].points == CGSize(width: 466, height: 678))
+        #expect(displays.map(\.hdpi) == [420, 0])
     }
 
     @Test func aFrameSelectsTheDisplayWithItsAspectAndNoneWhenRotated() throws {
@@ -38,7 +39,7 @@ struct DeviceChromeTests {
     @Test func profileAloneGivesOneDisplayWithoutASize() throws {
         let displays = try DeviceProfile.displays(profile: plist(["chromeIdentifier": "chrome.phone", "framebufferMask": "MASK"]), capabilities: nil)
 
-        #expect(displays == [DeviceDisplayProfile(chromeIdentifier: "chrome.phone", maskName: "MASK", pixelSize: .zero, scale: 1)])
+        #expect(displays == [DeviceDisplayProfile(chromeIdentifier: "chrome.phone", maskName: "MASK", pixelSize: .zero, scale: 1, hdpi: 0)])
         #expect(displays[0].matches(aspect: 0.5) == false)
     }
 
@@ -86,6 +87,29 @@ struct DeviceChromeTests {
         #expect(origin == CGPoint(x: -8, y: 0))
     }
 
+    @Test func volumeButtonDecodesItsConsumerUsageAndRolloverOffset() throws {
+        let json = """
+        \(chromeJSON.dropLast()), "inputs": [
+          {"name":"volume-up","accessibilityTitle":"Volume Up","usagePage":12,"usage":233,
+           "image":"Volume","imageDown":"Volume Down","imageDownDrawMode":"replace","anchor":"left",
+           "offsets":{"normal":{"x":8,"y":160},"rollover":{"x":3,"y":160}}}
+        ]}
+        """
+        let spec = try #require(DeviceChromeSpec.parse(Data(json.utf8)))
+        let input = try #require(spec.inputs.first)
+        let buttonSize = CGSize(width: 16, height: 34)
+        let bodySize = CGSize(width: 436, height: 908)
+
+        #expect(input.name == "volume-up")
+        #expect(input.accessibilityTitle == "Volume Up")
+        #expect(input.usagePage == 12)
+        #expect(input.usage == 233)
+        #expect(input.imageDown == "Volume Down")
+        #expect(input.imageDownDrawMode == "replace")
+        #expect(input.rect(buttonSize: buttonSize, bodySize: bodySize) == CGRect(x: -8, y: 160, width: 16, height: 34))
+        #expect(input.rect(buttonSize: buttonSize, bodySize: bodySize, position: .rollover) == CGRect(x: -13, y: 160, width: 16, height: 34))
+    }
+
     @Test func aCompositeDefinesTheScreenByInsettingItsSizing() throws {
         let sizing = try #require(DeviceChromeSpec.parse(Data(chromeJSON.utf8))).images.sizing
 
@@ -124,5 +148,31 @@ struct DeviceChromeTests {
         #expect(layout.screen.minX > 0)
         #expect(layout.size.width == layout.screen.width + layout.screen.minX * 2)
         #expect(layout.size.height == layout.screen.height + layout.screen.minY * 2)
+    }
+
+    @Test func scaleConvertsDeviceDimensionsToMacPoints() {
+        let pixels = CGSize(width: 1200, height: 1800)
+        let points = CGSize(width: 400, height: 600)
+        let sizes = SimulatorScale.allCases.map { mode in
+            mode.screenSize(pixels: pixels, points: points, hdpi: 400, macPointsPerInch: 100, backingScale: 2)
+        }
+        let expected: [CGSize?] = [nil, CGSize(width: 300, height: 450), CGSize(width: 400, height: 600), CGSize(width: 600, height: 900)]
+
+        #expect(sizes == expected)
+    }
+
+    @Test func physicalSizeNeedsDeviceDensity() {
+        let pixels = CGSize(width: 1200, height: 1800)
+        let points = CGSize(width: 400, height: 600)
+
+        #expect(SimulatorScale.physical.screenSize(pixels: pixels, points: points, hdpi: 0, macPointsPerInch: 110, backingScale: 2) == nil)
+    }
+
+    @Test func scaledBezelUsesTheRequestedScreenSizeAtTheTopLeft() {
+        let layout = DeviceChromeLayout(size: CGSize(width: 120, height: 220), screen: CGRect(x: 8, y: 12, width: 100, height: 200))
+        let scaled = layout.scaled(screenSize: CGSize(width: 250, height: 500))
+
+        #expect(scaled.body == CGRect(x: 0, y: 0, width: 300, height: 550))
+        #expect(scaled.screen == CGRect(x: 20, y: 30, width: 250, height: 500))
     }
 }

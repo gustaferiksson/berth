@@ -10,12 +10,32 @@ struct SimulatorPane: View {
     @State private var hasFrame = false
     @State private var aspect: CGFloat?
     @State private var screenWidth = 0.0
+    @State private var macDisplay = MacDisplay(screen: NSScreen.main)
 
     private struct LiveView: Hashable {
         let session: String?
         let udid: String?
         let isVisible: Bool
         let hasAXe: Bool
+        let scale: SimulatorScale
+    }
+
+    private struct MacDisplay: Equatable {
+        let pointsPerInch: CGFloat
+        let backingScale: CGFloat
+
+        init(screen: NSScreen?) {
+            backingScale = screen?.backingScaleFactor ?? 1
+            if let screen, let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                let millimeters = CGDisplayScreenSize(number.uint32Value)
+                let pixels = screen.convertRectToBacking(screen.frame).width
+                if millimeters.width > 0, millimeters.height > 0, pixels > 0 {
+                    pointsPerInch = pixels / backingScale * 25.4 / millimeters.width
+                    return
+                }
+            }
+            pointsPerInch = 110
+        }
     }
 
     var body: some View {
@@ -23,14 +43,49 @@ struct SimulatorPane: View {
         let session = store.sessionTab.map(BrowserModel.key(of:))
         let device = session.flatMap { model.selectedDevice(for: $0) }
         let state = device.map { model.state(of: $0) }
+        let chrome = model.chrome(for: device, aspect: aspect)
+        let screenSize = scaledScreenSize(display: chrome?.display, screenPoints: device.flatMap { model.screenSizes[$0.udid] })
+        let scaleHelp = store.simulatorScale != .fit && screenSize == nil ? "Scale uses Fit until display measurements are available" : "Scale"
         VStack(alignment: .leading, spacing: 8) {
-            SimulatorHeader(store: store, model: model, device: device, state: state, session: session)
-            if let message = model.errorMessage {
+            SimulatorHeader(store: store, model: model, device: device, state: state, session: session, scaleHelp: scaleHelp)
+            if let message = model.errorMessage, message != model.capRefusal?.message {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.red)
                     .lineLimit(2)
                     .textSelection(.enabled)
+            }
+            if let message = model.screenshotMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+            }
+            if let refusal = model.capRefusal {
+                Text(refusal.message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack {
+                    if let oldest = refusal.oldestBootedByBerth {
+                        Button("Shut Down \(oldest.name)") {
+                            Task {
+                                guard model.capRefusal?.oldestBootedByBerth?.udid == oldest.udid,
+                                      model.ownership.booted.contains(oldest.udid),
+                                      model.transitions[oldest.udid] == nil
+                                else { return }
+
+                                await model.shutdown(udid: oldest.udid)
+                                model.clearCapRefusal()
+                            }
+                        }
+                        .disabled(model.transitions[oldest.udid] != nil)
+                    }
+                    Button("Dismiss") { model.clearCapRefusal() }
+                }
+                .controlSize(.small)
             }
             if !model.hasAXe, model.helperExecutable == nil || model.helperFailed {
                 Text("Live view and input need AXe. Install it with \(Text("brew install axe").monospaced())")
@@ -43,7 +98,7 @@ struct SimulatorPane: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            card(model: model, device: device, state: state, session: session)
+            card(model: model, device: device, state: state, session: session, chrome: chrome, screenSize: screenSize)
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -52,15 +107,15 @@ struct SimulatorPane: View {
             hasFrame = aspect != nil
         }
         .task { await model.refresh() }
-        .task(id: store.showsDeviceFrame ? device?.deviceTypeID : nil) {
+        .task(id: store.showsDeviceFrame || store.simulatorScale != .fit ? device?.deviceTypeID : nil) {
             guard let device else { return }
 
             await model.loadChrome(for: device)
         }
-        .task(id: LiveView(session: session, udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe)) {
+        .task(id: LiveView(session: session, udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe, scale: store.simulatorScale)) {
             guard isScreenVisible, state == "Booted", let udid = device?.udid else { return }
 
-            await model.showLive(of: udid)
+            await model.showLive(of: udid, scale: store.simulatorScale)
         }
         .onChange(of: device?.udid) {
             hasFrame = false
@@ -69,7 +124,23 @@ struct SimulatorPane: View {
         }
     }
 
-    private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?) -> some View {
+    private func scaledScreenSize(display: DeviceDisplayProfile?, screenPoints: CGSize?) -> CGSize? {
+        guard store.simulatorScale != .fit, let aspect else { return nil }
+
+        let points: CGSize
+        if let display, display.points != .zero {
+            points = display.points
+        } else if let screenPoints {
+            let width = (aspect < 1) == (screenPoints.width < screenPoints.height) ? screenPoints.width : screenPoints.height
+            points = CGSize(width: width, height: width / aspect)
+        } else {
+            points = .zero
+        }
+
+        return store.simulatorScale.screenSize(pixels: display?.pixelSize ?? .zero, points: points, hdpi: display?.hdpi ?? 0, macPointsPerInch: macDisplay.pointsPerInch, backingScale: macDisplay.backingScale)
+    }
+
+    private func card(model: SimulatorModel, device: SimulatorDevice?, state: String?, session: String?, chrome: DeviceChromeArt?, screenSize: CGSize?) -> some View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
         let hugsScreen = state == "Booted" && aspect != nil
         let screen = SimulatorScreen(
@@ -92,19 +163,21 @@ struct SimulatorPane: View {
 
                 return model.touch(phase, at: point, in: size, device: udid)
             },
-            onKey: { model.key(usage: $0, direction: $1) }
+            onKey: { model.key(usage: $0, direction: $1) },
+            onScreenChange: { screen in
+                let display = MacDisplay(screen: screen ?? NSScreen.main)
+                Task { if macDisplay != display { macDisplay = display } }
+            }
         )
+        let input = state == "Booted" && model.input.isAvailable ? model.input : nil
+        let surface = screenSurface(screen, chrome: chrome, screenSize: screenSize, input: input, udid: device?.udid)
         return ZStack {
-            if store.showsDeviceFrame, let aspect {
-                SimulatorDeviceFrame(art: model.chrome(for: device, aspect: aspect), aspect: aspect) { screen }
+            if screenSize != nil {
+                ScrollView([.horizontal, .vertical]) { surface }
+                    .defaultScrollAnchor(.center, for: .alignment)
                     .opacity(state == "Booted" ? 1 : 0)
             } else {
-                screen
-                    .aspectRatio(aspect ?? 0.5, contentMode: .fit)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-                    .clipShape(.rect(cornerRadius: screenWidth * 0.12, style: .continuous))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .opacity(state == "Booted" ? 1 : 0)
+                surface.opacity(state == "Booted" ? 1 : 0)
             }
             if let device, let state, let session {
                 switch state {
@@ -134,6 +207,23 @@ struct SimulatorPane: View {
         .overlay { if !hugsScreen { CardBorder() } }
         .transaction { $0.animation = nil }
     }
+
+    @ViewBuilder
+    private func screenSurface(_ screen: SimulatorScreen, chrome: DeviceChromeArt?, screenSize: CGSize?, input: (any SimulatorInputBackend)?, udid: String?) -> some View {
+        if store.showsDeviceFrame, let aspect {
+            SimulatorDeviceFrame(art: chrome, aspect: aspect, screenSize: screenSize, input: input, udid: udid) { screen }
+        } else if let screenSize {
+            screen
+                .frame(width: screenSize.width, height: screenSize.height)
+                .clipShape(.rect(cornerRadius: screenSize.width * 0.12, style: .continuous))
+        } else {
+            screen
+                .aspectRatio(aspect ?? 0.5, contentMode: .fit)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+                .clipShape(.rect(cornerRadius: screenWidth * 0.12, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
 }
 
 private struct SimulatorHeader: View {
@@ -142,6 +232,7 @@ private struct SimulatorHeader: View {
     let device: SimulatorDevice?
     let state: String?
     let session: String?
+    let scaleHelp: String
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -181,16 +272,38 @@ private struct SimulatorHeader: View {
                 .frame(width: 22, height: 24)
                 .accessibilityLabel(store.showsDeviceFrame ? "Hide Device Frame" : AppAction.toggleDeviceFrame.title)
                 .help(AppAction.toggleDeviceFrame.title)
-            if state == "Booted", let device, model.activeHelper(for: device.udid) != nil {
-                Menu("Hardware Buttons", systemImage: "button.programmable") {
-                    Button("Home") { model.press(button: .home) }
-                    Button("Lock") { model.press(button: .lock) }
-                    Button("Side Button") { model.press(button: .side) }
-                    Button("Siri") { model.press(button: .siri) }
+            Menu {
+                Picker("Scale", selection: $store.simulatorScale) {
+                    ForEach(SimulatorScale.allCases, id: \.self) { mode in
+                        let action = AppAction.simulatorScale(mode)
+                        Text(action.title)
+                            .tag(mode)
+                            .help(action.shortcutLabel ?? "")
+                    }
                 }
-                .menuIndicator(.hidden)
-                .help("Hardware Buttons")
+                .labelsHidden()
+            } label: {
+                Label("Scale", systemImage: AppAction.simulatorScale(.fit).symbol)
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 22, height: 24)
+            .help(scaleHelp)
+            Menu {
+                ForEach(AppAction.simulatorDeviceActions, id: \.self) { action in
+                    action.simulatorMenuButton(store)
+                }
+                if model.hasActiveHelper {
+                    Button("Side Button") { model.press(button: .side) }
+                }
+            } label: {
+                Label("Device", systemImage: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 22, height: 24)
+            .help("Device")
+            .disabled(state != "Booted")
             action
         }
         .labelStyle(.iconOnly)
@@ -212,7 +325,7 @@ private struct SimulatorHeader: View {
     }
 }
 
-private struct SimulatorScreen: NSViewRepresentable {
+struct SimulatorScreen: NSViewRepresentable {
     let frames: SimulatorFrameSink
     @Binding var hasFrame: Bool
     @Binding var aspect: CGFloat?
@@ -221,6 +334,7 @@ private struct SimulatorScreen: NSViewRepresentable {
     let onPointer: (CGPoint, CGPoint, CGSize) -> Void
     let onTouch: (SimulatorModel.TouchPhase, CGPoint, CGSize) -> CGPoint?
     let onKey: (UInt16, SimulatorHelperProtocol.Direction) -> Void
+    let onScreenChange: (NSScreen?) -> Void
 
     final class ScreenView: NSView {
         private struct Drag {
@@ -233,6 +347,7 @@ private struct SimulatorScreen: NSViewRepresentable {
         var onPointer: (CGPoint, CGPoint, CGSize) -> Void = { _, _, _ in }
         var onTouch: (SimulatorModel.TouchPhase, CGPoint, CGSize) -> CGPoint? = { _, _, _ in nil }
         var onKey: (UInt16, SimulatorHelperProtocol.Direction) -> Void = { _, _ in }
+        var onScreenChange: (NSScreen?) -> Void = { _ in }
         let frames: SimulatorFrameSink
         private var pointerStart: CGPoint?
         private var pointerDrag: Drag?
@@ -267,11 +382,15 @@ private struct SimulatorScreen: NSViewRepresentable {
                     NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
                         MainActor.assumeIsolated { self?.releaseKeys() }
                     },
+                    NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
+                        MainActor.assumeIsolated { if let self { self.onScreenChange(self.window?.screen) } }
+                    },
                 ]
             } else {
                 releaseInput()
             }
             reportVisibility()
+            onScreenChange(window?.screen)
         }
 
         override var acceptsFirstResponder: Bool { true }
@@ -437,6 +556,7 @@ private struct SimulatorScreen: NSViewRepresentable {
         override func viewDidChangeBackingProperties() {
             super.viewDidChangeBackingProperties()
             layer?.contentsScale = window?.backingScaleFactor ?? 2
+            if let window { onScreenChange(window.screen) }
         }
 
         private func reportVisibility() {
@@ -450,6 +570,7 @@ private struct SimulatorScreen: NSViewRepresentable {
 
     func makeNSView(context _: Context) -> ScreenView {
         let view = ScreenView(frames: frames)
+        view.onScreenChange = onScreenChange
         view.onVisibilityChange = { visible in
             if isVisible != visible { isVisible = visible }
         }
@@ -471,5 +592,6 @@ private struct SimulatorScreen: NSViewRepresentable {
         view.onPointer = onPointer
         view.onTouch = onTouch
         view.onKey = onKey
+        view.onScreenChange = onScreenChange
     }
 }

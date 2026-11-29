@@ -18,6 +18,8 @@ struct SimulatorHelperProtocolTests {
         .button(.siri, .up),
         .key(4, .down),
         .key(65_535, .up),
+        .hid(page: 12, usage: 233, .down),
+        .hid(page: 11, usage: 45, .up),
     ]
 
     @Test(arguments: Self.commands) func commandRoundTrips(_ command: Command) {
@@ -31,6 +33,8 @@ struct SimulatorHelperProtocolTests {
         #expect(Command(line: "down 1 2 4") == .down(x: 1, y: 2, edge: .right))
         #expect(Command(line: "key 0xE1 up") == .key(225, .up))
         #expect(Command.key(4, .down).line == "key 4 down")
+        #expect(Command(line: "hid 0xC 0xE9 down") == .hid(page: 12, usage: 233, .down))
+        #expect(Command.hid(page: 12, usage: 234, .up).line == "hid 12 234 up")
     }
 
     private static let invalidCommands: [String] = [
@@ -38,7 +42,7 @@ struct SimulatorHelperProtocolTests {
         "down 1 2 5", "down 1 2 +3", "down 1 2 0 0", "move 1 2 0", "up 1 2 0",
         "down -1 2", "move 1 5000.01", "up 5001 2", "down NaN 2", "move 1 inf", "up 1 1e999",
         "button lock", "button volume down", "button siri press", "button lock up extra",
-        "key -1 up", "key +1 up", "key 65536 down", "key 0x10000 up", "key 0x down", "key 1.5 down", "key 1 press",
+        "hid 12 233", "hid 12 233 press", "hid -1 2 up", "hid 65536 1 up", "hid 12 1 up extra", "key -1 up", "key +1 up", "key 65536 down", "key 0x10000 up", "key 0x down", "key 1.5 down", "key 1 press",
     ]
 
     @Test(arguments: Self.invalidCommands) func malformedCommandsAreRejected(_ line: String) {

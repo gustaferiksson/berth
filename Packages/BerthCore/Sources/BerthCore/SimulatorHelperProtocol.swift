@@ -23,6 +23,7 @@ public enum SimulatorHelperProtocol {
         case up(x: Double, y: Double)
         case button(Button, Direction)
         case key(UInt16, Direction)
+        case hid(page: UInt16, usage: UInt16, Direction)
 
         public init?(line: String) {
             guard let words = SimulatorHelperProtocol.words(in: line) else { return nil }
@@ -57,6 +58,12 @@ public enum SimulatorHelperProtocol {
 
                 self = .key(usage, direction)
 
+            case "hid":
+                guard words.count == 4, let page = Self.keyUsage(words[1]), let usage = Self.keyUsage(words[2]),
+                      let direction = Direction(rawValue: String(words[3])) else { return nil }
+
+                self = .hid(page: page, usage: usage, direction)
+
             default:
                 return nil
             }
@@ -75,6 +82,8 @@ public enum SimulatorHelperProtocol {
             case let .button(button, direction): return "button \(button.rawValue) \(direction.rawValue)"
 
             case let .key(usage, direction): return "key \(usage) \(direction.rawValue)"
+
+            case let .hid(page, usage, direction): return "hid \(page) \(usage) \(direction.rawValue)"
             }
         }
 

@@ -185,6 +185,7 @@ final class SimulatorModel {
 
     private(set) var hasSimctl = false
     private(set) var devices: [SimulatorDevice] = []
+    private(set) var allDevices: [SimulatorDevice] = []
     private(set) var ownership = SimulatorOwnership()
     private(set) var transitions: [String: String] = [:]
     private(set) var axePath: String?
@@ -193,7 +194,10 @@ final class SimulatorModel {
     private var activeHelper: SimulatorHelperClient?
     private(set) var helperFailed = false
     private(set) var chromes: [String: [DeviceChromeArt]] = [:]
+    private(set) var capRefusal: SimulatorCap.Refusal?
+    private(set) var screenshotMessage: String?
     var errorMessage: String?
+    var input: any SimulatorInputBackend
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
     @ObservationIgnored let axe = AxeRunner()
@@ -206,7 +210,24 @@ final class SimulatorModel {
     @ObservationIgnored private var developerDirectory = ""
     @ObservationIgnored private var deviceTypeBundles: [String: String]?
     @ObservationIgnored private var loadingChromes: Set<String> = []
+    @ObservationIgnored private var bootTask: Task<Result<String, SimulatorError>, Never>?
+    @ObservationIgnored private var screenshotMessageTask: Task<Void, Never>?
+    @ObservationIgnored private var savingScreenshots: Set<String> = []
+    @ObservationIgnored private var changingAppearances: Set<String> = []
     @ObservationIgnored var axeSearchPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
+
+    #if DEBUG
+    @ObservationIgnored private var isStubbed = false
+    @ObservationIgnored var commandRecorder: (([String]) -> Void)?
+    #endif
+
+    init() {
+        let axe = AxeInputBackend()
+        let router = HelperInputBackend(fallback: axe)
+        input = router
+        axe.model = self
+        router.model = self
+    }
 
     var hasAXe: Bool { axePath != nil }
     var helperExecutable: URL? {
@@ -224,14 +245,22 @@ final class SimulatorModel {
     }
 
     #if DEBUG
-    func installStub() {
+    func installStub(screenSizes: [String: CGSize]) {
         hasSimctl = true
         axeSearchPath = []
+        self.screenSizes = screenSizes
+        isStubbed = true
     }
     #endif
 
     func runAxe(udid: String, arguments: [String], stdin: Data? = nil) async -> Result<String, SimulatorError> {
-        guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with: brew install axe")) }
+        #if DEBUG
+        if let commandRecorder {
+            commandRecorder(arguments)
+            return .success("")
+        }
+        #endif
+        guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with brew install axe")) }
 
         let result = await axe.run(executable: axePath, udid: udid, arguments: arguments, stdin: stdin)
         guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "AXe failed" : result.output)) }
@@ -282,15 +311,49 @@ final class SimulatorModel {
         ownership.sessionDevice(for: session).flatMap { udid in devices.first { $0.udid == udid } }
     }
 
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> SimulatorError? {
         axePath = AxeRunner.locate(in: axeSearchPath)
         let result = await SimctlRunner.run(arguments: ["simctl", "list", "devices", "--json"])
-        guard result.status == 0 else {
-            errorMessage = "Could not list simulators. \(result.output)"
-            return
+        guard result.status == 0, let listed = try? SimulatorCatalog.allDevices(from: Data(result.output.utf8)) else {
+            let message = result.status == 0 ? "Could not read the simulator list" : "Could not list simulators. \(result.output)"
+            errorMessage = message
+            return SimulatorError(message)
         }
 
+        let previousCount = allDevices.count(where: \.isBooted)
+        allDevices = listed
         devices = SimulatorCatalog.devices(from: Data(result.output.utf8))
+        for udid in ownership.booted where transitions[udid] != "Booting" {
+            if !listed.contains(where: { $0.udid == udid && $0.state != "Shutdown" }) { ownership.markShutdown(udid) }
+        }
+
+        if let refusal = capRefusal {
+            let decision = SimulatorCap.decision(booting: nil, devices: listed, limit: SimulatorSettings.maximumRunning, bootOrder: ownership.booted)
+            if listed.count(where: \.isBooted) >= previousCount, case let .refused(updated) = decision {
+                capRefusal = updated
+                if errorMessage == refusal.message { errorMessage = updated.message }
+            } else {
+                clearCapRefusal()
+            }
+        }
+        return nil
+    }
+
+    func refuseBootIfAtCap(udid: String?) -> SimulatorCap.Refusal? {
+        let decision = SimulatorCap.decision(booting: udid, devices: allDevices, limit: SimulatorSettings.maximumRunning, bootOrder: ownership.booted)
+        guard case let .refused(refusal) = decision else { return nil }
+
+        capRefusal = refusal
+        errorMessage = refusal.message
+        return refusal
+    }
+
+    func clearCapRefusal() {
+        guard let capRefusal else { return }
+
+        if errorMessage == capRefusal.message { errorMessage = nil }
+        self.capRefusal = nil
     }
 
     @discardableResult
@@ -315,24 +378,68 @@ final class SimulatorModel {
         return udid
     }
 
-    func boot(udid: String, for session: String) async {
+    @discardableResult
+    func boot(udid: String?, for session: String) async -> Result<String, SimulatorError> {
+        let task = Task { [previous = bootTask] in
+            _ = await previous?.value
+            return await performBoot(udid: udid, for: session)
+        }
+        bootTask = task
+        return await task.value
+    }
+
+    private func performBoot(udid requested: String?, for session: String) async -> Result<String, SimulatorError> {
         errorMessage = nil
-        pick(udid: udid, for: session)
-        let wasShutdown = devices.first { $0.udid == udid }?.state == "Shutdown"
+        if let error = await refresh() { return .failure(error) }
+
+        let target = requested ?? selectedDevice(for: session)?.udid
+        if let target { pick(udid: target, for: session) }
+        if let refusal = refuseBootIfAtCap(udid: target) { return .failure(SimulatorError(refusal.message)) }
+
+        let udid: String
+        if let target {
+            udid = target
+        } else {
+            guard let created = await createDevice(for: session) else {
+                return .failure(SimulatorError(errorMessage ?? "Could not create a simulator"))
+            }
+
+            if let refusal = refuseBootIfAtCap(udid: created) {
+                await delete(udid: created, for: session)
+                let cleanupError = errorMessage.flatMap { $0 == refusal.message ? nil : $0 }
+                let message = cleanupError.map { "\(refusal.message) \($0)" } ?? refusal.message
+                return .failure(SimulatorError(message))
+            }
+
+            udid = created
+        }
+
+        let device = devices.first { $0.udid == udid }
         transitions[udid] = "Booting"
         defer { transitions[udid] = nil }
 
-        let booted = await SimctlRunner.run(arguments: ["simctl", "boot", udid])
-        if booted.status != 0, !booted.output.contains("current state: Booted") {
-            errorMessage = "Could not boot the simulator. \(booted.output)"
-            await refresh()
-            return
+        if device?.isBooted != true {
+            let booted = await SimctlRunner.run(arguments: ["simctl", "boot", udid])
+            guard booted.status == 0 || booted.output.contains("current state: Booted") else {
+                let message = "Could not boot the simulator. \(booted.output)"
+                errorMessage = message
+                await refresh()
+                return .failure(SimulatorError(message))
+            }
+
+            if booted.status == 0, target == nil || device?.state == "Shutdown" { ownership.markBooted(udid) }
         }
 
-        let ready = await SimctlRunner.run(arguments: ["simctl", "bootstatus", udid, "-b"], timeout: .seconds(180))
-        if ready.status != 0 { errorMessage = "The simulator did not finish booting. \(ready.output)" }
-        if wasShutdown { ownership.markBooted(udid) }
-        await refresh()
+        clearCapRefusal()
+        let ready = await SimctlRunner.run(arguments: ["simctl", "bootstatus", udid], timeout: .seconds(180))
+        if let error = await refresh() { return .failure(error) }
+        guard ready.status == 0 else {
+            let message = "The simulator did not finish booting. \(ready.output)"
+            errorMessage = message
+            return .failure(SimulatorError(message))
+        }
+
+        return .success(udid)
     }
 
     func shutdown(udid: String) async {
@@ -341,7 +448,12 @@ final class SimulatorModel {
         defer { transitions[udid] = nil }
 
         let result = await SimctlRunner.run(arguments: ["simctl", "shutdown", udid])
-        if result.status != 0, !result.output.contains("current state: Shutdown") { errorMessage = "Could not shut the simulator down. \(result.output)" }
+        guard result.status == 0 || result.output.contains("current state: Shutdown") else {
+            errorMessage = "Could not shut the simulator down. \(result.output)"
+            await refresh()
+            return
+        }
+
         ownership.markShutdown(udid)
         screenSizes[udid] = nil
         await refresh()
@@ -357,8 +469,11 @@ final class SimulatorModel {
         defer { transitions[udid] = nil }
 
         let result = await SimctlRunner.run(arguments: ["simctl", "delete", udid])
-        if result.status != 0 { errorMessage = "Could not delete the simulator. \(result.output)" }
-        ownership.markShutdown(udid)
+        if result.status == 0 {
+            ownership.markShutdown(udid)
+        } else {
+            errorMessage = "Could not delete the simulator. \(result.output)"
+        }
         await refresh()
     }
 
@@ -375,7 +490,7 @@ final class SimulatorModel {
         await captureScreenshot(of: udid, liveID: liveID)
     }
 
-    func showLive(of udid: String) async {
+    func showLive(of udid: String, scale: SimulatorScale) async {
         guard !Task.isCancelled else { return }
 
         stopStream()
@@ -432,7 +547,7 @@ final class SimulatorModel {
             for attempt in 1...2 {
                 let live = SimulatorStream()
                 stream = live
-                let reason = await live.run(executable: axePath, udid: udid, sink: frames)
+                let reason = await live.run(executable: axePath, udid: udid, sink: frames, scale: scale == .fit ? 0.5 : 1)
                 guard self.liveID == liveID, !Task.isCancelled, let reason else { return }
 
                 stream = nil
@@ -452,6 +567,8 @@ final class SimulatorModel {
         }
     }
 
+    var hasActiveHelper: Bool { activeHelper?.isRunning == true }
+
     func activeHelper(for udid: String) -> SimulatorHelperClient? {
         guard let activeHelper, liveUDID == udid, activeHelper.isRunning else { return nil }
 
@@ -470,7 +587,7 @@ final class SimulatorModel {
             location.x = min(max(point.x, insetX), insetX + screen.width * scale)
             location.y = min(max(point.y, insetY), insetY + screen.height * scale)
         }
-        guard let mapped = SimulatorScreen.deviceTap(viewPoint: location, viewSize: viewSize, screenPoints: screen) else { return nil }
+        guard let mapped = BerthCore.SimulatorScreen.deviceTap(viewPoint: location, viewSize: viewSize, screenPoints: screen) else { return nil }
 
         let command: SimulatorHelperProtocol.Command = switch phase {
         case .began: .down(x: mapped.x, y: mapped.y)
@@ -497,26 +614,117 @@ final class SimulatorModel {
     }
 
     func send(pointerFrom start: CGPoint, to end: CGPoint, in viewSize: CGSize, device udid: String) async {
-        guard hasAXe, !isInputBusy else { return }
+        guard !isInputBusy else { return }
         guard let screen = screenSizes[udid] else {
-            Task { _ = await loadScreenSize(of: udid) }
+            if hasAXe { Task { _ = await loadScreenSize(of: udid) } }
             return
         }
-        guard let from = SimulatorScreen.deviceTap(viewPoint: start, viewSize: viewSize, screenPoints: screen),
-              let to = SimulatorScreen.deviceTap(viewPoint: end, viewSize: viewSize, screenPoints: screen)
-        else { return }
+        guard let from = BerthCore.SimulatorScreen.deviceTap(viewPoint: start, viewSize: viewSize, screenPoints: screen),
+              let to = BerthCore.SimulatorScreen.deviceTap(viewPoint: end, viewSize: viewSize, screenPoints: screen)
+        else {
+            #if DEBUG
+            if isStubbed { print("simulator snapshot click did not map to a device point") }
+            #endif
+            return
+        }
 
+        let backend = input
+        guard backend.isAvailable else { return }
+
+        #if DEBUG
+        if isStubbed { print("simulator snapshot click device point \(from.x),\(from.y)") }
+        #endif
         isInputBusy = true
         defer { isInputBusy = false }
 
-        let input: SimulatorInput = hypot(end.x - start.x, end.y - start.y) < 6 ? .tap(x: from.x, y: from.y) : .swipe(startX: from.x, startY: from.y, endX: to.x, endY: to.y)
-        let command = AXeCommand.arguments(for: input, udid: udid)
-        if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments, stdin: command.stdin) {
-            errorMessage = error.message
+        await backend.touch(phase: .down, x: from.x, y: from.y, device: udid)
+        await backend.touch(phase: .up, x: to.x, y: to.y, device: udid)
+    }
+
+    func sendHome(to udid: String) async {
+        let backend = input
+        errorMessage = nil
+        await backend.button(usagePage: 12, usage: 64, isDown: true, device: udid)
+        await backend.button(usagePage: 12, usage: 64, isDown: false, device: udid)
+    }
+
+    func sendLock(to udid: String) async {
+        let backend = input
+        errorMessage = nil
+        await backend.button(usagePage: 12, usage: 48, isDown: true, device: udid)
+        await backend.button(usagePage: 12, usage: 48, isDown: false, device: udid)
+    }
+
+    func sendSiri(to udid: String) async {
+        let backend = input
+        errorMessage = nil
+        await backend.button(usagePage: 12, usage: 207, isDown: true, device: udid)
+        await backend.button(usagePage: 12, usage: 207, isDown: false, device: udid)
+    }
+
+    func saveScreenshot(of device: SimulatorDevice) async {
+        errorMessage = nil
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let name = device.name.replacing("/", with: "-")
+        let stem = "Simulator Screenshot - \(name) - \(formatter.string(from: .now))"
+        let desktop = URL.desktopDirectory
+        var path = desktop.appending(path: stem + ".png").path
+        var index = 2
+        while savingScreenshots.contains(path) || FileManager.default.fileExists(atPath: path) {
+            path = desktop.appending(path: "\(stem) (\(index)).png").path
+            index += 1
+        }
+        savingScreenshots.insert(path)
+        defer { savingScreenshots.remove(path) }
+
+        switch await Self.writeScreenshot(of: device.udid, to: path, mask: "black") {
+        case let .failure(error): errorMessage = error.message
+
+        case .success:
+            screenshotMessageTask?.cancel()
+            screenshotMessage = "Saved \(path)"
+            screenshotMessageTask = Task {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled { screenshotMessage = nil }
+            }
+        }
+    }
+
+    static func writeScreenshot(of udid: String, to path: String, mask: String? = nil) async -> Result<String, SimulatorError> {
+        let maskArguments = mask.map { ["--mask=\($0)"] } ?? []
+        let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png"] + maskArguments + [path])
+        guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "Could not save the screenshot" : result.output)) }
+        guard FileManager.default.fileExists(atPath: path) else { return .failure(SimulatorError("simctl did not write the screenshot")) }
+
+        return .success(path)
+    }
+
+    func toggleAppearance(of udid: String) async {
+        guard changingAppearances.insert(udid).inserted else { return }
+
+        defer { changingAppearances.remove(udid) }
+        errorMessage = nil
+        let result = await SimctlRunner.run(arguments: ["simctl", "ui", udid, "appearance"])
+        guard result.status == 0, let appearance = SimulatorAppearance(rawValue: result.output.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            errorMessage = result.status == 0 || result.output.isEmpty ? "Could not read the simulator appearance" : result.output
             return
         }
 
+        if case let .failure(error) = await Self.setAppearance(appearance == .light ? .dark : .light, of: udid) {
+            errorMessage = error.message
+            return
+        }
         await refreshFrame(of: udid)
+    }
+
+    static func setAppearance(_ appearance: SimulatorAppearance, of udid: String) async -> Result<String, SimulatorError> {
+        let result = await SimctlRunner.run(arguments: ["simctl", "ui", udid, "appearance", appearance.rawValue])
+        guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "Could not set the simulator appearance" : result.output)) }
+
+        let output = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .success(output.isEmpty ? "Done" : output)
     }
 
     func stopStream() {
@@ -556,8 +764,7 @@ final class SimulatorModel {
         let path = FileManager.default.temporaryDirectory.appending(path: "berth-simulator-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: path) }
 
-        let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png", "--mask=black", path.path])
-        guard result.status == 0 else { return }
+        guard case .success = await Self.writeScreenshot(of: udid, to: path.path, mask: "black") else { return }
 
         let image = await Task.detached { CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }.value
         if self.liveID == liveID, !Task.isCancelled, let image { frames.push(image) }
@@ -567,6 +774,15 @@ final class SimulatorModel {
 extension Store {
     var isSimulatorAvailable: Bool {
         UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) && simulator.hasSimctl
+    }
+
+    var bootedSimulatorDevice: SimulatorDevice? {
+        guard shownPane == .simulator, let sessionTab,
+              let device = simulator.selectedDevice(for: BrowserModel.key(of: sessionTab)),
+              simulator.state(of: device) == "Booted"
+        else { return nil }
+
+        return device
     }
 
     func showSimulatorPane() {

@@ -192,6 +192,12 @@ final class Store {
         }
     }
 
+    var simulatorScale = UserDefaults.standard.string(forKey: "simulatorScale").flatMap(SimulatorScale.init(rawValue:)) ?? .fit {
+        didSet {
+            if persistsTabs { UserDefaults.standard.set(simulatorScale.rawValue, forKey: "simulatorScale") }
+        }
+    }
+
     var rendersMarkdown = UserDefaults.standard.bool(forKey: "rendersMarkdown") {
         didSet {
             if persistsTabs { UserDefaults.standard.set(rendersMarkdown, forKey: "rendersMarkdown") }
@@ -1492,13 +1498,6 @@ final class Store {
         }
     }
 
-    var shownPane: SessionPane? {
-        if isHarborShown { return nil }
-        if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }
-        if [.terminal, .browser, .tasks].contains(sessionPane) { return sessionPane }
-        return UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && showsReviewPanel ? sessionPane : nil
-    }
-
     func showReviewPane(_ mode: SessionPane) {
         let session = sessionTab
         if mode == .files, session == nil || !UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) { return }
@@ -2439,6 +2438,13 @@ final class Store {
 }
 
 extension Store {
+    var shownPane: SessionPane? {
+        if isHarborShown { return nil }
+        if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }
+        if [.terminal, .browser, .tasks].contains(sessionPane) { return sessionPane }
+        return UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && showsReviewPanel ? sessionPane : nil
+    }
+
     func continueHandoff(_ activity: NSUserActivity) -> Bool {
         guard let id = SessionHandoff.sessionID(in: activity) else { return false }
 

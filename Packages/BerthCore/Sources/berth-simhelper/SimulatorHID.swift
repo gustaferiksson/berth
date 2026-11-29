@@ -107,6 +107,9 @@ final class SimulatorHID {
 
         case let .key(usage, direction):
             message = keyMessage(UInt32(usage), direction == .down ? 1 : 2)
+
+        case let .hid(page, usage, direction):
+            message = arbitraryMessage(0x32, UInt32(page), UInt32(usage), direction == .down ? 1 : 2)
         }
         guard let message else { throw HelperFailure("Indigo could not encode \(command.line)") }
 
