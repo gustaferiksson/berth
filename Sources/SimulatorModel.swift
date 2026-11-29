@@ -112,6 +112,7 @@ final class SimulatorFrameSink {
 final class SimulatorModel {
     private(set) var hasSimctl = false
     private(set) var devices: [SimulatorDevice] = []
+    private(set) var allDevices: [SimulatorDevice] = []
     private(set) var ownership = SimulatorOwnership()
     private(set) var transitions: [String: String] = [:]
     private(set) var axePath: String?
@@ -234,8 +235,9 @@ final class SimulatorModel {
             return SimulatorError(message)
         }
 
-        let previousCount = devices.count(where: \.isBooted)
-        devices = listed
+        let previousCount = allDevices.count(where: \.isBooted)
+        allDevices = listed
+        devices = SimulatorCatalog.devices(from: Data(result.output.utf8))
         for udid in ownership.booted where transitions[udid] != "Booting" {
             if !listed.contains(where: { $0.udid == udid && $0.state != "Shutdown" }) { ownership.markShutdown(udid) }
         }
@@ -253,7 +255,7 @@ final class SimulatorModel {
     }
 
     func refuseBootIfAtCap(udid: String?) -> SimulatorCap.Refusal? {
-        let decision = SimulatorCap.decision(booting: udid, devices: devices, limit: SimulatorSettings.maximumRunning, bootOrder: ownership.booted)
+        let decision = SimulatorCap.decision(booting: udid, devices: allDevices, limit: SimulatorSettings.maximumRunning, bootOrder: ownership.booted)
         guard case let .refused(refusal) = decision else { return nil }
 
         capRefusal = refusal
@@ -483,13 +485,10 @@ final class SimulatorModel {
     }
 
     func sendSiri(to udid: String) async {
+        let backend = input
         errorMessage = nil
-        let command = AXeCommand.arguments(for: .button("siri"), udid: udid)
-        if case let .failure(error) = await runAxe(udid: udid, arguments: command.arguments) {
-            errorMessage = error.message
-            return
-        }
-        await refreshFrame(of: udid)
+        await backend.button(usagePage: 12, usage: 207, isDown: true, device: udid)
+        await backend.button(usagePage: 12, usage: 207, isDown: false, device: udid)
     }
 
     func saveScreenshot(of device: SimulatorDevice) async {

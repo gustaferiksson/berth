@@ -79,6 +79,7 @@ final class AxeInputBackend: SimulatorInputBackend {
         switch (usagePage, usage) {
         case (12, 48): "lock"
         case (12, 64): "home"
+        case (12, 207): "siri"
         default: nil
         }
     }
