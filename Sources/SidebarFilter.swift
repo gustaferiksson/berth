@@ -106,6 +106,7 @@ extension Store {
         let workingIDs = sources.working.filter(matchesSession).map(\.id)
         let unreadIDs = sources.unread.filter(matchesSession).map(\.id)
         let attention = Set(attentionIDs + workingIDs + unreadIDs)
+        let selected = selectedSessionID
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
             let tabs = tabs.filter(matchesTab)
             let entries = entries.compactMap { entry -> SidebarLayout.Entry? in
@@ -127,7 +128,7 @@ extension Store {
             let lastInUse = entries.lastIndex { entry in
                 guard case let .session(id) = entry else { return false }
 
-                return selectedSessionID == id || (liveBySession[id]?.activity ?? .idle) != .idle
+                return selected == id || (liveBySession[id]?.activity ?? .idle) != .idle
             }
             let visibleLimit = switch group.kind {
             case .flat: 15
