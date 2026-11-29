@@ -639,6 +639,7 @@ enum Snapshot {
 
     static func capture(to output: URL, store: Store) async {
         #if DEBUG
+        if UserDefaults.standard.bool(forKey: "snapshotSimulatorLatency") { await captureSimulatorLatency(store: store) }
         validateTerminalCloseClicks()
         let reviewOptions = await prepareCapture(store: store)
         let topSessions = await prepareSidebar(to: output, store: store)
