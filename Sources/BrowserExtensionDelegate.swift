@@ -74,11 +74,88 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
         completionHandler(nil)
     }
 
-    func webExtensionController(_: WKWebExtensionController, sendMessage _: Any, toApplicationWithIdentifier _: String?, for _: WKWebExtensionContext, replyHandler: @escaping (Any?, (any Error)?) -> Void) {
-        replyHandler(nil, BrowserExtensionError("Native messaging is unavailable."))
+    func webExtensionController(_: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier identifier: String?, for context: WKWebExtensionContext, replyHandler: @escaping (Any?, (any Error)?) -> Void) {
+        guard let host = launchHost(named: identifier, for: context) else {
+            replyHandler(nil, BrowserExtensionError("No native messaging host named \(identifier ?? "default") is installed."))
+            return
+        }
+
+        let reply = OneShotReply(replyHandler)
+        host.onMessage = { data in
+            host.stop()
+            DispatchQueue.main.async { MainActor.assumeIsolated { reply.send(Self.decode(data), nil) } }
+        }
+        let contextID = context.uniqueIdentifier
+        host.onExit = { [weak self] status in
+            Task { @MainActor in
+                self?.nativeHostClosed(identifier, status: status, contextID: contextID)
+                reply.send(nil, BrowserExtensionError("The native messaging host exited with status \(status)."))
+            }
+        }
+        do {
+            try host.send(message)
+        } catch {
+            host.stop()
+            reply.send(nil, error)
+        }
     }
 
-    func webExtensionController(_: WKWebExtensionController, connectUsing _: WKWebExtension.MessagePort, for _: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        completionHandler(BrowserExtensionError("Native messaging is unavailable."))
+    func webExtensionController(_: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        guard let host = launchHost(named: port.applicationIdentifier, for: context) else {
+            completionHandler(BrowserExtensionError("No native messaging host named \(port.applicationIdentifier ?? "default") is installed."))
+            return
+        }
+
+        let key = ObjectIdentifier(port)
+        ports[key] = (port, host)
+        host.onMessage = { data in
+            Task { @MainActor in try? await port.sendMessage(Self.decode(data)) }
+        }
+        let contextID = context.uniqueIdentifier
+        host.onExit = { [weak self] status in
+            Task { @MainActor in
+                self?.nativeHostClosed(port.applicationIdentifier, status: status, contextID: contextID)
+                self?.ports[key] = nil
+                port.disconnect(throwing: BrowserExtensionError("The native messaging host exited with status \(status)."))
+            }
+        }
+        port.messageHandler = { message, _ in
+            guard let message else { return }
+
+            try? host.send(message)
+        }
+        port.disconnectHandler = { [weak self] _ in
+            host.stop()
+            self?.ports[key] = nil
+        }
+        completionHandler(nil)
+    }
+
+    private static func decode(_ data: Data) -> Any? {
+        try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+    }
+
+    private func launchHost(named name: String?, for context: WKWebExtensionContext) -> NativeMessagingHost? {
+        guard let name, let found = NativeHostManifest.find(named: name, extraDirectories: nativeHostDirectories) else { return nil }
+
+        let origin = "chrome-extension://\(context.uniqueIdentifier)/"
+        return try? NativeMessagingHost(executable: URL(filePath: found.manifest.path), origin: origin)
+    }
+}
+
+@MainActor
+private final class OneShotReply {
+    private let handler: (Any?, (any Error)?) -> Void
+    private var done = false
+
+    init(_ handler: @escaping (Any?, (any Error)?) -> Void) {
+        self.handler = handler
+    }
+
+    func send(_ message: Any?, _ error: (any Error)?) {
+        guard !done else { return }
+
+        done = true
+        handler(message, error)
     }
 }
