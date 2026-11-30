@@ -7,6 +7,7 @@ struct ReviewSettings: View {
     @AppStorage(GeneralSettings.languageServersKey) private var areLanguageServersEnabled = false
     @AppStorage(LanguageServerEntry.storageKey) private var configuredServers = ""
     @State private var editedServer: LanguageServerEntry?
+    @State private var copiesSize = 0
     @AppStorage(ReviewStyle.colorSchemeKey) private var reviewColorScheme = ReviewColorScheme.terminal
     @AppStorage(ReviewStyle.syntaxColorsKey) private var syntaxColors = SyntaxColorSource.terminal
     @AppStorage(ReviewStyle.fontFamilyKey) private var reviewFontFamily = ""
@@ -56,10 +57,21 @@ struct ReviewSettings: View {
 
                 Section {
                     Toggle("Enable language servers", isOn: $areLanguageServersEnabled)
+                    LabeledContent {
+                        Button("Delete PR Copies") {
+                            for model in store.reviewModels.values { model.stopLanguages() }
+                            PullRequestCopy.deleteAll(in: ReviewModel.pullRequestCopyCache)
+                            copiesSize = 0
+                        }
+                        .disabled(copiesSize == 0)
+                    } label: {
+                        Text("Pull request copies")
+                        Text(Int64(copiesSize).formatted(.byteCount(style: .file)))
+                    }
                 } header: {
                     Text("Language Servers")
                 } footer: {
-                    Text("Language servers add go to definition (⌘-click), hover and diagnostics. They and the build scripts they run execute the repository’s code.")
+                    Text("Language servers add go to definition (⌘-click), hover and diagnostics. They and the build scripts they run execute the repository’s code. For a pull request that isn’t checked out, they run on a copy of its files kept in the cache and removed when the pull request closes.")
                 }
             }
             if isReviewEnabled, areLanguageServersEnabled {
@@ -90,6 +102,7 @@ struct ReviewSettings: View {
         }
         .formStyle(.grouped)
         .frame(height: isReviewEnabled ? 720 : 230)
+        .task { copiesSize = await Task.detached { PullRequestCopy.totalSize(in: ReviewModel.pullRequestCopyCache) }.value }
         .sheet(item: $editedServer) { LanguageServerEditor(server: $0, servers: servers) }
     }
 
