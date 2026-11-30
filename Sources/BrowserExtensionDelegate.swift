@@ -75,6 +75,11 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier identifier: String?, for context: WKWebExtensionContext, replyHandler: @escaping (Any?, (any Error)?) -> Void) {
+        if let error = safariExtensionNativeMessagingError(for: context) {
+            replyHandler(nil, error)
+            return
+        }
+
         guard let host = launchHost(named: identifier, for: context) else {
             replyHandler(nil, BrowserExtensionError("No native messaging host named \(identifier ?? "default") is installed."))
             return
@@ -101,6 +106,11 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        if let error = safariExtensionNativeMessagingError(for: context) {
+            completionHandler(error)
+            return
+        }
+
         guard let host = launchHost(named: port.applicationIdentifier, for: context) else {
             completionHandler(BrowserExtensionError("No native messaging host named \(port.applicationIdentifier ?? "default") is installed."))
             return
