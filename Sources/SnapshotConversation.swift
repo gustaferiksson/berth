@@ -101,6 +101,12 @@ extension Snapshot {
 
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                if let source = UserDefaults.standard.string(forKey: "snapshotConversationTranscript") {
+                    try? FileManager.default.removeItem(at: transcript)
+                    try FileManager.default.copyItem(at: URL(filePath: source), to: transcript)
+                    print("perf conversation fixture: cloned \(source)")
+                    return
+                }
                 let data = try heavyConversationFixture(turns: heavyConversationTurns)
                 try data.write(to: transcript, options: .atomic)
                 print("perf conversation fixture: generated \(heavyConversationTurns) turns, \(data.count) bytes")
