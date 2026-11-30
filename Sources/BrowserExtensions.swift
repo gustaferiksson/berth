@@ -34,6 +34,7 @@ struct BrowserExtensionEntry: Codable, Identifiable {
     var name: String
     let source: BrowserExtensionSource
     var isEnabled: Bool
+    var isPinned: Bool?
 }
 
 struct BrowserExtensionError: LocalizedError {
@@ -151,6 +152,19 @@ final class BrowserExtensions: NSObject {
         saveEntries()
         if enabled, isEnabled { scheduleLoad(entries[index]) }
         if !enabled { unload(id) }
+    }
+
+    func setPinned(_ pinned: Bool, for id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+
+        entries[index].isPinned = pinned
+        saveEntries()
+    }
+
+    func perform(_ entry: BrowserExtensionEntry, for tab: BrowserTab?, anchoredTo anchor: NSView?) {
+        guard let context = contexts[entry.id] else { return }
+
+        performAction(context, for: tab, anchoredTo: anchor)
     }
 
     func remove(_ id: UUID) {
