@@ -31,6 +31,15 @@ public struct TranscriptActivity: Sendable {
     static let bashInput = Array("<bash-input>".utf8)
     static let scriptMarkers = ["repl-eval", "went on as task"].map { Array($0.utf8) }
     static let chunkBytes = 4 << 20
+    static let maxLineBytes = 1 << 20
+    static let maxCompactionSearchBytes = 64 << 20
+    static let compactionMarker = Data(#""subtype":"compact_boundary""#.utf8)
+    static let assistantType = Array(#""type":"assistant""#.utf8)
+    static let sidechain = Array(#""isSidechain":true"#.utf8)
+    static let syntheticModel = Array(#""model":"<synthetic>""#.utf8)
+    static let toolUse = Array(#""type":"tool_use""#.utf8)
+    static let taskNotification = Array("<task-notification>".utf8)
+    static let compactBoundary = Array(#""compact_boundary""#.utf8)
     static let requestPrefix = Array(#"{"type":"api-request","#.utf8)
     static let mainThreadSources = [#""querySource":"repl_main_thread"#, #""querySource":"main_thread"#].map { Array($0.utf8) }
     static let requestEffort = Array(#""output_config":{"effort":""#.utf8)
@@ -57,28 +66,42 @@ public struct TranscriptActivity: Sendable {
     var watchWorktree: String?
     private let watchOnly: Bool
     private let keepsTaskHistory: Bool
+    private let scope: Scope
     var taskHistory: [String: SessionBackgroundTask] = [:]
     var earlyTaskCompletions: [String: TaskCompletion] = [:]
 
-    public init(watchOnly: Bool = false, keepsTaskHistory: Bool = false) {
+    public enum Scope: Sendable {
+        case wholeSession
+        case sinceLastCompaction
+    }
+
+    public init(watchOnly: Bool = false, keepsTaskHistory: Bool = false, scope: Scope = .wholeSession) {
         self.watchOnly = watchOnly
         self.keepsTaskHistory = keepsTaskHistory
+        self.scope = scope
     }
 
     public mutating func read(_ url: URL) {
         guard let handle = try? FileHandle(forReadingFrom: url), let size = try? handle.seekToEnd() else { return }
 
         defer { try? handle.close() }
-        if Int(size) < end { self = Self(watchOnly: watchOnly, keepsTaskHistory: keepsTaskHistory) }
+        if Int(size) < end { self = Self(watchOnly: watchOnly, keepsTaskHistory: keepsTaskHistory, scope: scope) }
+        if end == 0, scope == .sinceLastCompaction { end = Self.lastCompactionOffset(in: handle, size: Int(size)) }
         guard (try? handle.seek(toOffset: UInt64(end))) != nil else { return }
 
         var buffer = Data()
-        while let chunk = try? handle.read(upToCount: Self.chunkBytes), !chunk.isEmpty {
-            buffer.append(chunk)
-            let consumed = apply(buffer)
-            end += consumed
-            buffer = Data(buffer.dropFirst(consumed))
-        }
+        while autoreleasepool(invoking: { readChunk(from: handle, into: &buffer) }) {}
+    }
+
+    // Without a pool per chunk, a long scan holds every chunk and parsed record until the thread idles
+    private mutating func readChunk(from handle: FileHandle, into buffer: inout Data) -> Bool {
+        guard let chunk = try? handle.read(upToCount: Self.chunkBytes), !chunk.isEmpty else { return false }
+
+        buffer.append(chunk)
+        let consumed = apply(buffer)
+        end += consumed
+        buffer = Data(buffer.dropFirst(consumed))
+        return true
     }
 
     public func tasks(of live: LiveSession?, now: Date, progress: [String: AgentLog] = [:], isProcessGone: (URL) -> Bool = { _ in false }, isFinished: (String) -> Bool) -> [RemoteTask] {
@@ -140,6 +163,8 @@ public struct TranscriptActivity: Sendable {
             while start < buffer.count, let newline = memchr(base + start, 0x0A, buffer.count - start) {
                 let line = UnsafeRawBufferPointer(rebasing: buffer[start..<base.distance(to: newline)])
                 start = base.distance(to: newline) + 1
+                guard line.count <= Self.maxLineBytes else { continue }
+
                 let find = { (pattern: [UInt8]) in memmem(line.baseAddress, line.count, pattern, pattern.count) }
                 if line.starts(with: Self.requestPrefix) {
                     if !watchOnly, Self.mainThreadSources.contains(where: { find($0) != nil }), let found = find(Self.requestEffort) {
@@ -167,14 +192,14 @@ public struct TranscriptActivity: Sendable {
                     effort = Self.level(at: UnsafeRawBufferPointer(rebasing: line[(line.baseAddress!.distance(to: found) + SessionPicker.effortConfirmation.count)...])) ?? effort
                     continue
                 }
-                let isReply = !watchOnly && find(Array(#""type":"assistant""#.utf8)) != nil && find(Array(#""isSidechain":true"#.utf8)) == nil && find(Array(#""model":"<synthetic>""#.utf8)) == nil
+                let isReply = !watchOnly && find(Self.assistantType) != nil && find(Self.sidechain) == nil && find(Self.syntheticModel) == nil
                 if isReply { replies.append(Data(line)) }
                 let resultID = watchOnly ? nil : find(Self.resultKey).map { found in
                     String(decoding: UnsafeRawBufferPointer(rebasing: line[(line.baseAddress!.distance(to: found) + Self.resultKey.count)...]).prefix { $0 != UInt8(ascii: "\"") }, as: UTF8.self)
                 }
                 let resolvesLaunch = resultID.map { pending[$0] != nil } ?? false
-                guard watches || isReply && find(Array(#""type":"tool_use""#.utf8)) != nil && Self.toolNames.contains(where: { find($0) != nil })
-                    || find(Array(#""compact_boundary""#.utf8)) != nil
+                guard watches || isReply && find(Self.toolUse) != nil && Self.toolNames.contains(where: { find($0) != nil })
+                    || find(Self.compactBoundary) != nil
                     || !watchOnly && (find(Self.movedToBackground) != nil || find(Self.bashInput) != nil || Self.scriptMarkers.contains { find($0) != nil })
                     || resolvesLaunch
                     || resultID?.hasPrefix("repl_") == true && Self.virtualLaunchKeys.contains(where: { find($0) != nil }),
@@ -195,13 +220,36 @@ public struct TranscriptActivity: Sendable {
                     launch(object, at: date)
                     resolve(object, at: date)
                     adoptMovedShell(object, at: date)
-                    endScripts(object, at: date)
+                    if Self.scriptMarkers.contains(where: { find($0) != nil }) { endScripts(object, at: date) }
                 }
-                endNotified(object, at: date)
+                if find(Self.taskNotification) != nil { endNotified(object, at: date) }
             }
             note(replies)
             return start
         }
+    }
+
+    // Claude Code resumes from the last compact boundary, so everything before it is history
+    static func lastCompactionOffset(in handle: FileHandle, size: Int) -> Int {
+        let overlap = 64 << 10
+        var upper = size
+        while upper > 0, size - upper < maxCompactionSearchBytes {
+            let lower = max(0, upper - chunkBytes)
+            guard (try? handle.seek(toOffset: UInt64(lower))) != nil, let chunk = try? handle.read(upToCount: upper - lower) else { return 0 }
+
+            if let hit = chunk.range(of: compactionMarker, options: .backwards) {
+                if let newline = chunk[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")) { return lower + chunk.distance(from: chunk.startIndex, to: newline) + 1 }
+                if lower == 0 { return 0 }
+            }
+            if lower == 0 { return 0 }
+
+            upper = lower + overlap
+        }
+        guard size > maxCompactionSearchBytes, (try? handle.seek(toOffset: UInt64(size - maxCompactionSearchBytes))) != nil, let chunk = try? handle.read(upToCount: chunkBytes),
+              let newline = chunk.firstIndex(of: UInt8(ascii: "\n"))
+        else { return 0 }
+
+        return size - maxCompactionSearchBytes + chunk.distance(from: chunk.startIndex, to: newline) + 1
     }
 
     static func level(at text: UnsafeRawBufferPointer) -> String? {
