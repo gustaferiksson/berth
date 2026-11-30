@@ -7,7 +7,7 @@ import WebKit
 extension Snapshot {
     static let browserFixtures: [SessionSummary]? = {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: "snapshotBrowser") || defaults.bool(forKey: "snapshotBrowserInspector") || defaults.bool(forKey: "snapshotBrowserError") else { return nil }
+        guard defaults.bool(forKey: "snapshotBrowser") || defaults.bool(forKey: "snapshotBrowserInspector") || defaults.bool(forKey: "snapshotBrowserError") || defaults.string(forKey: "snapshotBrowserExtension") != nil else { return nil }
 
         let folder = NSTemporaryDirectory() + "berth-browser"
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
