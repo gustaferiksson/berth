@@ -600,7 +600,6 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         gutter?.needsDisplay = true
         if blame != nil {
             if hoverBlame != nil { dismissHover() }
-            restartBlameDelay()
             needsDisplay = true
         }
         occurrenceSearch?.cancel()
