@@ -122,6 +122,8 @@ struct BrowserExtensionIcon: View {
             if !badge.isEmpty {
                 Text(badge)
                     .font(.system(size: 9, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4)
                     .background(.red, in: .capsule)
