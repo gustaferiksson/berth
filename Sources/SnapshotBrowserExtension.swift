@@ -28,6 +28,9 @@ extension Snapshot {
         store.openShell(cwd: session.cwd, id: parent)
         store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
         store.activate(.tab(parent))
+        for index in (defaults.string(forKey: "snapshotBrowserExtensionPinned") ?? "").split(separator: ",").compactMap({ Int($0) }) where extensions.entries.indices.contains(index) {
+            extensions.setPinned(true, for: extensions.entries[index].id)
+        }
         let tab = store.browser.open(page, in: session.id, title: "Extension fixture")
         store.showBrowserPane()
         let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
@@ -40,6 +43,16 @@ extension Snapshot {
         let actions = extensions.actions(for: tab)
         for item in actions {
             print("extension action \(item.entry.name) badge \"\(item.action.badgeText)\" enabled \(item.action.isEnabled) popup \(item.action.presentsPopup) icon \(item.action.icon(for: CGSize(width: 18, height: 18)) != nil)")
+        }
+
+        if defaults.bool(forKey: "snapshotBrowserExtensionMenu") {
+            let menu = BrowserExtensionMenu(browser: store.browser, tab: tab) { _ in }.background(.background)
+            let renderer = ImageRenderer(content: menu)
+            renderer.scale = 2
+            let menuURL = output.deletingPathExtension().appendingPathExtension("menu.png")
+            guard let tiff = renderer.nsImage?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]), (try? png.write(to: menuURL)) != nil else { fail("could not write \(menuURL.path)") }
+
+            print("extension menu image \(menuURL.path)")
         }
 
         for entry in extensions.entries { print("extension final error \(entry.name) \(extensions.errors[entry.id] ?? "none")") }
