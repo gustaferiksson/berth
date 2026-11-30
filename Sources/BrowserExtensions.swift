@@ -1,0 +1,229 @@
+import AppKit
+import Observation
+import WebKit
+
+struct BrowserExtensionSource: Codable, Equatable {
+    enum Kind: String, Codable {
+        case folder, zip, safari
+    }
+
+    let kind: Kind
+    let path: String
+
+    var url: URL { URL(filePath: path) }
+
+    init(url: URL, kind: Kind? = nil) {
+        path = url.standardizedFileURL.path
+        self.kind = kind ?? (url.pathExtension.lowercased() == "zip" ? .zip : .folder)
+    }
+
+    func load() async throws -> WKWebExtension {
+        if kind == .safari {
+            guard let bundle = Bundle(url: url) else {
+                throw BrowserExtensionError("The Safari extension bundle could not be opened.")
+            }
+
+            return try await WKWebExtension(appExtensionBundle: bundle)
+        }
+        return try await WKWebExtension(resourceBaseURL: url)
+    }
+}
+
+struct BrowserExtensionEntry: Codable, Identifiable {
+    let id: UUID
+    var name: String
+    let source: BrowserExtensionSource
+    var isEnabled: Bool
+}
+
+struct BrowserExtensionError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+
+    init(_ message: String) {
+        self.message = message
+    }
+}
+
+@MainActor
+@Observable
+final class BrowserExtensions: NSObject {
+    static let enabledKey = "browserExtensionsEnabled"
+    private static let entriesKey = "browserExtensions"
+    private static let storageID = UUID(uuidString: "E07B275D-6D70-4DD8-A5B1-D8EC57FF9805")!
+
+    private(set) var entries: [BrowserExtensionEntry]
+    private(set) var errors: [UUID: String] = [:]
+    private(set) var contexts: [UUID: WKWebExtensionContext] = [:]
+    private(set) var actionRevision = 0
+    private(set) var isEnabled = false
+    let controller: WKWebExtensionController
+    @ObservationIgnored weak var browser: BrowserModel?
+    @ObservationIgnored private var loads: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var errorObservers: [UUID: any NSObjectProtocol] = [:]
+    @ObservationIgnored var windows: [String: BrowserExtensionWindow] = [:]
+    @ObservationIgnored var focusedKey: String?
+    @ObservationIgnored var tabPositions: [BrowserTab: BrowserExtensionTabPosition] = [:]
+    @ObservationIgnored var activeTabs: [String: BrowserTab] = [:]
+    @ObservationIgnored var grants: [String: BrowserExtensionGrants]
+    @ObservationIgnored var grantObservers: [UUID: [any NSObjectProtocol]] = [:]
+    @ObservationIgnored weak var popupAnchor: NSView?
+    @ObservationIgnored var popup: NSPopover?
+    @ObservationIgnored var grantsForSnapshot = false
+
+    var persists: Bool { browser?.persistsExtensions == true }
+
+    init(browser: BrowserModel, websiteDataStore: WKWebsiteDataStore, rules: WKContentRuleList?) {
+        self.browser = browser
+        let persistent = browser.persistsExtensions
+        let defaults = UserDefaults.standard
+        entries = persistent ? Self.read([BrowserExtensionEntry].self, key: Self.entriesKey) ?? [] : []
+        grants = persistent ? Self.read([String: BrowserExtensionGrants].self, key: BrowserExtensionGrants.storageKey) ?? [:] : [:]
+
+        let configuration: WKWebExtensionController.Configuration = persistent ? .init(identifier: Self.storageID) : .nonPersistent()
+        if persistent {
+            let bundleID = Bundle.main.bundleIdentifier ?? "dev.gustaf.berth"
+            let directory = URL.applicationSupportDirectory.appending(path: bundleID).appending(path: "extensions")
+            let setter = NSSelectorFromString("_setStorageDirectoryPath:")
+            if configuration.responds(to: setter) { configuration.perform(setter, with: directory.path) }
+        }
+        configuration.defaultWebsiteDataStore = websiteDataStore
+        if let rules {
+            let webViewConfiguration = WKWebViewConfiguration()
+            webViewConfiguration.websiteDataStore = websiteDataStore
+            webViewConfiguration.userContentController.add(rules)
+            configuration.webViewConfiguration = webViewConfiguration
+        }
+        controller = WKWebExtensionController(configuration: configuration)
+        super.init()
+        controller.delegate = self
+        setEnabled(persistent && defaults.bool(forKey: Self.enabledKey))
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        guard isEnabled != enabled else { return }
+
+        isEnabled = enabled
+        if enabled {
+            for entry in entries where entry.isEnabled { scheduleLoad(entry) }
+        } else {
+            for entry in entries { unload(entry.id) }
+        }
+    }
+
+    @discardableResult
+    func add(_ source: BrowserExtensionSource, name: String? = nil) -> UUID {
+        if let installed = entries.first(where: { $0.source == source }) {
+            setEnabled(true, for: installed.id)
+            return installed.id
+        }
+
+        let entry = BrowserExtensionEntry(id: UUID(), name: name ?? source.url.deletingPathExtension().lastPathComponent, source: source, isEnabled: true)
+        entries.append(entry)
+        saveEntries()
+        if isEnabled { scheduleLoad(entry) }
+        return entry.id
+    }
+
+    func setEnabled(_ enabled: Bool, for id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].isEnabled != enabled else { return }
+
+        entries[index].isEnabled = enabled
+        saveEntries()
+        if enabled, isEnabled { scheduleLoad(entries[index]) }
+        if !enabled { unload(id) }
+    }
+
+    func remove(_ id: UUID) {
+        unload(id)
+        entries.removeAll { $0.id == id }
+        errors[id] = nil
+        grants[id.uuidString] = nil
+        saveEntries()
+        saveGrants()
+    }
+
+    func actions(for tab: BrowserTab?) -> [(entry: BrowserExtensionEntry, action: WKWebExtension.Action)] {
+        _ = actionRevision
+        return entries.compactMap { entry in
+            contexts[entry.id]?.action(for: tab).map { (entry, $0) }
+        }
+    }
+
+    private func scheduleLoad(_ entry: BrowserExtensionEntry) {
+        guard loads[entry.id] == nil, contexts[entry.id] == nil else { return }
+
+        errors[entry.id] = nil
+        loads[entry.id] = Task { [weak self] in
+            do {
+                let webExtension = try await entry.source.load()
+                if !Task.isCancelled { try self?.load(webExtension, for: entry.id) }
+            } catch {
+                if !Task.isCancelled { self?.errors[entry.id] = error.localizedDescription }
+            }
+            if !Task.isCancelled { self?.loads[entry.id] = nil }
+        }
+    }
+
+    private func load(_ webExtension: WKWebExtension, for id: UUID) throws {
+        let context = WKWebExtensionContext(for: webExtension)
+        context.uniqueIdentifier = id.uuidString
+        context.baseURL = URL(string: "webkit-extension://\(id.uuidString.lowercased())/")!
+        context.hasAccessToPrivateData = true
+        applyGrants(to: context)
+        guard !Task.isCancelled else { return }
+
+        try controller.load(context)
+        contexts[id] = context
+        if let index = entries.firstIndex(where: { $0.id == id }), let name = webExtension.displayName, entries[index].name != name {
+            entries[index].name = name
+            saveEntries()
+        }
+        observe(context, id: id)
+    }
+
+    func waitForLoads() async {
+        for task in Array(loads.values) { await task.value }
+    }
+
+    private func unload(_ id: UUID) {
+        loads.removeValue(forKey: id)?.cancel()
+        guard let context = contexts[id] else { return }
+
+        do {
+            try controller.unload(context)
+            contexts[id] = nil
+            if let observer = errorObservers.removeValue(forKey: id) { NotificationCenter.default.removeObserver(observer) }
+            for observer in grantObservers.removeValue(forKey: id) ?? [] { NotificationCenter.default.removeObserver(observer) }
+        } catch {
+            errors[id] = error.localizedDescription
+        }
+    }
+
+    private func observe(_ context: WKWebExtensionContext, id: UUID) {
+        refreshErrors(of: context, id: id)
+        errorObservers[id] = NotificationCenter.default.addObserver(forName: WKWebExtensionContext.errorsDidUpdateNotification, object: context, queue: .main) { [weak self, weak context] _ in
+            MainActor.assumeIsolated {
+                if let self, let context { self.refreshErrors(of: context, id: id) }
+            }
+        }
+        observeGrants(for: context, id: id)
+    }
+
+    private func refreshErrors(of context: WKWebExtensionContext, id: UUID) {
+        let messages = (context.webExtension.errors + context.errors).map(\.localizedDescription)
+        errors[id] = messages.isEmpty ? nil : messages.joined(separator: "\n")
+    }
+
+    private func saveEntries() {
+        if persists { UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: Self.entriesKey) }
+    }
+
+    private static func read<Value: Decodable>(_ type: Value.Type, key: String) -> Value? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
+
+    func webExtensionController(_: WKWebExtensionController, didUpdate _: WKWebExtension.Action, forExtensionContext _: WKWebExtensionContext) {
+        actionRevision += 1
+    }
+}

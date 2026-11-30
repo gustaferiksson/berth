@@ -31,6 +31,8 @@ struct BrowserSettings: View {
             } footer: {
                 Text("Auto page appearance follows macOS, not Berth’s theme. The Browser pane (⇧⌘B) forgets cookies and logins when Berth quits. Keep website data so logins stick for tabs opened after you change it. GitHub links can open in the current session’s Browser pane. Ask shows a prompt the first time each session’s agent uses the berth browser commands, and the answer lasts until Berth quits. Developer tools let you open Web Inspector from Page Actions or with ⌥⌘I.")
             }
+
+            BrowserExtensionSettings()
         }
         .formStyle(.grouped)
     }
