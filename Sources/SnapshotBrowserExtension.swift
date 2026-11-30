@@ -17,10 +17,12 @@ extension Snapshot {
         extensions.grantsForSnapshot = true
         extensions.nativeHostDirectories = defaults.string(forKey: "snapshotNativeHosts").map { [URL(filePath: $0)] } ?? []
         extensions.setEnabled(true)
-        for path in paths.split(separator: ",") { extensions.add(BrowserExtensionSource(url: URL(filePath: String(path)))) }
+        for path in paths.split(separator: ",") {
+            do { try extensions.add(contentsOf: URL(filePath: String(path))) } catch { fail("could not add \(path): \(error.localizedDescription)") }
+        }
         await extensions.waitForLoads()
         for entry in extensions.entries {
-            print("extension \(entry.name) loaded \(extensions.contexts[entry.id] != nil) error \(extensions.errors[entry.id] ?? "none")")
+            print("extension \(entry.name) chromeID \(entry.chromeID ?? "none") loaded \(extensions.contexts[entry.id] != nil) error \(extensions.errors[entry.id] ?? "none")")
         }
 
         try? await Task.sleep(for: .seconds(defaults.double(forKey: "snapshotBrowserExtensionDelay")))

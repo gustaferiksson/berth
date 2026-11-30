@@ -39,7 +39,7 @@ struct BrowserExtensionSettings: View {
         } header: {
             Text("Extensions")
         } footer: {
-            Text("Load an unpacked extension folder, a zip, or a Safari web extension from Applications. Each extension asks before it gets permissions.")
+            Text("Load an unpacked extension folder, a zip, a Chrome .crx file, or a Safari web extension from Applications. Each extension asks before it gets permissions.")
         }
         .task { safari = BrowserExtensionSource.safariExtensions() }
     }
@@ -47,10 +47,14 @@ struct BrowserExtensionSettings: View {
     private func addExtension() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
-        panel.allowedContentTypes = [.zip, .folder]
+        panel.allowedContentTypes = [.zip, .folder] + [UTType(filenameExtension: "crx")].compactMap(\.self)
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        store.browser.extensions.add(BrowserExtensionSource(url: url))
+        do {
+            try store.browser.extensions.add(contentsOf: url)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 }
 

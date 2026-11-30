@@ -52,7 +52,7 @@ private struct PinnedExtensionButton: View {
                 .background(PopupAnchorView(anchor: anchor))
                 .disabled(!action.isEnabled)
                 .accessibilityLabel(action.label)
-                .help(action.label)
+                .help(browser.extensions.errors[entry.id] ?? action.label)
                 .contextMenu {
                     Button("Unpin") { browser.extensions.setPinned(false, for: entry.id) }
                     Button("Manage Extensions", action: manage)
