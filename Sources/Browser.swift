@@ -74,12 +74,21 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     private static let showInspectorSelector = NSSelectorFromString("show")
 
     let id = UUID()
-    var url: URL?
+    var url: URL? {
+        didSet { if url != oldValue { browser.extensions.change(.URL, for: self) } }
+    }
+
     var lockedURL: URL?
-    var title: String
+    var title: String {
+        didSet { if title != oldValue { browser.extensions.change(.title, for: self) } }
+    }
+
     var favicon: NSImage?
     private(set) var loadError: BrowserLoadError?
-    var isLoading = false
+    var isLoading = false {
+        didSet { if isLoading != oldValue { browser.extensions.change(.loading, for: self) } }
+    }
+
     var progress = 0.0
     var canGoBack = false
     var canGoForward = false
@@ -109,7 +118,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     @ObservationIgnored private var navigationWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var consoleEntries: [ControlConsoleEntry] = []
     @ObservationIgnored private var consoleSequence = 0
-    @ObservationIgnored private unowned let browser: BrowserModel
+    @ObservationIgnored unowned let browser: BrowserModel
 
     var backHistory: [WKBackForwardListItem] {
         loadedWebView?.backForwardList.backList ?? []
@@ -318,6 +327,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
         let isPage = ["http", "https", "file"].contains(scheme)
         if browser.isSnapshot, !["file", "about", "data", "blob"].contains(scheme),
+           !browser.allowsSnapshotNetwork, !browser.isExtensionPage(url),
            !(browser.allowsSnapshotErrorHost && isPage && url.host(percentEncoded: false) == BrowserModel.snapshotErrorHost) {
             print("snapshot browser blocked \(url.absoluteString)")
             return (.cancel, preferences)
@@ -332,7 +342,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             if action.navigationType != .backForward { browser.openFromPage(url, opener: self, selects: true) }
             return (.cancel, preferences)
         }
-        if isPage || ["about", "data", "blob", "javascript"].contains(scheme) { return (.allow, preferences) }
+        if isPage || ["about", "data", "blob", "javascript"].contains(scheme) || browser.isExtensionPage(url) { return (.allow, preferences) }
 
         if action.navigationType == .linkActivated, !isHandlingAgentInteraction { browser.openOutside(url) }
         return (.cancel, preferences)
@@ -615,7 +625,9 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var appearanceObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var snapshotRules: WKContentRuleList?
+    @ObservationIgnored lazy var extensions = BrowserExtensions(browser: self, websiteDataStore: websiteDataStore, rules: snapshotRules)
     @ObservationIgnored private(set) var allowsSnapshotErrorHost = false
+    @ObservationIgnored private(set) var allowsSnapshotNetwork = false
     @ObservationIgnored var lastPaneSize = NSSize(width: 1280, height: 800)
     @ObservationIgnored private var downloadsByTask: [ObjectIdentifier: BrowserDownload] = [:]
     @ObservationIgnored private var progressObservations: [ObjectIdentifier: NSKeyValueObservation] = [:]
@@ -669,11 +681,45 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         !isSnapshot || snapshotRules != nil
     }
 
+    var persistsExtensions: Bool {
+        guard store.persistsTabs, !isSnapshot else { return false }
+
+        let defaults = UserDefaults.standard
+        return defaults.object(forKey: "persistsTabs") == nil || defaults.bool(forKey: "persistsTabs")
+    }
+
+    private var websiteDataStore: WKWebsiteDataStore {
+        !isSnapshot && UserDefaults.standard.bool(forKey: Self.persistentDataKey) ? .default() : Self.ephemeralStore
+    }
+
+    var extensionPopupFallback: NSView? {
+        store.shownPane == .browser ? store.sessionPaneView : nil
+    }
+
+    func focusExtensionWindow(_ key: String) -> Bool {
+        if sessionKey != key {
+            guard let session = store.tabs.first(where: { Self.key(of: $0) == key }), store.activate(.tab(session.id)) else { return false }
+        }
+
+        store.showBrowserPane()
+        return true
+    }
+
+    func focusExtensionPane(_ key: String?) {
+        if extensions.focusedKey != key { extensions.popup?.close() }
+        extensions.updateWindows(focus: .some(key), in: self)
+    }
+
+    func isExtensionPage(_ url: URL) -> Bool {
+        url.scheme == "webkit-extension" && extensions.controller.extensionContext(for: url) != nil
+    }
+
     func configuration() -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         configuration.applicationNameForUserAgent = "Version/\(major).0 Safari/605.1.15"
-        configuration.websiteDataStore = !isSnapshot && UserDefaults.standard.bool(forKey: Self.persistentDataKey) ? .default() : Self.ephemeralStore
+        configuration.websiteDataStore = websiteDataStore
+        configuration.webExtensionController = extensions.controller
         // WebKit exposes in-app inspection through private API.
         let preferences = configuration.preferences
         if UserDefaults.standard.bool(forKey: Self.developerToolsKey), preferences.responds(to: NSSelectorFromString("_setDeveloperExtrasEnabled:")) {
@@ -683,25 +729,32 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         return configuration
     }
 
-    func prepareSnapshotRules(allowsErrorHost: Bool = false) async {
+    func prepareSnapshotRules(allowsErrorHost: Bool = false, allowsAll: Bool = false) async {
         let errorHost = Self.snapshotErrorHost.replacing(".", with: #"\."#)
-        let allowed = ["^file:", "^data:", "^about:"] + (allowsErrorHost ? ["^https?://\(errorHost)(:[0-9]+)?/"] : [])
+        let allowed = allowsAll ? [".*"] : ["^file:", "^data:", "^about:"] + (allowsErrorHost ? ["^https?://\(errorHost)(:[0-9]+)?/"] : [])
         let rules: [[String: [String: String]]] = [["trigger": ["url-filter": ".*"], "action": ["type": "block"]]] + allowed.map { ["trigger": ["url-filter": $0], "action": ["type": "ignore-previous-rules"]] }
         guard let data = try? JSONSerialization.data(withJSONObject: rules) else { return }
 
         snapshotRules = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "berth-browser-snapshot", encodedContentRuleList: String(decoding: data, as: UTF8.self))
         allowsSnapshotErrorHost = allowsErrorHost
+        allowsSnapshotNetwork = allowsAll
         print("snapshot browser rules \(snapshotRules == nil ? "failed, nothing loads" : "compiled")")
     }
 
     @discardableResult
-    func open(_ url: URL?, in key: String, title: String = "", selects: Bool = true, fromAgent: Bool = false) -> BrowserTab {
+    func open(_ url: URL?, in key: String, title: String = "", selects: Bool = true, fromAgent: Bool = false, pinned isPinned: Bool = false, at index: Int? = nil) -> BrowserTab {
         let tab = BrowserTab(url: url, title: title, browser: self, fromAgent: fromAgent)
         tab.focusesBlankAddress = !fromAgent
         if !selects, fromAgent, selectedIDs[key] == nil { selectedIDs[key] = selectedTab(in: key)?.id }
-        sessionTabs[key, default: []].append(tab)
+        if isPinned {
+            pinned.insert(tab, at: min(index ?? pinned.count, pinned.count))
+        } else {
+            let localIndex = max(0, (index ?? Int.max) - pinned.count)
+            sessionTabs[key, default: []].insert(tab, at: min(localIndex, tabs(in: key).count))
+        }
         if selects { selectedIDs[key] = tab.id }
         if selects, url == nil, !fromAgent { addressFocusRequests += 1 }
+        extensions.updateWindows(opening: key, in: self)
         save()
         return tab
     }
@@ -725,6 +778,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     func select(_ tab: BrowserTab, in key: String) {
         tab.focusesBlankAddress = true
         selectedIDs[key] = tab.id
+        extensions.updateWindows(opening: key, in: self)
     }
 
     func selectTab(number: Int? = nil, offset: Int = 0) {
@@ -754,13 +808,14 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
             closedTabs[key, default: []].append(ClosedTab(url: tab.url, title: tab.title, index: index, isPinned: isPinned))
             if closedTabs[key, default: []].count > Self.closedTabLimit { closedTabs[key]?.removeFirst() }
         }
-        tab.unload()
         pinned.removeAll { $0 === tab }
         sessionTabs[key]?.removeAll { $0 === tab }
         if selectedIDs[key] == tab.id {
             let remaining = siblings.filter { $0 !== tab }
             selectedIDs[key] = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)].id
         }
+        extensions.updateWindows(in: self)
+        tab.unload()
         save()
     }
 
@@ -781,6 +836,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         for key in sessionTabs.keys { sessionTabs[key]?.removeAll { $0 === tab } }
         pinned.removeAll { $0 === tab }
         pinned.insert(tab, at: min(index ?? pinned.count, pinned.count))
+        extensions.updateWindows(in: self)
         save()
     }
 
@@ -790,6 +846,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         sessionTabs[key]?.removeAll { $0 === tab }
         let count = tabs(in: key).count
         sessionTabs[key, default: []].insert(tab, at: min(index ?? count, count))
+        extensions.updateWindows(opening: key, in: self)
         save()
     }
 
@@ -821,9 +878,10 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     }
 
     func discard(_ key: String) {
-        for tab in tabs(in: key) { tab.unload() }
-        sessionTabs[key] = nil
+        let discarded = sessionTabs.removeValue(forKey: key) ?? []
         selectedIDs[key] = nil
+        extensions.updateWindows(closing: key, in: self)
+        for tab in discarded { tab.unload() }
         save()
     }
 
@@ -832,10 +890,15 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
 
         sessionTabs[new, default: []] += moved
         selectedIDs[new] = selectedIDs.removeValue(forKey: old) ?? selectedIDs[new]
+        if extensions.windows[old] != nil {
+            let focus: String?? = extensions.focusedKey == old ? .some(new) : nil
+            extensions.updateWindows(opening: new, closing: old, focus: focus, in: self)
+        }
         save()
     }
 
     func release(_ key: String) {
+        extensions.updateWindows(closing: key, in: self)
         for tab in tabs(in: key) { tab.unload() }
     }
 
