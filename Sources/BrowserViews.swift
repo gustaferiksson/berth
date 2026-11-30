@@ -144,6 +144,7 @@ struct BrowserHeader: View {
                 }
                 if sessionTabs.isEmpty, selectedPinned != nil { Spacer(minLength: 0) }
                 trailingActions(tabs: pinned + sessionTabs)
+                BrowserExtensionActions(browser: browser, tab: tab)
                 BrowserDownloadsButton(browser: browser)
                     .fixedSize()
             }
