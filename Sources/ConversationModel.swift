@@ -79,7 +79,7 @@ final class ConversationModel {
     @ObservationIgnored private var imageLines: [String: Range<Int>] = [:]
     @ObservationIgnored private var end: Int?
     @ObservationIgnored private var queue: [String] = []
-    @ObservationIgnored private var activity = TranscriptActivity()
+    @ObservationIgnored private var activity = TranscriptActivity(scope: .sinceLastCompaction)
     @ObservationIgnored private var modeClicks = 0
     @ObservationIgnored private var modeBeforeClicks: String?
     @ObservationIgnored private var modeRecordsBeforeClicks = 0
@@ -506,18 +506,20 @@ final class ConversationModel {
         let isSameFile = url == self.url
         let after = isSameFile ? end : nil
         let queue = queue
-        let previous = isSameFile ? activity : TranscriptActivity()
+        let previous = isSameFile ? activity : TranscriptActivity(scope: .sinceLastCompaction)
         let previousLogs = isSameFile ? agentLogs : [:]
         let root = index.root
         let claudePID = live?.pid
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         Task {
-            let (chunk, result, tasks, approval) = await Task.detached {
-                let chunk = readTranscript(url, after, queue)
+            let chunk = await Task.detached { readTranscript(url, after, queue) }.value
+            if self.sessionID == sessionID { ConversationPerfCounters.time("apply") { apply(chunk, url: url) } }
+
+            let (result, tasks, approval) = await Task.detached {
                 let result = harness.usesTranscriptActivity ? TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, isProcessGone: { output in claudePID.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false }) : nil
                 let tasks = harness.supports(.backgroundTasks) ? harness.readTasks?(root, url) : nil
                 let approval = live?.status == "waiting" ? harness.readApproval?(url) : nil
-                return (chunk, result, tasks, approval)
+                return (result, tasks, approval)
             }.value
             isReading = false
             if self.sessionID == sessionID {
@@ -530,13 +532,31 @@ final class ConversationModel {
                     }
                 }
                 if let tasks, transcriptTasks != tasks { transcriptTasks = tasks }
-                ConversationPerfCounters.time("apply") { apply(chunk, result, url: url) }
+                if let result { apply(result) }
             }
             if needsRead { refresh() }
         }
     }
 
-    private func apply(_ chunk: TranscriptTail.Chunk?, _ result: (activity: TranscriptActivity, logs: [String: AgentLog], report: RemoteActivity)?, url: URL) {
+    private func apply(_ result: (activity: TranscriptActivity, logs: [String: AgentLog], report: RemoteActivity)) {
+        activity = result.activity
+        if permissionMode != result.activity.permissionMode { permissionMode = result.activity.permissionMode }
+        if modeClicks > 0, result.activity.permissionModeRecords != modeRecordsBeforeClicks {
+            if modeClicks == 1, let from = modeBeforeClicks, let to = result.activity.permissionMode, from != to { store.permissionModeCycle.learn(from: from, to: to) }
+            composerLog.info("mode chip reported \(result.activity.permissionMode ?? "none", privacy: .public) after \(self.modeClicks, privacy: .public) clicks, shown \(self.pickedMode ?? "none", privacy: .public)")
+            pickedMode = nil
+            modeClicks = 0
+        }
+        agentLogs = result.logs
+        if transcriptTasks != result.report.tasks { transcriptTasks = result.report.tasks }
+        if reportedContext != result.report.context {
+            if reportedContext?.model != result.report.context?.model || reportedContext?.date != result.report.context?.date { pickedModel = nil }
+            if reportedContext?.effort != result.report.context?.effort { pickedEffort = nil }
+            reportedContext = result.report.context
+        }
+    }
+
+    private func apply(_ chunk: TranscriptTail.Chunk?, url: URL) {
         hasLoaded = true
         guard let chunk else { return }
 
@@ -544,23 +564,6 @@ final class ConversationModel {
         imageLines = (chunk.isContinuation ? imageLines : [:]).merging(chunk.imageLines) { $1 }
         end = chunk.end
         queue = chunk.queue
-        if let result {
-            activity = result.activity
-            if permissionMode != result.activity.permissionMode { permissionMode = result.activity.permissionMode }
-            if modeClicks > 0, result.activity.permissionModeRecords != modeRecordsBeforeClicks {
-                if modeClicks == 1, let from = modeBeforeClicks, let to = result.activity.permissionMode, from != to { store.permissionModeCycle.learn(from: from, to: to) }
-                composerLog.info("mode chip reported \(result.activity.permissionMode ?? "none", privacy: .public) after \(self.modeClicks, privacy: .public) clicks, shown \(self.pickedMode ?? "none", privacy: .public)")
-                pickedMode = nil
-                modeClicks = 0
-            }
-            agentLogs = result.logs
-            if transcriptTasks != result.report.tasks { transcriptTasks = result.report.tasks }
-            if reportedContext != result.report.context {
-                if reportedContext?.model != result.report.context?.model || reportedContext?.date != result.report.context?.date { pickedModel = nil }
-                if reportedContext?.effort != result.report.context?.effort { pickedEffort = nil }
-                reportedContext = result.report.context
-            }
-        }
         let previousCount = entries.count
         let wasTurnOpen = isTurnOpen
         if let open = chunk.isTurnOpen {
