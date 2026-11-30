@@ -253,8 +253,31 @@ extension Snapshot {
         let reload = await berth("reload")
         guard reload.status == 0 else { fail("browser reload should succeed") }
 
-        let rejected = await berth("navigate", loggedPage.absoluteString)
-        guard rejected.status == 2, rejected.output.contains("Pass one http or https URL") else { fail("browser navigate should reject a file URL") }
+        for rejectedURL in ["javascript:alert(1)", "data:text/html,x", "file://" + folder.path + "/missing.html"] {
+            let rejected = await berth("navigate", rejectedURL)
+            guard rejected.status == 2, rejected.output.contains(WebAddress.agentURLError) else { fail("browser navigate should reject \(rejectedURL)") }
+        }
+
+        let site = folder.appending(path: "site")
+        try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
+        try Data("<!doctype html><title>Local Site</title><body style=\"background:#2054bf;color:white\"><h1>Local fixture page</h1><p id=\"status\">Script not loaded</p><script src=\"app.js\"></script>".utf8).write(to: site.appending(path: "index.html"))
+        try Data("document.getElementById('status').textContent = 'Sibling script loaded';".utf8).write(to: site.appending(path: "app.js"))
+        for local in [site.path, site.appending(path: "index.html").absoluteString] {
+            let navigated = await berth("navigate", local, "--tab", tallID)
+            guard navigated.status == 0 else { fail("browser navigate should accept the local file \(local)") }
+
+            _ = await berth("wait", "--text", "Sibling script loaded", "--tab", tallID)
+            let localText = await berth("text", "--tab", tallID)
+            let localURL = await berth("url", "--tab", tallID)
+            guard localText.output.contains("Sibling script loaded"), localURL.output == site.appending(path: "index.html").absoluteString else {
+                fail("local file \(local) should load with its sibling script, got \(localText.output) at \(localURL.output)")
+            }
+        }
+        let localShot = output.deletingPathExtension().appendingPathExtension("local.png")
+        let localCapture = await berth("screenshot", "--tab", tallID, "--out", localShot.path)
+        guard localCapture.status == 0 else { fail("local file screenshot failed") }
+
+        print("local file page loaded, screenshot \(localShot.path)")
 
         let accepted = await berth("navigate", "https://example.invalid/", "--tab", tallID)
         guard accepted.status == 0 else { fail("browser navigate should accept an HTTPS URL") }

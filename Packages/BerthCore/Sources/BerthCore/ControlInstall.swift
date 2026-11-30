@@ -21,17 +21,17 @@ public enum ControlInstall {
     - `berth open-terminal [--cwd <dir>] [--background] -- <command>`: opens a terminal tab in your folder (or `--cwd`), runs the command and prints the new tab's id. Use `--background` so it doesn't take focus. Without a command it opens a plain shell. The tab closes when the command exits.
     - `berth open-session [--cwd <dir>] [--background] [--json] [-- <prompt words>]` opens a Claude session in your folder or the folder given by `--cwd` and prints its tab id. The folder must already exist. Berth starts Claude directly in that folder using its existing checkout. Use `--background` to keep the current tab selected. Text after `--` is pasted into the session as a prompt.
     - `berth open <path> [--background] [--json]`: shows a folder to the user. Selects the Claude session tab already in that folder, or opens one there, and prints the tab id. The path must exist and be a folder, Berth cannot open a single file. Use it when the user asks you to open or show a project in Berth.
-    - `berth open-url <url> [--background] [--json]`: opens an http or https page as a new tab in the current session’s Browser pane, so the user sees it next to the session (a dev server, a deploy preview, docs). `--background` adds the tab without switching the pane to Browser.
+    - `berth open-url <url|file> [--background] [--json]`: opens an http or https page, or a local file (a file:// URL, or an absolute or relative path to an HTML file or a folder with an index.html), as a new tab in the current session’s Browser pane, so the user sees it next to the session (a dev server, a deploy preview, docs, a static index.html: pass its path, never start a local web server just to show it). `--background` adds the tab without switching the pane to Browser.
     - `berth browser tabs [--json]` lists the current session’s browser tabs with their ids, titles, URLs and loading states. A leading `*` marks the active session tab.
     - `berth browser screenshot [--tab <id>] [--out <path>] [--full-page] [--json]` saves a PNG and prints its path. Without `--out` it uses a new temporary file. Full-page screenshots are capped at 10000 points in height.
     - `berth browser console [--tab <id>] [--since <n>] [--follow] [--json]` prints recent console messages, JS errors and network failures. `--since` returns only sequences after `n`. `--follow` polls for new entries and prints one JSON object per line with `--json`.
     - `berth browser url [--tab <id>] [--json]` prints the current URL.
     - `berth browser reload [--tab <id>] [--json]` reloads the current page.
-    - `berth browser navigate <url> [--tab <id>] [--json]` takes the tab to an http or https URL.
+    - `berth browser navigate <url|file> [--tab <id>] [--json]` takes the tab to an http or https URL or a local file. The page can read only its own folder.
     - `berth browser text [--tab <id>] [--json]` prints the page’s visible text, capped at 100000 characters.
     - `berth browser html [--tab <id>] [--selector <css>] [--json]` prints the formatted DOM for the page or the first matching element, capped at 100000 characters.
     - `berth browser snapshot [--tab <id>] [--json]` prints an accessibility-style outline with roles, names, states and element refs, capped at 100000 characters.
-    - `berth browser open [<url>] [--background] [--json]` opens an http or https URL like `berth open-url`. Omit the URL to open a blank tab and show the Browser pane. Use `--background` to keep the current pane and tab selected.
+    - `berth browser open [<url|file>] [--background] [--json]` opens an http or https URL or a local file like `berth open-url`. Omit the URL to open a blank tab and show the Browser pane. Use `--background` to keep the current pane and tab selected.
     - `berth browser click <target> [--tab <id>] [--json]` clicks an element.
     - `berth browser fill <target> <text> [--tab <id>] [--json]` replaces an editable element’s value.
     - `berth browser type <text> [--tab <id>] [--json]` types into the focused element.

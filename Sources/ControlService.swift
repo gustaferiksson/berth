@@ -194,12 +194,15 @@ final class ControlService {
     }
 
     private func openURL(_ request: ControlRequest, for caller: UUID) -> ControlResponse {
-        let url = request.url.flatMap(URL.init(string:))
-        var allowsURL = url.map(WebAddress.allows) == true
+        var url = request.url.flatMap { WebAddress.agentURL($0, relativeTo: "/") }
+        var allowsURL = url != nil
         #if DEBUG
-        if Snapshot.output != nil, Snapshot.probesBrowserFocus, url == Snapshot.browserFocusPage { allowsURL = true }
+        if Snapshot.output != nil, Snapshot.probesBrowserFocus, request.url == Snapshot.browserFocusPage.absoluteString {
+            url = Snapshot.browserFocusPage
+            allowsURL = true
+        }
         #endif
-        guard allowsURL || (request.operation == .browserOpen && request.url == nil) else { return .failure("Pass one http or https URL") }
+        guard allowsURL || (request.operation == .browserOpen && request.url == nil) else { return .failure(WebAddress.agentURLError) }
         guard let session = browserSession(for: caller) else { return .failure(Self.noBrowserSession) }
 
         let browser = store.browser
@@ -263,7 +266,7 @@ final class ControlService {
             return ControlResponse()
 
         case .browserNavigate:
-            guard let url = request.url.flatMap(URL.init(string:)), WebAddress.allows(url) else { return .failure("Pass one http or https URL") }
+            guard let url = request.url.flatMap({ WebAddress.agentURL($0, relativeTo: "/") }) else { return .failure(WebAddress.agentURLError) }
 
             tab.load(url)
             return ControlResponse()
