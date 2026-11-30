@@ -25,6 +25,15 @@ public struct PullRequestLink: Sendable, Hashable {
         self.number = number
     }
 
+    public static func == (first: Self, second: Self) -> Bool {
+        first.number == second.number && first.repository.lowercased() == second.repository.lowercased()
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(repository.lowercased())
+        hasher.combine(number)
+    }
+
     public static func parse(_ url: String) -> Self? {
         guard let match = url.wholeMatch(of: /https:\/\/(?:www\.)?github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+)\/pull\/([0-9]+)\/?(?:[?#][^\s]*)?/),
               let number = Int(match.2), number > 0, let repository = validatedRepository(String(match.1))
