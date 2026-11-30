@@ -17,6 +17,7 @@ extension Snapshot {
     private static let codexConversationChild = "e6883ec6-0344-4bec-8511-cf586a4e2efc"
     private static var showsEmptyConversation: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationEmpty") }
     private static var showsForegroundAgent: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationForegroundAgent") }
+    private static var advisorFixture: String? { UserDefaults.standard.string(forKey: "snapshotConversationAdvisor") }
     private static var showsApiError: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationApiError") }
     private static var showsLongCode: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationLongCode") }
     private static var showsCodexApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexApproval") }
@@ -92,6 +93,11 @@ extension Snapshot {
             let commands = URL(filePath: fixtureHome).appending(path: ".claude/commands")
             try? FileManager.default.createDirectory(at: commands, withIntermediateDirectories: true)
             try? "---\ndescription: Compare two ledger exports\n---\nCompare the totals in both reports.".write(to: commands.appending(path: "compare-exports.md"), atomically: true, encoding: .utf8)
+        }
+        if advisorFixture != nil {
+            let claude = URL(filePath: fixtureHome).appending(path: ".claude")
+            try? FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
+            try? #"{"advisorModel":"claude-fable-5-2"}"#.write(to: claude.appending(path: "settings.json"), atomically: true, encoding: .utf8)
         }
         if showsShellCompletions { startTineStub() }
         if heavyConversationTurns > 0 {
@@ -319,6 +325,20 @@ extension Snapshot {
         ]
     }
 
+    private static func advisorRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard let advisorFixture else { return [] }
+
+        var records = [
+            base("user", 5, ["role": "user", "content": "Is the export batching safe to ship?"]),
+            base("assistant", 2, ["role": "assistant", "id": "msg-advisor", "model": "claude-sonnet-4-5", "content": [["type": "server_tool_use", "id": "srvtoolu_fixture", "name": "advisor", "input": [:]]]]),
+        ]
+        if advisorFixture == "done" {
+            records.append(base("assistant", 14, ["role": "assistant", "id": "msg-advisor", "model": "claude-sonnet-4-5", "content": [["type": "advisor_tool_result", "tool_use_id": "srvtoolu_fixture", "content": ["type": "advisor_redacted_result", "encrypted_content": "Zml4dHVyZQ=="]]]]))
+            records.append(base("assistant", 3, ["role": "assistant", "id": "msg-advisor-reply", "model": "claude-sonnet-4-5", "content": [["type": "text", "text": "The batching is safe to ship."]]]))
+        }
+        return records
+    }
+
     private static func apiErrorRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
         guard showsApiError else { return [] }
 
@@ -429,7 +449,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 
