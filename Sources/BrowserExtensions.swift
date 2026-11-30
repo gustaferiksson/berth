@@ -112,6 +112,14 @@ final class BrowserExtensions: NSObject {
         return MainActor.assumeIsolated { entries.contains { $0.source.kind != .safari && contexts[$0.id] != nil } }
     }
 
+    func safariExtensionNativeMessagingError(for context: WKWebExtensionContext) -> BrowserExtensionError? {
+        guard let entry = entries.first(where: { $0.id.uuidString == context.uniqueIdentifier }), entry.source.kind == .safari else { return nil }
+
+        let error = BrowserExtensionError("macOS only lets Safari reach this extension's app, so it cannot talk to its desktop app from Berth.")
+        errors[entry.id] = error.message
+        return error
+    }
+
     func nativeHostClosed(_ name: String?, status: Int32, contextID: String) {
         guard let id = UUID(uuidString: contextID) else { return }
 
