@@ -36,6 +36,9 @@ extension Snapshot {
             return false
         }
 
+        if defaults.bool(forKey: "snapshotToolbarConversation") { AppAction.showConversation.perform(on: store) }
+        try? await Task.sleep(for: .milliseconds(800))
+
         let modes = SessionPane.allCases.filter { mode in
             switch mode {
             case .tasks: store.canShowTasksPane
@@ -155,9 +158,11 @@ private struct ToolbarProbeLayout {
     let switcher: CGRect?
     let panel: CGRect?
     let buttonsMaxX: CGFloat?
+    let title: CGRect?
 
     init(window: NSWindow, isTrailing: Bool) {
         windowWidth = window.frame.width
+        title = Self.titleFrame(in: window)
         self.isTrailing = isTrailing
         let switcherItem = toolbarSwitcher(in: window)
         let gapItem = toolbarGap(in: window)
@@ -177,11 +182,12 @@ private struct ToolbarProbeLayout {
     var description: String {
         func span(_ frame: CGRect) -> String { String(format: "[%.2f,%.2f]", frame.minX, frame.maxX) }
         let buttons = buttonsMaxX.map { String(format: "%.2f", $0) } ?? "none"
-        return "switcher=\(switcher.map(span) ?? "missing") panel=\(panel.map(span) ?? "closed") buttonsMaxX=\(buttons)"
+        return "title=\(title.map(span) ?? "missing") switcher=\(switcher.map(span) ?? "missing") panel=\(panel.map(span) ?? "closed") buttonsMaxX=\(buttons)"
     }
 
     func failure(expectsPanel: Bool) -> String? {
         guard (panel != nil) == expectsPanel else { return expectsPanel ? "panel did not open" : "panel did not close" }
+        guard title != nil else { return "title is missing from the toolbar" }
         guard let switcher else { return "switcher frame missing" }
 
         if isTrailing {
@@ -198,6 +204,15 @@ private struct ToolbarProbeLayout {
             }
         }
         return nil
+    }
+
+    private static func titleFrame(in window: NSWindow) -> CGRect? {
+        func find(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.stringValue == window.title { return field }
+            return view.subviews.lazy.compactMap(find).first
+        }
+
+        return window.contentView?.superview.flatMap(find).flatMap { frame(of: $0, in: window) }
     }
 
     private static func frame(of view: NSView?, in window: NSWindow) -> CGRect? {
