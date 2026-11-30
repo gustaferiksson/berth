@@ -1070,20 +1070,40 @@ enum Snapshot {
 
                 try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + suffix))
             }
-            let blameSetting = UserDefaults.standard.object(forKey: ReviewStyle.showsBlameKey)
-            if let line = UserDefaults.standard.string(forKey: "snapshotReviewBlameLine").flatMap(Int.init), line > 0,
-               let right = sides.last, right.isEditable, let document = model.selectedDocument,
-               blameSetting == nil || UserDefaults.standard.bool(forKey: ReviewStyle.showsBlameKey),
-               let blame = await model.loadBlame(for: document), blame.entries[line] != nil {
+            func showBlame(on line: Int, in right: ReviewTextView) async -> Bool {
+                let blameSetting = UserDefaults.standard.object(forKey: ReviewStyle.showsBlameKey)
+                guard line > 0, right.isEditable, let document = model.selectedDocument,
+                      blameSetting == nil || UserDefaults.standard.bool(forKey: ReviewStyle.showsBlameKey),
+                      let blame = await model.loadBlame(for: document), blame.entries[line] != nil
+                else { return false }
+
                 let deadline = Date.now + 5
                 while right.blame == nil || right.side == nil, Date.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
-                if let rows = right.side?.rows, rows.indices.contains(line - 1), right.lineStarts.indices.contains(line - 1) {
-                    window.makeFirstResponder(right)
-                    right.setSelectedRange(NSRange(location: right.lineStarts[line - 1], length: 0))
-                    right.scrollVertically(to: right.top(ofRow: rows[line - 1]) - right.visibleRect.height / 3)
-                    try? await Task.sleep(for: .milliseconds(700))
-                    save(".blame.png")
+                guard let rows = right.side?.rows, rows.indices.contains(line - 1), right.lineStarts.indices.contains(line - 1) else { return false }
+
+                window.makeFirstResponder(right)
+                right.setSelectedRange(NSRange(location: right.lineStarts[line - 1], length: 0))
+                right.scrollVertically(to: right.top(ofRow: rows[line - 1]) - right.visibleRect.height / 3)
+                try? await Task.sleep(for: .milliseconds(700))
+                return true
+            }
+            if let line = UserDefaults.standard.string(forKey: "snapshotReviewBlameLine").flatMap(Int.init), let right = sides.last, await showBlame(on: line, in: right) {
+                save(".blame.png")
+            }
+            if let move = UserDefaults.standard.string(forKey: "snapshotReviewBlameMove")?.split(separator: ",", omittingEmptySubsequences: false), move.count == 2,
+               let from = Int(move[0]), let to = Int(move[1]), to > 0, let right = sides.last,
+               await showBlame(on: from, in: right), right.lineStarts.indices.contains(to - 1) {
+                let start = ProcessInfo.processInfo.systemUptime
+                right.blameTrace = { event in
+                    let milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                    print("blametrace \(milliseconds) \(event)")
                 }
+                for line in [to, from] {
+                    right.setSelectedRange(NSRange(location: right.lineStarts[line - 1], length: 0))
+                    try? await Task.sleep(for: .milliseconds(1000))
+                }
+                right.blameTrace = nil
+                print("blametrace done")
             }
             let click = { (point: [Double]) in
                 let location = NSPoint(x: point.first ?? 0, y: (window.contentView?.frame.height ?? 0) - (point.last ?? 0))
