@@ -130,7 +130,7 @@ struct BrowserHeader: View {
                             }
                         }
                         if !sessionTabs.isEmpty {
-                            BrowserSessionTabs(browser: browser, tabs: sessionTabs, selection: selectedSession, isCompact: isCompact, editingTabID: $editingTabID, select: select, dropAtEnd: dropIntoSession)
+                            BrowserSessionTabs(browser: browser, tabs: sessionTabs, selection: selectedSession, showsCapsule: tab != nil, isCompact: isCompact, editingTabID: $editingTabID, select: select, dropAtEnd: dropIntoSession)
                                 .overlay(alignment: .leading) {
                                     if pinned.isEmpty { pinZone }
                                 }
@@ -368,6 +368,7 @@ private struct BrowserSessionTabs: View {
     let browser: BrowserModel
     let tabs: [BrowserTab]
     let selection: BrowserTab?
+    let showsCapsule: Bool
     let isCompact: Bool
     @Binding var editingTabID: UUID?
     let select: (BrowserTab) -> Void
@@ -409,7 +410,7 @@ private struct BrowserSessionTabs: View {
             }
             .clipShape(.capsule)
             .background {
-                if selection != nil {
+                if showsCapsule {
                     Capsule().fill(theme.foreground.opacity(0.10))
                 }
             }
