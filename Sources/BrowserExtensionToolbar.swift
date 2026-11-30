@@ -14,7 +14,7 @@ struct BrowserExtensionActions: View {
         if !actions.isEmpty {
             HStack(spacing: 0) {
                 ForEach(actions.filter { $0.entry.isPinned == true }, id: \.entry.id) { item in
-                    PinnedExtensionButton(browser: browser, tab: tab, item: item, manage: manage)
+                    PinnedExtensionButton(browser: browser, tab: tab, entry: item.entry, manage: manage)
                     BrowserHeader.actionDivider
                 }
                 Button { isMenuOpen.toggle() } label: { BrowserHeader.controlIcon("puzzlepiece.extension") }
@@ -42,20 +42,22 @@ struct BrowserExtensionActions: View {
 private struct PinnedExtensionButton: View {
     let browser: BrowserModel
     let tab: BrowserTab?
-    let item: (entry: BrowserExtensionEntry, action: WKWebExtension.Action)
+    let entry: BrowserExtensionEntry
     let manage: () -> Void
     @State private var anchor = PopupAnchor()
 
     var body: some View {
-        Button { browser.extensions.perform(item.entry, for: tab, anchoredTo: anchor.view) } label: { BrowserExtensionIcon(action: item.action) }
-            .background(PopupAnchorView(anchor: anchor))
-            .disabled(!item.action.isEnabled)
-            .accessibilityLabel(item.action.label)
-            .help(item.action.label)
-            .contextMenu {
-                Button("Unpin") { browser.extensions.setPinned(false, for: item.entry.id) }
-                Button("Manage Extensions", action: manage)
-            }
+        if let action = browser.extensions.actions(for: tab).first(where: { $0.entry.id == entry.id })?.action {
+            Button { browser.extensions.perform(entry, for: tab, anchoredTo: anchor.view) } label: { BrowserExtensionIcon(image: action.icon(for: CGSize(width: 18, height: 18)), badge: action.badgeText) }
+                .background(PopupAnchorView(anchor: anchor))
+                .disabled(!action.isEnabled)
+                .accessibilityLabel(action.label)
+                .help(action.label)
+                .contextMenu {
+                    Button("Unpin") { browser.extensions.setPinned(false, for: entry.id) }
+                    Button("Manage Extensions", action: manage)
+                }
+        }
     }
 }
 
@@ -71,7 +73,7 @@ struct BrowserExtensionMenu: View {
                 HStack(spacing: 4) {
                     Button { select(item.entry) } label: {
                         HStack(spacing: 8) {
-                            BrowserExtensionIcon(action: item.action, size: 24)
+                            BrowserExtensionIcon(image: item.action.icon(for: CGSize(width: 18, height: 18)), badge: item.action.badgeText, size: 24)
                             Text(item.entry.name)
                             Spacer(minLength: 16)
                         }
@@ -97,12 +99,13 @@ struct BrowserExtensionMenu: View {
 }
 
 struct BrowserExtensionIcon: View {
-    let action: WKWebExtension.Action
+    let image: NSImage?
+    let badge: String
     var size = BrowserHeader.controlSize
 
     var body: some View {
         Group {
-            if let image = action.icon(for: CGSize(width: 18, height: 18)) {
+            if let image {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
@@ -116,8 +119,8 @@ struct BrowserExtensionIcon: View {
         }
         .frame(width: size, height: size)
         .overlay(alignment: .topTrailing) {
-            if !action.badgeText.isEmpty {
-                Text(action.badgeText)
+            if !badge.isEmpty {
+                Text(badge)
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4)
