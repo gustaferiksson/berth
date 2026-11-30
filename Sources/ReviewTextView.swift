@@ -49,6 +49,11 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         }
     }
 
+    #if DEBUG
+    var blameTrace: ((String) -> Void)?
+    private var drawnBlameLine: Int?
+    #endif
+
     var marks: [ControlReviewMark] = [] {
         didSet {
             guard marks != oldValue else { return }
@@ -600,6 +605,9 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         }
         occurrenceSearch?.cancel()
         let selection = selectedRange()
+        #if DEBUG
+        blameTrace?("selection(\(position(ofOffset: selection.location).line + 1))")
+        #endif
         let needle = selectedRanges.count == 1 && selection.length > 0 ? textStorage?.mutableString.substring(with: selection) ?? "" : ""
         guard !needle.trimmingCharacters(in: .whitespaces).isEmpty, needle.rangeOfCharacter(from: .newlines) == nil else {
             occurrences = []
@@ -1026,7 +1034,15 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
             style.link.setFill()
             for segment in link.textView === self ? segments(of: link.range) : link.segments { NSRect(x: segment.rect.minX, y: segment.baseline + 2, width: segment.rect.width, height: 1).fill() }
         }
-        if let annotation = blameAnnotation(in: rect) { annotation.label.draw(with: annotation.rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        let annotation = blameAnnotation(in: rect)
+        if let annotation { annotation.label.draw(with: annotation.rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        #if DEBUG
+        let line = annotation.map { _ in position(ofOffset: selectedRange().location).line + 1 }
+        if line != drawnBlameLine {
+            drawnBlameLine = line
+            blameTrace?(line.map { "set(\($0))" } ?? "clear")
+        }
+        #endif
         drawCarets(in: rect)
     }
 
