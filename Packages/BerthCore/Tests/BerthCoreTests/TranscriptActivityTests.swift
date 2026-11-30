@@ -274,6 +274,25 @@ struct TranscriptActivityTests {
         #expect(replies.context(window: 3000)?.window == nil)
     }
 
+    @Test func readingSinceTheLastCompactionSkipsEarlierHistory() throws {
+        let boundary = #"{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-01T10:05:00.000Z"}"#
+        let after = #"{"type":"assistant","timestamp":"2026-11-01T10:06:00.000Z","message":{"model":"claude-test-2","content":[{"type":"text","text":"Back."}],"usage":{"input_tokens":10,"cache_read_input_tokens":500,"cache_creation_input_tokens":0,"output_tokens":5}}}"#
+        let padding = String(repeating: "x", count: 5 << 20)
+        let lines = launches + [#"{"type":"user","message":{"content":"\#(padding)"}}"#, boundary, after]
+        let url = FileManager.default.temporaryDirectory.appending(path: "since-compaction-\(UUID().uuidString).jsonl")
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        var windowed = TranscriptActivity(scope: .sinceLastCompaction)
+        windowed.read(url)
+        var whole = TranscriptActivity()
+        whole.read(url)
+
+        #expect(windowed.runningAgentIDs.isEmpty && whole.runningAgentIDs == ["agent1"])
+        #expect(windowed.context(window: nil)?.compactions == 1 && windowed.model == "claude-test-2")
+        #expect(windowed.end == whole.end)
+    }
+
     @Test func compactionHidesTheSizeUntilTheNextReply() {
         let boundary = #"{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-01T10:05:00.000Z","compactMetadata":{"trigger":"auto","preTokens":3010,"postTokens":200}}"#
         let compacted = activity(launches + [boundary])
