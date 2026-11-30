@@ -18,7 +18,7 @@ struct BrowserExtensionSource: Codable, Equatable {
         self.kind = kind ?? (["zip": .zip, "appex": .safari][url.pathExtension.lowercased()] ?? .folder)
     }
 
-    func load() async throws -> WKWebExtension {
+    func load(staging directory: URL) async throws -> WKWebExtension {
         if kind == .safari {
             guard let bundle = Bundle(url: url) else {
                 throw BrowserExtensionError("The Safari extension bundle could not be opened.")
@@ -26,7 +26,9 @@ struct BrowserExtensionSource: Codable, Equatable {
 
             return try await WKWebExtension(appExtensionBundle: bundle)
         }
-        return try await WKWebExtension(resourceBaseURL: url)
+        let source = url
+        let staged = try await Task.detached { try BrowserExtensionShims.stage(source, into: directory) }.value
+        return try await WKWebExtension(resourceBaseURL: staged)
     }
 }
 
@@ -92,12 +94,14 @@ final class BrowserExtensions: NSObject {
             if configuration.responds(to: setter) { configuration.perform(setter, with: directory.path) }
         }
         configuration.defaultWebsiteDataStore = websiteDataStore
-        if let rules {
-            let webViewConfiguration = WKWebViewConfiguration()
-            webViewConfiguration.websiteDataStore = websiteDataStore
-            webViewConfiguration.userContentController.add(rules)
-            configuration.webViewConfiguration = webViewConfiguration
+        let webViewConfiguration = WKWebViewConfiguration()
+        webViewConfiguration.websiteDataStore = websiteDataStore
+        if let rules { webViewConfiguration.userContentController.add(rules) }
+        if let script = BrowserExtensionShims.script {
+            webViewConfiguration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        configuration.webViewConfiguration = webViewConfiguration
+        try? FileManager.default.removeItem(at: BrowserExtensionShims.stagingRoot)
         controller = WKWebExtensionController(configuration: configuration)
         super.init()
         controller.delegate = self
@@ -121,6 +125,9 @@ final class BrowserExtensions: NSObject {
     }
 
     func nativeHostClosed(_ name: String?, status: Int32, stderr: String, contextID: String) {
+        #if DEBUG
+        print("extension native exit \(name ?? "") status \(status) stderr \(stderr.isEmpty ? "none" : String(stderr.prefix(200)))")
+        #endif
         let said = stderr.isEmpty ? "" : " It said \(stderr.prefix(200))."
         let hint = name?.contains("1password") == true ? " Add Berth in 1Password under Settings, Browser, Add Browser (Berth must be in Applications), then restart Berth." : ""
         setNativeError("The native messaging host \(name ?? "") closed the connection (exit status \(status)).\(said)\(hint)", contextID: contextID)
@@ -207,7 +214,7 @@ final class BrowserExtensions: NSObject {
         errors[entry.id] = nil
         loads[entry.id] = Task { [weak self] in
             do {
-                let webExtension = try await entry.source.load()
+                let webExtension = try await entry.source.load(staging: BrowserExtensionShims.stagingRoot.appending(path: entry.id.uuidString))
                 if !Task.isCancelled { try self?.load(webExtension, for: entry.id) }
             } catch {
                 if !Task.isCancelled { self?.errors[entry.id] = error.localizedDescription }
@@ -239,6 +246,7 @@ final class BrowserExtensions: NSObject {
 
     private func unload(_ id: UUID) {
         loads.removeValue(forKey: id)?.cancel()
+        defer { try? FileManager.default.removeItem(at: BrowserExtensionShims.stagingRoot.appending(path: id.uuidString)) }
         guard let context = contexts[id] else { return }
 
         do {

@@ -75,6 +75,12 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier identifier: String?, for context: WKWebExtensionContext, replyHandler: @escaping (Any?, (any Error)?) -> Void) {
+        if identifier == BrowserExtensionShims.notificationBridge {
+            BrowserExtensionShims.notify(message, from: context.webExtension.displayName)
+            replyHandler(nil, nil)
+            return
+        }
+
         let host: NativeMessagingHost
         do {
             host = try launchHost(named: identifier, for: context)
@@ -116,6 +122,9 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
         let key = ObjectIdentifier(port)
         ports[key] = (port, host)
         host.onMessage = { data in
+            #if DEBUG
+            print("extension native reply \(data.count) bytes \(String(decoding: data.prefix(240), as: UTF8.self))")
+            #endif
             Task { @MainActor in try? await port.sendMessage(Self.decode(data)) }
         }
         let contextID = context.uniqueIdentifier
@@ -130,6 +139,9 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
         port.messageHandler = { message, _ in
             guard let message else { return }
 
+            #if DEBUG
+            print("extension native send \((message as? [String: Any])?.keys.sorted().joined(separator: ",") ?? "\(type(of: message))")")
+            #endif
             try? host.send(message)
         }
         port.disconnectHandler = { [weak self] _ in
@@ -155,6 +167,9 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
             setNativeError(message, contextID: context.uniqueIdentifier)
             throw BrowserExtensionError(message)
         }
+        #if DEBUG
+        print("extension native launch \(name) origin \(origin)")
+        #endif
         return try NativeMessagingHost(executable: URL(filePath: found.manifest.path), origin: origin)
     }
 }
