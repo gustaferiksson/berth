@@ -14,7 +14,7 @@ struct BrowserExtensionSource: Codable, Equatable {
 
     init(url: URL, kind: Kind? = nil) {
         path = url.standardizedFileURL.path
-        self.kind = kind ?? (url.pathExtension.lowercased() == "zip" ? .zip : .folder)
+        self.kind = kind ?? (["zip": .zip, "appex": .safari][url.pathExtension.lowercased()] ?? .folder)
     }
 
     func load() async throws -> WKWebExtension {
@@ -70,6 +70,8 @@ final class BrowserExtensions: NSObject {
     @ObservationIgnored weak var popupAnchor: NSView?
     @ObservationIgnored var popup: NSPopover?
     @ObservationIgnored var grantsForSnapshot = false
+    @ObservationIgnored var ports: [ObjectIdentifier: (port: WKWebExtension.MessagePort, host: NativeMessagingHost)] = [:]
+    @ObservationIgnored var nativeHostDirectories: [URL] = []
 
     var persists: Bool { browser?.persistsExtensions == true }
 
@@ -98,6 +100,23 @@ final class BrowserExtensions: NSObject {
         super.init()
         controller.delegate = self
         setEnabled(persistent && defaults.bool(forKey: Self.enabledKey))
+    }
+
+    override nonisolated func responds(to selector: Selector?) -> Bool {
+        let native = [
+            "webExtensionController:sendMessage:toApplicationWithIdentifier:forExtensionContext:replyHandler:",
+            "webExtensionController:connectUsingMessagePort:forExtensionContext:completionHandler:",
+        ]
+        guard let selector, native.contains(NSStringFromSelector(selector)) else { return super.responds(to: selector) }
+
+        return MainActor.assumeIsolated { entries.contains { $0.source.kind != .safari && contexts[$0.id] != nil } }
+    }
+
+    func nativeHostClosed(_ name: String?, status: Int32, contextID: String) {
+        guard let id = UUID(uuidString: contextID) else { return }
+
+        let hint = name?.contains("1password") == true ? " Add Berth in 1Password, Settings, Browser, then restart Berth." : ""
+        errors[id] = "The native messaging host \(name ?? "") closed the connection (exit status \(status)).\(hint)"
     }
 
     func setEnabled(_ enabled: Bool) {
