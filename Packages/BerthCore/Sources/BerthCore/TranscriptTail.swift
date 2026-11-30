@@ -135,6 +135,12 @@ public enum TranscriptTail {
                    let text = block[blockType] as? String, !text.isEmpty {
                     return RemoteEntry(id: id, kind: .reply, text: cappedProse(text), isError: object["isApiErrorMessage"] as? Bool == true, date: date)
                 }
+                if type == "assistant", block["type"] as? String == "server_tool_use", block["name"] as? String == "advisor" {
+                    return RemoteEntry(id: id, kind: .toolUse, text: "{}", toolID: (block["id"] as? String).map { String($0.prefix(maxText)) }, name: "advisor", date: date)
+                }
+                if type == "assistant", block["type"] as? String == "advisor_tool_result" {
+                    return RemoteEntry(id: id, kind: .toolResult, text: "", toolID: (block["tool_use_id"] as? String).map { String($0.prefix(maxText)) }, date: date)
+                }
                 if type == "assistant", block["type"] as? String == "tool_use", let name = block["name"] as? String {
                     let input = block["input"] as? [String: Any] ?? [:]
                     let raw = String(decoding: (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)

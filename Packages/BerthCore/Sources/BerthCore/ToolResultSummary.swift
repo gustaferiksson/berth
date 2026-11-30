@@ -4,6 +4,12 @@ public struct ToolResultSummary: Sendable, Equatable {
     public let text: String
     public let moreLines: Int
     public let isError: Bool
+
+    public init(text: String, moreLines: Int, isError: Bool) {
+        self.text = text
+        self.moreLines = moreLines
+        self.isError = isError
+    }
 }
 
 public struct ToolCallDetails: Sendable {
@@ -62,6 +68,8 @@ public extension ToolCall {
     var displayName: String {
         let renamed = ["Edit": "Update", "MultiEdit": "Update", "Grep": "Search", "Glob": "Search", "Task": "Agent", "WebFetch": "Fetch", "WebSearch": "Web Search", "SendMessage": "Message"]
         guard let name = use.name else { return "Tool" }
+
+        if name == "advisor" { return "Advisor" }
 
         if name == "REPL" { return use.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Script" }
 
