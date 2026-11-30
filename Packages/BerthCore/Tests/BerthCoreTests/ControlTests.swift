@@ -147,7 +147,7 @@ struct ControlTests {
         #expect(throws: ControlCommand.UsageError.self) { try parse(["open", "--cwd", "/x", "a"]) }
 
         #expect(try parse(["open-url", "http://localhost:3000/invoices", "--background"]).request == ControlRequest(token: "tok", caller: "me", operation: .openURL, background: true, url: "http://localhost:3000/invoices"))
-        #expect(throws: ControlCommand.UsageError.self) { try parse(["open-url", "file:///etc/passwd"]) }
+        #expect(throws: ControlCommand.UsageError.self) { try parse(["open-url", "file:///nonexistent/berth/page.html"]) }
         #expect(throws: ControlCommand.UsageError.self) { try parse(["open-url", "javascript:alert(1)"]) }
         #expect(throws: ControlCommand.UsageError.self) { try parse(["open-url"]) }
 

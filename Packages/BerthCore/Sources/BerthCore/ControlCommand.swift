@@ -6,17 +6,17 @@ public enum ControlCommand {
            berth open-terminal [--cwd <dir>] [--background] [--json] [--] [<command>...]
            berth open-session [--cwd <dir>] [--background] [--json] [-- <prompt words>]
            berth open <path> [--background] [--json]
-           berth open-url <url> [--background] [--json]
+           berth open-url <url|file> [--background] [--json]
            berth browser tabs [--json]
            berth browser screenshot [--tab <id>] [--out <path>] [--full-page] [--json]
            berth browser console [--tab <id>] [--since <n>] [--follow] [--json]
            berth browser url [--tab <id>] [--json]
            berth browser reload [--tab <id>] [--json]
-           berth browser navigate <url> [--tab <id>] [--json]
+           berth browser navigate <url|file> [--tab <id>] [--json]
            berth browser text [--tab <id>] [--json]
            berth browser html [--tab <id>] [--selector <css>] [--json]
            berth browser snapshot [--tab <id>] [--json]
-           berth browser open [<url>] [--background] [--json]
+           berth browser open [<url|file>] [--background] [--json]
            berth browser click <target> [--tab <id>] [--json]
            berth browser fill <target> <text> [--tab <id>] [--json]
            berth browser type <text> [--tab <id>] [--json]
@@ -353,7 +353,7 @@ public enum ControlCommand {
         case .browserOpen where positional.isEmpty: break
 
         case .openURL, .browserOpen, .browserNavigate:
-            guard positional.count == 1, let url = URL(string: positional[0]), WebAddress.allows(url) else { throw UsageError(message: "Pass one http or https URL") }
+            guard positional.count == 1, let url = WebAddress.agentURL(positional[0], relativeTo: currentDirectory) else { throw UsageError(message: WebAddress.agentURLError) }
 
             request.url = url.absoluteString
 
