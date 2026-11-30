@@ -239,9 +239,6 @@ private struct SessionModelMenu: View {
     private func modelName(_ model: String) -> String {
         guard harness.supports(.modelEffortMenu) else { return model }
 
-        let parts = model.split(separator: "-").filter { $0 != "claude" && !($0.count == 8 && Int($0) != nil) }
-        let name = parts.filter { Int($0) == nil }.map(\.capitalized).joined(separator: " ")
-        let version = parts.filter { Int($0) != nil }.joined(separator: ".")
-        return name + (version.isEmpty ? "" : " " + version)
+        return ModelName.display(model)
     }
 }

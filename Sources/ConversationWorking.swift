@@ -6,6 +6,7 @@ struct ConversationWorking: View {
     let since: Date?
 
     @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.conversationWorkingLabel) private var workingLabel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let claudeFrames = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"]
@@ -43,10 +44,10 @@ struct ConversationWorking: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
             let sweep = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
 
-            Text("Working")
+            Text(verbatim: workingLabel)
                 .overlay {
                     if !reduceMotion {
-                        Text("Working")
+                        Text(verbatim: workingLabel)
                             .foregroundStyle(theme.foreground)
                             .mask {
                                 let center = sweep * 1.6 - 0.3
