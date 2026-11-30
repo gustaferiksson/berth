@@ -206,6 +206,8 @@ final class BrowserExtensions: NSObject {
         applyGrants(to: context)
         guard !Task.isCancelled else { return }
 
+        if let browser { updateWindows(in: browser) }
+
         try controller.load(context)
         contexts[id] = context
         if let index = entries.firstIndex(where: { $0.id == id }), let name = webExtension.displayName, entries[index].name != name {
