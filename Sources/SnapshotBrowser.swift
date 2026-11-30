@@ -120,6 +120,11 @@ extension Snapshot {
         guard let session = browserFixtures?.first else { return }
 
         let defaults = UserDefaults.standard
+        if defaults.string(forKey: "snapshotBrowserExtension") != nil {
+            await captureBrowserExtension(store: store, window: window, output: output)
+            return
+        }
+
         let showsError = defaults.bool(forKey: "snapshotBrowserError")
         let showsHistoryList = defaults.bool(forKey: "snapshotBrowser") && defaults.bool(forKey: "snapshotBrowserHistoryList")
         if browserSuggestionQuery != nil || showsHistoryList { store.browser.seedHistory(browserHistoryFixture) }
