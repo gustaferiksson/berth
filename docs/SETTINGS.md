@@ -120,10 +120,10 @@ still run. Settings > Review > Servers then says how many were skipped, and keep
   `vendor` are APFS-cloned from the main checkout, or symlinked to it when cloning takes over 8 s
   or the volumes differ (the servers then see the main checkout's dependencies and may write into
   them). Build output is never copied. A copy for a pull request by someone else, or from a fork,
-  asks once per launch before any server starts; declining keeps the read-only view. Servers
+  asks once per launch (per pull request) before any server starts; declining keeps the read-only view. Servers
   stop when the last tab of that pull request closes. A copy is deleted when its pull request is
-  merged or closed, when a new push makes a newer one, beyond the 5 most recently used, or unused
-  for 7 days. Settings > Review > Language Servers shows their size and deletes them. Files
+  merged or closed (as far as Berth has seen), when a new push makes a newer one, beyond the 5 most
+  recently used, or unused for 7 days; Berth checks at launch and after each new copy. Settings > Review > Language Servers shows their size and deletes them. Files
   marked `export-ignore` in `.gitattributes` are missing from a copy. Nothing is stored in
   defaults.
 
