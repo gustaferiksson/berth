@@ -81,7 +81,7 @@ final class ReviewModel {
     private(set) var contents: [ReviewDocument: ReviewContents] = [:]
     var blameHead: String? { changes?.head }
     private(set) var language: ReviewLanguage?
-    private(set) var tabs: [ReviewTab] = []
+    var tabs: [ReviewTab] = []
     private(set) var graphCommits: [GraphCommit] = []
     private(set) var graphRows: [GraphRow] = []
     private(set) var graphShown = 0
@@ -93,6 +93,7 @@ final class ReviewModel {
     private(set) var commitFiles: [String: [ReviewFile]] = [:]
     private(set) var pullRequestFiles: [ReviewPullRequestLocation: ReviewPullRequestFiles] = [:]
     private(set) var loadingPullRequests: [ReviewPullRequestLocation: Task<ReviewPullRequestFiles, any Error>] = [:]
+    var pullRequestCopies: [PullRequestLink: ReviewPullRequestCopy] = [:]
     var expandedPullRequests: Set<PullRequestLink> = []
     var expansionOverrides: [String: Bool] = [:]
     var selectedTabID: UUID? {
@@ -161,6 +162,7 @@ final class ReviewModel {
     }
 
     func load() async {
+        _ = Self.launchPrune
         if let queuedLoad { return await queuedLoad.value }
 
         let load = Task { [previous = loading] in
@@ -320,6 +322,7 @@ final class ReviewModel {
     func loadPullRequestFiles(_ entry: ReviewPullRequest) async throws -> ReviewPullRequestFiles {
         let location = entry.location
         let link = location.link
+        Self.pullRequestStates[link] = entry.pullRequest.state
         if let pending = loadingPullRequests[location] { return try await pending.value }
 
         let task = Task {
@@ -461,6 +464,7 @@ final class ReviewModel {
         tabs.remove(at: index)
         if selectedTabID == id { selectedTabID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
         isPreviewSelected = showsPreview
+        releasePullRequestCopies()
     }
 
     func changedDocument(at path: String) -> ReviewDocument? {
@@ -652,27 +656,6 @@ final class ReviewModel {
         } catch {
             notice = "Couldn’t read \(document.path): \(Self.describe(error))"
         }
-    }
-
-    func goToDefinition(_ location: LanguageServerLocation, from origin: LanguageServerRange) {
-        let target = location.url.resolvingSymlinksInPath().path
-        guard let root = changes.map({ URL(filePath: $0.root).resolvingSymlinksInPath().path + "/" }), target.hasPrefix(root), let current = tabs.firstIndex(where: { $0.id == selectedTabID }), tabs[current].document.compare?.isHistorical != true else { return }
-
-        let path = String(target.dropFirst(root.count))
-        let isReadOnly = selectedDocument?.compare == .committed && changes?.uncommitted.contains { $0.path == path } != false
-        let document = selectedDocument.flatMap { $0.path == path && !isReadOnly ? $0 : nil } ?? workingDocument(path)
-        tabs[current].history[tabs[current].index].range = origin
-        reveal = (document, location.range)
-        if document == tabs[current].document {
-            guard location.range.start != origin.start else { return }
-
-            tabs[current].history = Array(tabs[current].history.prefix(tabs[current].index + 1)) + [(document, location.range)]
-            tabs[current].index += 1
-            return
-        }
-
-        open(document)
-        if let landed = tabs.firstIndex(where: { $0.id == selectedTabID }) { tabs[landed].history[tabs[landed].index].range = location.range }
     }
 
     func workingText(_ path: String) -> String? {
@@ -2213,7 +2196,7 @@ struct ReviewDiffColumn: View {
                                 blame?.openLink = { store?.openLink($0) }
                                 return blame
                             },
-                            language: areLanguageServersEnabled ? model.language : nil,
+                            language: areLanguageServersEnabled ? model.language(for: document) : nil,
                             reveal: model.reveal.flatMap { $0.document == document ? $0.range : nil },
                             revealLine: revealLine,
                             isUnified: isUnified || !model.selectedDocumentHasBothSides,

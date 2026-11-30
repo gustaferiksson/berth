@@ -58,7 +58,8 @@ struct ReviewDiffPane: View {
             let original = if case let .text(text)? = contents.original { text } else { "" }
             let loaded = if case let .text(text)? = contents.modified { text } else { "" }
             let modified = draft ?? loaded
-            let language = compare?.isHistorical == true || contents.modified == nil ? nil : language
+            let isCommit = if case .commit? = compare { true } else { false }
+            let language = isCommit || contents.modified == nil ? nil : language
             ReviewDiffViews(
                 path: path,
                 compare: compare,

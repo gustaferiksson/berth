@@ -112,6 +112,20 @@ still run. Settings > Review > Servers then says how many were skipped, and keep
   Finder has a bare `PATH`.
 - **Settings.** The parsed `settings` answer the server's `workspace/configuration` requests by
   dotted section and are sent once as `workspace/didChangeConfiguration`.
+- **Pull requests that aren't checked out.** A file opened from a pull request whose branch is in
+  no worktree gets servers too. Berth extracts the PR head's tree (`git archive`, read only, no
+  branch, ref, worktree or fetch of its own) into
+  `~/Library/Caches/<bundle id>/pr-copies/<owner>-<repo>/<number>-<head sha>/` and runs the
+  servers there; the files stay read only in Review. `node_modules`, `Pods`, `.venv` and
+  `vendor` are APFS-cloned from the main checkout, or symlinked to it when cloning takes over 8 s
+  or the volumes differ (the servers then see the main checkout's dependencies and may write into
+  them). Build output is never copied. A copy for a pull request by someone else, or from a fork,
+  asks once per launch (per pull request) before any server starts; declining keeps the read-only view. Servers
+  stop when the last tab of that pull request closes. A copy is deleted when its pull request is
+  merged or closed (as far as Berth has seen), when a new push makes a newer one, beyond the 5 most
+  recently used, or unused for 7 days; Berth checks at launch and after each new copy. Settings > Review > Language Servers shows their size and deletes them. Files
+  marked `export-ignore` in `.gitattributes` are missing from a copy. Nothing is stored in
+  defaults.
 
 ### Read, add, remove
 
