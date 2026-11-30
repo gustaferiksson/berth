@@ -45,6 +45,15 @@ struct PullRequestMemoryTests {
         #expect(memory.merged([], of: "old").isEmpty)
     }
 
+    @Test func theSameRepositoryInAnotherCaseIsOneLink() {
+        let shownByAgent = link(212, "Acme/Billing")
+        let fromTranscript = link(212, "acme/billing")
+        let entries = [shownByAgent: "agent"].merging([fromTranscript: "transcript"]) { first, _ in first }
+
+        #expect(entries.count == 1)
+        #expect(Set([shownByAgent, fromTranscript]).count == 1)
+    }
+
     @Test func ignoresUnreadableStorage() {
         var memory = PullRequestMemory(storage: "not json")
 

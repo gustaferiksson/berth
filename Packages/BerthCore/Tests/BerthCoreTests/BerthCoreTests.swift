@@ -79,6 +79,29 @@ struct TranscriptTests {
         #expect(summary.checkout == summary.cwd)
     }
 
+    @Test func sessionFollowsItsLatestLinkedWorktree() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "worktree-follow-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = root.appending(path: "acme")
+        let feature = root.appending(path: "acme.worktrees/feat-b")
+        let gitDirectory = repo.appending(path: ".git/worktrees/feat-b")
+        try FileManager.default.createDirectory(at: gitDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: feature, withIntermediateDirectories: true)
+        try "../..\n".write(to: gitDirectory.appending(path: "commondir"), atomically: true, encoding: .utf8)
+        try "gitdir: \(gitDirectory.path)\n".write(to: feature.appending(path: ".git"), atomically: true, encoding: .utf8)
+        let slug = repo.path.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
+        let head = records(#"{"type":"user","cwd":"\#(repo.path)","gitBranch":"main","message":{"content":"hi"}}"#)
+        let tail = records("""
+        {"type":"assistant","cwd":"\(repo.path)","gitBranch":"main"}
+        {"type":"assistant","cwd":"\(root.path)/acme.worktrees/fix-a","gitBranch":"fix/a"}
+        {"type":"assistant","cwd":"\(repo.path)","gitBranch":"main"}
+        {"type":"assistant","cwd":"\(feature.path)","gitBranch":"feat/b"}
+        """)
+        let summary = try #require(Transcript.summary(id: "a", folder: slug, modified: .now, head: head, tail: tail))
+        #expect(summary.cwd == feature.path)
+        #expect(summary.branch == "feat/b")
+    }
+
     @Test func transcriptWithoutCwdIsSkipped() {
         #expect(summary("no-cwd") == nil)
     }

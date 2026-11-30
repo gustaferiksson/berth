@@ -18,6 +18,8 @@ struct BrowserExtensionSettings: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Toggle(entry.name, isOn: Binding(get: { entry.isEnabled }, set: { extensions.setEnabled($0, for: entry.id) }))
+                            Toggle("Pin to Toolbar", isOn: Binding(get: { entry.isPinned == true }, set: { extensions.setPinned($0, for: entry.id) }))
+                                .disabled(!entry.isEnabled)
                             Button("Remove", role: .destructive) { extensions.remove(entry.id) }
                         }
                         if let error = extensions.errors[entry.id] {

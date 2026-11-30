@@ -31,8 +31,10 @@ struct BrowserExtensionTabPosition {
 }
 
 extension BrowserExtensions {
+    static let placeholderKey = ""
+
     var focusedWindow: BrowserExtensionWindow? {
-        focusedKey.flatMap { windows[$0] }
+        focusedKey.flatMap { windows[$0] } ?? windows.min { $0.key < $1.key }?.value
     }
 
     func tabs(in key: String) -> [BrowserTab] {
@@ -42,12 +44,14 @@ extension BrowserExtensions {
     func updateWindows(opening: String? = nil, closing: String? = nil, focus: String?? = nil, in browser: BrowserModel) {
         let previousFocus = focusedWindow
         let nextFocus = focus ?? (focusedKey == closing ? nil : focusedKey)
-        let removed = closing.flatMap { windows.removeValue(forKey: $0) }
-        var opened: BrowserExtensionWindow?
-        if let key = opening ?? nextFocus, windows[key] == nil {
+        let sessionKey = opening ?? nextFocus
+        let closingKeys = [closing, sessionKey == nil ? nil : Self.placeholderKey].compactMap(\.self)
+        let removed = closingKeys.compactMap { windows.removeValue(forKey: $0) }
+        var opened: [BrowserExtensionWindow] = []
+        for key in [sessionKey, windows.isEmpty ? Self.placeholderKey : nil].compactMap(\.self) where windows[key] == nil {
             let window = BrowserExtensionWindow(key: key, browser: browser)
             windows[key] = window
-            opened = window
+            opened.append(window)
         }
         focusedKey = nextFocus
         let pinnedKey = nextFocus ?? previousFocus.flatMap { windows[$0.key]?.key } ?? windows.keys.min()
@@ -70,10 +74,10 @@ extension BrowserExtensions {
         }
 
         for (tab, position) in oldPositions where tabPositions[tab] == nil {
-            controller.didCloseTab(tab, windowIsClosing: position.window === removed)
+            controller.didCloseTab(tab, windowIsClosing: removed.contains { $0 === position.window })
         }
-        if let removed { controller.didCloseWindow(removed) }
-        if let opened { controller.didOpenWindow(opened) }
+        for window in removed { controller.didCloseWindow(window) }
+        for window in opened { controller.didOpenWindow(window) }
         for (tab, position) in tabPositions {
             guard let previous = oldPositions[tab] else {
                 controller.didOpenTab(tab)

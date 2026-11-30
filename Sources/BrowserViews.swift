@@ -52,7 +52,7 @@ struct BrowserPane: View {
                 // swiftlint:disable:next geometry_reader
                 GeometryReader { proxy in
                     let field = proxy[suggestion.bounds]
-                    let width = min(field.width, proxy.size.width - 16)
+                    let width = min(max(field.width, 320), proxy.size.width - 16)
                     let leading = max(8, min(field.minX, proxy.size.width - width - 8))
                     suggestion.list
                         .frame(width: width)
@@ -361,6 +361,8 @@ private struct BrowserSessionTabs: View {
     static let minimumActiveWidth: CGFloat = 120
     static let maximumTabWidth: CGFloat = 220
     private static let minimumTitleWidth: CGFloat = 120
+    private static let editingChipWidth: CGFloat = 30
+    private static let minimumEditingWidth: CGFloat = 280
     private static let capsuleInset: CGFloat = 3
     private static let dropWidth: CGFloat = 6
     private static let fadeWidth: CGFloat = 16
@@ -423,7 +425,7 @@ private struct BrowserSessionTabs: View {
     private func widths(width: CGFloat, count: Int) -> (active: CGFloat, inactive: CGFloat) {
         guard selection != nil else { return (0, min(Self.maximumTabWidth, max(Self.minimumTabWidth, width / CGFloat(max(1, count))))) }
 
-        if isEditing { return (width, 0) }
+        if isEditing { return (width - CGFloat(editingChips(width: width).count) * Self.editingChipWidth, Self.editingChipWidth) }
 
         let inactiveCount = CGFloat(count - 1)
         if let frozenTabWidth { return (frozenTabWidth, frozenTabWidth) }
@@ -434,21 +436,32 @@ private struct BrowserSessionTabs: View {
         return (active, inactive)
     }
 
+    private func editingChips(width: CGFloat) -> Set<Int> {
+        guard let selectedIndex = tabs.firstIndex(where: { $0 === selection }) else { return [] }
+
+        let others = tabs.indices.filter { $0 != selectedIndex }
+        let fitting = Int((width - Self.minimumEditingWidth) / Self.editingChipWidth)
+        let count = min(others.count, max(2, fitting))
+        let nearest = others.sorted { (abs($0 - selectedIndex), $0) < (abs($1 - selectedIndex), $1) }
+        return Set(nearest.prefix(count))
+    }
+
     private func tabStrip(width: CGFloat) -> some View {
         let selectedID = selection?.id
         let (activeWidth, inactiveWidth) = widths(width: width, count: tabs.count)
+        let editingChips = isEditing ? editingChips(width: width) : []
         let isHovered = { (tab: BrowserTab) in hoveredTabID == tab.id || Snapshot.forcedHover.contains(tab.displayTitle) }
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(tabs.enumerated(), id: \.element.id) { index, tab in
                         let isSelected = tab === selection
-                        let isCollapsed = isEditing && !isSelected
+                        let isCollapsed = isEditing && !isSelected && !editingChips.contains(index)
                         BrowserHeaderTab(browser: browser, tab: tab, isPinned: false, isSelected: isSelected, isCompact: isCompact, showsTitle: inactiveWidth >= Self.minimumTitleWidth, onHoverChange: { hovering in hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID) }, editingTabID: $editingTabID, select: { select(tab) })
-                            .frame(width: isSelected ? activeWidth : inactiveWidth)
+                            .frame(width: isSelected ? activeWidth : isCollapsed ? 0 : inactiveWidth)
                             .clipped()
                             .overlay(alignment: .leading) {
-                                if !isEditing, index > 0 {
+                                if !isCollapsed, index > 0 {
                                     let previous = tabs[index - 1]
                                     let isVisible = !isSelected && previous !== selection && !isHovered(tab) && !isHovered(previous)
                                     Hairline(axis: .vertical)

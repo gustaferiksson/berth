@@ -35,6 +35,7 @@ struct BrowserExtensionEntry: Codable, Identifiable {
     var name: String
     let source: BrowserExtensionSource
     var isEnabled: Bool
+    var isPinned: Bool?
     var chromeID: String?
 }
 
@@ -114,6 +115,14 @@ final class BrowserExtensions: NSObject {
         return MainActor.assumeIsolated { entries.contains { $0.source.kind != .safari && contexts[$0.id] != nil } }
     }
 
+    func safariExtensionNativeMessagingError(for context: WKWebExtensionContext) -> BrowserExtensionError? {
+        guard let entry = entries.first(where: { $0.id.uuidString == context.uniqueIdentifier }), entry.source.kind == .safari else { return nil }
+
+        let error = BrowserExtensionError("macOS only lets Safari reach this extension's app, so it cannot talk to its desktop app from Berth.")
+        errors[entry.id] = error.message
+        return error
+    }
+
     func setNativeError(_ message: String, contextID: String) {
         guard let id = UUID(uuidString: contextID) else { return }
 
@@ -182,6 +191,19 @@ final class BrowserExtensions: NSObject {
         if !enabled { unload(id) }
     }
 
+    func setPinned(_ pinned: Bool, for id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+
+        entries[index].isPinned = pinned
+        saveEntries()
+    }
+
+    func perform(_ entry: BrowserExtensionEntry, for tab: BrowserTab?, anchoredTo anchor: NSView?) {
+        guard let context = contexts[entry.id] else { return }
+
+        performAction(context, for: tab, anchoredTo: anchor)
+    }
+
     func remove(_ id: UUID) {
         unload(id)
         if let source = entries.first(where: { $0.id == id })?.source, source.url.deletingLastPathComponent() == Self.packageDirectory {
@@ -223,6 +245,8 @@ final class BrowserExtensions: NSObject {
         context.hasAccessToPrivateData = true
         applyGrants(to: context)
         guard !Task.isCancelled else { return }
+
+        if let browser { updateWindows(in: browser) }
 
         try controller.load(context)
         contexts[id] = context
