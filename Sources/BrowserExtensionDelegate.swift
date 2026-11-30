@@ -81,6 +81,11 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
             return
         }
 
+        if let error = safariExtensionNativeMessagingError(for: context) {
+            replyHandler(nil, error)
+            return
+        }
+
         let host: NativeMessagingHost
         do {
             host = try launchHost(named: identifier, for: context)
@@ -111,6 +116,11 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        if let error = safariExtensionNativeMessagingError(for: context) {
+            completionHandler(error)
+            return
+        }
+
         let host: NativeMessagingHost
         do {
             host = try launchHost(named: port.applicationIdentifier, for: context)
@@ -142,6 +152,7 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
             #if DEBUG
             print("extension native send \((message as? [String: Any])?.keys.sorted().joined(separator: ",") ?? "\(type(of: message))")")
             #endif
+
             try? host.send(message)
         }
         port.disconnectHandler = { [weak self] _ in

@@ -1470,7 +1470,7 @@ struct ReviewFileList: View {
         let branchNumber = shownPullRequest(root: root, branch: changes.branch)?.pullRequest?.number
         let linked = store.pullRequests(inRoot: root, of: sessionID, branch: changes.branch).compactMap { pullRequest -> ReviewPullRequest? in
             let link = PullRequestLink(repository: repository.lowercased(), number: pullRequest.number)
-            guard pullRequest.number != branchNumber, store.shownReviewPullRequests[sessionID]?[link] == nil else { return nil }
+            guard pullRequest.number != branchNumber, store.shownReviewPullRequests[sessionID]?[link] == nil, !entries.contains(where: { $0.id == link }) else { return nil }
 
             return ReviewPullRequest(location: ReviewPullRequestLocation(link: link, root: changes.root), pullRequest: pullRequest)
         }

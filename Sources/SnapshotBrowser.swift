@@ -167,7 +167,8 @@ extension Snapshot {
                 return store.browser.open(folder.appending(path: page.file), in: session.id, title: page.title, selects: false)
             }
             tabs.prefix(pinnedCount).forEach { store.browser.pin($0) }
-            store.browser.select(defaults.string(forKey: "snapshotBrowserSelect") == "pinned" ? tabs[0] : tabs[pinnedCount], in: session.id)
+            let activeIndex = min(max(0, defaults.integer(forKey: "snapshotBrowserActive")), max(0, sessionCount - 1))
+            store.browser.select(defaults.string(forKey: "snapshotBrowserSelect") == "pinned" ? tabs[0] : tabs[pinnedCount + activeIndex], in: session.id)
         } else if scenario == "pinnedActive" {
             let docs = store.browser.open(folder.appending(path: "docs.html"), in: session.id, title: "Berth Docs")
             store.browser.open(folder.appending(path: "invoices.html"), in: session.id, title: "Invoices", selects: false)

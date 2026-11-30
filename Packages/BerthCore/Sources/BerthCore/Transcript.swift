@@ -25,6 +25,15 @@ public struct PullRequestLink: Sendable, Hashable {
         self.number = number
     }
 
+    public static func == (first: Self, second: Self) -> Bool {
+        first.number == second.number && first.repository.lowercased() == second.repository.lowercased()
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(repository.lowercased())
+        hasher.combine(number)
+    }
+
     public static func parse(_ url: String) -> Self? {
         guard let match = url.wholeMatch(of: /https:\/\/(?:www\.)?github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+)\/pull\/([0-9]+)\/?(?:[?#][^\s]*)?/),
               let number = Int(match.2), number > 0, let repository = validatedRepository(String(match.1))
@@ -129,9 +138,9 @@ public enum Transcript {
         let worktreeState = tail.lastIndex { $0.type == "worktree-state" }
         let entered = tail.last { $0.worktreeSession != nil }?.worktreeSession
         let worktree = worktreeState.flatMap { index in tail[index].worktreeSession?.worktreePath ?? tail[(index + 1)...].first { $0.cwd != nil }?.cwd ?? entered?.originalCwd }
+        let slug = { (path: String) in String(decoding: path.utf16.map { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) ? $0 : 45 }, as: UTF16.self) }
         let inFolder = (tail.reversed() + head.reversed()).lazy.compactMap(\.cwd).first { cwd in
-            let slug = cwd.utf16.map { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) ? $0 : 45 }
-            return String(decoding: slug, as: UTF16.self) == folder
+            slug(cwd) == folder || RepositoryRoot.worktree(containing: cwd).map { [$0.identity, "/private" + $0.identity].contains { slug($0) == folder } } == true
         }
         guard let cwd = relocated ?? worktree ?? inFolder ?? head.first(where: { $0.cwd != nil })?.cwd ?? tail.first(where: { $0.cwd != nil })?.cwd else { return nil }
 
