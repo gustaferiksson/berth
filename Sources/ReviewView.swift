@@ -94,9 +94,6 @@ final class ReviewModel {
     private(set) var pullRequestFiles: [ReviewPullRequestLocation: ReviewPullRequestFiles] = [:]
     private(set) var loadingPullRequests: [ReviewPullRequestLocation: Task<ReviewPullRequestFiles, any Error>] = [:]
     var pullRequestCopies: [PullRequestLink: ReviewPullRequestCopy] = [:]
-    var pullRequestStates: [PullRequestLink: PullRequestState] = [:]
-    var approvedPullRequestCopies: Set<PullRequestLink> = []
-    var declinedPullRequestCopies: Set<PullRequestLink> = []
     var expandedPullRequests: Set<PullRequestLink> = []
     var expansionOverrides: [String: Bool] = [:]
     var selectedTabID: UUID? {
@@ -165,6 +162,7 @@ final class ReviewModel {
     }
 
     func load() async {
+        _ = Self.launchPrune
         if let queuedLoad { return await queuedLoad.value }
 
         let load = Task { [previous = loading] in
@@ -324,7 +322,7 @@ final class ReviewModel {
     func loadPullRequestFiles(_ entry: ReviewPullRequest) async throws -> ReviewPullRequestFiles {
         let location = entry.location
         let link = location.link
-        pullRequestStates[link] = entry.pullRequest.state
+        Self.pullRequestStates[link] = entry.pullRequest.state
         if let pending = loadingPullRequests[location] { return try await pending.value }
 
         let task = Task {

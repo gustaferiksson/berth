@@ -12,7 +12,15 @@ extension ReviewModel {
     nonisolated static let pullRequestCopyCache = URL.cachesDirectory
         .appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth", directoryHint: .isDirectory)
         .appending(path: "pr-copies", directoryHint: .isDirectory)
+    static var pullRequestStates: [PullRequestLink: PullRequestState] = [:]
+    static let launchPrune: Void = {
+        let cache = pullRequestCopyCache
+        Task.detached(priority: .utility) { PullRequestCopy.prune(in: cache) }
+    }()
+
     private static var openCopyFolders: Set<URL> = []
+    private static var approvedCopies: Set<PullRequestLink> = []
+    private static var declinedCopies: Set<PullRequestLink> = []
 
     func language(for document: ReviewDocument) -> ReviewLanguage? {
         guard let link = document.pullRequestLink else { return language }
@@ -22,11 +30,11 @@ extension ReviewModel {
 
     func pullRequestCopy(of entry: ReviewPullRequest, head: String) async -> ReviewPullRequestCopy? {
         let link = entry.id
-        pullRequestStates[link] = entry.pullRequest.state
+        Self.pullRequestStates[link] = entry.pullRequest.state
         guard UserDefaults.standard.bool(forKey: GeneralSettings.languageServersKey), [.open, .draft].contains(entry.pullRequest.state) else { return nil }
 
         if let copy = pullRequestCopies[link], copy.head == head { return copy }
-        guard !declinedPullRequestCopies.contains(link), await approvesPullRequestCopy(entry) else { return nil }
+        guard !Self.declinedCopies.contains(link), await approvesPullRequestCopy(entry) else { return nil }
 
         let cache = Self.pullRequestCopyCache
         guard let folder = try? await PullRequestCopy.build(link: link, head: head, repositoryRoot: entry.location.root, in: cache) else { return nil }
@@ -38,7 +46,7 @@ extension ReviewModel {
         pullRequestCopies[link] = copy
         Self.openCopyFolders.insert(folder)
 
-        let finished = Set(pullRequestStates.filter { ![.open, .draft].contains($0.value) }.keys)
+        let finished = Set(Self.pullRequestStates.filter { ![.open, .draft].contains($0.value) }.keys)
         let open = Self.openCopyFolders
         Task.detached(priority: .utility) { PullRequestCopy.prune(in: cache, keeping: open, finished: finished) }
         return copy
@@ -54,6 +62,10 @@ extension ReviewModel {
 
     func stopLanguages() {
         language?.stop()
+        stopPullRequestCopies()
+    }
+
+    func stopPullRequestCopies() {
         for copy in pullRequestCopies.values {
             copy.language.stop()
             Self.openCopyFolders.remove(copy.folder)
@@ -63,16 +75,16 @@ extension ReviewModel {
 
     private func approvesPullRequestCopy(_ entry: ReviewPullRequest) async -> Bool {
         let link = entry.id
-        if approvedPullRequestCopies.contains(link) { return true }
+        if Self.approvedCopies.contains(link) { return true }
 
         let trust = await Self.trust(of: entry)
         if trust?.isOwn == true {
-            approvedPullRequestCopies.insert(link)
+            Self.approvedCopies.insert(link)
             return true
         }
 
         let isApproved = Self.confirmPullRequestCopy(of: entry, trust: trust)
-        if isApproved { approvedPullRequestCopies.insert(link) } else { declinedPullRequestCopies.insert(link) }
+        if isApproved { Self.approvedCopies.insert(link) } else { Self.declinedCopies.insert(link) }
         return isApproved
     }
 

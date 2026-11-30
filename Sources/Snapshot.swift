@@ -1285,7 +1285,7 @@ enum Snapshot {
     }
 
     private static func captureReviewLanguageServers(to output: URL, window: NSWindow, model: ReviewModel, descendants: @escaping (NSView) -> [NSView], save: (String) -> Void, report: (String) -> Void) async {
-        if UserDefaults.standard.bool(forKey: GeneralSettings.languageServersKey), let file = model.selectedDocument, file.compare?.isHistorical != true {
+        if UserDefaults.standard.bool(forKey: GeneralSettings.languageServersKey), let file = model.selectedDocument, file.compare?.isHistorical != true || file.pullRequestLink != nil {
             let right = { descendants(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }.last }
             let point = { (textView: ReviewTextView, spec: String) -> NSPoint? in
                 let numbers = spec.split(separator: ":").compactMap { Int($0) }

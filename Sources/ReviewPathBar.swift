@@ -68,7 +68,7 @@ struct ReviewPathBar: View {
             case let .commit(sha): Text("Commit \(sha.prefix(7))")
 
             case .range:
-                if document.pullRequestLink != nil, document.pullRequestTab != .details {
+                if let link = document.pullRequestLink, document.pullRequestTab != .details, model.pullRequestCopies[link] == nil {
                     Text("Check out the branch for language features")
                 }
 

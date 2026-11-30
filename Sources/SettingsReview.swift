@@ -59,7 +59,7 @@ struct ReviewSettings: View {
                     Toggle("Enable language servers", isOn: $areLanguageServersEnabled)
                     LabeledContent {
                         Button("Delete PR Copies") {
-                            for model in store.reviewModels.values { model.stopLanguages() }
+                            for model in store.reviewModels.values { model.stopPullRequestCopies() }
                             PullRequestCopy.deleteAll(in: ReviewModel.pullRequestCopyCache)
                             copiesSize = 0
                         }
