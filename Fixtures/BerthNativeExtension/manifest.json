@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Berth Native Messaging Fixture",
+  "version": "1.0",
+  "description": "Invented fixture: talks to a local native messaging host and shows the result as a badge.",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Berth Native Messaging Fixture",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png"
+  }
+}

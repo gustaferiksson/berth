@@ -15,6 +15,7 @@ extension Snapshot {
         await store.browser.prepareSnapshotRules(allowsAll: true)
         let extensions = store.browser.extensions
         extensions.grantsForSnapshot = true
+        extensions.nativeHostDirectories = defaults.string(forKey: "snapshotNativeHosts").map { [URL(filePath: $0)] } ?? []
         extensions.setEnabled(true)
         for path in paths.split(separator: ",") { extensions.add(BrowserExtensionSource(url: URL(filePath: String(path)))) }
         await extensions.waitForLoads()
@@ -31,7 +32,7 @@ extension Snapshot {
         store.showBrowserPane()
         let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         if tab.webView.responds(to: selector) { tab.webView.perform(selector, with: nil) }
-        try? await Task.sleep(for: .seconds(4))
+        try? await Task.sleep(for: .seconds(4 + defaults.double(forKey: "snapshotBrowserExtensionDelay")))
 
         let background = try? await tab.webView.evaluateJavaScript("document.body ? getComputedStyle(document.body).backgroundColor : 'none'") as? String
         print("extension page background \(background ?? "unavailable")")
@@ -40,6 +41,8 @@ extension Snapshot {
         for item in actions {
             print("extension action \(item.entry.name) badge \"\(item.action.badgeText)\" enabled \(item.action.isEnabled) popup \(item.action.presentsPopup) icon \(item.action.icon(for: CGSize(width: 18, height: 18)) != nil)")
         }
+
+        for entry in extensions.entries { print("extension final error \(entry.name) \(extensions.errors[entry.id] ?? "none")") }
 
         guard defaults.bool(forKey: "snapshotBrowserExtensionPopup"), let first = actions.first else { return }
 
