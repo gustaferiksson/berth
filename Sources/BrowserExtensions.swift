@@ -1,4 +1,5 @@
 import AppKit
+import BerthCore
 import Observation
 import WebKit
 
@@ -34,6 +35,7 @@ struct BrowserExtensionEntry: Codable, Identifiable {
     var name: String
     let source: BrowserExtensionSource
     var isEnabled: Bool
+    var chromeID: String?
 }
 
 struct BrowserExtensionError: LocalizedError {
@@ -112,11 +114,20 @@ final class BrowserExtensions: NSObject {
         return MainActor.assumeIsolated { entries.contains { $0.source.kind != .safari && contexts[$0.id] != nil } }
     }
 
-    func nativeHostClosed(_ name: String?, status: Int32, contextID: String) {
+    func setNativeError(_ message: String, contextID: String) {
         guard let id = UUID(uuidString: contextID) else { return }
 
-        let hint = name?.contains("1password") == true ? " Add Berth in 1Password, Settings, Browser, then restart Berth." : ""
-        errors[id] = "The native messaging host \(name ?? "") closed the connection (exit status \(status)).\(hint)"
+        errors[id] = message
+    }
+
+    func nativeHostClosed(_ name: String?, status: Int32, stderr: String, contextID: String) {
+        let said = stderr.isEmpty ? "" : " It said \(stderr.prefix(200))."
+        let hint = name?.contains("1password") == true ? " Add Berth in 1Password under Settings, Browser, Add Browser (Berth must be in Applications), then restart Berth." : ""
+        setNativeError("The native messaging host \(name ?? "") closed the connection (exit status \(status)).\(said)\(hint)", contextID: contextID)
+    }
+
+    func chromeID(for context: WKWebExtensionContext) -> String? {
+        entries.first { $0.id.uuidString == context.uniqueIdentifier }?.chromeID
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -130,14 +141,32 @@ final class BrowserExtensions: NSObject {
         }
     }
 
+    private static var packageDirectory: URL {
+        URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "extension-packages")
+    }
+
     @discardableResult
-    func add(_ source: BrowserExtensionSource, name: String? = nil) -> UUID {
+    func add(contentsOf url: URL) throws -> UUID {
+        guard url.pathExtension.lowercased() == "crx" else {
+            let key = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url.appending(path: "manifest.json"))) as? [String: Any])?["key"] as? String
+            return add(BrowserExtensionSource(url: url), chromeID: key.flatMap(ChromeExtension.id(forManifestKey:)))
+        }
+
+        let package = try ChromeExtension.package(crx: Data(contentsOf: url))
+        try FileManager.default.createDirectory(at: Self.packageDirectory, withIntermediateDirectories: true)
+        let archive = Self.packageDirectory.appending(path: "\(package.id).zip")
+        try package.archive.write(to: archive)
+        return add(BrowserExtensionSource(url: archive), name: url.deletingPathExtension().lastPathComponent, chromeID: package.id)
+    }
+
+    @discardableResult
+    func add(_ source: BrowserExtensionSource, name: String? = nil, chromeID: String? = nil) -> UUID {
         if let installed = entries.first(where: { $0.source == source }) {
             setEnabled(true, for: installed.id)
             return installed.id
         }
 
-        let entry = BrowserExtensionEntry(id: UUID(), name: name ?? source.url.deletingPathExtension().lastPathComponent, source: source, isEnabled: true)
+        let entry = BrowserExtensionEntry(id: UUID(), name: name ?? source.url.deletingPathExtension().lastPathComponent, source: source, isEnabled: true, chromeID: chromeID)
         entries.append(entry)
         saveEntries()
         if isEnabled { scheduleLoad(entry) }
@@ -155,6 +184,9 @@ final class BrowserExtensions: NSObject {
 
     func remove(_ id: UUID) {
         unload(id)
+        if let source = entries.first(where: { $0.id == id })?.source, source.url.deletingLastPathComponent() == Self.packageDirectory {
+            try? FileManager.default.removeItem(at: source.url)
+        }
         entries.removeAll { $0.id == id }
         errors[id] = nil
         grants[id.uuidString] = nil

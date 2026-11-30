@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct NativeHostManifest: Decodable {
     let name: String
@@ -15,7 +16,8 @@ struct NativeHostManifest: Decodable {
         let support = URL.applicationSupportDirectory
         let bundleID = Bundle.main.bundleIdentifier ?? "dev.gustaf.berth"
         let browsers = ["Google/Chrome", "Chromium", "BraveSoftware/Brave-Browser", "Microsoft Edge", "Arc/User Data", "Vivaldi", "Mozilla"]
-        let directories = extraDirectories + [support.appending(path: bundleID)] + browsers.map { support.appending(path: $0) }
+        let system = ["/Library/Google/Chrome", "/Library/Application Support/Chromium"].map { URL(filePath: $0) }
+        let directories = extraDirectories + [support.appending(path: bundleID)] + browsers.map { support.appending(path: $0) } + system
         for directory in directories {
             let url = directory.appending(path: "NativeMessagingHosts").appending(path: "\(name).json")
             guard let data = try? Data(contentsOf: url), let manifest = try? JSONDecoder().decode(Self.self, from: data), manifest.name == name, manifest.type == "stdio" else { continue }
@@ -30,6 +32,8 @@ final nonisolated class NativeMessagingHost: @unchecked Sendable {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
+    private let errorOutput = Pipe()
+    private let errorTail = OSAllocatedUnfairLock(initialState: Data())
     var onMessage: (@Sendable (Data) -> Void)?
     var onExit: (@Sendable (Int32) -> Void)?
 
@@ -38,8 +42,17 @@ final nonisolated class NativeMessagingHost: @unchecked Sendable {
         process.arguments = [origin]
         process.standardInput = input
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { [weak self] process in self?.onExit?(process.terminationStatus) }
+        process.standardError = errorOutput
+        errorOutput.fileHandleForReading.readabilityHandler = { [errorTail] handle in
+            let chunk = handle.availableData
+            errorTail.withLock { $0 = Data(($0 + chunk).suffix(2000)) }
+        }
+        process.terminationHandler = { [weak self, errorTail, errorOutput] process in
+            errorOutput.fileHandleForReading.readabilityHandler = nil
+            let rest = (try? errorOutput.fileHandleForReading.readToEnd()) ?? Data()
+            errorTail.withLock { $0 = Data(($0 + rest).suffix(2000)) }
+            self?.onExit?(process.terminationStatus)
+        }
         try process.run()
         let handle = output.fileHandleForReading
         Thread.detachNewThread { [weak self] in
@@ -58,6 +71,10 @@ final nonisolated class NativeMessagingHost: @unchecked Sendable {
         }
     }
 
+    var stderr: String {
+        errorTail.withLock { String(decoding: $0, as: UTF8.self) }.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func send(_ message: Any) throws {
         let body = try JSONSerialization.data(withJSONObject: message, options: [.fragmentsAllowed])
         var length = UInt32(body.count)
@@ -67,6 +84,7 @@ final nonisolated class NativeMessagingHost: @unchecked Sendable {
     func stop() {
         onMessage = nil
         onExit = nil
+        errorOutput.fileHandleForReading.readabilityHandler = nil
         if process.isRunning { process.terminate() }
     }
 }

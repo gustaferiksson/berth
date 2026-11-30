@@ -35,7 +35,7 @@ struct BrowserExtensionActions: View {
                             .background(PopupAnchorView(anchor: anchor))
                             .disabled(!item.action.isEnabled)
                             .accessibilityLabel(item.action.label)
-                            .help(item.action.label)
+                            .help(browser.extensions.errors[item.entry.id] ?? item.action.label)
                     }
                 }
             }
