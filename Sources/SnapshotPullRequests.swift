@@ -32,4 +32,34 @@ enum SnapshotPullRequests {
         })
     }
 }
+
+extension SnapshotPullRequests {
+    static func openFile(_ path: String, of entry: ReviewPullRequest, in model: ReviewModel) async {
+        let head = UserDefaults.standard.string(forKey: "snapshotReviewPullRequestHead") ?? String(repeating: "1", count: 40)
+        let file = ReviewFile(path: path, oldPath: nil, status: .modified, additions: nil, deletions: nil)
+        await model.openPullRequestFile(file, of: entry, compare: .range(base: head, head: head))
+        let active = Store.shared.reviewModel ?? model
+        while let document = active.selectedDocument, active.contents[document] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        let document = active.selectedDocument
+        print("PR file opened in root \(active.changes?.root ?? "-"), path \(document?.path ?? "-"), PR #\(document?.pullRequestNumber ?? 0), drift \(document?.pullRequestOrigin?.drift ?? "none"), read only \(document.map(active.isReadOnly) ?? true), editor \(active.editors[path] != nil)")
+        let numbers = (UserDefaults.standard.string(forKey: "snapshotReviewPullRequestDefinition") ?? "").split(separator: ":").compactMap { Int($0) }
+        let text: String? = if let document, case let .text(shown)? = active.contents[document]?.modified { shown } else { active.workingText(path) }
+        if numbers.count == 2, let text {
+            var location: LanguageServerLocation?
+            let language = document.flatMap { active.language(for: $0) }
+            for _ in 0..<30 where location == nil {
+                location = await language?.definition(path, text: text, at: LanguageServerPosition(line: numbers[0] - 1, character: numbers[1] - 1))
+                if location == nil { try? await Task.sleep(for: .seconds(1)) }
+            }
+            print("PR file language root \(language?.root ?? "-")")
+            print("PR file definition at \(numbers[0]):\(numbers[1]) resolves to \(location.map { "\($0.url.path) at \($0.range.start.line + 1):\($0.range.start.character + 1)" } ?? "nothing")")
+            if let location {
+                let origin = LanguageServerPosition(line: numbers[0] - 1, character: numbers[1] - 1)
+                active.goToDefinition(location, from: LanguageServerRange(start: origin, end: origin))
+                print("PR file definition opened \(Snapshot.describe(active))")
+            }
+        }
+    }
+}
+
 #endif

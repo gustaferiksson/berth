@@ -176,7 +176,8 @@ extension ReviewModel {
            await Store.shared.openWorktreeFile(file.path, in: worktree, origin: ReviewPullRequestOrigin(link: entry.id, behind: worktree.behind, ahead: worktree.ahead), from: self) {
             return
         }
-        if changes?.root == root, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
+        let copy = await pullRequestCopy(of: entry, head: head)
+        if copy == nil, changes?.root == root, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
             open(workingDocument(file.path))
             return
         }

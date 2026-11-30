@@ -545,24 +545,7 @@ enum Snapshot {
 
         let repository = fixtureRepository.lowercased()
         if let path = UserDefaults.standard.string(forKey: "snapshotReviewPullRequestFile"), let pullRequest = reviewPullRequestFixture {
-            let head = UserDefaults.standard.string(forKey: "snapshotReviewPullRequestHead") ?? String(repeating: "1", count: 40)
-            let file = ReviewFile(path: path, oldPath: nil, status: .modified, additions: nil, deletions: nil)
-            await model.openPullRequestFile(file, of: ReviewPullRequest(pullRequest: pullRequest, repository: repository, root: changes.root), compare: .range(base: head, head: head))
-            let active = Store.shared.reviewModel ?? model
-            while let document = active.selectedDocument, active.contents[document] == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            let document = active.selectedDocument
-            print("PR file opened in root \(active.changes?.root ?? "-"), path \(document?.path ?? "-"), PR #\(document?.pullRequestNumber ?? 0), drift \(document?.pullRequestOrigin?.drift ?? "none"), read only \(document.map(active.isReadOnly) ?? true), editor \(active.editors[path] != nil)")
-            let numbers = (UserDefaults.standard.string(forKey: "snapshotReviewPullRequestDefinition") ?? "").split(separator: ":").compactMap { Int($0) }
-            let text: String? = if let document, case let .text(shown)? = active.contents[document]?.modified { shown } else { active.workingText(path) }
-            if numbers.count == 2, let text {
-                var location: LanguageServerLocation?
-                for _ in 0..<30 where location == nil {
-                    location = await active.language?.definition(path, text: text, at: LanguageServerPosition(line: numbers[0] - 1, character: numbers[1] - 1))
-                    if location == nil { try? await Task.sleep(for: .seconds(1)) }
-                }
-                print("PR file language root \(active.language?.root ?? "-")")
-                print("PR file definition at \(numbers[0]):\(numbers[1]) resolves to \(location.map { "\($0.url.path) at \($0.range.start.line + 1):\($0.range.start.character + 1)" } ?? "nothing")")
-            }
+            await SnapshotPullRequests.openFile(path, of: ReviewPullRequest(pullRequest: pullRequest, repository: repository, root: changes.root), in: model)
         }
         if let number = reviewSelectedPullRequestNumber {
             let related = reviewStackFixture.map { [$0.parent].compactMap(\.self) + $0.children } ?? []
