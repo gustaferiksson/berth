@@ -80,7 +80,7 @@ extension Snapshot {
         _ = await run(.browserOpen, label: "browser-open blank composer to Browser", responder: field)
         guard store.shownPane == .browser, store.browser.shownTab?.url == nil else { fail("browser-open did not show a blank Browser tab") }
 
-        _ = await run(.openURL, label: "open-url missing URL", responder: text, error: "Pass one http or https URL")
+        _ = await run(.openURL, label: "open-url missing URL", responder: text, error: WebAddress.agentURLError)
         _ = await run(.openURL, label: "open-url with URL", responder: text, url: browserFocusPage)
         guard let page = store.browser.shownTab, page.webView.window === window else { fail("fixture web view did not mount") }
 

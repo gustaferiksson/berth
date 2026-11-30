@@ -205,7 +205,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         ]
         loadedWebView = view
         if let url, browser.mayLoad {
-            pendingNavigation = view.load(URLRequest(url: url))
+            pendingNavigation = Self.start(url, in: view)
             if opensFromAgent, let pendingNavigation { agentNavigations.add(pendingNavigation) }
             opensFromAgent = false
         }
@@ -252,6 +252,12 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         view.evaluateJavaScript(source, in: nil, in: Self.scrollerWorld, completionHandler: nil)
     }
 
+    private static func start(_ url: URL, in view: WKWebView) -> WKNavigation? {
+        guard url.isFileURL else { return view.load(URLRequest(url: url)) }
+
+        return view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+
     func load(_ url: URL) {
         if let lockedURL, let currentURL = loadedWebView?.url,
            PageLock.isSamePage(currentURL, lockedURL), !PageLock.isSamePage(url, lockedURL) {
@@ -264,7 +270,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         guard browser.mayLoad else { return }
 
         if let loadedWebView {
-            pendingNavigation = loadedWebView.load(URLRequest(url: url))
+            pendingNavigation = Self.start(url, in: loadedWebView)
         } else {
             _ = webView
         }
@@ -277,7 +283,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         }
 
         if let loadError {
-            pendingNavigation = loadedWebView.load(URLRequest(url: loadError.url))
+            pendingNavigation = Self.start(loadError.url, in: loadedWebView)
         } else {
             pendingNavigation = loadedWebView.reload()
         }

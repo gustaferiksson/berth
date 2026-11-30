@@ -979,7 +979,7 @@ private struct BrowserAddressField: View {
         guard let tab, let url = tab.url else { return Self.placeholder }
 
         if isMerged { return tab.displayTitle }
-        if url.isFileURL { return url.lastPathComponent }
+        if url.isFileURL { return (url.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath }
         if let scheme = url.scheme, ["https", "http"].contains(scheme) {
             return String(url.absoluteString.dropFirst(scheme.count + 3))
         }
