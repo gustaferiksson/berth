@@ -13,6 +13,13 @@ extension SessionRowElement {
 
 enum SidebarRowLayout {
     static let horizontalInset = 16.0
+    static let titleLineHeight = 16.0
+    static let extraLineHeight = 14.0
+    static let verticalPadding = 6.0
+
+    static func height(for layout: SessionRowLayout) -> Double {
+        titleLineHeight + extraLineHeight * Double(layout.extraLineCount) + verticalPadding * 2
+    }
 }
 
 struct SessionRow: View {
@@ -32,7 +39,7 @@ struct SessionRow: View {
     let issue: IssueRef?
     let isArchived: Bool
     let isSnoozed: Bool
-    var isSelected = false
+    let handoff: HandoffLink?
     @Binding var showsLockedNotice: Bool
     @Environment(\.sessionRowLayout) private var layout
     @Environment(Store.self) private var store
@@ -42,7 +49,7 @@ struct SessionRow: View {
 
     var body: some View {
         content
-            .frame(minHeight: 28)
+            .frame(height: SidebarRowLayout.height(for: layout))
             .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
                 Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
                     .font(.callout)
@@ -52,18 +59,12 @@ struct SessionRow: View {
             }
     }
 
-    @ViewBuilder private var content: some View {
-        let hasAbove = layout.above.contains(where: isVisible)
-        let hasBelow = layout.below.contains(where: isVisible)
-        if !hasAbove, !hasBelow {
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !layout.above.isEmpty { extraLine(in: .above) }
             titleLines
-        } else {
-            VStack(alignment: .leading, spacing: hasAbove ? 0 : 2) {
-                if hasAbove { extraLine(in: .above) }
-                titleLines
-                if hasBelow { extraLine(in: .below) }
-            }
-            .padding(.vertical, 6)
+                .frame(height: SidebarRowLayout.titleLineHeight)
+            if !layout.below.isEmpty { extraLine(in: .below) }
         }
     }
 
@@ -95,10 +96,32 @@ struct SessionRow: View {
             ForEach(layout.title.filter { isVisible($0) && (showsProject || $0 != .repository) }, id: \.self) { element in
                 view(for: element, state: state, in: .title)
             }
+            if let handoff {
+                handoffButton(handoff)
+            }
             if !layout.contains(.age) {
                 trailingActions
             }
         }
+    }
+
+    private func handoffButton(_ link: HandoffLink) -> some View {
+        Button { _ = store.activate(.session(link.sessionID)) } label: {
+            HStack(spacing: 2) {
+                Image(link.source.harness.asset)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 12, height: 12)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 8))
+                    .foregroundStyle(Color.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Continued from \(link.source.name)")
+        .accessibilityLabel("Continued from \(link.source.name)")
     }
 
     private func extraLine(in slot: SessionRowSlot) -> some View {
@@ -112,12 +135,13 @@ struct SessionRow: View {
             }
         }
         .padding(.leading, StatusSlot.width + Self.columnSpacing)
+        .frame(height: SidebarRowLayout.extraLineHeight)
     }
 
     private func isVisible(_ element: SessionRowElement) -> Bool {
         switch element {
         case .repository: layout.slot(of: .repository) == .title ? projectName != nil : true
-        case .branch: isSelected && session.branch != nil
+        case .branch: session.branch != nil
         case .age, .harness: true
         case .lastActivity: lastActivity != nil
         case .statusText: statusText != nil
@@ -281,6 +305,7 @@ struct TaskRow: View {
     let repositories: [String]
     let state: RowState?
     let isUnread: Bool
+    @Environment(\.sessionRowLayout) private var layout
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -288,7 +313,7 @@ struct TaskRow: View {
             row(repositoryLimit: 1, showsIssue: true)
             row(repositoryLimit: 0, showsIssue: false)
         }
-        .frame(minHeight: 28)
+        .frame(height: SidebarRowLayout.height(for: layout))
         .accessibilityElement(children: .combine)
         .accessibilityValue(isExpanded ? "expanded" : "collapsed")
     }
@@ -346,6 +371,7 @@ struct TabRow: View {
     let live: LiveSession?
     var watch: PullRequestWatch?
     @ObservedObject var terminal: TerminalViewState
+    @Environment(\.sessionRowLayout) private var layout
 
     var body: some View {
         let state = RowState(live: live)
@@ -357,7 +383,7 @@ struct TabRow: View {
                 RowGlyph(symbol: "eye", title: watch.title)
             }
         }
-        .frame(minHeight: 28)
+        .frame(height: SidebarRowLayout.height(for: layout))
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }
 }

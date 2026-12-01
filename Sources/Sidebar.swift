@@ -716,7 +716,6 @@ private struct SessionItem: View {
     let place: Place
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
-    @Environment(\.sessionRowLayout) private var rowLayout
 
     private let taskIndent = 10.0
 
@@ -752,19 +751,11 @@ private struct SessionItem: View {
                         issue: place == .task ? nil : store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
                         isArchived: place == .archived,
                         isSnoozed: place == .snoozed,
-                        isSelected: rowLayout.contains(.branch) && (store.sidebarCursor ?? store.selection) == .session(id),
+                        handoff: store.handoffLinks[id],
                         showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
                     )
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                     .padding(.leading, place == .task ? taskIndent : 0)
-                    if let link = store.handoffLinks[id] {
-                        Button("Continued from \(link.source.name)") { _ = store.activate(.session(link.sessionID)) }
-                            .buttonStyle(.plain)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, StatusSlot.width + 6 + (place == .task ? taskIndent : 0))
-                            .padding(.bottom, 6)
-                    }
                 }
             }
             .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, indent: place == .task ? taskIndent : 0) {
@@ -1068,6 +1059,7 @@ private struct RowChrome: ViewModifier {
             .onHover { isHovering = $0 }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
+            .modifier(SnapshotRowHeightProbe(hoverID: hoverID))
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
