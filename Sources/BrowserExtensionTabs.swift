@@ -34,7 +34,7 @@ extension BrowserExtensions {
     static let placeholderKey = ""
 
     var focusedWindow: BrowserExtensionWindow? {
-        focusedKey.flatMap { windows[$0] } ?? windows.min { $0.key < $1.key }?.value
+        (focusedKey ?? browser?.sessionKey).flatMap { windows[$0] } ?? windows.min { $0.key < $1.key }?.value
     }
 
     func tabs(in key: String) -> [BrowserTab] {
@@ -44,11 +44,11 @@ extension BrowserExtensions {
     func updateWindows(opening: String? = nil, closing: String? = nil, focus: String?? = nil, in browser: BrowserModel) {
         let previousFocus = focusedWindow
         let nextFocus = focus ?? (focusedKey == closing ? nil : focusedKey)
-        let sessionKey = opening ?? nextFocus
+        let sessionKey = opening ?? nextFocus ?? browser.sessionKey.flatMap { $0 == closing ? nil : $0 }
         let closingKeys = [closing, sessionKey == nil ? nil : Self.placeholderKey].compactMap(\.self)
         let removed = closingKeys.compactMap { windows.removeValue(forKey: $0) }
         var opened: [BrowserExtensionWindow] = []
-        for key in [sessionKey, windows.isEmpty ? Self.placeholderKey : nil].compactMap(\.self) where windows[key] == nil {
+        for key in [sessionKey ?? (windows.isEmpty ? Self.placeholderKey : nil)].compactMap(\.self) where windows[key] == nil {
             let window = BrowserExtensionWindow(key: key, browser: browser)
             windows[key] = window
             opened.append(window)
