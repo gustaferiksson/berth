@@ -342,7 +342,7 @@ struct ReviewFileList: View {
         } else {
             ForEach(files, id: \.path) { file in
                 let document = ReviewDocument(path: file.path, compare: compare, root: root)
-                ReviewChangeRow(file: file, model: model)
+                ReviewChangeRow(file: file, model: model, showsDirectory: true)
                     .reviewRow()
                     .modifier(ReviewRowChrome(document: document, model: model, opensWorkingFile: file.status != .deleted))
                     .id(document)
@@ -1264,6 +1264,7 @@ private struct SessionFileNode: View {
 private struct ReviewChangeRow: View {
     let file: ReviewFile
     let model: ReviewModel
+    var showsDirectory = false
     @State private var isHovering = false
     @Environment(\.ghosttyTheme) private var theme
     @Environment(Store.self) private var store
@@ -1314,6 +1315,14 @@ private struct ReviewChangeRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .fontWeight(.regular)
+            if showsDirectory, case let directory = (file.path as NSString).deletingLastPathComponent, !directory.isEmpty {
+                Text(directory)
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .layoutPriority(-1)
+            }
             Spacer(minLength: 4)
             if noteCount > 0 {
                 Label("\(noteCount)", systemImage: "text.bubble")
