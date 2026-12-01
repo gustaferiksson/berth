@@ -481,8 +481,7 @@ enum AppAction: Hashable {
 
         case .openLocation: store.shownPane == .browser
 
-        case .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward:
-            store.shownPane == .browser && (NSApp.keyWindow?.firstResponder as? NSView).map { sequence(first: $0, next: \.superview).contains { $0 is NSHostingView<PaneHost> } } == true
+        case .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward: store.shownPane == .browser
 
         case .showWebInspector: Self.reloadPage.isAvailable(in: store) && store.browser.shownTab?.canShowInspector == true
 
@@ -677,6 +676,10 @@ enum AppAction: Hashable {
     }
 
     func title(in store: Store) -> String {
+        if store.shownPane == .browser {
+            if self == .nextTab { return "Show Next Browser Tab" }
+            if self == .previousTab { return "Show Previous Browser Tab" }
+        }
         if store.launcherMode != .palette {
             guard !store.multiSelection.isEmpty, [.archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession].contains(self) else { return title }
 
@@ -783,9 +786,13 @@ enum AppAction: Hashable {
         return store.filesModels[session.id]
     }
 
+    func shortcut(in store: Store) -> KeyboardShortcut? {
+        self == .newTerminal && store.shownPane == .browser ? nil : shortcut
+    }
+
     func menuButton(_ store: Store) -> some View {
-        Button(title) { perform(on: store) }
-            .keyboardShortcut(shortcut)
+        Button(title(in: store)) { perform(on: store) }
+            .keyboardShortcut(shortcut(in: store))
     }
 
     func simulatorMenuButton(_ store: Store) -> some View {

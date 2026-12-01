@@ -49,10 +49,21 @@ struct BerthApp: App {
                 AppAction.checkForUpdates.menuButton(appDelegate.store)
             }
             CommandGroup(after: .newItem) {
-                ForEach([AppAction.newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .newGroup], id: \.self) { action in
+                let newItems: [AppAction] = [.newSession, .pullRequests, .showPullRequestInReview, .searchSessions] + (appDelegate.store.shownPane == .browser ? [.newBrowserTab] : []) + [.newTerminal, .newTerminalForSession, .newGroup]
+                ForEach(newItems, id: \.self) { action in
                     action.menuButton(appDelegate.store)
                         .disabled(!action.isAvailable(in: appDelegate.store))
                 }
+            }
+            CommandGroup(replacing: .saveItem) {
+                if appDelegate.store.shownPane == .browser {
+                    AppAction.closeBrowserTab.menuButton(appDelegate.store)
+                } else {
+                    Button("Close") { NSApp.keyWindow?.performClose(nil) }
+                        .keyboardShortcut("w")
+                }
+                Button("Close All") { NSApp.windows.filter(\.isVisible).forEach { $0.performClose(nil) } }
+                    .keyboardShortcut("w", modifiers: [.command, .option])
             }
             CommandGroup(before: .saveItem) {
                 if isReviewEnabled {
@@ -67,15 +78,17 @@ struct BerthApp: App {
                 }
             }
             CommandGroup(before: .windowList) {
-                Button("Show Next Tab") { appDelegate.store.cycleTab(by: 1) }
+                let isBrowser = appDelegate.store.shownPane == .browser
+                let tabNoun = isBrowser ? "Browser Tab" : "Tab"
+                Button(AppAction.nextTab.title(in: appDelegate.store)) { isBrowser ? appDelegate.store.browser.selectTab(offset: 1) : appDelegate.store.cycleTab(by: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
-                Button("Show Previous Tab") { appDelegate.store.cycleTab(by: -1) }
+                Button(AppAction.previousTab.title(in: appDelegate.store)) { isBrowser ? appDelegate.store.browser.selectTab(offset: -1) : appDelegate.store.cycleTab(by: -1) }
                     .keyboardShortcut("[", modifiers: [.command, .shift])
                 ForEach(1..<9) { number in
-                    Button("Select Tab \(number)") { appDelegate.store.selectTab(number: number) }
+                    Button("Select \(tabNoun) \(number)") { isBrowser ? appDelegate.store.browser.selectTab(number: number) : appDelegate.store.selectTab(number: number) }
                         .keyboardShortcut(KeyEquivalent(Character("\(number)")))
                 }
-                Button("Select Last Tab") { appDelegate.store.selectTab(number: 9) }
+                Button("Select Last \(tabNoun)") { isBrowser ? appDelegate.store.browser.selectTab(number: 9) : appDelegate.store.selectTab(number: 9) }
                     .keyboardShortcut("9")
                 Divider()
             }
@@ -258,7 +271,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let tabNumber = flags == .command ? event.charactersIgnoringModifiers.flatMap(Int.init).flatMap { (1...9).contains($0) ? $0 : nil } : nil
             if flags == [.command, .shift], event.keyCode == 30 || event.keyCode == 33 {
-                store.cycleTab(by: event.keyCode == 30 ? 1 : -1)
+                let offset = event.keyCode == 30 ? 1 : -1
+                if store.shownPane == .browser { store.browser.selectTab(offset: offset) } else { store.cycleTab(by: offset) }
                 return nil
             }
             let modifiers = EventModifiers([(NSEvent.ModifierFlags.command, EventModifiers.command), (.shift, .shift), (.option, .option), (.control, .control)].filter { flags.contains($0.0) }.map(\.1))
@@ -266,13 +280,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let ancestors = responder.map { Array(sequence(first: $0, next: \.superview)) } ?? []
             if store.shownPane == .simulator, flags.contains(.command),
                let key = event.charactersIgnoringModifiers?.lowercased().first,
-               ancestors.contains(where: { $0 is NSHostingView<PaneHost> }),
                let action = AppAction.simulatorPaneShortcuts.first(where: { $0.shortcut?.key.character == key && $0.shortcut?.modifiers == modifiers }),
                action.isAvailable(in: store) {
                 if !event.isARepeat { action.perform(on: store) }
                 return nil
             }
-            if store.shownPane == .browser, ancestors.contains(where: { $0 is NSHostingView<PaneHost> }) {
+            if store.shownPane == .browser {
                 if isTabCycle {
                     store.browser.selectTab(offset: flags.contains(.shift) ? -1 : 1)
                     return nil
