@@ -18,7 +18,7 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   every session with a live status (waiting, busy, shell, then idle, newest activity first) plus open Claude tabs
   without a transcript. They leave Pinned, custom groups and the main list; a task keeps only
   its not-live members, so a task with a live member sits in Active. Reorders wait for the pointer to leave the sidebar.
-- Line 2 shows the repository name and branch on every row (Settings > Sidebar, Extra row lines).
+- The extra row line shows the repository on every row (Settings > Sidebar, Extra row lines).
 - Custom groups and the mode persist in UserDefaults; snapshots never write them. Custom groups
   cannot be turned off; collapse one to get it out of the way.
 - Stored layout from before Activity and Repository (`SidebarLayoutMigration`, once, behind `sidebarLayoutVersion`):
