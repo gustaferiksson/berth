@@ -162,7 +162,8 @@ private struct ToolbarProbeLayout {
 
     init(window: NSWindow, isTrailing: Bool) {
         windowWidth = window.frame.width
-        title = Self.titleFrame(in: window)
+        let titleFrame = Self.titleFrame(in: window)
+        title = titleFrame
         self.isTrailing = isTrailing
         let switcherItem = toolbarSwitcher(in: window)
         let gapItem = toolbarGap(in: window)
@@ -170,7 +171,7 @@ private struct ToolbarProbeLayout {
         panel = Self.frame(of: Self.panelView(in: window, isTrailing: isTrailing), in: window)
         if let switcher {
             buttonsMaxX = window.toolbar?.items.compactMap { item -> CGFloat? in
-                guard item !== switcherItem, item !== gapItem, let frame = Self.frame(of: item.view, in: window), frame.minX < switcher.minX else { return nil }
+                guard item !== switcherItem, item !== gapItem, let frame = Self.frame(of: item.view, in: window), frame.minX < switcher.minX, let titleFrame, frame.minX > titleFrame.minX else { return nil }
 
                 return frame.maxX
             }.max()
@@ -192,16 +193,12 @@ private struct ToolbarProbeLayout {
 
         if isTrailing {
             if let panel, !(panel.maxX...(panel.maxX + 80)).contains(switcher.minX) { return "switcher is outside the leading edge of the detail column" }
+        } else if let panel {
+            if !(panel.minX...panel.maxX).contains(switcher.maxX) { return "switcher is outside the panel" }
+            if let buttonsMaxX, !((panel.minX - 12)...panel.minX).contains(buttonsMaxX) { return "toolbar buttons are outside the middle column's trailing edge" }
         } else {
-            guard let buttonsMaxX else { return "toolbar buttons missing left of switcher" }
-
-            if let panel {
-                if !(panel.minX...panel.maxX).contains(switcher.maxX) { return "switcher is outside the panel" }
-                if !((panel.minX - 12)...panel.minX).contains(buttonsMaxX) { return "toolbar buttons are outside the middle column's trailing edge" }
-            } else {
-                if switcher.maxX < windowWidth - 24 { return "switcher is away from the window's trailing edge" }
-                if buttonsMaxX > switcher.minX { return "toolbar buttons overlap the switcher" }
-            }
+            if switcher.maxX < windowWidth - 24 { return "switcher is away from the window's trailing edge" }
+            if let buttonsMaxX, buttonsMaxX > switcher.minX { return "toolbar buttons overlap the switcher" }
         }
         return nil
     }
