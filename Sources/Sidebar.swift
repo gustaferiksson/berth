@@ -744,6 +744,9 @@ private struct TabItem: View {
                 } else {
                     Button("New Terminal") { store.newTerminal(for: id) }
                     Button("Unload Session") { store.close(id) }
+                    ForEach(store.handoffTargets(from: tab), id: \.self) { target in
+                        Button("Continue in \(target.name)") { store.beginHandoff(from: id, to: target) }
+                    }
                     if let sessionID = tab?.sessionID {
                         if watch != nil { SidebarStopWatchingButton(sessionID: sessionID) }
                         CopySessionIDButton(sessionID: sessionID)
@@ -808,6 +811,14 @@ private struct SessionItem: View {
                     )
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                     .padding(.leading, place == .task ? taskIndent : 0)
+                    if let link = store.handoffLinks[id] {
+                        Button("Continued from \(link.source.name)") { _ = store.activate(.session(link.sessionID)) }
+                            .buttonStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, StatusSlot.width + 6 + (place == .task ? taskIndent : 0))
+                            .padding(.bottom, 6)
+                    }
                 }
             }
             .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, indent: place == .task ? taskIndent : 0, showsGuide: place == .task) {

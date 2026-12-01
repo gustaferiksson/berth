@@ -24,7 +24,7 @@ struct HandoffTests {
             line(#"{"type":"agent_message","id":"a","message":"Added the icon."}"#),
         ].joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: url) }
-        return Turn.turns(from: try #require(CodexTranscript.read(url, after: nil, queue: [])).entries)
+        return try Turn.turns(from: #require(CodexTranscript.read(url, after: nil, queue: [])).entries)
     }
 
     @Test func claudeHistoryReachesCodexWithPointersAndTheMessage() {
@@ -45,7 +45,7 @@ struct HandoffTests {
     }
 
     @Test func codexHistoryReachesClaude() throws {
-        let context = Handoff.context(turns: try codexTurns(), source: .codex, sessionID: "c1", transcript: nil)
+        let context = try Handoff.context(turns: codexTurns(), source: .codex, sessionID: "c1", transcript: nil)
 
         #expect(context.contains("Source harness: Codex"))
         #expect(!context.contains("Source transcript"))
@@ -53,9 +53,9 @@ struct HandoffTests {
         #expect(context.contains("Added the icon."))
     }
 
-    @Test func budgetKeepsFirstAndLatestMessagesThenNewestAndListsTheOmitted() {
+    @Test func budgetKeepsFirstAndLatestMessagesThenNewestAndListsTheOmitted() throws {
         var entries = [RemoteEntry(id: "first", kind: .prompt, text: "FIRST ask")]
-        for number in 1 ... 30 {
+        for number in 1...30 {
             entries.append(RemoteEntry(id: "r\(number)", kind: .reply, text: "reply \(number) " + String(repeating: "x", count: 4000)))
             entries.append(RemoteEntry(id: "p\(number)", kind: .prompt, text: "prompt \(number)"))
         }
@@ -73,11 +73,11 @@ struct HandoffTests {
         #expect(context.contains("- turn 2 assistant"))
         let first = context.range(of: "FIRST ask")
         let last = context.range(of: "LAST answer")
-        #expect(first != nil && last != nil && first!.lowerBound < last!.lowerBound)
+        #expect(try first != nil && last != nil && #require(first?.lowerBound) < #require(last?.lowerBound))
     }
 
     @Test func aHugeOmittedListIsCut() {
-        let entries = (1 ... 120).flatMap { number in
+        let entries = (1...120).flatMap { number in
             [RemoteEntry(id: "p\(number)", kind: .prompt, text: "p\(number) " + String(repeating: "y", count: 3000)), RemoteEntry(id: "r\(number)", kind: .reply, text: "r")]
         }
         let context = Handoff.context(turns: Turn.turns(from: entries), source: .codex, sessionID: "s", transcript: nil, budget: 8 * 1024)

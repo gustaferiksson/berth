@@ -85,7 +85,7 @@ struct ConversationPrompt: View {
     private var promptBubble: some View {
         let hasImages = entry.images?.isEmpty == false
         let numbers = entry.imageNumbers ?? Array(1...max(entry.images?.count ?? 0, 1))
-        let mentions = PromptMentions.resolve(entry.text, folder: folder)
+        let mentions = PromptMentions.resolve(Handoff.message(in: entry.text), folder: folder)
         let prose = hasImages ? PromptTextPart.removingImageTags(numbers, from: mentions.text) : mentions.text
         let showsText = prose.contains { !$0.isWhitespace }
 

@@ -219,6 +219,20 @@ final class ConversationModel {
             return
         }
 
+        if store.pendingHandoffs[tabID] != nil, !sent.text.hasPrefix("/"), !sent.text.hasPrefix("!") {
+            isSending = true
+            notice = nil
+            defer { isSending = false }
+
+            if let refusal = await store.sendHandoff(from: tabID, message: sent.text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                notice = refusal
+                return
+            }
+            externalWrites += 1
+            draft = ConversationDraft()
+            return
+        }
+
         isSending = true
         notice = nil
         externalWrites += 1

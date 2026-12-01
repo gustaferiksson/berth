@@ -146,6 +146,9 @@ struct ConversationView: View {
                     ConversationEarlierRow(isLoading: model.isLoadingEarlier) { Task { await loadEarlier() } }
                 }
                 LazyVStack(alignment: .leading, spacing: 28) {
+                    if let link = tab.sessionID.flatMap({ store.handoffLinks[$0] }) {
+                        HandoffDivider(link: link, target: tab.agent.harness) { _ = store.activate(.session(link.sessionID)) }
+                    }
                     ForEach(model.turns) { turn in
                         let isCurrent = turn.id == model.turns.last?.id
                         ForEach(placed.above[turn.id] ?? [], id: \.sentAt) { prompt in
@@ -848,6 +851,10 @@ private struct ConversationBottomBar: View {
                     }
                 }
             }
+            if let target = store.pendingHandoffs[tab.id] {
+                HandoffPendingRow(source: harness, target: target.harness) { store.pendingHandoffs[tab.id] = nil }
+                    .transition(.blurReplace)
+            }
             VStack(spacing: 2) {
                 ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, waiting: denial, focusRequest: composerFocus)
                 SessionStatusBar(model: model, tab: tab, harness: harness, isShell: isShell, isWorking: isWorking, isWaiting: waiting != nil, summary: branch)
@@ -865,5 +872,6 @@ private struct ConversationBottomBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
         .animation(.smooth(duration: 0.2), value: isActive)
         .animation(.smooth(duration: 0.2), value: approval)
+        .animation(.smooth(duration: 0.2), value: store.pendingHandoffs[tab.id])
     }
 }

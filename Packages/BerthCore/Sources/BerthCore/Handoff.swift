@@ -28,8 +28,8 @@ public enum Handoff {
         case user, assistant, detail
     }
 
-    public static func prompt(for message: String, turns: [Turn], source: Agent, sessionID: String, transcript: URL?, budget: Int = budgetBytes) -> String {
-        context(turns: turns, source: source, sessionID: sessionID, transcript: transcript, budget: budget) + "\n\n" + message
+    public static func prompt(for message: String, turns: [Turn], source: Agent, sessionID: String, transcript: URL?, hasEarlier: Bool = false, budget: Int = budgetBytes) -> String {
+        context(turns: turns, source: source, sessionID: sessionID, transcript: transcript, hasEarlier: hasEarlier, budget: budget) + "\n\n" + message
     }
 
     // A target harness's transcript keeps the whole prompt, so the history block is split off again to show only what the user typed.
@@ -39,7 +39,7 @@ public enum Handoff {
         return String(prompt[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public static func context(turns: [Turn], source: Agent, sessionID: String, transcript: URL?, budget: Int = budgetBytes) -> String {
+    public static func context(turns: [Turn], source: Agent, sessionID: String, transcript: URL?, hasEarlier: Bool = false, budget: Int = budgetBytes) -> String {
         let items = items(in: turns)
         let header = [
             openTag,
@@ -62,9 +62,9 @@ public enum Handoff {
         }
         let included = items.indices.filter(chosen.contains).map { "[\(items[$0].label)]\n\(items[$0].text)" }
         let omitted = items.indices.filter { !chosen.contains($0) }.map { items[$0].label }
-        let omittedBlock = omitted.isEmpty ? [] : [
+        let omittedBlock = omitted.isEmpty && !hasEarlier ? [] : [
             "Omitted, read the source transcript for these:",
-            (omitted.prefix(omittedLines).map { "- \($0)" } + (omitted.count > omittedLines ? ["- and \(omitted.count - omittedLines) more"] : [])).joined(separator: "\n"),
+            ((hasEarlier ? ["- turns before turn 1 were not read"] : []) + omitted.prefix(omittedLines).map { "- \($0)" } + (omitted.count > omittedLines ? ["- and \(omitted.count - omittedLines) more"] : [])).joined(separator: "\n"),
         ]
         return ([header] + included + omittedBlock + [footer]).joined(separator: "\n\n")
     }
