@@ -17,6 +17,10 @@ struct BrowserPane: View {
         let background = theme.background ?? Color(nsColor: .textBackgroundColor)
         VStack(spacing: 0) {
             BrowserHeader(browser: browser, tab: tab)
+            if let tab, tab.find != nil {
+                BrowserFindBar(tab: tab)
+                    .padding(.bottom, 6)
+            }
             Group {
                 if let tab, tab.url != nil {
                     BrowserWebView(tab: tab, scrollerStyle: browser.scrollerStyle)
@@ -46,12 +50,6 @@ struct BrowserPane: View {
             }
             .clipShape(.rect(cornerRadius: CardBorder.radius, style: .continuous))
             .overlay { CardBorder() }
-            .overlay(alignment: .topTrailing) {
-                if let tab, tab.find != nil {
-                    BrowserFindBar(tab: tab)
-                        .padding(12)
-                }
-            }
         }
         .overlayPreferenceValue(BrowserSuggestionAnchor.self) { suggestion in
             if let suggestion {

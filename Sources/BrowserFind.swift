@@ -70,7 +70,7 @@ struct BrowserFindBar: View {
                 .accessibilityHidden(true)
             TextField("Find", text: query, selection: $selection, prompt: Text("Find in Page"))
                 .textFieldStyle(.plain)
-                .frame(width: 180)
+                .frame(maxWidth: .infinity)
                 .focused($isFocused)
                 .onKeyPress(.return, phases: .down) { press in
                     Task { await tab.stepFind(backwards: press.modifiers.contains(.shift)) }
@@ -95,9 +95,9 @@ struct BrowserFindBar: View {
             .buttonStyle(.borderless)
             .labelStyle(.iconOnly)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.quaternary, in: .rect(cornerRadius: 8, style: .continuous))
         .onChange(of: tab.find?.focusRequests, initial: true) {
             isFocused = true
             let text = query.wrappedValue
