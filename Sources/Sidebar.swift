@@ -1105,6 +1105,7 @@ private struct RowChrome: ViewModifier {
                             #if DEBUG
                             .modifier(SnapshotTerminalCloseGeometry(hoverID: hoverID))
                             #endif
+                            .frame(width: 24, alignment: .trailing)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
