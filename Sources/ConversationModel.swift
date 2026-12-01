@@ -518,11 +518,10 @@ final class ConversationModel {
             return
         }
 
-        let readTranscript: Harness.ReadTranscript
-        if harness.usesTranscriptActivity {
-            readTranscript = { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }
+        let readTranscript: Harness.ReadTranscript = if harness.usesTranscriptActivity {
+            { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }
         } else {
-            readTranscript = harnessRead
+            harnessRead
         }
 
         isReading = true
