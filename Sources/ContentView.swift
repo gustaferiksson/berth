@@ -142,7 +142,7 @@ struct ContentView: View {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
                     SessionToolbar(store: store, isTrailing: isTrailing)
-                    if isReviewEnabled, !isTrailing, !store.showsSessionToolbar {
+                    if isReviewEnabled, !isTrailing, !store.showsSessionToolbar, !showsPanelSidebar {
                         ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") }
                     }
                     if store.showsSessionToolbar {
@@ -174,6 +174,9 @@ struct ContentView: View {
                     .glassSidebarTint(fill: sidebarFill)
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
+                    .toolbar {
+                        if isReviewEnabled, !store.showsSessionToolbar { ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") } }
+                    }
             }
         }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
