@@ -70,6 +70,8 @@ public struct ToolCall: Identifiable, Sendable {
 
     public var isCard: Bool { kind == .agent || isBackgroundShell }
 
+    public var isFailed: Bool { result?.isError == true && kind != .command }
+
     public var isAsyncLaunch: Bool { result?.text.hasPrefix("Async agent launched") == true }
 
     public var cardTitle: String { use.detail.flatMap { $0.isEmpty ? nil : $0 } ?? use.command.map { String($0.prefix { $0 != "\n" }) } ?? (kind == .agent ? "Agent" : "Background shell") }
@@ -366,7 +368,7 @@ public struct Turn: Identifiable, Sendable {
 
             let call = ToolCall(use: entry, result: entry.toolID.flatMap { results[$0] })
             switch turns[last].parts.last {
-            case let .work(calls)? where !call.isCard:
+            case let .work(calls)? where !call.isCard && !call.isFailed && calls.last?.isFailed != true:
                 turns[last].parts[turns[last].parts.count - 1] = .work(calls + [call])
             case let .cards(calls)? where call.isCard:
                 turns[last].parts[turns[last].parts.count - 1] = .cards(calls + [call])
