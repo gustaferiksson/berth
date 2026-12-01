@@ -140,7 +140,7 @@ struct ContentView: View {
                     if reviewRequests > 0 {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
-                    SessionToolbar(store: store)
+                    SessionToolbar(store: store, isTrailing: isTrailing)
                     if isReviewEnabled, !isTrailing, !store.showsSessionToolbar {
                         ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") }
                     }

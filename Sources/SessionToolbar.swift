@@ -10,13 +10,14 @@ extension Store {
 // A toolbar-less inspector gets no tracking separator, so the window's trailing items would sit over it.
 struct SessionToolbar: ToolbarContent {
     let store: Store
+    let isTrailing: Bool
 
     var body: some ToolbarContent {
         if store.showsSessionToolbar, let sessionID = store.selectedSessionID, !store.selectedStatusBarIsReachable {
             ToolbarItem(placement: .primaryAction) { ContextButton(context: store.sessionsByID[sessionID]?.context) }
         }
         if store.canShowConversation {
-            ToolbarItem(placement: .primaryAction) { ConversationButton() }
+            ToolbarItem(placement: isTrailing ? .primaryAction : .navigation) { ConversationButton() }
         }
     }
 }
