@@ -177,6 +177,40 @@ struct TranscriptTailTests {
         #expect(PendingPrompts.reconcile([pending], entries: entries, queued: [], now: .distantPast).isEmpty)
     }
 
+    @Test func showsABareSkillCommandWhoseMessageTagComesFirstAndSurfacesAFailedSkillCall() throws {
+        let lines = [
+            #"{"type":"user","uuid":"p1","message":{"role":"user","content":"run the lantern skill"}}"#,
+            #"{"type":"assistant","uuid":"a1","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}"#,
+            #"{"type":"user","uuid":"r1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a.txt"}]}}"#,
+            #"{"type":"assistant","uuid":"a2","message":{"content":[{"type":"tool_use","id":"t2","name":"Skill","input":{"skill":"island:lantern"}}]}}"#,
+            #"{"type":"user","uuid":"r2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"Skill island:lantern cannot be used with Skill tool due to disable-model-invocation.","is_error":true}]}}"#,
+            #"{"type":"assistant","uuid":"a3","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"pwd"}}]}}"#,
+            #"{"type":"user","uuid":"r3","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t3","content":"/tmp"}]}}"#,
+            #"{"type":"user","uuid":"bare","origin":{"kind":"human"},"message":{"role":"user","content":"<command-message>island:lantern</command-message>\n<command-name>/island:lantern</command-name>"}}"#,
+            #"{"type":"user","uuid":"body","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: /invented"}]}}"#,
+        ]
+        let url = FileManager.default.temporaryDirectory.appending(path: "tail-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+
+        let entries = try #require(TranscriptTail.read(url, after: nil)).entries
+        let turns = Turn.turns(from: entries)
+        #expect(turns.map(\.id) == ["p1", "bare"])
+        #expect(turns.last?.prompt?.name == "slash" && turns.last?.prompt?.text == "/island:lantern")
+
+        let parts = try #require(turns.first?.parts)
+        #expect(parts.count == 3)
+        #expect(parts.map(\.isWork) == [true, true, true])
+        guard case let .work(failed) = parts[1] else { return }
+
+        #expect(failed.count == 1 && failed[0].result?.isError == true && failed[0].kind == .skill)
+        #expect(ToolCall.summary(of: parts.flatMap { part -> [ToolCall] in
+            guard case let .work(calls) = part, calls[0].result?.isError != true else { return [] }
+
+            return calls
+        }) == "Ran 2 commands")
+    }
+
     @Test func showsSlashCommandsAndFoldsLateLocalOutput() throws {
         let reload = #"{"type":"user","uuid":"reload","rowSource":"local","message":{"role":"user","content":"<command-name>/reload-skills</command-name>\n            <command-message>reload-skills</command-message>\n            <command-args></command-args>"}}"#
         let config = #"{"type":"user","uuid":"config","rowSource":"local","message":{"role":"user","content":[{"type":"text","text":"<command-name>/update-config</command-name>"},{"type":"text","text":"<command-message>update-config</command-message>\n<command-args>enable lantern previews</command-args>"}]}}"#

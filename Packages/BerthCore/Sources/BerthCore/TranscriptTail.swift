@@ -248,7 +248,7 @@ public enum TranscriptTail {
     }
 
     private static func slashPrompt(text: String, id: String, date: Date?) -> RemoteEntry? {
-        guard let match = text.wholeMatch(of: /(?s)\s*<command-name>\s*(\/[^\s<>]+)\s*<\/command-name>\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-args>(.*)<\/command-args>\s*)?/) else { return nil }
+        guard let match = text.wholeMatch(of: /(?s)\s*(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>\s*(\/[^\s<>]+)\s*<\/command-name>\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-args>(.*)<\/command-args>\s*)?/) else { return nil }
 
         let name = String(match.1.prefix(maxText))
         return RemoteEntry(id: id, kind: .prompt, text: slashInvocation(name, args: match.2.map(String.init)), name: "slash", command: name, date: date)
