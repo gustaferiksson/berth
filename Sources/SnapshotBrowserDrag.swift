@@ -5,8 +5,32 @@ import SwiftUI
 extension Snapshot {
     nonisolated(unsafe) static var tabFrames: [String: CGRect] = [:]
 
+    nonisolated(unsafe) static var faviconFrames: [String: CGRect] = [:]
+
     static func recordTabFrame(_ frame: CGRect, for title: String) {
         tabFrames[title] = frame
+    }
+
+    static func recordFaviconFrame(_ frame: CGRect, for title: String) {
+        faviconFrames[title] = frame
+    }
+
+    static func probeTabTitleShift(store: Store) async {
+        guard let key = store.browser.sessionKey else { return }
+
+        let tabs = store.browser.tabs(in: key)
+        for tab in tabs {
+            guard let other = tabs.first(where: { $0 !== tab }) else { continue }
+
+            store.browser.select(other, in: key)
+            try? await Task.sleep(for: .milliseconds(700))
+            let unselected = (favicon: (faviconFrames[tab.displayTitle]?.minX ?? 0) - (tabFrames[tab.displayTitle]?.midX ?? 0), tab: tabFrames[tab.displayTitle]?.width ?? -1)
+            store.browser.select(tab, in: key)
+            try? await Task.sleep(for: .milliseconds(700))
+            let selected = (favicon: (faviconFrames[tab.displayTitle]?.minX ?? 0) - (tabFrames[tab.displayTitle]?.midX ?? 0), tab: tabFrames[tab.displayTitle]?.width ?? -1)
+            let passes = abs(unselected.favicon - selected.favicon) < 0.5
+            print("browser tab title shift \(tab.displayTitle) \(passes ? "PASS" : "FAIL"): favicon offset from tab centre \(unselected.favicon) unselected, \(selected.favicon) selected, tab width \(unselected.tab) and \(selected.tab)")
+        }
     }
 
     static func forcedDropEdge(for title: String) -> HorizontalEdge? {
@@ -131,6 +155,7 @@ import SwiftUI
 
 extension Snapshot {
     static func recordTabFrame(_: CGRect, for _: String) {}
+    static func recordFaviconFrame(_: CGRect, for _: String) {}
     static func forcedDropEdge(for _: String) -> HorizontalEdge? { nil }
 }
 #endif

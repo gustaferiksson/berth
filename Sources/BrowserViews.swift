@@ -687,13 +687,14 @@ private struct BrowserHeaderTab: View {
         Button(action: select) {
             HStack(spacing: 5) {
                 BrowserFavicon(tab: tab, fallback: nil)
+                    .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { Snapshot.recordFaviconFrame($0, for: tab.displayTitle) }
                 if showsTitle {
                     Text(tab.displayTitle)
                         .lineLimit(1)
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, showsTitle ? 28 : 0)
+            .padding(.horizontal, showsTitle ? BrowserAddressField.contentInset(for: tab) : 0)
             .padding(.trailing, !showsTitle && tab.isDrivenByAgent ? BrowserAgentBadge.width + 4 : 0)
             .frame(maxWidth: .infinity)
             .frame(height: BrowserHeader.controlSize - 2)
@@ -788,6 +789,10 @@ private struct BrowserAddressField: View {
         let selection: TextSelection?
     }
 
+    static func contentInset(for tab: BrowserTab?) -> CGFloat {
+        (tab?.url != nil ? 38 : 24) + (tab?.isDrivenByAgent == true ? BrowserAgentBadge.width + 3 : 0)
+    }
+
     let browser: BrowserModel
     let tab: BrowserTab?
     let isMerged: Bool
@@ -854,11 +859,12 @@ private struct BrowserAddressField: View {
                 Button { beginEditing("click") } label: {
                     HStack(spacing: 5) {
                         addressIcon
+                            .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { if let tab { Snapshot.recordFaviconFrame($0, for: tab.displayTitle) } }
                         Text(displayAddress)
                             .lineLimit(1)
                     }
-                    .padding(.leading, isMerged ? 30 : accessoryWidth)
-                    .padding(.trailing, accessoryWidth)
+                    .padding(.leading, isMerged ? Self.contentInset(for: tab) : accessoryWidth)
+                    .padding(.trailing, isMerged ? Self.contentInset(for: tab) : accessoryWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
                 }
