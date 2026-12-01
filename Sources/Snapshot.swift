@@ -533,8 +533,7 @@ enum Snapshot {
             let candidates = [reviewPullRequestFixture].compactMap(\.self) + related + Array(reviewSessionPullRequests.values)
             guard let pullRequest = candidates.first(where: { $0.number == number }) else { fail("No Review fixture for PR #\(number)") }
 
-            if reviewSessionPullRequests.values.contains(where: { $0.number == number }) { model.expansionOverrides["otherPullRequests"] = true }
-            if related.contains(where: { $0.number == number }) { model.expansionOverrides["stack"] = true }
+            if reviewSessionPullRequests.values.contains(where: { $0.number == number }) || related.contains(where: { $0.number == number }) { Store.shared.reviewScopes["snapshot-review"] = ReviewScope.pullRequests.rawValue }
             await model.openPullRequestDiff(ReviewPullRequest(pullRequest: pullRequest, repository: repository, root: changes.root))
         }
         if showsReviewPullRequestDetails {
@@ -655,25 +654,23 @@ enum Snapshot {
         let showsReviewThreads = UserDefaults.standard.bool(forKey: "snapshotReviewThreads")
         let reviewPanelTab = UserDefaults.standard.string(forKey: "snapshotReviewPanelTab")
         let expandsCommits = UserDefaults.standard.bool(forKey: "snapshotReviewCommitsExpanded")
+        var scope = UserDefaults.standard.string(forKey: "snapshotReviewScope")
+        if scope == nil, reviewPanelTab == "files" { scope = ReviewScope.files.rawValue }
+        if scope == nil, reviewPanelTab == "graph" || graphCommitIndex != nil || expandsCommits { scope = ReviewScope.commits.rawValue }
+        if scope == nil, showsReviewThreads || showsReviewSessionPullRequests || expandedPullRequestNumber != nil { scope = ReviewScope.pullRequests.rawValue }
         if showsReviewThreads || reviewPanelTab != nil || graphCommitIndex != nil || expandsCommits || showsReviewSessionPullRequests || expandedPullRequestNumber != nil {
             var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
             arguments["reviewPanelTab"] = (reviewPanelTab == "comments" || reviewPanelTab == "preview" ? reviewPanelTab : nil) ?? "changes"
             var sections = (UserDefaults.standard.string(forKey: "collapsedReviewSections") ?? "").split(separator: ",").map(String.init)
-            var expandedSections: [String] = []
-            if showsReviewThreads { expandedSections += ["reviewThreads", "pullRequest"] }
-            if showsReviewSessionPullRequests || expandedPullRequestNumber != nil { expandedSections.append("otherPullRequests") }
-            if reviewPanelTab == "files" { expandedSections.append("files") }
             if reviewPanelTab == "graph" || graphCommitIndex != nil {
-                expandedSections += ["commits", "history"]
-            } else if expandsCommits {
-                expandedSections.append("commits")
-            }
-            for section in expandedSections {
-                sections.removeAll { $0 == section || $0 == "+" + section }
-                sections.append("+" + section)
+                sections.removeAll { $0 == "history" || $0 == "+history" }
+                sections.append("+history")
             }
             arguments["collapsedReviewSections"] = sections.joined(separator: ",")
             UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        }
+        if let scope, scope != "auto" {
+            for session in ["snapshot-review", tasksReviewSession] { store.reviewScopes[session] = scope }
         }
         await store.waitForScan()
         return (graphCommitIndex, expandedPullRequestNumber, showsReviewThreads)
@@ -2062,7 +2059,7 @@ enum Snapshot {
                 let split = (descendantViews(window.contentView ?? NSView()).first { $0.identifier?.rawValue == "terminalSplit" } as? NSSplitView).map { split in split.arrangedSubviews.map { "\(Int($0.frame.width))\(store.tabs.first?.terminal.attachedPlatformView?.isDescendant(of: $0) == true ? " terminal" : " diff")\(split.isSubviewCollapsed($0) ? " collapsed" : "")" } } ?? []
                 let layout = "layout \(UserDefaults.standard.string(forKey: ReviewDiffLayout.key) ?? "unset"), shown \((descendantViews(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }.last?.unifiedOriginal).map { _ in "unified" } ?? "side by side"), offered \([AppAction.showSideBySide, .showInline].filter { $0.isAvailable(in: store) }.map(\.title))"
                 let review = store.reviewModel.map { "review \($0.folder) \($0.changes.map { "\($0.branch) uncommitted \($0.uncommitted.map { "\($0.path) +\($0.additions ?? 0) -\($0.deletions ?? 0)" }) committed \($0.committed.map(\.path))" } ?? "not loaded"), loads \($0.loadCount)\($0.error.map { ", error \($0)" } ?? "")\($0.movedFolder.map { ", movedFolder \($0)" } ?? "")" } ?? "no review"
-                return "split \(split), \(layout), \(review), tabs \(store.tabs.enumerated().map { "\($1.kind)#\($0)" }), selected \(store.tabs.firstIndex { $0.id == store.selectedTabID }.map { "#\($0)" } ?? "none"), focused \(focused), terminals \(store.terminals.count) in \(store.terminals.map { URL(filePath: $0.folder).lastPathComponent }), panel \(store.showsReviewPanel), diff \(store.reviewModel.map(describe) ?? "closed"), expanded folders \(store.reviewModel.map { $0.expandedFolders.sorted() } ?? []), collapsed change folders \(store.reviewModel.map { $0.collapsedChangeFolders.map { "\($0.compare.map { "\($0) " } ?? "")\($0.path)" }.sorted() } ?? []), collapsed sections \(UserDefaults.standard.string(forKey: "collapsedReviewSections") ?? "-"), files shown \((store.primaryReviewModel?.expansionOverrides["files"] ?? (UserDefaults.standard.string(forKey: "collapsedReviewSections") ?? "").split(separator: ",").contains("+files"))), unsaved \(store.reviewModels.values.contains(where: \.hasUnsavedEdits)), section jump \(store.primaryReviewModel?.jumpedSection ?? "none"), panel focused \(store.isReviewPanelFocused), review text focused \(store.isReviewTextFocused), find \(store.terminalSearch.map { "open, total \($0.total.map(String.init) ?? "nil"), selected \($0.selected.map(String.init) ?? "nil")" } ?? "closed")" + ((window.firstResponder as? ReviewTextView).map { textView in ", text \(textView.string.prefix(16).debugDescription) (\(textView.string.count) characters), can undo \(textView.undoManager?.canUndo == true), can redo \(textView.undoManager?.canRedo == true), carets \(textView.carets.ranges.map { "\(textView.position(ofOffset: $0.location).line + 1):\(textView.position(ofOffset: $0.location).character + 1)+\($0.length)" }) primary #\(textView.carets.primary), layoutManager requests \(textView.layoutManagerRequests), TextKit 2 \(textView.textLayoutManager != nil)" } ?? "") + ", occurrences \(descendantViews(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }.map { "\($0.occurrences.count) on \($0.occurrenceRows.count) rows" })" + ", right top line \(descendantViews(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }.last.flatMap { view in view.enclosingScrollView.flatMap { view.line(atY: $0.contentView.bounds.minY + 1) } }.map { $0 + 1 } ?? 0)" + ((window.firstResponder as? NSTextView).flatMap { $0 is ReviewTextView ? nil : ", find field \($0.string.debugDescription)" } ?? "")
+                return "split \(split), \(layout), \(review), tabs \(store.tabs.enumerated().map { "\($1.kind)#\($0)" }), selected \(store.tabs.firstIndex { $0.id == store.selectedTabID }.map { "#\($0)" } ?? "none"), focused \(focused), terminals \(store.terminals.count) in \(store.terminals.map { URL(filePath: $0.folder).lastPathComponent }), panel \(store.showsReviewPanel), diff \(store.reviewModel.map(describe) ?? "closed"), expanded folders \(store.reviewModel.map { $0.expandedFolders.sorted() } ?? []), collapsed change folders \(store.reviewModel.map { $0.collapsedChangeFolders.map { "\($0.compare.map { "\($0) " } ?? "")\($0.path)" }.sorted() } ?? []), collapsed sections \(UserDefaults.standard.string(forKey: "collapsedReviewSections") ?? "-"), scope \(store.selectedSessionID.flatMap { store.reviewScopes[$0] } ?? "auto"), unsaved \(store.reviewModels.values.contains(where: \.hasUnsavedEdits)), panel focused \(store.isReviewPanelFocused), review text focused \(store.isReviewTextFocused), find \(store.terminalSearch.map { "open, total \($0.total.map(String.init) ?? "nil"), selected \($0.selected.map(String.init) ?? "nil")" } ?? "closed")" + ((window.firstResponder as? ReviewTextView).map { textView in ", text \(textView.string.prefix(16).debugDescription) (\(textView.string.count) characters), can undo \(textView.undoManager?.canUndo == true), can redo \(textView.undoManager?.canRedo == true), carets \(textView.carets.ranges.map { "\(textView.position(ofOffset: $0.location).line + 1):\(textView.position(ofOffset: $0.location).character + 1)+\($0.length)" }) primary #\(textView.carets.primary), layoutManager requests \(textView.layoutManagerRequests), TextKit 2 \(textView.textLayoutManager != nil)" } ?? "") + ", occurrences \(descendantViews(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }.map { "\($0.occurrences.count) on \($0.occurrenceRows.count) rows" })" + ", right top line \(descendantViews(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }.last.flatMap { view in view.enclosingScrollView.flatMap { view.line(atY: $0.contentView.bounds.minY + 1) } }.map { $0 + 1 } ?? 0)" + ((window.firstResponder as? NSTextView).flatMap { $0 is ReviewTextView ? nil : ", find field \($0.string.debugDescription)" } ?? "")
             }
             // The argument domain shadows the stored value, so restoring what object(forKey:) read would persist a -reviewDiffLayout argument.
             let savedLayout = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?[ReviewDiffLayout.key]
@@ -2072,7 +2069,7 @@ enum Snapshot {
             let observer = NotificationCenter.default.addObserver(forName: NSMenu.willSendActionNotification, object: nil, queue: nil) { note in
                 print("  menu action: \((note.userInfo?["MenuItem"] as? NSMenuItem)?.title ?? "?")")
             }
-            let keyCodes: [String: UInt16] = ["r": 15, "x": 7, "z": 6, "a": 0, "s": 1, "f": 3, "c": 8, "v": 9, "q": 12, "w": 13, "t": 17, "1": 18, "2": 19, "3": 20, "9": 25, "g": 5, "esc": 53, "]": 30, "[": 33, "enter": 36, "j": 38, "k": 40, ",": 43, "n": 45, "tab": 48, "=": 24, "-": 27, "d": 2, "l": 37, "u": 32, "i": 34, "up": 126, "down": 125, "left": 123, "right": 124, "delete": 51, "f2": 120]
+            let keyCodes: [String: UInt16] = ["r": 15, "x": 7, "z": 6, "a": 0, "s": 1, "f": 3, "c": 8, "v": 9, "q": 12, "w": 13, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "9": 25, "g": 5, "esc": 53, "]": 30, "[": 33, "enter": 36, "j": 38, "k": 40, ",": 43, "n": 45, "tab": 48, "=": 24, "-": 27, "d": 2, "l": 37, "u": 32, "i": 34, "up": 126, "down": 125, "left": 123, "right": 124, "delete": 51, "f2": 120]
             let flagNames: [String: NSEvent.ModifierFlags] = ["cmd": .command, "shift": .shift, "alt": .option, "ctrl": .control]
             let gap = UserDefaults.standard.string(forKey: "snapshotKeysGap").flatMap(Int.init) ?? 400
             for spec in keys.split(separator: " ").map(String.init) {
@@ -2215,8 +2212,8 @@ enum Snapshot {
                 let flags = NSEvent.ModifierFlags(parts.dropLast().compactMap { flagNames[$0] })
                 let characters = ["enter": "\r", "tab": "\t", "esc": "\u{1B}", "up": "\u{F700}", "down": "\u{F701}", "left": "\u{F702}", "right": "\u{F703}", "delete": "\u{7F}"][key] ?? key
                 print("\(spec):")
-                // Only a synthesized plain key sent to the window types (arrows with ⌃⌥ take the CGEvent path so the key monitor sees them); only a CGEvent-backed chord (51 is its private window number field) matches ⇧⌘Z.
-                if flags.isEmpty || ["up", "down", "left", "right"].contains(key) && !flags.contains(.command) && !flags.isSuperset(of: [.control, .option]), let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) {
+                // Only a synthesized plain key sent to the window types (⌃ with a digit reaches Review's list like it; arrows with ⌃⌥ take the CGEvent path so the key monitor sees them); only a CGEvent-backed chord (51 is its private window number field) matches ⇧⌘Z.
+                if flags.isEmpty || ["up", "down", "left", "right"].contains(key) && !flags.contains(.command) && !flags.isSuperset(of: [.control, .option]) || flags == .control && key.count == 1 && key.allSatisfy(\.isNumber), let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: flags == .control && key.allSatisfy(\.isNumber) ? "\u{0}" : characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) {
                     window.sendEvent(event)
                 } else if let source = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
                     source.flags = CGEventFlags(rawValue: UInt64(flags.rawValue))

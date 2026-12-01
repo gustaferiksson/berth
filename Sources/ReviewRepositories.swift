@@ -456,15 +456,17 @@ struct ReviewRepositoryAccessory: View {
 struct ReviewSubheading: View {
     let title: String
     let count: Int
-    let files: [ReviewFile]
+    var files: [ReviewFile]?
 
     var body: some View {
         HStack(spacing: 4) {
             Text(title)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            ReviewFileStats(files: files)
-                .font(.subheadline)
+            if let files {
+                ReviewFileStats(files: files)
+                    .font(.subheadline)
+            }
             Text(count, format: .number)
                 .font(.caption.monospacedDigit())
                 .fixedSize()

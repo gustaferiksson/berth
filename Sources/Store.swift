@@ -235,6 +235,7 @@ final class Store {
     var reviewRepositoryExpansion = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
     var expandedReviewTasks: Set<String> = []
     var reviewRepoTabs: [String: String] = [:]
+    var reviewScopes = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewScopes, forKey: "reviewScopes") } } }
     var reviewModels: [String: ReviewModel] = [:] {
         didSet {
             for (id, model) in oldValue where reviewModels[id] !== model { model.stopLanguages() }
@@ -1657,7 +1658,7 @@ final class Store {
 
         shownReviewPullRequests[sessionID, default: [:]][link] = entry
         pullRequestMemory.add(link, root: location.root, to: sessionID)
-        model.expansionOverrides["otherPullRequests"] = true
+        reviewScopes[sessionID] = ReviewScope.pullRequests.rawValue
         model.expandedPullRequests.insert(link)
         model.open(document, loaded: contents)
         return .success(link)
