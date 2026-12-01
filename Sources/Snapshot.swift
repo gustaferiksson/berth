@@ -1358,6 +1358,20 @@ enum Snapshot {
                 try? await Task.sleep(for: .milliseconds(600))
                 print("hover after moving away: card \(card() == nil ? "dismissed" : "shown") 600 ms later")
             }
+            if let spec = UserDefaults.standard.string(forKey: "snapshotReviewCursor"), let (_, clicked, target) = locate(spec) {
+                let steps: [(name: String, dx: CGFloat, flags: NSEvent.ModifierFlags, expected: NSCursor)] = [("command onto", 0, .command, .pointingHand), ("command within", 3, .command, .pointingHand), ("command again", 6, .command, .pointingHand), ("no command", 6, [], .iBeam)]
+                var passed = true
+                clicked.onDefinition = clicked.onDefinition ?? { _ in }
+                for step in steps {
+                    mouse(clicked, .mouseMoved, NSPoint(x: target.x + step.dx, y: target.y), step.flags)
+                    let matches = NSCursor.current === step.expected
+                    passed = passed && matches
+                    print("cursor: \(step.name) \(matches ? "PASS" : "FAIL") current \(NSCursor.current === NSCursor.iBeam ? "iBeam" : NSCursor.current === NSCursor.pointingHand ? "pointingHand" : "other")")
+                }
+                print(passed ? "cursor: ALL PASS" : "cursor: FAILED")
+                ProcessAncestry.hangUpDescendants()
+                exit(passed ? 0 : 1)
+            }
             for spec in (UserDefaults.standard.string(forKey: "snapshotReviewDefinition") ?? "").split(separator: "|").map(String.init) {
                 if model.selectedDocument != file {
                     model.open(file)

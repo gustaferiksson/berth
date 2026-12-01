@@ -65,6 +65,7 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     private var fitted: (width: CGFloat, height: CGFloat, used: CGFloat)?
     private var cachedBlocks: [Block]?
     private var highlight: NSRange?
+    private lazy var pointerTracking = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .inVisibleRect], owner: self)
 
     func configure() {
         isEditable = false
@@ -361,13 +362,26 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect], owner: self))
+        guard !trackingAreas.contains(pointerTracking) else { return }
+
+        addTrackingArea(pointerTracking)
+    }
+
+    func cursor(at point: NSPoint) -> NSCursor {
+        if blocks().contains(where: { $0.language != nil && copyFrame(of: $0).contains(point) }) { return .arrow }
+
+        let hit = hitTest(text: point).hit
+        return hit.flatMap { textStorage?.attribute(.link, at: $0, effectiveRange: nil) } == nil ? .iBeam : .pointingHand
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        cursor(at: convert(event.locationInWindow, from: nil)).set()
     }
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         let point = convert(event.locationInWindow, from: nil)
+        cursor(at: point).set()
         let hovered = blocks().firstIndex { $0.language != nil && $0.rect.contains(point) }
         guard hovered != hoveredBlock else { return }
 

@@ -95,7 +95,10 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     private var coloredParagraphs = IndexSet()
     private var diagnosticSegments: [(rect: NSRect, baseline: CGFloat, diagnostic: LanguageServerDiagnostic)] = []
     private var taggedRanges: [NSRange: Set<LanguageServerDiagnostic.Tag>] = [:]
-    private var link: PointerTarget?
+    private var link: PointerTarget? {
+        didSet { if (link == nil) != (oldValue == nil) { window?.invalidateCursorRects(for: self) } }
+    }
+
     private var hoverTarget: PointerTarget?
     private var hoverDiagnostics: [LanguageServerDiagnostic] = []
     private var hoverBlame: ReviewBlame?
@@ -157,10 +160,15 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         pointerMoved(to: convert(event.locationInWindow, from: nil), event: event)
+        cursorUpdate(with: event)
     }
 
     override func cursorUpdate(with _: NSEvent) {
         (link == nil ? NSCursor.iBeam : .pointingHand).set()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(visibleRect, cursor: link == nil ? .iBeam : .pointingHand)
     }
 
     override func mouseEntered(with event: NSEvent) {

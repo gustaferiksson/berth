@@ -25,6 +25,45 @@ extension Snapshot {
         exit(passed ? 0 : 1)
     }
 
+    static func testConversationCursor(window: NSWindow) async {
+        window.acceptsMouseMovedEvents = true
+        await scrollSelectionFixture(window: window, toTop: false)
+        guard let linked = await reply(containing: "Notes are in", in: window, revealing: true),
+              let link = point(in: linked, before: "export docs"),
+              let plain = point(in: linked, before: "Notes are in")
+        else {
+            print("cursor: FAIL fixture reply is not on screen")
+            exit(1)
+        }
+
+        let steps: [(name: String, start: NSCursor, at: NSPoint, expected: NSCursor)] = [
+            ("plain text after arrow", .arrow, plain, .iBeam),
+            ("link", .iBeam, link, .pointingHand),
+            ("plain text after link", .pointingHand, plain, .iBeam),
+            ("plain text after a button hover", .pointingHand, link, .pointingHand),
+            ("plain text again", .arrow, plain, .iBeam),
+        ]
+        var passed = true
+        for step in steps {
+            step.start.set()
+            if let moved = NSEvent.mouseEvent(with: .mouseMoved, location: step.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0),
+               let view = window.contentView?.hitTest(window.contentView?.superview?.convert(step.at, from: nil) ?? step.at) {
+                for area in view.trackingAreas {
+                    guard let owner = area.owner as? NSResponder else { continue }
+
+                    if area.options.contains(.mouseMoved) { owner.mouseMoved(with: moved) }
+                    if area.options.contains(.cursorUpdate) { owner.cursorUpdate(with: moved) }
+                }
+            }
+            let matches = NSCursor.current == step.expected
+            passed = passed && matches
+            print("cursor: \(step.name) \(matches ? "PASS" : "FAIL") current \(NSCursor.current === NSCursor.iBeam ? "iBeam" : NSCursor.current === NSCursor.pointingHand ? "pointingHand" : NSCursor.current === NSCursor.arrow ? "arrow" : "other")")
+        }
+        print(passed ? "cursor: ALL PASS" : "cursor: FAILED")
+        ProcessAncestry.hangUpDescendants()
+        exit(passed ? 0 : 1)
+    }
+
     private static func dragAcrossItems(window: NSWindow, save: (String) -> Void) async -> Bool {
         guard let first = await reply(containing: "I'll start with the export code", in: window, revealing: true),
               let last = await reply(containing: "Fixed. The export", in: window),
@@ -207,7 +246,7 @@ extension Snapshot {
         (view as? ConversationNSTextView).map { [$0] } ?? view.subviews.flatMap { textViews(in: $0) }
     }
 
-    private static func scrollSelectionFixture(window: NSWindow, toTop: Bool) async {
+    static func scrollSelectionFixture(window: NSWindow, toTop: Bool) async {
         guard let content = window.contentView,
               let scroll = textViews(in: content).lazy.compactMap(\.enclosingScrollView).first,
               let ends = scrollEndpoints(scroll)
@@ -219,7 +258,7 @@ extension Snapshot {
         try? await Task.sleep(for: .milliseconds(500))
     }
 
-    private static func reply(containing text: String, in window: NSWindow, revealing: Bool = false) async -> ConversationNSTextView? {
+    static func reply(containing text: String, in window: NSWindow, revealing: Bool = false) async -> ConversationNSTextView? {
         guard let content = window.contentView, let view = textViews(in: content).first(where: { $0.string.contains(text) }) else { return nil }
         guard revealing else { return view.visibleRect.isEmpty ? nil : view }
 
@@ -228,7 +267,7 @@ extension Snapshot {
         return textViews(in: content).first { $0.string.contains(text) && !$0.visibleRect.isEmpty }
     }
 
-    private static func point(in view: ConversationNSTextView, before text: String) -> NSPoint? {
+    static func point(in view: ConversationNSTextView, before text: String) -> NSPoint? {
         let range = (view.string as NSString).range(of: text)
         return range.location == NSNotFound ? nil : point(in: view, offset: range.location, edge: \.minX)
     }

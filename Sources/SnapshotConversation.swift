@@ -1032,6 +1032,9 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
             save(".scrolled.png")
         }
+        if UserDefaults.standard.bool(forKey: "snapshotConversationCursor") {
+            await testConversationCursor(window: window)
+        }
         if UserDefaults.standard.bool(forKey: "snapshotConversationSelect") {
             await testConversationSelection(store: store, tab: tab, window: window, save: save)
         }
