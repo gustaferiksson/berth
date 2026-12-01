@@ -228,7 +228,7 @@ private struct SidebarList: View, Equatable {
     }
 
     private var items: [SidebarItem] {
-        let owners = (isCollapsed(Sidebar.terminalsID) ? [] : layout.terminalIDs).map(SidebarItem.tab)
+        (isCollapsed(Sidebar.terminalsID) ? [] : layout.terminalIDs).map(SidebarItem.tab)
             + (isCollapsed(Sidebar.attentionID) ? [] : layout.attentionIDs).map(SidebarItem.session)
             + activeItems
             + (isCollapsed(Sidebar.workingID) ? [] : layout.workingIDs).map(SidebarItem.session)
@@ -237,18 +237,6 @@ private struct SidebarList: View, Equatable {
             + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries).map(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
             + (isArchiveExpanded ? layout.archivedIDs : []).map(SidebarItem.session)
-        return owners.flatMap { item -> [SidebarItem] in
-            let parent: Tab.ID? = if case let .tab(id) = item {
-                id
-            } else if case let .session(id) = item {
-                store.tab(forSession: id)?.id
-            } else {
-                nil
-            }
-            guard let parent else { return [item] }
-
-            return [item] + store.tabs.filter { $0.parentTabID == parent }.map { .tab($0.id) }
-        }
     }
 
     var body: some View {
@@ -442,7 +430,6 @@ private struct SidebarList: View, Equatable {
         }
 
         store.selectedTabID = tab.id
-        if let parent = tab.parentTabID { store.sessionPanes[parent] = .terminal }
         store.isHarborShown = false
         return .handled
     }
@@ -694,29 +681,6 @@ private struct SidebarList: View, Equatable {
     }
 }
 
-private struct OwnedTerminalItems: View {
-    let parent: Tab.ID?
-    let indent: Double
-    var showsGuide = false
-    let select: (SidebarItem) -> Void
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        if let parent {
-            ForEach(store.tabs.filter { $0.parentTabID == parent }) { tab in
-                TabRow(tab: tab, live: nil, terminal: tab.terminal)
-                    .padding(.leading, indent)
-                    .modifier(RowChrome(item: .tab(tab.id), hoverID: tab.id.uuidString, indent: indent, showsGuide: showsGuide, close: { store.close(tab.id) }, select: { select(.tab(tab.id)) }))
-                    .help((tab.folder as NSString).abbreviatingWithTildeInPath)
-                    .contextMenu {
-                        Button("Close Terminal") { store.close(tab.id) }
-                    }
-                    .id(SidebarItem.tab(tab.id))
-            }
-        }
-    }
-}
-
 private struct TabItem: View {
     let id: Tab.ID
     let select: (SidebarItem) -> Void
@@ -753,7 +717,6 @@ private struct TabItem: View {
                     }
                 }
             }
-            OwnedTerminalItems(parent: id, indent: 16, select: select)
         }
     }
 }
@@ -840,9 +803,6 @@ private struct SessionItem: View {
                     if watch != nil { SidebarStopWatchingButton(sessionID: id) }
                     menu(session, tab: tab)
                 }
-            }
-            if let tab {
-                OwnedTerminalItems(parent: tab.id, indent: place == .task ? taskIndent * 2 : taskIndent, showsGuide: place == .task, select: select)
             }
         }
     }
@@ -1089,8 +1049,8 @@ private struct RowChrome: ViewModifier {
     private var isSelected: Bool {
         if !store.multiSelection.isEmpty { return store.multiSelection.contains(item) }
         if let cursor = store.sidebarCursor { return cursor == item }
-        if case let .session(id) = item { return store.tabs.first { $0.id == store.selectedTabID }?.sessionID == id }
-        return item == store.selectedTabID.map(SidebarItem.tab)
+        if case let .session(id) = item { return store.tabs.first { $0.id == store.mainTabID }?.sessionID == id }
+        return item == store.mainTabID.map(SidebarItem.tab)
     }
 
     func body(content: Content) -> some View {
