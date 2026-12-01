@@ -196,7 +196,7 @@ Snapshot modes ignore saved window state (`ApplePersistenceIgnoreState`); before
 
 `layout:<auto|sideBySide|inline>` writes `reviewDiffLayout` (the run restores its starting value, also after a tab strip toggle click (836,68 with Save showing, else 861,68, at the default width)), `width:<pt>` sets the window width, `git:<a>,<b>,…` runs git with those arguments in the review model's folder, `relocate:</abs/dir>` sets the selected tab's folder like a scan after `/cd`, `uncomment` deletes the review model's comments (every Review snapshot starts with a fixture comment, so a move only shows `movedFolder` until it runs); each waits, then prints.
 
-`toggle-tree` flips `reviewChangesAsTree` in the argument domain, waits for the Changes panel to update, and prints the new mode. It works while a Session pull request is expanded.
+`panel` focuses the Review list so the next arrow keys reach it (the state line prints `panel focused`), and `alt+down` / `alt+up` then jump sections; the state line prints `section jump` with the last anchor. `toggle-tree` flips `reviewChangesAsTree` in the argument domain, waits for the Changes panel to update, and prints the new mode. It works while a Session pull request is expanded.
 
 The state line also prints the terminal split's pane widths, the diff layout (stored, shown, which of Show Side by Side / Show Inline is offered), the review model's folder, branch, Uncommitted and Committed paths and `movedFolder`, each Uncommitted path's +/- counts, the model's `loads` count and its `error`, the Files list's expanded folders, the changed trees' collapsed folders (`collapsed change folders`), and the focused text view's character count. A `click:` on a row's Open File button lands, unlike a plain row click.
 

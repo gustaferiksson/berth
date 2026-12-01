@@ -4,6 +4,15 @@ import BerthCore
 import GhosttyTerminal
 
 extension Snapshot {
+    static func focusReviewList(in window: NSWindow) {
+        let tables = descendantViews(window.contentView ?? NSView()).compactMap { $0 as? NSTableView }
+        guard let table = tables.max(by: { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }) else { return }
+
+        window.makeFirstResponder(table)
+    }
+
+    private static func descendantViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendantViews) }
+
     static func seedReviewSinceAndMarks(store: Store, model: ReviewModel) async {
         if let ref = UserDefaults.standard.string(forKey: "snapshotReviewSince") {
             let found = await model.setSince(ref)
