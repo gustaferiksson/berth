@@ -593,7 +593,9 @@ final class ConversationModel {
         let claudePID = live?.pid
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         Task {
+            let began = ContinuousClock.now
             let chunk = await Task.detached { readTranscript(url, after, queue) }.value
+            conversationLog.info("read \(url.lastPathComponent, privacy: .public) after \(after ?? -1, privacy: .public) in \(ContinuousClock.now - began, privacy: .public), chunk \(chunk == nil ? "nil" : "ok", privacy: .public), entries \(chunk?.entries.count ?? 0, privacy: .public), prompts \(chunk?.entries.count { $0.kind == .prompt } ?? 0, privacy: .public), start \(chunk?.start ?? 0, privacy: .public), end \(chunk?.end ?? 0, privacy: .public), same session \(self.sessionID == sessionID, privacy: .public)")
             if self.sessionID == sessionID { ConversationPerfCounters.time("apply") { apply(chunk, url: url) } }
 
             let (result, tasks, approval, shells) = await Task.detached {
@@ -681,6 +683,13 @@ final class ConversationModel {
         }
         if entries.count > previousCount || isTurnOpen != wasTurnOpen { lastChange = .now }
         reconcilePending()
+        if !chunk.isContinuation, earlierStart != nil, !chunk.entries.contains(where: { $0.kind == .prompt }) { Task { await showEarlierUntilPrompt() } }
+    }
+
+    private func showEarlierUntilPrompt() async {
+        for _ in 0..<4 where earlierStart != nil && !turns.contains(where: { $0.prompt != nil }) {
+            await showEarlier()
+        }
     }
 
     func showEarlier() async {

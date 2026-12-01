@@ -2,7 +2,7 @@ import BerthCore
 import OSLog
 import SwiftUI
 
-private let conversationLog = Logger(subsystem: "dev.gustaf.berth", category: "conversation")
+let conversationLog = Logger(subsystem: "dev.gustaf.berth", category: "conversation")
 
 struct ConversationView: View {
     let model: ConversationModel
