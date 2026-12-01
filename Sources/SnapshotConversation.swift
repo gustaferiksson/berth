@@ -92,6 +92,7 @@ extension Snapshot {
             seedCodexConversationFixture()
             return
         }
+        if UserDefaults.standard.bool(forKey: "snapshotConversationProcessShell") { spawnProcessShell(in: URL(filePath: fixtureHome).appending(path: "claude-tmp")) }
         let transcript = conversationTranscript
         let directory = transcript.deletingLastPathComponent()
         if showsSlashCommands {
@@ -149,6 +150,20 @@ extension Snapshot {
         ]
         try? (subagentLines.joined(separator: "\n") + "\n").write(to: subagents.appending(path: "agent-agent-docs.jsonl"), atomically: true, encoding: .utf8)
         try? #"{"agentType":"general-purpose","description":"Review the docs for the export column","toolUseId":"t8"}"#.write(to: subagents.appending(path: "agent-agent-docs.meta.json"), atomically: true, encoding: .utf8)
+    }
+
+    private static func spawnProcessShell(in root: URL) {
+        let tasks = root.appending(path: "-fixture/\(conversationSession)/tasks")
+        let script = root.appending(path: "rel246.sh")
+        let output = tasks.appending(path: "bproc1.output")
+        try? FileManager.default.createDirectory(at: tasks, withIntermediateDirectories: true)
+        try? "sleep 120\n".write(to: script, atomically: true, encoding: .utf8)
+        FileManager.default.createFile(atPath: output.path, contents: nil)
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/zsh")
+        process.arguments = ["-c", "bash \(script.path) && pwd -P"]
+        process.standardOutput = try? FileHandle(forWritingTo: output)
+        try? process.run()
     }
 
     private static func seedWorktreeFixture(_ lines: [String]) -> [String] {
