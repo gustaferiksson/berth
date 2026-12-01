@@ -550,10 +550,7 @@ private struct SessionStatusSlot: View {
                     .foregroundStyle(.orange)
                     .accessibilityLabel("Needs you")
             } else if session.status == "busy" {
-                Image(systemName: "circle.fill")
-                    .imageScale(.small)
-                    .foregroundStyle(.green)
-                    .accessibilityLabel("Working")
+                SessionWorkingDots()
             } else if session.status == "shell" {
                 Image(systemName: "terminal")
                     .foregroundStyle(.secondary)
@@ -561,6 +558,36 @@ private struct SessionStatusSlot: View {
             }
         }
         .font(.caption2)
+    }
+}
+
+private struct SessionWorkingDots: View {
+    @ScaledMetric(relativeTo: .body) private var dotSize = 4.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offset = Double.random(in: 0..<1.2)
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                dots(phase: 1)
+            } else {
+                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: offset), by: 0.4)) { context in
+                    dots(phase: Int(((context.date.timeIntervalSinceReferenceDate - offset) / 0.4).rounded()) % 3)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Working")
+    }
+
+    private func dots(phase: Int) -> some View {
+        HStack(spacing: 1) {
+            ForEach(0..<3) { index in
+                Circle()
+                    .fill(Color.green.opacity(index == phase ? 1 : 0.35))
+                    .frame(width: dotSize, height: dotSize)
+            }
+        }
     }
 }
 
