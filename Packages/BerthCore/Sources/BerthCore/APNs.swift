@@ -24,6 +24,7 @@ public enum PushAlert: String, Sendable {
 }
 
 public enum LiveActivityEvent: String, Sendable {
+    case start
     case update
     case end
 }
@@ -78,6 +79,13 @@ public enum APNs {
         let timestamp = Int(now.timeIntervalSince1970)
         var aps: [String: Any] = ["timestamp": timestamp, "event": event.rawValue, "content-state": content]
         switch event {
+        case .start:
+            aps["stale-date"] = timestamp + LiveActivityState.staleAfter
+            aps["attributes-type"] = "OverviewActivityAttributes"
+            aps["attributes"] = [String: String]()
+            aps["input-push-token"] = 1
+            aps["alert"] = ["title": "Berth", "body": state.attention > 0 ? "\(state.attention) needs attention" : "\(state.active) working"]
+
         case .update: aps["stale-date"] = timestamp + LiveActivityState.staleAfter
         case .end: aps["dismissal-date"] = timestamp + LiveActivityState.dismissAfter
         }
