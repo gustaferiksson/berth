@@ -128,15 +128,26 @@ struct SessionView: View {
                         Button(action: scrollToEnd) {
                             if hasNewMessages {
                                 Label("New Messages", systemImage: "arrow.down")
+                                    .font(.footnote.weight(.medium))
                             } else {
                                 Image(systemName: "arrow.down")
-                                    .frame(width: 24, height: 24)
+                                    .font(.caption.weight(.semibold))
+                                    .frame(width: 16, height: 16)
                             }
                         }
                         .accessibilityLabel(hasNewMessages ? "New messages, scroll to end" : "Scroll to End")
                         .buttonStyle(.glass)
                         .buttonBorderShape(hasNewMessages ? .capsule : .circle)
-                        .controlSize(.large)
+                        .controlSize(.small)
+                        .background {
+                            Button(action: scrollToEnd) {
+                                Color.clear
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHidden(true)
+                        }
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.95).combined(with: .opacity))
                     }
                 }
