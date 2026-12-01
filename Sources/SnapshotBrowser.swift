@@ -243,6 +243,7 @@ extension Snapshot {
             print("browser suggest: \(items.count) rows, completion \(completion), first \(first)")
         }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserNewTab") { await probeNewTabKeyViewLoop(store: store, window: window) }
+        if let spec = UserDefaults.standard.string(forKey: "snapshotBrowserTabClick") { await probeTabClick(spec: spec, store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserTabFocus") { await probeTabFocus(store: store, window: window) }
         if let directory = UserDefaults.standard.string(forKey: "snapshotBrowserDrag") { await probeTabDrag(store: store, window: window, directory: URL(fileURLWithPath: directory)) }
         let shown = store.browser.shownTab
@@ -576,6 +577,24 @@ extension Snapshot {
         let after = gaps()
         let isRestored = abs(after.leading - expectedLeading) <= 1 && abs(after.trailing - expectedTrailing) <= 1
         print("remembered sizes sidebars \(isRight ? "right" : "left") \(isRestored ? "PASS" : "FAIL"): leading \(after.leading) expected \(expectedLeading), trailing \(after.trailing) expected \(expectedTrailing)")
+    }
+
+    private static func probeTabClick(spec: String, store: Store, window: NSWindow) async {
+        let parts = spec.split(separator: "|").map(String.init)
+        guard let key = store.browser.sessionKey, let title = parts.first, let frame = tabFrames[title], let height = window.contentView?.bounds.height else {
+            print("browser tab click FAIL: no frame for \(spec)")
+            return
+        }
+
+        let offset = parts.dropFirst().first.flatMap(Double.init)
+        let location = NSPoint(x: offset.map { frame.minX + $0 } ?? frame.midX, y: height - frame.midY)
+        let state = { "count \(store.browser.tabs(in: key).count), selected \(store.browser.shownTab?.displayTitle ?? "none")" }
+        let before = state()
+        let event = { (type: NSEvent.EventType) in NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) }
+        event(.leftMouseUp).map { NSApp.postEvent($0, atStart: false) }
+        event(.leftMouseDown).map(window.sendEvent)
+        try? await Task.sleep(for: .seconds(1))
+        print("browser tab click \(title) at \(location): \(before) -> \(state())")
     }
 
     private static func probeTabFocus(store: Store, window: NSWindow) async {
