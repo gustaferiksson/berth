@@ -21,6 +21,17 @@ public enum ControlReviewMarks {
         public let message: String
     }
 
+    public static let baseMessage = "The Review base must be a Git ref or commit ID of at most 255 bytes"
+
+    public static func isValidBase(_ base: String) -> Bool {
+        let disallowed = CharacterSet.whitespacesAndNewlines.union(.controlCharacters).union(CharacterSet(charactersIn: "~^:?*[\\"))
+        let components = base.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
+        return !base.isEmpty && base.utf8.count <= 255 && base.unicodeScalars.first != "-" && base != "@" && base.unicodeScalars.last != "."
+            && base.range(of: "..", options: .literal) == nil && base.range(of: "@{", options: .literal) == nil
+            && !base.unicodeScalars.contains(where: disallowed.contains)
+            && components.allSatisfy { !$0.isEmpty && $0.first != "." && !$0.suffix(5).elementsEqual(".lock".unicodeScalars) }
+    }
+
     public static func validate(_ request: ControlRequest) -> Result<[ControlReviewMark], ValidationError> {
         if request.operation == .reviewClearMarks {
             guard request.marks == nil, request.base == nil else { return .failure(.init(message: "Clearing Review marks takes no marks or base")) }
@@ -31,15 +42,7 @@ public enum ControlReviewMarks {
             return .failure(.init(message: "Pass between 1 and 50 Review marks"))
         }
 
-        if let base = request.base {
-            let disallowed = CharacterSet.whitespacesAndNewlines.union(.controlCharacters).union(CharacterSet(charactersIn: "~^:?*[\\"))
-            let components = base.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
-            guard !base.isEmpty, base.utf8.count <= 255, base.unicodeScalars.first != "-", base != "@", base.unicodeScalars.last != ".",
-                  base.range(of: "..", options: .literal) == nil, base.range(of: "@{", options: .literal) == nil,
-                  !base.unicodeScalars.contains(where: disallowed.contains),
-                  components.allSatisfy({ !$0.isEmpty && $0.first != "." && !$0.suffix(5).elementsEqual(".lock".unicodeScalars) })
-            else { return .failure(.init(message: "The Review base must be a Git ref or commit ID of at most 255 bytes")) }
-        }
+        if let base = request.base, !isValidBase(base) { return .failure(.init(message: baseMessage)) }
 
         var validated: [ControlReviewMark] = []
         for (index, mark) in marks.enumerated() {

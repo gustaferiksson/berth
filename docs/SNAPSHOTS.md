@@ -384,6 +384,8 @@ CFFIXED_USER_HOME="$fixture_home" \
 
 Add `-snapshotControlSessionClone "$fixture/api" -snapshotControlPullRequestClone "$fixture/billing" -reviewEnabled YES` to exercise `show-pr` via the embedded CLI. The probe sends a number from an owned terminal, opens a URL from another clone using `--repo`, checks the no-clone error, and repeats the URL with different capitalization. It verifies that the session tab stays the target, that each repository’s PR #1445 appears once and is expanded, and that the selected read-only diff comes from the billing clone.
 
+Add `-snapshotControlSessionClone "$fixture/api" -snapshotControlReviewFolder "$fixture/feat-x" -reviewEnabled YES` instead to exercise `review add`, `folders` and `remove`. `feat-x` is a second checkout on a branch with two commits and an uncommitted edit; the probe checks the own-folder, missing-folder and non-repository refusals, an idempotent second add, that the group shows 3 changed files, writes the window to the `-snapshot` path and removes the folder again.
+
 Create both fixture clones in the caller shell, before launching the snapshot with `env -i PATH=/usr/bin:/bin`. The URL rewrite keeps the fixture fetches local while the configured origins exercise GitHub repository matching.
 
 ```sh
