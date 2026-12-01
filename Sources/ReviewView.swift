@@ -119,6 +119,8 @@ final class ReviewModel {
     @ObservationIgnored var pullRequestBase: (branch: String, base: String)?
     @ObservationIgnored var onOpen: () -> Void = {}
     var filesReveal: String?
+    var jumpedSection: String?
+    var sectionScroll: String?
     var expandedFolders: Set<String> = []
     var collapsedChangeFolders: Set<ReviewDocument> = []
     var collapsedSessionFolders: Set<String> = []
@@ -697,7 +699,7 @@ final class ReviewModel {
     }
 }
 
-private extension Store {
+extension Store {
     func shownReviewPullRequest(for model: ReviewModel, sessionID: String, root: String?, branchOnly: Bool = false) -> (repository: String, pullRequest: PullRequest?)? {
         guard let changes = model.changes else { return nil }
 
@@ -735,12 +737,11 @@ struct ReviewPanel: View {
 struct ReviewFileList: View {
     let sessionID: String
     let model: ReviewModel
-    @Environment(Store.self) private var store
+    @Environment(Store.self) var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedReviewSections") private var collapsedSections = ""
     @AppStorage(ReviewModel.changesAsTreeKey) private var changesAsTree = false
     @FocusState private var focusedList: String?
-    @State private var threadSectionScroll: String?
     @State private var keyboardNavigation: (row: ReviewDocument, selection: ReviewDocument?)?
 
     var body: some View {
@@ -830,8 +831,8 @@ struct ReviewFileList: View {
                 .focusable(!order.isEmpty)
                 .focused($focusedList, equals: name)
                 .focusEffectDisabled()
-                .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in step(1, in: order, proxy: proxy) }
-                .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in step(-1, in: order, proxy: proxy) }
+                .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in press.modifiers == .option ? jumpSection(1) : step(1, in: order, proxy: proxy) }
+                .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in press.modifiers == .option ? jumpSection(-1) : step(-1, in: order, proxy: proxy) }
                 .onKeyPress(.return) {
                     let target = store.reviewModel ?? model
                     guard !order.isEmpty, let tab = target.selectedTabID else { return .ignored }
@@ -853,14 +854,14 @@ struct ReviewFileList: View {
                 .onChange(of: graphIsVisible ? model.selectedCommit : nil, initial: true) { _, sha in
                     if let sha { Task { proxy.scrollTo(sha) } }
                 }
-                .onChange(of: threadSectionScroll, initial: true) { _, section in
+                .onChange(of: model.sectionScroll, initial: true) { _, section in
                     guard let section else { return }
 
                     Task {
-                        guard threadSectionScroll == section else { return }
+                        guard model.sectionScroll == section else { return }
 
                         proxy.scrollTo(section, anchor: .top)
-                        threadSectionScroll = nil
+                        model.sectionScroll = nil
                     }
                 }
                 .onChange(of: [workingPath, model.filesReveal, filesAreExpanded ? "files" : nil], initial: true) {
@@ -881,6 +882,13 @@ struct ReviewFileList: View {
                 .onChange(of: selection) {
                     if keyboardNavigation?.selection != selection { keyboardNavigation = nil }
                 }
+        }
+    }
+
+    @ViewBuilder private var jumpMenu: some View {
+        let jumps = jumps
+        if jumps.count > 4 {
+            ReviewJumpMenu(jumps: jumps, current: model.jumpedSection, jump: jump)
         }
     }
 
@@ -905,7 +913,7 @@ struct ReviewFileList: View {
         hasOwnRepository && expansion(of: "files", defaultExpanded: false).wrappedValue
     }
 
-    private var branchCommits: [ReviewCommit] {
+    var branchCommits: [ReviewCommit] {
         model.changes?.isDefaultBranch == true ? [] : model.status?.commits ?? []
     }
 
@@ -1003,12 +1011,12 @@ struct ReviewFileList: View {
                 .reviewRow(bottom: 6)
         }
         if !changes.uncommitted.isEmpty {
-            SidebarSection(title: "Uncommitted", help: "HEAD to the working tree", count: changes.uncommitted.count, files: changes.uncommitted, isExpanded: expansion(of: "uncommitted", root: shownRepo)) {
+            SidebarSection(title: "Uncommitted", help: "HEAD to the working tree", count: changes.uncommitted.count, files: changes.uncommitted, anchor: "jump:uncommitted", isExpanded: expansion(of: "uncommitted", root: shownRepo)) {
                 changeRows(changes.uncommitted, compare: .uncommitted, changes: changes, in: model, root: root)
             }
         }
         if !changes.committed.isEmpty {
-            SidebarSection(title: "Committed", help: "\(changes.base ?? "The base") to HEAD", count: changes.committed.count, files: changes.committed, isExpanded: expansion(of: "committed", root: shownRepo)) {
+            SidebarSection(title: "Committed", help: "\(changes.base ?? "The base") to HEAD", count: changes.committed.count, files: changes.committed, anchor: "jump:committed", isExpanded: expansion(of: "committed", root: shownRepo)) {
                 changeRows(changes.committed, compare: .committed, changes: changes, in: model, root: root)
             }
         }
@@ -1050,7 +1058,7 @@ struct ReviewFileList: View {
         }
     }
 
-    private var extras: [(repository: ReviewRepository, model: ReviewModel)] {
+    var extras: [(repository: ReviewRepository, model: ReviewModel)] {
         allExtras.filter { extra in
             guard extra.repository.isEdited, let changes = extra.model.changes else { return true }
 
@@ -1058,9 +1066,9 @@ struct ReviewFileList: View {
         }
     }
 
-    private var sessionFilesModel: ReviewModel? { store.reviewModels[Store.reviewKey(sessionID, root: Store.sessionFilesRoot)] }
+    var sessionFilesModel: ReviewModel? { store.reviewModels[Store.reviewKey(sessionID, root: Store.sessionFilesRoot)] }
 
-    private var sessionFiles: [String] {
+    var sessionFiles: [String] {
         guard sessionFilesModel != nil else { return [] }
 
         let listed = Set(owners.flatMap { owner in owner.model.changes.map { changes in (changes.uncommitted + changes.committed).map { URL(filePath: changes.root).resolvingSymlinksInPath().path + "/" + $0.path } } ?? [] })
@@ -1087,7 +1095,7 @@ struct ReviewFileList: View {
     @ViewBuilder private var sessionFilesSection: some View {
         let files = sessionFiles
         if shownRepo == nil, let filesModel = sessionFilesModel, !files.isEmpty {
-            SidebarSection(title: "Edited by Session", help: "Files this session wrote or edited that no changes list shows", count: files.count, isExpanded: expansion(of: "sessionFiles")) {
+            SidebarSection(title: "Edited by Session", help: "Files this session wrote or edited that no changes list shows", count: files.count, anchor: "jump:sessionFiles", isExpanded: expansion(of: "sessionFiles")) {
                 if changesAsTree {
                     ForEach(ReviewFileTree.compactNodes(files)) { SessionFileNode(node: $0, model: filesModel) }
                 } else {
@@ -1108,7 +1116,7 @@ struct ReviewFileList: View {
 
     private var noticeOwner: ReviewModel? { owners.first { $0.model.notice != nil }?.model }
 
-    private var isStacked: Bool { store.task(containing: sessionID) != nil || !extras.isEmpty }
+    var isStacked: Bool { store.task(containing: sessionID) != nil || !extras.isEmpty }
 
     private var extraStates: [String] {
         extras.map { "\($0.repository.root)|\($0.model.changes?.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.changes?.branch).map { "\($0.number)\($0.baseRefName ?? "")" })" }
@@ -1129,7 +1137,7 @@ struct ReviewFileList: View {
         await model.load()
     }
 
-    private func repositoryExpansion(_ key: String) -> Binding<Bool> {
+    func repositoryExpansion(_ key: String) -> Binding<Bool> {
         Binding {
             !store.collapsedReviewRepositories.contains(key)
         } set: { expanded in
@@ -1159,9 +1167,9 @@ struct ReviewFileList: View {
         return ReviewBranchCard(changes: changes, status: extra.model.status ?? .unknown, pullRequest: found.map(\.pullRequest), repository: found?.repository, detail: detail, isClaudeLive: store.liveBySession[sessionID] != nil, createPullRequest: nil, showThreads: { showThreadSection(extra.repository.root, detail: detail) })
     }
 
-    private var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
+    var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
 
-    private var shownRepo: String? {
+    var shownRepo: String? {
         guard let task = store.task(containing: sessionID), !extras.isEmpty else { return nil }
 
         let picked = store.reviewRepoTabs[task.id] ?? ownRoot
@@ -1203,7 +1211,7 @@ struct ReviewFileList: View {
     private func stackedSections(_ changes: ReviewChanges?) -> some View {
         if let changes {
             let title = URL(filePath: ownRoot).lastPathComponent
-            SidebarSection(isExpanded: repositoryExpansion(ownRoot)) {
+            SidebarSection(isExpanded: repositoryExpansion(ownRoot), anchor: "jump:repo:" + ownRoot) {
                 branchCard(changes, model.status ?? .unknown)
                     .reviewRow(bottom: 6)
                 stackedRows(changes, in: model, root: nil)
@@ -1265,6 +1273,7 @@ struct ReviewFileList: View {
                 HStack {
                     Spacer(minLength: 0)
                     GlassCapsule {
+                        jumpMenu
                         treeToggle(changes)
                         refreshButton
                     }
@@ -1428,7 +1437,7 @@ struct ReviewFileList: View {
     private func commitsSection(_ changes: ReviewChanges) -> some View {
         let commits = branchCommits
         let history = expansion(of: "history", defaultExpanded: false)
-        return SidebarSection(title: "Commits", help: "Branch commits and repository history", count: commits.isEmpty ? nil : commits.count, isExpanded: expansion(of: "commits", defaultExpanded: false)) {
+        return SidebarSection(title: "Commits", help: "Branch commits and repository history", count: commits.isEmpty ? nil : commits.count, anchor: "jump:commits", isExpanded: expansion(of: "commits", defaultExpanded: false)) {
             ForEach(commits, id: \.sha) { commit in
                 ReviewBranchCommitRow(commit: commit)
                     .font(.callout)
@@ -1444,12 +1453,12 @@ struct ReviewFileList: View {
     }
 
     private func filesSection(_ changes: ReviewChanges) -> some View {
-        SidebarSection(title: "Files", help: "Browse the repository’s files", isExpanded: expansion(of: "files", defaultExpanded: false)) {
+        SidebarSection(title: "Files", help: "Browse the repository’s files", anchor: "jump:files", isExpanded: expansion(of: "files", defaultExpanded: false)) {
             ForEach(model.tree) { ReviewFileNode(node: $0, compare: nil, changes: changes, model: model) }
         }
     }
 
-    private func sessionPullRequests(in changes: ReviewChanges?) -> [(root: String?, entries: [ReviewPullRequest], model: ReviewModel)] {
+    func sessionPullRequests(in changes: ReviewChanges?) -> [(root: String?, entries: [ReviewPullRequest], model: ReviewModel)] {
         let shown = changes.flatMap { shownPullRequest(root: nil, branch: $0.branch) }
         let entries = store.sessionReviewPullRequests(of: sessionID, changes: !isStacked || shownRepo == ownRoot ? changes : nil, excluding: shown?.pullRequest?.number)
         guard let root = shownRepo, let extra = extras.first(where: { $0.repository.root == root }), let changes = extra.model.changes,
@@ -1484,7 +1493,7 @@ struct ReviewFileList: View {
     private func sessionPullRequestSection(_ changes: ReviewChanges?) -> some View {
         let groups = sessionPullRequests(in: changes)
         let count = groups.reduce(0) { $0 + $1.entries.count }
-        return SidebarSection(isExpanded: count == 0 ? .constant(false) : expansion(of: "otherPullRequests", defaultExpanded: false)) {
+        return SidebarSection(isExpanded: count == 0 ? .constant(false) : expansion(of: "otherPullRequests", defaultExpanded: false), anchor: "jump:pullRequests") {
             ForEach(groups, id: \.root) { group in
                 ReviewOtherPullRequests(entries: group.entries, model: group.model, changesAsTree: changesAsTree) { expansion(of: "pullRequests." + $0, defaultExpanded: $0 != RecentBucket.older.rawValue, root: group.root) }
             }
@@ -1502,7 +1511,7 @@ struct ReviewFileList: View {
         model.changes != nil && (shownRepo == nil || shownRepo == ownRoot)
     }
 
-    private func expansion(of id: String, defaultExpanded: Bool = true, root: String? = nil) -> Binding<Bool> {
+    func expansion(of id: String, defaultExpanded: Bool = true, root: String? = nil) -> Binding<Bool> {
         let id = root.map { id + ":" + $0.replacing("%", with: "%25").replacing(",", with: "%2C") } ?? id
         return Binding {
             let sections = collapsedSections.split(separator: ",")
@@ -1525,7 +1534,7 @@ struct ReviewFileList: View {
 
     private func showThreadSection(_ root: String, detail: PullRequestDetail?) {
         expansion(of: "reviewThreads", defaultExpanded: isStacked || (detail?.unresolvedThreads ?? 0) > 0).wrappedValue = true
-        threadSectionScroll = "reviewThreads:" + root
+        model.sectionScroll = "reviewThreads:" + root
     }
 
     @ViewBuilder
@@ -1682,6 +1691,7 @@ struct ReviewFileList: View {
             Spacer(minLength: 4)
             panelWarnings(changes)
             GlassCapsule {
+                jumpMenu
                 treeToggle(changes)
                 refreshButton
             }

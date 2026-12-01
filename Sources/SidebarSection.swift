@@ -7,6 +7,7 @@ extension EnvironmentValues {
 
 struct SidebarSection<Content: View, Header: View>: View {
     let isExpanded: Binding<Bool>
+    var anchor: String?
     @ViewBuilder let content: () -> Content
     @ViewBuilder let header: (Binding<Bool>) -> Header
     @Environment(\.showsSidebarHeadersAsRows) private var showsHeadersAsRows
@@ -14,9 +15,10 @@ struct SidebarSection<Content: View, Header: View>: View {
     var body: some View {
         let heading = header(isExpanded).listRowSeparator(.hidden)
         if showsHeadersAsRows {
-            heading
+            let row = heading
                 .frame(minHeight: 28)
                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 2, trailing: 0))
+            if let anchor { row.id(anchor) } else { row }
             if isExpanded.wrappedValue { content() }
         } else {
             Section {
@@ -30,8 +32,8 @@ struct SidebarSection<Content: View, Header: View>: View {
 }
 
 extension SidebarSection where Header == SidebarSectionHeader<EmptyView, EmptyView> {
-    init(title: String, help: String, count: Int? = nil, tint: Color? = nil, files: [ReviewFile]? = nil, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
-        self.init(isExpanded: isExpanded, content: content) { expansion in
+    init(title: String, help: String, count: Int? = nil, tint: Color? = nil, files: [ReviewFile]? = nil, anchor: String? = nil, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
+        self.init(isExpanded: isExpanded, anchor: anchor, content: content) { expansion in
             SidebarSectionHeader<EmptyView, EmptyView>(title: title, help: help, count: count, tint: tint, files: files, isExpanded: expansion, accessory: nil, replacementTitle: nil)
         }
     }

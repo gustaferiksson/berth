@@ -50,7 +50,15 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   non-stacked session, the list starts with the linked issue, the branch PR or its empty state,
   Stack when present, then Session pull requests. Review Threads, Uncommitted, Committed,
   Commits, Files and Edited by Session follow. Counts show on collapsed sections. The comments
-  bar sits below the list. Stacked sessions keep their per-repository cards.
+  bar sits below the list.
+- Section jumps (`ReviewSectionJumps.swift`): once the list has more than four sections, a Jump to
+  Section menu joins the tree toggle and Refresh in the panel header, and ⌥↓ and ⌥↑ in the focused list
+  move to the next and previous section header. A jump expands a collapsed section and scrolls its
+  header to the top (`ReviewModel.sectionScroll`); ⌥ with the arrows never steps files, plain ↑ and
+  ↓ still do. In a single repository the sections are Session pull requests, Review Threads,
+  Uncommitted, Committed, Commits, Files and Edited by Session; with All repos selected they are the
+  repository headers (the own repository's Commits and Files follow its header) and Edited by Session.
+  A session with only its own changes has four sections, so it shows no menu and looks as before. Stacked sessions keep their per-repository cards.
 - Session pull requests keep open and draft ones on top. With more than five merged or closed
   ones, those group by the day they finished (Today, Yesterday, This Week, Older, collapse ids
   `pullRequests.<bucket>`, Older starts collapsed), five rows per group and a "N more" row. The
