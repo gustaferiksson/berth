@@ -243,6 +243,9 @@ private struct ReviewDiffViews: NSViewRepresentable {
             card.removeFromSuperview()
         }
         [coordinator.draft?.view, coordinator.peek?.view].compactMap(\.self).forEach { $0.removeFromSuperview() }
+        coordinator.isDismantled = true
+        coordinator.cards = [:]
+        coordinator.threadCards = [:]
         guard coordinator.right.delegate === coordinator else { return }
 
         coordinator.right.selectedLines = nil
@@ -272,6 +275,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
         private var loadedOriginal: String?
         private var loadedModified: String?
         private var applied: ReviewDiffAnalysis?
+        var isDismantled = false
         var cards: [String: ReviewInlineComment] = [:]
         var threadCards: [String: ReviewThreadCard] = [:]
         var draft: (view: ReviewInlineComment, numbered: ReviewTextView, line: Int, editing: String?, replyingTo: String?)?
@@ -547,7 +551,15 @@ private struct ReviewDiffViews: NSViewRepresentable {
 
         private func layoutInline() {
             guard let parent else { return }
-            guard right.delegate === self else { return reviewLog.info("layoutInline skipped on coordinator \(self.hash), its text view now belongs to another") }
+            guard !isDismantled, right.delegate === self else { return reviewLog.info("layoutInline skipped on coordinator \(self.hash), its text view now belongs to another") }
+
+            let known = Set(cards.values.map(ObjectIdentifier.init) + [draft?.view].compactMap { $0.map(ObjectIdentifier.init) })
+            for owner in [left, right] {
+                for orphan in owner.subviews.compactMap({ $0 as? ReviewInlineComment }) where !known.contains(ObjectIdentifier(orphan)) {
+                    reviewLog.info("orphan comment card \(orphan.hash) removed on coordinator \(self.hash)")
+                    orphan.removeFromSuperview()
+                }
+            }
 
             let comments = parent.comments.filter { $0.path == parent.path && $0.compare == parent.compare }
             for (id, card) in cards where !comments.contains(where: { $0.id == id }) {
