@@ -520,6 +520,7 @@ enum Snapshot {
         }
     }) { first, _ in first }
     static let fixtureInbox = launcherLoading ? nil : inboxFixtures?.inbox
+    static let fixturePreparingPullRequests = UserDefaults.standard.string(forKey: "snapshotPreparingPullRequest").flatMap(Int.init).map { [PullRequestLink(repository: fixtureRepository, number: $0)] } ?? []
     static let fixtureLinkedPullRequests = linkedFixtures.merging(reviewSessionPullRequests) { _, fixture in fixture }
         .merging(tasksReviewLinkedPullRequests) { _, fixture in fixture }
     #else
@@ -530,6 +531,7 @@ enum Snapshot {
     static let fixtureRepositories: [String: String?] = [:]
     static let fixturePullRequests: [PullRequestBranch: PullRequest?] = [:]
     static let fixtureInbox: [InboxPullRequest]? = nil
+    static let fixturePreparingPullRequests: [PullRequestLink] = []
     static let fixtureIssueInbox: [InboxIssue]? = nil
     static let launcherLoading = false
     static let fixtureLinkedPullRequests: [PullRequestLink: PullRequest] = [:]
