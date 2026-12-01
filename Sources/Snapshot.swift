@@ -1359,12 +1359,7 @@ enum Snapshot {
                 print("hover after moving away: card \(card() == nil ? "dismissed" : "shown") 600 ms later")
             }
             if let spec = UserDefaults.standard.string(forKey: "snapshotReviewCursor"), let (_, clicked, target) = locate(spec) {
-                let steps: [(name: String, dx: CGFloat, flags: NSEvent.ModifierFlags, expected: NSCursor)] = [
-                    ("command move onto the symbol", 0, .command, .pointingHand),
-                    ("command move within the symbol", 3, .command, .pointingHand),
-                    ("command move again", 6, .command, .pointingHand),
-                    ("move without command", 6, [], .iBeam),
-                ]
+                let steps: [(name: String, dx: CGFloat, flags: NSEvent.ModifierFlags, expected: NSCursor)] = [("command onto", 0, .command, .pointingHand), ("command within", 3, .command, .pointingHand), ("command again", 6, .command, .pointingHand), ("no command", 6, [], .iBeam)]
                 var passed = true
                 clicked.onDefinition = clicked.onDefinition ?? { _ in }
                 for step in steps {
