@@ -5,8 +5,32 @@ import SwiftUI
 extension Snapshot {
     nonisolated(unsafe) static var tabFrames: [String: CGRect] = [:]
 
+    nonisolated(unsafe) static var faviconFrames: [String: CGRect] = [:]
+
     static func recordTabFrame(_ frame: CGRect, for title: String) {
         tabFrames[title] = frame
+    }
+
+    static func recordFaviconFrame(_ frame: CGRect, for title: String) {
+        faviconFrames[title] = frame
+    }
+
+    static func probeTabTitleShift(store: Store) async {
+        guard let key = store.browser.sessionKey else { return }
+
+        let tabs = store.browser.tabs(in: key)
+        for tab in tabs {
+            guard let other = tabs.first(where: { $0 !== tab }) else { continue }
+
+            store.browser.select(other, in: key)
+            try? await Task.sleep(for: .milliseconds(700))
+            let unselected = (favicon: (faviconFrames[tab.displayTitle]?.minX ?? 0) - (tabFrames[tab.displayTitle]?.midX ?? 0), tab: tabFrames[tab.displayTitle]?.width ?? -1)
+            store.browser.select(tab, in: key)
+            try? await Task.sleep(for: .milliseconds(700))
+            let selected = (favicon: (faviconFrames[tab.displayTitle]?.minX ?? 0) - (tabFrames[tab.displayTitle]?.midX ?? 0), tab: tabFrames[tab.displayTitle]?.width ?? -1)
+            let passes = abs(unselected.favicon - selected.favicon) < 0.5
+            print("browser tab title shift \(tab.displayTitle) \(passes ? "PASS" : "FAIL"): favicon offset from tab centre \(unselected.favicon) unselected, \(selected.favicon) selected, tab width \(unselected.tab) and \(selected.tab)")
+        }
     }
 
     static func forcedDropEdge(for title: String) -> HorizontalEdge? {
@@ -25,7 +49,7 @@ extension Snapshot {
         let session: [String]
     }
 
-    private static func drop(_ tab: BrowserTab, at point: NSPoint, in window: NSWindow) -> Bool {
+    private static func drop(_ tab: BrowserTab, at point: NSPoint, in window: NSWindow, abandoning: Bool = false) -> Bool {
         guard let frameView = window.contentView?.superview else { return false }
 
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("berth-tab-drag-\(UUID().uuidString)"))
@@ -47,6 +71,8 @@ extension Snapshot {
         guard let destination, !destination.draggingEntered(info).isEmpty else { return false }
 
         _ = destination.draggingUpdated(info)
+        if abandoning { return true }
+
         return destination.performDragOperation(info)
     }
 
@@ -54,6 +80,34 @@ extension Snapshot {
         guard let image = image(of: window) else { return }
 
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func probeIndicatorClears(store: Store, window: NSWindow, key: String, directory: URL) async {
+        let order = { (store.browser.pinned + store.browser.tabs(in: key)).map(\.displayTitle) }
+        let before = order()
+        guard let height = window.contentView?.bounds.height, let tab = store.browser.tabs(in: key).first, let frame = tabFrames[tab.displayTitle] else { return }
+
+        let point = NSPoint(x: frame.maxX - 3, y: height - frame.midY)
+        let strip = { () -> [UInt8]? in
+            guard let image = image(of: window), let width = window.contentView?.bounds.width else { return nil }
+
+            let scale = CGFloat(image.width) / width
+            let region = CGRect(x: (frame.maxX - 12) * scale, y: (frame.midY - 14) * scale, width: 24 * scale, height: 28 * scale)
+            guard let data = image.cropping(to: region)?.dataProvider?.data else { return nil }
+
+            return Array(UnsafeBufferPointer(start: CFDataGetBytePtr(data), count: CFDataGetLength(data)))
+        }
+        let resting = strip()
+        for (name, abandoning) in [("dropped on its own slot", false), ("abandoned over a tab", true)] {
+            let performed = drop(tab, at: point, in: window, abandoning: abandoning)
+            if abandoning { write(window, to: directory.appending(path: "indicator-during.png")) }
+            try? await Task.sleep(for: .seconds(2))
+            write(window, to: directory.appending(path: "indicator-\(name.replacing(" ", with: "-")).png"))
+            let after = strip()
+            let changed = zip(resting ?? [], after ?? []).count { abs(Int($0) - Int($1)) > 8 }
+            let passes = performed && order() == before && resting?.count == after?.count && changed == 0
+            print("browser tab drag indicator \(name) \(passes ? "PASS" : "FAIL"): performed \(performed), order unchanged \(order() == before), \(changed) indicator-area bytes differ from resting")
+        }
     }
 
     static func probeTabDrag(store: Store, window: NSWindow, directory: URL) async {
@@ -93,6 +147,7 @@ extension Snapshot {
             print("browser tab drag \(step.name) \(passes ? "PASS" : "FAIL"): performed \(performed), pinned \(pinned), session \(session), selection kept \(keepsSelection)")
             write(window, to: directory.appending(path: "\(index + 1)-\(step.name.replacing(" ", with: "-")).png"))
         }
+        await probeIndicatorClears(store: store, window: window, key: key, directory: directory)
     }
 }
 #else
@@ -100,6 +155,7 @@ import SwiftUI
 
 extension Snapshot {
     static func recordTabFrame(_: CGRect, for _: String) {}
+    static func recordFaviconFrame(_: CGRect, for _: String) {}
     static func forcedDropEdge(for _: String) -> HorizontalEdge? { nil }
 }
 #endif
