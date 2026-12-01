@@ -163,10 +163,12 @@ public struct ItemChecks: Sendable, Equatable {
 
         public let name: String
         public let outcome: Outcome
+        public let duration: TimeInterval?
 
-        public init(name: String, outcome: Outcome) {
+        public init(name: String, outcome: Outcome, duration: TimeInterval? = nil) {
             self.name = name
             self.outcome = outcome
+            self.duration = duration
         }
     }
 
@@ -197,7 +199,7 @@ public enum ItemPreviewQuery {
             latestReviews(first: 10) { nodes { state author { login } } }
             commits(last: 1) {
               nodes { commit { statusCheckRollup { contexts(first: 40) {
-                nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } }
+                nodes { __typename ... on CheckRun { name status conclusion startedAt completedAt } ... on StatusContext { context state } }
               } } } }
             }
             closingIssuesReferences(first: 5) { nodes { number title state repository { nameWithOwner } } }
@@ -320,13 +322,15 @@ public enum ItemPreviewQuery {
     private struct CheckContext: Decodable {
         private enum CodingKeys: String, CodingKey {
             case typeName = "__typename"
-            case name, status, conclusion, context, state
+            case name, status, conclusion, startedAt, completedAt, context, state
         }
 
         let typeName: String?
         let name: String?
         let status: String?
         let conclusion: String?
+        let startedAt: Date?
+        let completedAt: Date?
         let context: String?
         let state: String?
 
@@ -342,7 +346,7 @@ public enum ItemPreviewQuery {
                 case "FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED", "STALE": .failed
                 default: .skipped
                 }
-                return .init(name: name, outcome: outcome)
+                return .init(name: name, outcome: outcome, duration: startedAt.flatMap { start in completedAt.map { $0.timeIntervalSince(start) } })
 
             case "StatusContext":
                 guard let context, let state else { return nil }

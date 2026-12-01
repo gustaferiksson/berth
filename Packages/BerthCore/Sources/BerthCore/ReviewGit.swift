@@ -198,6 +198,12 @@ public enum ReviewGit {
         try await commits(["-n", "\(limit)", changes.head], isPushed: { _ in false }, in: changes.root)
     }
 
+    public static func commits(from base: String, to head: String, limit: Int, in root: String) async throws -> [ReviewCommit] {
+        try validateCommitSHA(base)
+        try validateCommitSHA(head)
+        return try await commits(["-n", "\(limit)", "\(base)..\(head)"], isPushed: { _ in true }, in: root)
+    }
+
     private static func resolveSince(_ ref: String, head: String, in root: String) async -> ReviewSince? {
         guard !ref.hasPrefix("-"),
               let sha = try? await line(["rev-parse", "--verify", "--quiet", "\(ref)^{commit}"], in: root),

@@ -121,8 +121,13 @@ public struct RemotePullRequestDetail: Codable, Sendable, Hashable {
     public let deletions: Int?
     public let changedFiles: Int?
     public let commits: Int?
+    public let author: String?
+    public let createdAt: Date?
+    public let body: String?
+    public let reviewers: [RemotePullRequestReviewer]?
+    public let checkItems: [RemotePullRequestCheck]?
 
-    public init(number: Int, title: String, state: String, url: URL, repository: String?, head: String?, base: String?, checks: String?, checksPassed: Int?, checksFailed: Int?, checksRunning: Int?, reviewDecision: String?, unresolvedThreads: Int?, additions: Int?, deletions: Int?, changedFiles: Int?, commits: Int?) {
+    public init(number: Int, title: String, state: String, url: URL, repository: String?, head: String?, base: String?, checks: String?, checksPassed: Int?, checksFailed: Int?, checksRunning: Int?, reviewDecision: String?, unresolvedThreads: Int?, additions: Int?, deletions: Int?, changedFiles: Int?, commits: Int?, author: String? = nil, createdAt: Date? = nil, body: String? = nil, reviewers: [RemotePullRequestReviewer]? = nil, checkItems: [RemotePullRequestCheck]? = nil) {
         self.number = number
         self.title = title
         self.state = state
@@ -140,6 +145,59 @@ public struct RemotePullRequestDetail: Codable, Sendable, Hashable {
         self.deletions = deletions
         self.changedFiles = changedFiles
         self.commits = commits
+        self.author = author
+        self.createdAt = createdAt
+        self.body = body
+        self.reviewers = reviewers
+        self.checkItems = checkItems
+    }
+}
+
+public struct RemotePullRequestReviewer: Codable, Sendable, Hashable {
+    public let login: String
+    public let state: String
+
+    public init(login: String, state: String) {
+        self.login = login
+        self.state = state
+    }
+}
+
+public struct RemotePullRequestCheck: Codable, Sendable, Hashable {
+    public let name: String
+    public let outcome: String
+    public let seconds: Double?
+
+    public init(name: String, outcome: String, seconds: Double? = nil) {
+        self.name = name
+        self.outcome = outcome
+        self.seconds = seconds
+    }
+}
+
+public struct RemotePullRequestCommit: Codable, Sendable, Hashable, Identifiable {
+    public let sha: String
+    public let subject: String
+    public let date: Date
+
+    public var id: String { sha }
+
+    public init(sha: String, subject: String, date: Date) {
+        self.sha = sha
+        self.subject = subject
+        self.date = date
+    }
+}
+
+public struct RemotePullRequestFiles: Codable, Sendable, Hashable {
+    public let files: [RemoteChangedFile]
+    public let offset: Int
+    public let total: Int
+
+    public init(files: [RemoteChangedFile], offset: Int, total: Int) {
+        self.files = files
+        self.offset = offset
+        self.total = total
     }
 }
 
@@ -433,6 +491,17 @@ public nonisolated enum RemotePullRequestFeature {
     public static let name = "pullRequest"
 }
 
+public nonisolated enum RemotePullRequestDiffFeature {
+    public static let name = "pullRequestDiff"
+    public static let pageSize = 100
+    public static let maxCommits = 100
+    public static let maxBodyCharacters = 6000
+}
+
+public nonisolated enum RemoteSessionScopesFeature {
+    public static let name = "sessionScopes"
+}
+
 public nonisolated enum RemoteSearchFeature {
     public static let name = "search"
     public static let minimumQueryLength = 3
@@ -506,13 +575,37 @@ public struct RemoteChanges: Codable, Sendable, Hashable {
     public let uncommitted: [RemoteChangedFile]
     public let committed: [RemoteChangedFile]
     public let isTruncated: Bool
+    public let edited: [RemoteChangedFile]?
+    public let pullRequests: [RemoteSessionPullRequest]?
 
-    public init(branch: String, base: String?, uncommitted: [RemoteChangedFile], committed: [RemoteChangedFile], isTruncated: Bool) {
+    public init(branch: String, base: String?, uncommitted: [RemoteChangedFile], committed: [RemoteChangedFile], isTruncated: Bool, edited: [RemoteChangedFile]? = nil, pullRequests: [RemoteSessionPullRequest]? = nil) {
         self.branch = branch
         self.base = base
         self.uncommitted = uncommitted
         self.committed = committed
         self.isTruncated = isTruncated
+        self.edited = edited
+        self.pullRequests = pullRequests
+    }
+}
+
+public struct RemoteSessionPullRequest: Codable, Sendable, Hashable, Identifiable {
+    public let repository: String
+    public let number: Int
+    public let title: String
+    public let state: String
+    public let url: URL
+    public let checks: String?
+
+    public var id: String { "\(repository)#\(number)" }
+
+    public init(repository: String, number: Int, title: String, state: String, url: URL, checks: String?) {
+        self.repository = repository
+        self.number = number
+        self.title = title
+        self.state = state
+        self.url = url
+        self.checks = checks
     }
 }
 
@@ -666,10 +759,14 @@ public enum RemoteClientMessage: Codable, Sendable {
     case session(sessionID: String, action: RemoteSessionAction)
     case refresh
     case upload(id: String, name: String, offset: Int, chunk: Data, isLast: Bool)
-    case pullRequest(sessionID: String)
+    case pullRequest(sessionID: String, number: Int?)
     case search(query: String)
     case changes(sessionID: String)
     case changeDiff(sessionID: String, path: String, isCommitted: Bool)
+    case pullRequestFiles(sessionID: String, number: Int?, offset: Int)
+    case pullRequestDiff(sessionID: String, number: Int?, path: String)
+    case pullRequestCommits(sessionID: String, number: Int?)
+    case editedFile(sessionID: String, path: String)
     case usage
     case codexUsage
     case taskDetail(sessionID: String, taskID: String)
@@ -696,10 +793,14 @@ public enum RemoteServerMessage: Codable, Sendable {
     case opened(sessionID: String)
     case notice(message: String)
     case uploaded(id: String, error: String?)
-    case pullRequest(sessionID: String, detail: RemotePullRequestDetail?)
+    case pullRequest(sessionID: String, number: Int?, detail: RemotePullRequestDetail?)
     case searchResults(query: String, hits: [RemoteSearchHit], isIndexing: Bool)
     case changes(sessionID: String, changes: RemoteChanges?)
     case changeDiff(sessionID: String, path: String, isCommitted: Bool, diff: RemoteFileDiff?)
+    case pullRequestFiles(sessionID: String, number: Int?, page: RemotePullRequestFiles?)
+    case pullRequestDiff(sessionID: String, number: Int?, path: String, diff: RemoteFileDiff?)
+    case pullRequestCommits(sessionID: String, number: Int?, commits: [RemotePullRequestCommit]?)
+    case editedFile(sessionID: String, path: String, diff: RemoteFileDiff?)
     case usage(PlanUsage?)
     case codexUsage(CodexUsage?)
     case taskDetail(sessionID: String, taskID: String, detail: RemoteTaskDetail?)

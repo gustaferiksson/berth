@@ -65,7 +65,15 @@ final class RemoteServer {
     @ObservationIgnored private var imageLines: [String: [String: Range<Int>]] = [:]
     @ObservationIgnored private var activities: [URL: (activity: TranscriptActivity, logs: [String: AgentLog])] = [:]
     @ObservationIgnored private var imageLoads: [String: Task<Data?, Never>] = [:]
-    @ObservationIgnored private var pullRequestLoads: [String: (task: Task<PullRequestDetail?, Never>, date: Date)] = [:]
+    @ObservationIgnored private var pullRequestLoads: [String: (task: Task<(detail: PullRequestDetail, preview: ItemPreview?)?, Never>, date: Date)] = [:]
+    @ObservationIgnored private var pullRequestSources: [String: PullRequestSource] = [:]
+
+    private struct PullRequestSource {
+        let root: String
+        let base: String
+        let head: String
+        let files: [ReviewFile]
+    }
 
     init(store: Store) {
         self.store = store
@@ -246,8 +254,20 @@ final class RemoteServer {
         case let .upload(uploadID, name, offset, chunk, isLast):
             receiveUpload(uploadID, name: name, offset: offset, chunk: chunk, isLast: isLast, from: connection)
 
-        case let .pullRequest(sessionID):
-            Task { await sendPullRequest(of: sessionID, to: connection) }
+        case let .pullRequest(sessionID, number):
+            Task { await sendPullRequest(of: sessionID, number: number, to: connection) }
+
+        case let .pullRequestFiles(sessionID, number, offset):
+            Task { await sendPullRequestFiles(of: sessionID, number: number, offset: offset, to: connection) }
+
+        case let .pullRequestDiff(sessionID, number, path):
+            Task { await sendPullRequestDiff(of: path, number: number, in: sessionID, to: connection) }
+
+        case let .pullRequestCommits(sessionID, number):
+            Task { await sendPullRequestCommits(of: sessionID, number: number, to: connection) }
+
+        case let .editedFile(sessionID, path):
+            Task { await sendEditedFile(path, in: sessionID, to: connection) }
 
         case let .search(query):
             Task { await search(query, for: id) }
@@ -394,7 +414,7 @@ final class RemoteServer {
         let reply = { (changes: RemoteChanges?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.changes(sessionID: sessionID, changes: changes)), to: connection) }
         if let shown = store.reviewModels[sessionID]?.changes, shown.since == nil {
             reviewChanges[sessionID] = shown
-            return reply(RemoteChanges(shown))
+            return reply(remoteChanges(shown, sessionID: sessionID))
         }
 
         let folder = store.tab(forSession: sessionID)?.cwd ?? store.sessionsByID[sessionID].map { FileManager.default.fileExists(atPath: $0.cwd) ? $0.cwd : $0.checkout }
@@ -408,7 +428,27 @@ final class RemoteServer {
         guard let loaded else { return reply(nil) }
 
         reviewChanges[sessionID] = loaded
-        reply(RemoteChanges(loaded))
+        reply(remoteChanges(loaded, sessionID: sessionID))
+    }
+
+    private func remoteChanges(_ changes: ReviewChanges, sessionID: String) -> RemoteChanges {
+        let root = URL(filePath: changes.root).resolvingSymlinksInPath().path
+        let listed = Set((changes.uncommitted + changes.committed).map { root + "/" + $0.path })
+        let edited = (store.editedFiles[sessionID] ?? []).filter { !listed.contains($0) }.prefix(RemoteChangesFeature.maxFiles).map { path in
+            RemoteChangedFile(path: path, oldPath: nil, status: ReviewFile.Status.modified.rawValue, additions: nil, deletions: nil)
+        }
+        let pullRequests = (store.sessionsByID[sessionID].map { store.pullRequests(of: $0) } ?? []).map { found in
+            RemoteSessionPullRequest(repository: found.repository, number: found.number, title: found.pullRequest.title, state: found.state.rawValue, url: found.pullRequest.url, checks: found.pullRequest.checks?.rawValue)
+        }
+        return RemoteChanges(changes, edited: edited, pullRequests: pullRequests)
+    }
+
+    private func sendEditedFile(_ path: String, in sessionID: String, to connection: NWConnection) async {
+        let reply = { (diff: RemoteFileDiff?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.editedFile(sessionID: sessionID, path: path, diff: diff)), to: connection) }
+        guard store.editedFiles[sessionID]?.contains(path) == true else { return reply(nil) }
+
+        let text = await Task.detached { try? ReviewGit.plainText(at: URL(filePath: path)) }.value
+        reply(text.map { RemoteFileDiff(fileContents: $0) })
     }
 
     private func sendChangeDiff(of path: String, isCommitted: Bool, in sessionID: String, to connection: NWConnection) async {
@@ -419,19 +459,75 @@ final class RemoteServer {
         reply(contents.map { RemoteFileDiff($0) })
     }
 
-    private func sendPullRequest(of sessionID: String, to connection: NWConnection) async {
-        let reply = { (detail: RemotePullRequestDetail?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.pullRequest(sessionID: sessionID, detail: detail)), to: connection) }
-        guard let target = store.pullRequestTarget(forSession: sessionID) else { return reply(nil) }
+    private func pullRequestTarget(of sessionID: String, number: Int?) -> (repository: String, pullRequest: PullRequest)? {
+        guard let number else { return store.pullRequestTarget(forSession: sessionID) }
+        guard let session = store.sessionsByID[sessionID], let found = store.pullRequests(of: session).first(where: { $0.number == number }) else { return nil }
+
+        return (found.repository, found.pullRequest)
+    }
+
+    private func pullRequestSource(of sessionID: String, number: Int?, reload: Bool = false) async -> PullRequestSource? {
+        guard let target = pullRequestTarget(of: sessionID, number: number), let session = store.sessionsByID[sessionID], let root = store.repositoryRoots[session.checkout] else { return nil }
+
+        let key = "\(sessionID)#\(target.pullRequest.number)"
+        if !reload, let cached = pullRequestSources[key] { return cached }
+
+        let loaded = await Task.detached { [repository = target.repository, number = target.pullRequest.number, base = target.pullRequest.baseRefName] in
+            try? await ReviewGit.pullRequestFiles(number: number, repository: repository, base: base, in: root)
+        }.value
+        guard let loaded else { return nil }
+
+        let source = PullRequestSource(root: root, base: loaded.base, head: loaded.head, files: loaded.files)
+        pullRequestSources[key] = source
+        return source
+    }
+
+    private func sendPullRequestFiles(of sessionID: String, number: Int?, offset: Int, to connection: NWConnection) async {
+        let source = await pullRequestSource(of: sessionID, number: number, reload: offset == 0)
+        let page = source.map { source -> RemotePullRequestFiles in
+            let start = min(max(offset, 0), source.files.count)
+            let files = source.files[start...].prefix(RemotePullRequestDiffFeature.pageSize).map { file in
+                RemoteChangedFile(path: file.path, oldPath: file.oldPath, status: file.status == .untracked ? ReviewFile.Status.added.rawValue : file.status.rawValue, additions: file.additions, deletions: file.deletions)
+            }
+            return RemotePullRequestFiles(files: files, offset: start, total: source.files.count)
+        }
+        send(try? JSONEncoder().encode(RemoteServerMessage.pullRequestFiles(sessionID: sessionID, number: number, page: page)), to: connection)
+    }
+
+    private func sendPullRequestDiff(of path: String, number: Int?, in sessionID: String, to connection: NWConnection) async {
+        let reply = { (diff: RemoteFileDiff?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.pullRequestDiff(sessionID: sessionID, number: number, path: path, diff: diff)), to: connection) }
+        guard let source = await pullRequestSource(of: sessionID, number: number), let file = source.files.first(where: { $0.path == path }) else { return reply(nil) }
+
+        let contents = await Task.detached { try? await ReviewGit.contents(of: file, base: source.base, head: source.head, in: source.root) }.value
+        reply(contents.map { RemoteFileDiff($0) })
+    }
+
+    private func sendPullRequestCommits(of sessionID: String, number: Int?, to connection: NWConnection) async {
+        let reply = { (commits: [RemotePullRequestCommit]?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.pullRequestCommits(sessionID: sessionID, number: number, commits: commits)), to: connection) }
+        guard let source = await pullRequestSource(of: sessionID, number: number) else { return reply(nil) }
+
+        let commits = await Task.detached { try? await ReviewGit.commits(from: source.base, to: source.head, limit: RemotePullRequestDiffFeature.maxCommits, in: source.root) }.value
+        reply(commits.map { $0.map { RemotePullRequestCommit(sha: $0.sha, subject: $0.subject, date: $0.date) } })
+    }
+
+    private func sendPullRequest(of sessionID: String, number requested: Int?, to connection: NWConnection) async {
+        let reply = { (detail: RemotePullRequestDetail?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.pullRequest(sessionID: sessionID, number: requested, detail: detail)), to: connection) }
+        guard let target = pullRequestTarget(of: sessionID, number: requested) else { return reply(nil) }
 
         let key = "\(target.repository)#\(target.pullRequest.number)"
         let cached = pullRequestLoads[key].flatMap { Date.now.timeIntervalSince($0.date) < 60 ? $0 : nil }
         let isSnapshot = Snapshot.output != nil
         let fixture = Snapshot.fixturePullRequestDetail
         let load = cached ?? (task: Task.detached { [repository = target.repository, number = target.pullRequest.number] in
-            isSnapshot ? fixture : PullRequestStatus.detail(repository: repository, number: number)
+            if isSnapshot { return fixture.map { ($0, nil) } }
+
+            async let preview = Task.detached { PullRequestStatus.preview(repository: repository, number: number) }.value
+            guard let detail = PullRequestStatus.detail(repository: repository, number: number) else { return nil }
+
+            return await (detail, preview)
         }, date: Date.now)
         pullRequestLoads[key] = load
-        guard let detail = await load.task.value else {
+        guard let (detail, preview) = await load.task.value else {
             if pullRequestLoads[key]?.date == load.date { pullRequestLoads[key] = nil }
             return reply(nil)
         }
@@ -454,8 +550,23 @@ final class RemoteServer {
             additions: detail.additions,
             deletions: detail.deletions,
             changedFiles: detail.changedFiles,
-            commits: detail.commits
+            commits: detail.commits,
+            author: preview?.author?.login,
+            createdAt: preview?.createdAt,
+            body: preview.map { String($0.body.prefix(RemotePullRequestDiffFeature.maxBodyCharacters)) },
+            reviewers: preview?.reviewers.map { RemotePullRequestReviewer(login: $0.login, state: $0.state.rawValue) },
+            checkItems: preview?.checks.map { $0.items.prefix(100).map(Self.remoteCheck) }
         ))
+    }
+
+    private static func remoteCheck(_ check: ItemChecks.Check) -> RemotePullRequestCheck {
+        let outcome = switch check.outcome {
+        case .passed: "passed"
+        case .failed: "failed"
+        case .running: "running"
+        case .skipped: "skipped"
+        }
+        return RemotePullRequestCheck(name: check.name, outcome: outcome, seconds: check.duration)
     }
 
     private func sendTaskDetail(_ taskID: String, in sessionID: String, to id: ObjectIdentifier) async {
@@ -623,7 +734,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.map(section) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
     }
 
     #if DEBUG
