@@ -4,6 +4,11 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var showsRowActions = false
+    @Entry var sessionRowLayout = SessionRowLayout.standard
+}
+
+extension SessionRowElement {
+    var isText: Bool { [.repository, .branch, .lastActivity, .statusText].contains(self) }
 }
 
 enum SidebarRowLayout {
@@ -27,8 +32,9 @@ struct SessionRow: View {
     let issue: IssueRef?
     let isArchived: Bool
     let isSnoozed: Bool
+    var isSelected = false
     @Binding var showsLockedNotice: Bool
-    @AppStorage(SidebarSecondaryLine.key) private var secondaryLine = SidebarSecondaryLine.single
+    @Environment(\.sessionRowLayout) private var layout
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.showsRowActions) private var showsActions
@@ -47,94 +53,154 @@ struct SessionRow: View {
     }
 
     @ViewBuilder private var content: some View {
-        if secondaryLine.showsRepository || lastActivity != nil {
-            let state = RowState(live: live)
-            VStack(alignment: .leading, spacing: secondaryLine.showsRepository ? 0 : 2) {
-                if secondaryLine.showsRepository {
-                    HStack(spacing: Self.columnSpacing) {
-                        Text(verbatim: URL(filePath: session.checkout).lastPathComponent)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        trailing(projectName: nil)
-                    }
-                    .padding(.leading, StatusSlot.width + Self.columnSpacing)
-                }
-                HStack(spacing: Self.columnSpacing) {
-                    titleGroup(state: state)
-                    pullRequestOrWatch(state: state)
-                    if !secondaryLine.showsRepository {
-                        trailing(projectName: nil)
-                    }
-                }
-                if let lastActivity {
-                    Text(lastActivity)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.leading, StatusSlot.width + Self.columnSpacing)
-                }
-                if secondaryLine.showsRepository, let branch = session.branch, (store.sidebarCursor ?? store.selection) == .session(session.id) {
-                    Text(verbatim: branch)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.leading, StatusSlot.width + Self.columnSpacing)
-                }
+        let hasAbove = layout.above.contains(where: isVisible)
+        let hasBelow = layout.below.contains(where: isVisible)
+        if !hasAbove, !hasBelow {
+            titleLines
+        } else {
+            VStack(alignment: .leading, spacing: hasAbove ? 0 : 2) {
+                if hasAbove { extraLine(in: .above) }
+                titleLines
+                if hasBelow { extraLine(in: .below) }
             }
             .padding(.vertical, 6)
-        } else if let projectName {
+        }
+    }
+
+    @ViewBuilder private var titleLines: some View {
+        if projectName != nil, layout.title.contains(.repository) {
             ViewThatFits(in: .horizontal) {
-                line(projectName: projectName)
-                line(projectName: nil)
+                titleLine(showsProject: true)
+                titleLine(showsProject: false)
             }
         } else {
-            line(projectName: nil)
+            titleLine(showsProject: false)
         }
     }
 
-    private var lastActivity: String? {
-        guard secondaryLine.showsActivity else { return nil }
-
-        if case let .needsInput(reason?) = live?.activity { return reason }
-        return session.recap
-    }
-
-    private func line(projectName: String?) -> some View {
+    private func titleLine(showsProject: Bool) -> some View {
         let state = RowState(live: live)
         return HStack(spacing: Self.columnSpacing) {
-            titleGroup(state: state)
-            pullRequestOrWatch(state: state)
-            trailing(projectName: projectName)
+            HStack(spacing: Self.columnSpacing) {
+                StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
+                RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
+                    .layoutPriority(1)
+                if let suggestion {
+                    RowGlyph(symbol: "sparkle", title: suggestion)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityValue([session.agent.harness.isOptIn ? session.agent.harness.name : nil, isLocked ? "locked, running in another terminal" : nil].compactMap(\.self).joined(separator: ", "))
+            .layoutPriority(1)
+            ForEach(layout.title.filter { isVisible($0) && (showsProject || $0 != .repository) }, id: \.self) { element in
+                view(for: element, state: state, in: .title)
+            }
+            if !layout.contains(.age) {
+                trailingActions
+            }
         }
     }
 
-    private func titleGroup(state: RowState?) -> some View {
-        HStack(spacing: Self.columnSpacing) {
-            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
-            RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
-                .layoutPriority(1)
-            if let suggestion {
-                RowGlyph(symbol: "sparkle", title: suggestion)
+    private func extraLine(in slot: SessionRowSlot) -> some View {
+        let state = RowState(live: live)
+        let elements = layout.elements(in: slot).filter(isVisible)
+        return HStack(spacing: Self.columnSpacing) {
+            ForEach(Array(elements.enumerated()), id: \.element) { index, element in
+                let endsTextRun = element.isText && !(index + 1 < elements.count && elements[index + 1].isText)
+                view(for: element, state: state, in: slot)
+                    .frame(maxWidth: endsTextRun ? .infinity : nil, alignment: .leading)
             }
-            if isFlagged {
-                RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed)
+        }
+        .padding(.leading, StatusSlot.width + Self.columnSpacing)
+    }
+
+    private func isVisible(_ element: SessionRowElement) -> Bool {
+        switch element {
+        case .repository: layout.slot(of: .repository) == .title ? projectName != nil : true
+        case .branch: isSelected && session.branch != nil
+        case .age, .harness: true
+        case .lastActivity: lastActivity != nil
+        case .statusText: statusText != nil
+        case .pullRequest: pullRequest != nil || (watch != nil && live == nil)
+        case .flag: isFlagged || isLocked
+        case .contextRing: ringWindow != nil
+        }
+    }
+
+    @ViewBuilder
+    private func view(for element: SessionRowElement, state: RowState?, in slot: SessionRowSlot) -> some View {
+        switch element {
+        case .repository:
+            if slot == .title, let projectName {
+                Text(projectName)
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .help(projectName)
+            } else {
+                caption(URL(filePath: session.checkout).lastPathComponent, style: HierarchicalShapeStyle.secondary, truncation: .middle, priority: 1)
             }
+
+        case .branch:
+            if let branch = session.branch { caption(branch, style: HierarchicalShapeStyle.tertiary, truncation: .middle) }
+
+        case .lastActivity:
+            if let lastActivity { caption(lastActivity, style: HierarchicalShapeStyle.secondary, truncation: .tail) }
+
+        case .statusText:
+            if let statusText { caption(statusText, style: theme.needsYou, truncation: .tail, priority: 1) }
+
+        case .age:
+            ageAndActions
+
+        case .pullRequest:
+            pullRequestOrWatch(state: state)
+
+        case .flag:
+            if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
             if isLocked {
                 RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
                     .accessibilityHidden(true)
             }
-            if let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 {
-                ContextRing(context: context, window: window)
-            }
+
+        case .contextRing:
+            if let context, let window = ringWindow { ContextRing(context: context, window: window) }
+
+        case .harness:
+            Image(session.agent.harness.asset)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 12, height: 12)
+                .help(session.agent.harness.name)
+                .accessibilityLabel(session.agent.harness.name)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityValue([session.agent.harness.isOptIn ? session.agent.harness.name : nil, isLocked ? "locked, running in another terminal" : nil].compactMap(\.self).joined(separator: ", "))
-        .layoutPriority(1)
+    }
+
+    private func caption(_ text: String, style: some ShapeStyle, truncation: Text.TruncationMode, priority: Double = 0) -> some View {
+        Text(verbatim: text)
+            .font(.caption)
+            .foregroundStyle(style)
+            .lineLimit(1)
+            .truncationMode(truncation)
+            .layoutPriority(priority)
+    }
+
+    private var lastActivity: String? {
+        if case let .needsInput(reason?) = live?.activity { return reason }
+        return session.recap
+    }
+
+    private var statusText: String? {
+        guard case let .needsInput(reason) = live?.activity else { return nil }
+
+        return reason == "needs input" ? "Input" : "Approval"
+    }
+
+    private var ringWindow: Int? {
+        guard let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 else { return nil }
+
+        return window
     }
 
     @ViewBuilder
@@ -151,23 +217,17 @@ struct SessionRow: View {
         }
     }
 
-    private func trailing(projectName: String?) -> some View {
+    private var ageAndActions: some View {
         ZStack(alignment: .trailing) {
-            HStack(spacing: 6) {
-                if let projectName {
-                    Text(projectName)
-                        .help(projectName)
-                }
-                Text(age(since: session.lastPrompt))
-                    .monospacedDigit()
-            }
-            .font(.caption)
-            .foregroundStyle(Color.secondary)
-            .lineLimit(1)
-            .opacity(showsActions ? 0 : 1)
-            .animation(.easeOut(duration: 0.12), value: showsActions)
-            .allowsHitTesting(!showsActions)
-            .accessibilityHidden(showsActions)
+            Text(age(since: session.lastPrompt))
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .opacity(showsActions ? 0 : 1)
+                .animation(.easeOut(duration: 0.12), value: showsActions)
+                .allowsHitTesting(!showsActions)
+                .accessibilityHidden(showsActions)
 
             HStack(spacing: 6) { actions }
                 .opacity(showsActions ? 1 : 0)
@@ -176,6 +236,15 @@ struct SessionRow: View {
         }
         .frame(minWidth: 14, alignment: .trailing)
         .fixedSize()
+    }
+
+    private var trailingActions: some View {
+        HStack(spacing: 6) { actions }
+            .opacity(showsActions ? 1 : 0)
+            .allowsHitTesting(showsActions)
+            .accessibilityHidden(!showsActions)
+            .frame(minWidth: 14, alignment: .trailing)
+            .fixedSize()
     }
 
     @ViewBuilder private var actions: some View {
