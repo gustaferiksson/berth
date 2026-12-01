@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SidebarSettings: View {
     @Environment(Store.self) private var store
+    @AppStorage("sidebarPosition") private var sidebarPosition = SidebarPosition.left
+    @AppStorage(SidebarSecondaryLine.key) private var secondaryLine = SidebarSecondaryLine.single
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
     @AppStorage("showsSessionUsageDivisions") private var showsSessionUsageDivisions = false
     @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyUsageDivisions = false
@@ -9,6 +11,21 @@ struct SidebarSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("Position", selection: $sidebarPosition) {
+                    Text("Left").tag(SidebarPosition.left)
+                    Text("Right").tag(SidebarPosition.right)
+                }
+                .pickerStyle(.segmented)
+                Picker(selection: $secondaryLine) {
+                    ForEach(SidebarSecondaryLine.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Extra row lines")
+                    Text("Add the repository and branch above the title, the latest activity below it, or both.")
+                }
+            } header: {
+                Text("Layout")
+            }
             Section {
                 Toggle("Show plan usage", isOn: $showsPlanUsage)
                 Toggle("Divide session bar into hours", isOn: $showsSessionUsageDivisions)
@@ -29,7 +46,7 @@ struct SidebarSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 470)
+        .frame(height: 600)
         .onChange(of: showsPlanUsage) {
             Task {
                 await store.refreshPlanUsage()
