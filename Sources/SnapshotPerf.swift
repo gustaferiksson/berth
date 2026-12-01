@@ -94,13 +94,17 @@ extension Snapshot {
         return (milliseconds(longest), hitches)
     }
 
+    private static func waitForProfiler() async {
+        let attachDelay = UserDefaults.standard.double(forKey: "snapshotPerfAttachDelay")
+        guard attachDelay > 0 else { return }
+
+        print("perf waiting \(attachDelay) s for a profiler to attach to pid \(ProcessInfo.processInfo.processIdentifier)")
+        try? await Task.sleep(for: .seconds(attachDelay))
+    }
+
     private static func scrollPerformance(window: NSWindow, conversation: Bool = false) async {
         flushDisplay(window)
-        let attachDelay = UserDefaults.standard.double(forKey: "snapshotPerfAttachDelay")
-        if attachDelay > 0 {
-            print("perf waiting \(attachDelay) s for a profiler to attach to pid \(ProcessInfo.processInfo.processIdentifier)")
-            try? await Task.sleep(for: .seconds(attachDelay))
-        }
+        await waitForProfiler()
         guard let scroll = tallestScrollView(in: window) else {
             if conversation { conversationPerfFailure("could not find the transcript scroll view") }
             return
@@ -200,6 +204,7 @@ extension Snapshot {
             reportPerformance(label, times, cpuMilliseconds() - cpuStart)
             let selectedFrame = store.tabs.first(where: \.terminal.isSurfaceVisible)?.terminal.attachedPlatformView?.frame
             let selectedSurface = selectedFrame.map { "\(Int($0.width))x\(Int($0.height))" } ?? "none"
+            print("perf \(label) per toggle: main thread CPU \(mainTimes.map { String(format: "%.0f", $0) }.joined(separator: " ")) ms, longest stall \(stalls.map { String(format: "%.0f", $0) }.joined(separator: " ")) ms")
             mainTimes.sort()
             stalls.sort()
             print("perf \(label) settled: main thread CPU median \(String(format: "%.1f", mainTimes[count / 2])) ms, longest stall median \(String(format: "%.1f", stalls[count / 2])) ms, hitches >12 ms total \(hitches), surface frame changes hidden \(frameChanges.hidden) shown \(frameChanges.shown), selected surface \(selectedSurface)")
@@ -231,6 +236,7 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
         }
 
+        if !steps.contains("scroll") { await waitForProfiler() }
         if steps.contains("resize") {
             let wide = Array(stride(from: startWidth, through: 900, by: -(startWidth - 900) / 24))
             await sweep("resize \(Int(startWidth)) to 900 (live resize steps, 25 widths)", wide)
