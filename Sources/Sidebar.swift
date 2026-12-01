@@ -1074,7 +1074,6 @@ private struct RowChrome: ViewModifier {
     let select: () -> Void
     @State private var isHovering = false
     @Environment(Store.self) private var store
-    private static let closeClearance = 4.0
 
     private var isSelected: Bool {
         if !store.multiSelection.isEmpty { return store.multiSelection.contains(item) }
@@ -1102,7 +1101,7 @@ private struct RowChrome: ViewModifier {
                             .labelStyle(.iconOnly)
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Color.secondary)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 14, height: 24)
                             #if DEBUG
                             .modifier(SnapshotTerminalCloseGeometry(hoverID: hoverID))
                             #endif
@@ -1110,7 +1109,6 @@ private struct RowChrome: ViewModifier {
                     }
                     .buttonStyle(.borderless)
                     .help("Close terminal")
-                    .padding(.trailing, Self.closeClearance)
                     .opacity(showsClose ? 1 : 0)
                     .allowsHitTesting(showsClose)
                     .accessibilityHidden(!showsClose)
