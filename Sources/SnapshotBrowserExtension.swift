@@ -16,7 +16,6 @@ extension Snapshot {
         let extensions = store.browser.extensions
         extensions.grantsForSnapshot = true
         extensions.nativeHostDirectories = defaults.string(forKey: "snapshotNativeHosts").map { [URL(filePath: $0)] } ?? []
-        extensions.updateWindows(focus: session.id, in: store.browser)
         extensions.setEnabled(true)
         for path in paths.split(separator: ",") {
             do { try extensions.add(contentsOf: URL(filePath: String(path))) } catch { fail("could not add \(path): \(error.localizedDescription)") }
@@ -40,12 +39,22 @@ extension Snapshot {
         if tab.webView.responds(to: selector) { tab.webView.perform(selector, with: nil) }
         try? await Task.sleep(for: .seconds(4 + defaults.double(forKey: "snapshotBrowserExtensionDelay")))
 
+        if defaults.bool(forKey: "snapshotBrowserExtensionSwitch") {
+            let other = UUID()
+            store.openShell(cwd: session.cwd, id: other)
+            store.tabs = store.tabs.map { $0.id == other ? Tab(id: other, kind: .claude, cwd: session.cwd, sessionID: "\(session.id)-other", terminal: $0.terminal) : $0 }
+            store.activate(.tab(parent))
+            store.activate(.tab(other))
+            print("extension switched to \(session.id)-other")
+            try? await Task.sleep(for: .seconds(3))
+        }
+
         let background = try? await tab.webView.evaluateJavaScript("document.body ? getComputedStyle(document.body).backgroundColor : 'none'") as? String
         print("extension page background \(background ?? "unavailable")")
         for entry in tab.console(since: 0).console ?? [] { print("extension page console \(entry.level) \(entry.text)") }
         let actions = extensions.actions(for: tab)
         for item in actions {
-            print("extension action \(item.entry.name) badge \"\(item.action.badgeText)\" enabled \(item.action.isEnabled) popup \(item.action.presentsPopup) icon \(item.action.icon(for: CGSize(width: 18, height: 18)) != nil)")
+            print("extension action \(item.entry.name) badge \"\(item.action.badgeText)\" label \"\(item.action.label)\" enabled \(item.action.isEnabled) popup \(item.action.presentsPopup) icon \(item.action.icon(for: CGSize(width: 18, height: 18)) != nil)")
         }
 
         if defaults.bool(forKey: "snapshotBrowserExtensionMenu") {

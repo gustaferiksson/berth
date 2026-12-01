@@ -118,6 +118,7 @@ final class Store {
             if selectedTabID != oldValue {
                 endTerminalSearch()
                 refreshEditedRepositories()
+                if browser.extensions.isEnabled { browser.extensions.updateWindows(in: browser) }
             }
             saveOpenTabs()
             prepareReviewModel()
