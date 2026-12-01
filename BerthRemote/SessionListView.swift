@@ -446,10 +446,11 @@ private struct SessionRowLabel: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var unreadDotSize = 10.0
+    @ScaledMetric(relativeTo: .body) private var statusSlotWidth = 16.0
+    @ScaledMetric(relativeTo: .body) private var titleLineHeight = 22.0
 
     var body: some View {
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
-        let isUnread = session.isUnread == true
         let repo = Text(verbatim: URL(filePath: session.folder).lastPathComponent)
         let location = session.branch.map { branch in
             Text("\(repo) · \(Text(verbatim: branch))")
@@ -472,20 +473,12 @@ private struct SessionRowLabel: View {
             }
         }
 
-        let time = HStack(spacing: 6) {
-            SessionStatusSlot(session: session)
-            SessionTime(session: session)
-        }
-        .fixedSize(horizontal: true, vertical: false)
+        let time = SessionTime(session: session)
+            .fixedSize(horizontal: true, vertical: false)
 
-        HStack(alignment: .top, spacing: 8) {
-            Circle()
-                .fill(isUnread ? Color.blue : Color.clear)
-                .frame(width: unreadDotSize, height: unreadDotSize)
-                .padding(.top, unreadDotSize / 2)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Unread")
-                .accessibilityHidden(!isUnread)
+        HStack(alignment: .top, spacing: 6) {
+            SessionStatusSlot(session: session, unreadDotSize: unreadDotSize)
+                .frame(width: statusSlotWidth, height: titleLineHeight)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -542,6 +535,7 @@ private struct SessionRowLabel: View {
 
 private struct SessionStatusSlot: View {
     let session: RemoteSession
+    let unreadDotSize: Double
 
     var body: some View {
         Group {
@@ -555,6 +549,11 @@ private struct SessionStatusSlot: View {
                 Image(systemName: "terminal")
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Background task running")
+            } else if session.isUnread == true {
+                Circle()
+                    .fill(Color.blue)
+                    .frame(width: unreadDotSize, height: unreadDotSize)
+                    .accessibilityLabel("Unread")
             }
         }
         .font(.caption2)
