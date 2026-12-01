@@ -113,7 +113,6 @@ struct SessionListView: View {
             }
             .listStyle(.insetGrouped)
             .listSectionSpacing(.compact)
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
             .sensoryFeedback(trigger: feedback) { _, new in
                 new.action == .archive ? .warning : .impact(weight: .light)
             }
