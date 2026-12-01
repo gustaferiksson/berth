@@ -17,6 +17,7 @@ struct SidebarSection<Content: View, Header: View>: View {
         if showsHeadersAsRows {
             let row = heading
                 .frame(minHeight: 28)
+                .padding(.top, 8)
                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 2, trailing: 0))
             if let anchor { row.id(anchor) } else { row }
             if isExpanded.wrappedValue { content() }
@@ -49,6 +50,7 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
     let accessory: Accessory?
     let replacementTitle: ReplacementTitle?
     @State private var isHovering = false
+    @Environment(\.showsSidebarHeadersAsRows) private var showsHeadersAsRows
     private static var listTrailingInset: Double { 2 }
 
     var body: some View {
@@ -92,7 +94,7 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
             }
 
             ZStack(alignment: .trailing) {
-                if replacementTitle == nil, !isExpanded, let count {
+                if replacementTitle == nil, !isExpanded || showsHeadersAsRows, let count {
                     Text(count, format: .number)
                         .font(.caption.monospacedDigit())
                         .fixedSize()

@@ -73,7 +73,7 @@ extension ReviewFileList {
 
     func jumpSection(_ offset: Int) -> KeyPress.Result {
         let jumps = jumps
-        guard jumps.count > 4 else { return .ignored }
+        guard jumps.count > 4, !isFiltering else { return .ignored }
 
         let current = jumps.firstIndex { $0.anchor == model.jumpedSection }
         jump(to: jumps[min(max((current ?? (offset > 0 ? -1 : jumps.count)) + offset, 0), jumps.count - 1)])

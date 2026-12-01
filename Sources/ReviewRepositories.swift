@@ -411,12 +411,19 @@ struct ReviewRepositoryAccessory: View {
     let base: String?
     let pullRequests: [PullRequest]
     let hiding: Int?
+    let fileCount: Int?
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         let shown = pullRequests.filter { $0.number != hiding }
         let merged = shown.filter { $0.state == .merged }
         HStack(spacing: 6) {
+            if let fileCount {
+                Text(fileCount == 1 ? "1 file" : "\(fileCount) files")
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                    .fixedSize()
+            }
             if let branch {
                 Text(base.map { "\(branch) → \($0)" } ?? branch)
                     .font(.caption.monospaced())
@@ -465,7 +472,7 @@ struct ReviewSubheading: View {
         .font(.subheadline.weight(.medium))
         .foregroundStyle(Color.secondary)
         .frame(height: 22)
-        .reviewRow(top: 2)
+        .reviewRow(top: 8)
     }
 }
 

@@ -314,6 +314,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 action.perform(on: store)
                 return nil
             }
+            if flags == .command, event.charactersIgnoringModifiers == "f", store.isReviewPanelFocused {
+                store.primaryReviewModel?.filterRequests += 1
+                return nil
+            }
             if flags == .command, event.charactersIgnoringModifiers == "f", store.sessionPane == .changes || store.sessionPane == .files, ancestors.contains(where: { $0 is NSHostingView<PaneHost> }) {
                 let textView = ancestors.lazy.compactMap { $0 as? ReviewTextView }.first
                 if let textView, textView.selectedRanges.count == 1, textView.selectedRange().length > 0, textView.textStorage?.mutableString.rangeOfCharacter(from: .newlines, options: [], range: textView.selectedRange()).location == NSNotFound {

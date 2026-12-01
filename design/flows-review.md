@@ -58,7 +58,17 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   ↓ still do. In a single repository the sections are Session pull requests, Review Threads,
   Uncommitted, Committed, Commits, Files and Edited by Session; with All repos selected they are the
   repository headers (the own repository's Commits and Files follow its header) and Edited by Session.
-  A session with only its own changes has four sections, so it shows no menu and looks as before. Stacked sessions keep their per-repository cards.
+  A session with only its own changes has four sections, so it shows no menu and looks as before.
+- All repos: the session's own repository section is open and every other one is collapsed to its
+  header row (name, "N files", branch, pull request chips). The choice is remembered per repository
+  root (`reviewRepositoryExpansion`, behind `persistsTabs`). Opening a file, a thread jump or a
+  section jump in a collapsed repository expands it.
+- Filter (`ReviewModel.fileFilter`, shown with the menu, so not for a session with only its own
+  changes): ⌘F in the focused list focuses the field, ↓ returns to the list, Esc clears. While it has
+  text the list shows only matching files of Uncommitted, Committed and Edited by Session across all
+  repositories (cards, Commits and Files are hidden meanwhile, not changed), or "No matching files".
+- Section headers show a count (Commits and Files too) and have 8 pt above them so sections read as
+  groups. Headers stay plain list rows, not sticky. Stacked sessions keep their per-repository cards.
 - Session pull requests keep open and draft ones on top. With more than five merged or closed
   ones, those group by the day they finished (Today, Yesterday, This Week, Older, collapse ids
   `pullRequests.<bucket>`, Older starts collapsed), five rows per group and a "N more" row. The
