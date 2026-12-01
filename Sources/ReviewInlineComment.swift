@@ -37,11 +37,11 @@ final class ReviewInlineComment: NSView {
         }
     }
 
-    init(title: String, text: String, kind: Kind, style: ReviewStyle, submitTitle: String? = nil) {
+    init(title: String, text: String, kind: Kind, style: ReviewStyle, submitTitle: String? = nil, savesEdit: Bool = false) {
         self.kind = kind
         header = NSTextField(labelWithString: title)
         if case .draft = kind {
-            buttons = [NSButton(title: "Cancel", target: nil, action: #selector(cancel)), NSButton(title: submitTitle ?? (text.isEmpty ? "Add Comment" : "Save"), target: nil, action: #selector(add))]
+            buttons = [NSButton(title: "Cancel", target: nil, action: #selector(cancel)), NSButton(title: submitTitle ?? (savesEdit ? "Save" : "Add Comment"), target: nil, action: #selector(add))]
             buttons[1].keyEquivalent = submitTitle == nil ? "\r" : ""
             buttons[1].isEnabled = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if submitTitle != nil { buttons[1].toolTip = "Add to your pending review, then submit the review on GitHub" }

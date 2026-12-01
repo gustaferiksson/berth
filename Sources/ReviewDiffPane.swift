@@ -744,7 +744,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 },
                 onCancel: { [weak self] in self?.closeDraft() },
                 onResize: { [weak self] in self?.layoutInline() }
-            ), style: owner.style)
+            ), style: owner.style, savesEdit: true)
             draft = (view, numbered, comment.endLine - 1, id, nil)
             layoutInline()
             owner.window?.makeFirstResponder(view.field)
