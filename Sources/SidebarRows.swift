@@ -77,6 +77,14 @@ struct SessionRow: View {
                         .truncationMode(.tail)
                         .padding(.leading, StatusSlot.width + Self.columnSpacing)
                 }
+                if secondaryLine.showsRepository, let branch = session.branch, (store.sidebarCursor ?? store.selection) == .session(session.id) {
+                    Text(verbatim: branch)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, StatusSlot.width + Self.columnSpacing)
+                }
             }
             .padding(.vertical, 6)
         } else if let projectName {
