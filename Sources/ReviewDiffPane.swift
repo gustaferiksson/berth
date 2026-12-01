@@ -2,6 +2,13 @@ import BerthCore
 import os
 import SwiftUI
 
+struct ReviewCommentDraft {
+    var isOriginalSide: Bool
+    var lines: ClosedRange<Int>
+    var text: String
+    var selection: NSRange
+}
+
 struct ReviewDiffPane: View {
     let path: String
     let compare: ReviewCompare?
@@ -11,6 +18,7 @@ struct ReviewDiffPane: View {
     @Binding var comments: [ReviewComment]
     let threads: [ReviewThread]
     @Binding var replyDrafts: [String: String]
+    @Binding var commentDraft: ReviewCommentDraft?
     @Binding var collapse: ReviewCommentCollapse
     let isWritingPullRequest: Bool
     let style: ReviewStyle
@@ -79,6 +87,7 @@ struct ReviewDiffPane: View {
                 comments: $comments,
                 threads: threads,
                 replyDrafts: $replyDrafts,
+                commentDraft: $commentDraft,
                 collapse: $collapse,
                 isWritingPullRequest: isWritingPullRequest,
                 language: language,
@@ -182,6 +191,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
     @Binding var comments: [ReviewComment]
     let threads: [ReviewThread]
     @Binding var replyDrafts: [String: String]
+    @Binding var commentDraft: ReviewCommentDraft?
     @Binding var collapse: ReviewCommentCollapse
     let isWritingPullRequest: Bool
     let language: ReviewLanguage?
@@ -243,6 +253,9 @@ private struct ReviewDiffViews: NSViewRepresentable {
             card.removeFromSuperview()
         }
         [coordinator.draft?.view, coordinator.peek?.view].compactMap(\.self).forEach { $0.removeFromSuperview() }
+        coordinator.isDismantled = true
+        coordinator.cards = [:]
+        coordinator.threadCards = [:]
         guard coordinator.right.delegate === coordinator else { return }
 
         coordinator.right.selectedLines = nil
@@ -272,6 +285,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
         private var loadedOriginal: String?
         private var loadedModified: String?
         private var applied: ReviewDiffAnalysis?
+        var isDismantled = false
         var cards: [String: ReviewInlineComment] = [:]
         var threadCards: [String: ReviewThreadCard] = [:]
         var draft: (view: ReviewInlineComment, numbered: ReviewTextView, line: Int, editing: String?, replyingTo: String?)?
@@ -397,6 +411,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 for clip in [left, right].compactMap({ $0.enclosingScrollView?.contentView }) { clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY)) }
             }
             layoutInline()
+            if draft == nil, let saved = view.commentDraft, applied != nil { comment(on: saved.isOriginalSide ? left : right, lines: saved.lines, restoring: saved) }
             if let anchor, let rows = right.side?.rows, rows.indices.contains(anchor.line) {
                 right.scrollVertically(to: right.top(ofRow: rows[anchor.line]) + anchor.offset)
             }
@@ -547,7 +562,15 @@ private struct ReviewDiffViews: NSViewRepresentable {
 
         private func layoutInline() {
             guard let parent else { return }
-            guard right.delegate === self else { return reviewLog.info("layoutInline skipped on coordinator \(self.hash), its text view now belongs to another") }
+            guard !isDismantled, right.delegate === self else { return reviewLog.info("layoutInline skipped on coordinator \(self.hash), its text view now belongs to another") }
+
+            let known = Set(cards.values.map(ObjectIdentifier.init) + [draft?.view].compactMap { $0.map(ObjectIdentifier.init) })
+            for owner in [left, right] {
+                for orphan in owner.subviews.compactMap({ $0 as? ReviewInlineComment }) where !known.contains(ObjectIdentifier(orphan)) {
+                    reviewLog.info("orphan comment card \(orphan.hash) removed on coordinator \(self.hash)")
+                    orphan.removeFromSuperview()
+                }
+            }
 
             let comments = parent.comments.filter { $0.path == parent.path && $0.compare == parent.compare }
             for (id, card) in cards where !comments.contains(where: { $0.id == id }) {
@@ -665,7 +688,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
             }
         }
 
-        private func comment(on textView: ReviewTextView, lines: ClosedRange<Int>) {
+        private func comment(on textView: ReviewTextView, lines: ClosedRange<Int>, restoring saved: ReviewCommentDraft? = nil) {
             guard let parent, parent.compare?.isHistorical != true, parent.editor != nil || parent.compare != nil, let rows = textView.side?.rows, rows.indices.contains(lines.upperBound) else { return }
 
             let isRemoval = textView === left && lines.contains { left.side?.changedLines.contains($0) == true }
@@ -685,7 +708,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
             draft?.view.removeFromSuperview()
             other.selectedLines = nil
             other.needsDisplay = true
-            let view = ReviewInlineComment(title: isRemoval ? "Removed \(numbers)" : numbers, text: "", kind: .draft(
+            let view = ReviewInlineComment(title: isRemoval ? "Removed \(numbers)" : numbers, text: saved?.text ?? "", kind: .draft(
                 onAdd: { [weak self] text in
                     guard !text.isEmpty else { return }
 
@@ -693,11 +716,18 @@ private struct ReviewDiffViews: NSViewRepresentable {
                     self?.closeDraft()
                 },
                 onCancel: { [weak self] in self?.closeDraft() },
-                onResize: { [weak self] in self?.layoutInline() }
+                onResize: { [weak self, weak textView] in
+                    guard let self, let textView, let draft, draft.editing == nil, draft.replyingTo == nil else { return self?.layoutInline() ?? () }
+
+                    self.parent?.commentDraft = ReviewCommentDraft(isOriginalSide: textView === left, lines: lines, text: draft.view.field.string, selection: draft.view.field.selectedRange())
+                    layoutInline()
+                }
             ), style: owner.style)
             draft = (view, numbered, last, nil, nil)
+            parent.commentDraft = ReviewCommentDraft(isOriginalSide: textView === left, lines: lines, text: saved?.text ?? "", selection: saved?.selection ?? NSRange(location: 0, length: 0))
             layoutInline()
             owner.window?.makeFirstResponder(view.field)
+            if let saved { view.field.setSelectedRange(saved.selection) }
             owner.scrollToVisible(NSRect(x: owner.visibleRect.minX, y: view.frame.minY, width: 1, height: view.frame.height))
         }
 
@@ -714,7 +744,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 },
                 onCancel: { [weak self] in self?.closeDraft() },
                 onResize: { [weak self] in self?.layoutInline() }
-            ), style: owner.style)
+            ), style: owner.style, savesEdit: true)
             draft = (view, numbered, comment.endLine - 1, id, nil)
             layoutInline()
             owner.window?.makeFirstResponder(view.field)
@@ -763,6 +793,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
 
             if let window = draft.view.window, window.firstResponder === draft.view.field { window.makeFirstResponder(draft.view.superview) }
             draft.view.removeFromSuperview()
+            if draft.editing == nil, draft.replyingTo == nil { parent?.commentDraft = nil }
             self.draft = nil
             for textView in [left, right] {
                 textView.selectedLines = nil
