@@ -13,6 +13,19 @@ struct TranscriptTailTests {
         #"{"type":"user","uuid":"m1","isMeta":true,"message":{"content":"meta"}}"#,
     ]
 
+    @Test func tellsADequeuedPromptFromARemovedOne() {
+        let queueLines = [
+            #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-01-01T00:00:00Z","content":"first"}"#,
+            #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-01-01T00:00:01Z","content":"second"}"#,
+            #"{"type":"queue-operation","operation":"remove","timestamp":"2026-01-01T00:00:02Z","content":"second"}"#,
+            #"{"type":"queue-operation","operation":"dequeue","timestamp":"2026-01-01T00:00:03Z"}"#,
+        ]
+        let parsed = TranscriptTail.entries(in: Data((queueLines.joined(separator: "\n") + "\n").utf8), dropFirst: false, queue: [])
+
+        #expect(parsed.dequeued == ["first"])
+        #expect(parsed.queue.isEmpty)
+    }
+
     @Test func readsConversationAndToolCalls() {
         let parsed = TranscriptTail.entries(in: Data((lines.joined(separator: "\n") + "\n").utf8), dropFirst: false, queue: [])
         #expect(parsed.entries.map(\.kind) == [.prompt, .reply, .toolUse, .toolResult, .toolUse])
@@ -412,7 +425,7 @@ struct RemoteProtocolTests {
 
         #expect(groups.isEmpty && folders == ["/f"] && features == nil)
 
-        guard case let .transcript(_, entries, _, queued, _) = try JSONDecoder().decode(RemoteServerMessage.self, from: Data(#"{"transcript":{"sessionID":"s","entries":[],"isContinuation":true}}"#.utf8)) else { throw CancellationError() }
+        guard case let .transcript(_, entries, _, queued, _, _) = try JSONDecoder().decode(RemoteServerMessage.self, from: Data(#"{"transcript":{"sessionID":"s","entries":[],"isContinuation":true}}"#.utf8)) else { throw CancellationError() }
 
         #expect(entries.isEmpty && queued == nil)
 

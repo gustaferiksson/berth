@@ -9,9 +9,14 @@ public enum TranscriptTail {
         public let imageLines: [String: Range<Int>]
         public var isTurnOpen: Bool?
         public var start = 0
+        public var dequeued: [String] = []
 
         public var queuedPrompts: [String] {
             queue.filter { !$0.isEmpty && !$0.hasPrefix("<") }
+        }
+
+        public var dequeuedPrompts: [String] {
+            dequeued.filter { !$0.isEmpty && !$0.hasPrefix("<") }
         }
     }
 
@@ -37,7 +42,7 @@ public enum TranscriptTail {
     public static func read(_ url: URL, after offset: Int?, queue: [String] = [], includeSidechain: Bool = false, includesCompaction: Bool = false) -> Chunk? {
         readWindow(url, after: offset) { data, dropFirst, start, continuation in
             let parsed = entries(in: data, dropFirst: dropFirst, queue: continuation ? queue : [], baseOffset: start, includeSidechain: includeSidechain, includesCompaction: includesCompaction)
-            return Chunk(entries: parsed.entries, end: start + parsed.consumed, isContinuation: continuation, queue: parsed.queue, imageLines: parsed.imageLines, start: parsed.start)
+            return Chunk(entries: parsed.entries, end: start + parsed.consumed, isContinuation: continuation, queue: parsed.queue, imageLines: parsed.imageLines, start: parsed.start, dequeued: parsed.dequeued)
         }
     }
 
@@ -94,7 +99,7 @@ public enum TranscriptTail {
         return Data(base64Encoded: String(padded)).map { $0.range(of: Data("narration".utf8)) != nil } ?? false
     }
 
-    static func entries(in data: Data, dropFirst: Bool, queue: [String], baseOffset: Int = 0, includeSidechain: Bool = false, includesCompaction: Bool = false, maxLineBytes: Int = .max) -> (entries: [RemoteEntry], consumed: Int, queue: [String], imageLines: [String: Range<Int>], start: Int) {
+    static func entries(in data: Data, dropFirst: Bool, queue: [String], baseOffset: Int = 0, includeSidechain: Bool = false, includesCompaction: Bool = false, maxLineBytes: Int = .max) -> (entries: [RemoteEntry], consumed: Int, queue: [String], imageLines: [String: Range<Int>], start: Int, dequeued: [String]) {
         let consumed = data.lastIndex(of: UInt8(ascii: "\n")).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
         let allLines = data.prefix(consumed).split(separator: UInt8(ascii: "\n"))
         let lines = allLines.dropFirst(dropFirst ? 1 : 0)
@@ -217,12 +222,13 @@ public enum TranscriptTail {
             return entry
         }
         var queue = queue
+        var dequeued: [String] = []
         for (line, parsedLine) in zip(lines, parsed) {
             if line.range(of: Data(#""type":"queue-operation""#.utf8)) != nil, let record = try? decoder.decode(Record.self, from: Data(line)) {
                 if record.operation == "enqueue" {
                     queue.append(record.content ?? "")
                 } else if record.operation == "dequeue", !queue.isEmpty {
-                    queue.removeFirst()
+                    dequeued.append(queue.removeFirst())
                 } else if record.operation == "remove", let index = queue.firstIndex(of: record.content ?? "") {
                     queue.remove(at: index)
                 } else if record.operation == "popAll" {
@@ -238,7 +244,7 @@ public enum TranscriptTail {
         let resultLines = resolved.flatMap { entry in (entry.imageRefs ?? []).compactMap { ref in rangeByEntry[entry.id].map { (ref.id, $0) } } }
         let promptLines = resolved.flatMap { entry in (entry.images ?? []).indices.compactMap { index in rangeByEntry[entry.id].map { (TranscriptImages.promptImageID(entryID: entry.id, index: index), $0) } } }
         let imageLines = Dictionary(resultLines + promptLines) { $1 }
-        return (resolved, consumed, queue, imageLines, loadedStart)
+        return (resolved, consumed, queue, imageLines, loadedStart, dequeued)
     }
 
     private static func slashPrompt(_ record: Record, id: String, date: Date?) -> RemoteEntry? {

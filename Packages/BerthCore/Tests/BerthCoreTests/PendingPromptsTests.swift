@@ -44,6 +44,21 @@ struct PendingPromptsTests {
         #expect(PendingPrompts.shown(kept, queued: queued) == queued)
     }
 
+    @Test func keepsAQueuedPromptVisibleFromDequeueUntilTheTranscriptRecordsIt() {
+        let pending = [PendingPrompt(text: "check this [Image #1]", sentAt: sent, baseline: 0, promptBaseline: 0)]
+        let queued = ["check this [Image #1]"]
+        let whileQueued = PendingPrompts.reconcile(pending, entries: [], queued: queued, now: sent.addingTimeInterval(30))
+        let dequeued = PendingPrompts.reconcile(whileQueued, entries: [], queued: [], dequeued: queued, now: sent.addingTimeInterval(32))
+        let recorded = RemoteEntry(id: "u1", kind: .prompt, text: "check this [Image #1]", date: sent.addingTimeInterval(33))
+        let landed = PendingPrompts.reconcile(dequeued, entries: [recorded], queued: [], now: sent.addingTimeInterval(33))
+        let neverRecorded = PendingPrompts.reconcile(dequeued, entries: [], queued: [], now: sent.addingTimeInterval(32 + PendingPrompts.grace + 1))
+
+        #expect(PendingPrompts.shown(whileQueued, queued: queued) == queued)
+        #expect(PendingPrompts.shown(dequeued, queued: []) == ["check this [Image #1]"])
+        #expect(landed.isEmpty)
+        #expect(neverRecorded.isEmpty)
+    }
+
     @Test func handsOverToTheRealPromptRecord() {
         let pending = [PendingPrompt(text: "second", sentAt: sent)]
         let recorded = RemoteEntry(id: "u1", kind: .prompt, text: "second", date: sent.addingTimeInterval(2))
