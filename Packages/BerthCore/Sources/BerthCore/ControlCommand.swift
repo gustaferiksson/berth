@@ -46,6 +46,9 @@ public enum ControlCommand {
            berth show-pr <number|url> [--repo <path>] [--json]
            berth review mark <path>:<start>[-<end>] [--note <text>] ... [--base <ref>] [--json]
            berth review marks clear [--json]
+           berth review add <folder> [--base <ref>] [--json]
+           berth review remove <folder> [--json]
+           berth review folders [--json]
            berth send <tab> <text> [--no-enter]
            berth capture <tab>
            berth close <tab>
@@ -69,7 +72,7 @@ public enum ControlCommand {
         }
 
         if arguments.first == "review" {
-            return try parseReview(arguments.dropFirst(), token: token, caller: caller, socketPath: socketPath)
+            return try parseReview(arguments.dropFirst(), token: token, caller: caller, socketPath: socketPath, currentDirectory: currentDirectory)
         }
 
         let operation: ControlOp
@@ -229,10 +232,16 @@ public enum ControlCommand {
         return Invocation(request: request, socketPath: socketPath, json: json, follow: follow)
     }
 
-    private static func parseReview(_ arguments: ArraySlice<String>, token: String, caller: String, socketPath: String) throws -> Invocation {
+    private static func parseReview(_ arguments: ArraySlice<String>, token: String, caller: String, socketPath: String, currentDirectory: String) throws -> Invocation {
         var rest = arguments
         let operation: ControlOp
         switch rest.popFirst() {
+        case "add": return try parseReviewFolder(.reviewAddFolder, rest, token: token, caller: caller, socketPath: socketPath, currentDirectory: currentDirectory)
+
+        case "remove": return try parseReviewFolder(.reviewRemoveFolder, rest, token: token, caller: caller, socketPath: socketPath, currentDirectory: currentDirectory)
+
+        case "folders": return try parseReviewFolder(.reviewFolders, rest, token: token, caller: caller, socketPath: socketPath, currentDirectory: currentDirectory)
+
         case "mark": operation = .reviewMark
 
         case "marks":
@@ -279,9 +288,35 @@ public enum ControlCommand {
         return Invocation(request: request, socketPath: socketPath, json: json, follow: false)
     }
 
+    private static func parseReviewFolder(_ operation: ControlOp, _ arguments: ArraySlice<String>, token: String, caller: String, socketPath: String, currentDirectory: String) throws -> Invocation {
+        var rest = arguments
+        var request = ControlRequest(token: token, caller: caller, operation: operation)
+        var json = false
+        var folders: [String] = []
+        while let argument = rest.popFirst() {
+            if argument == "--json" {
+                json = true
+            } else if argument == "--base", operation == .reviewAddFolder {
+                guard request.base == nil, let ref = rest.popFirst(), ControlReviewMarks.isValidBase(ref) else { throw UsageError(message: ControlReviewMarks.baseMessage + ", passed once") }
+
+                request.base = ref
+            } else if argument.hasPrefix("--") || operation == .reviewFolders {
+                throw UsageError(message: usage)
+            } else {
+                folders.append(argument)
+            }
+        }
+        if operation != .reviewFolders {
+            guard folders.count == 1, !folders[0].isEmpty else { throw UsageError(message: usage) }
+
+            request.path = URL(filePath: folders[0], relativeTo: URL(filePath: currentDirectory, directoryHint: .isDirectory)).standardizedFileURL.path
+        }
+        return Invocation(request: request, socketPath: socketPath, json: json, follow: false)
+    }
+
     private static func applyPositionals(_ positional: [String], to request: inout ControlRequest, currentDirectory: String) throws {
         switch request.operation {
-        case .reviewMark, .reviewClearMarks:
+        case .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders:
             throw UsageError(message: usage)
 
         case .simDevices, .simShutdown, .simDelete, .simSnapshot:
@@ -441,6 +476,9 @@ public enum ControlCommand {
         }
         if let tabs = response.browserTabs {
             return tabs.map { "\($0.active ? "*" : " ") \($0.id)  \($0.loading ? "loading" : "-")  \($0.title)  \($0.url ?? "-")" }.joined(separator: "\n")
+        }
+        if let folders = response.folders {
+            return folders.map { folder in folder.branch.map { "\(folder.path)  \($0)" } ?? folder.path }.joined(separator: "\n")
         }
         if let devices = response.devices {
             return devices.map { "\($0.isSession ? "*" : " ") \($0.id)  \($0.state)  \($0.name)  \($0.runtime)" }.joined(separator: "\n")
