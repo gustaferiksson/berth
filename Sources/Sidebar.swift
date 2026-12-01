@@ -5,22 +5,28 @@ import UniformTypeIdentifiers
 struct SidebarLayout: Equatable {
     enum Entry: Equatable, Identifiable {
         case session(String)
-        case task(id: String, memberIDs: [String])
+        case task(id: String, memberIDs: [String], isAutoExpanded: Bool)
 
         var id: String {
             switch self {
-            case let .session(id), let .task(id, _): id
+            case let .session(id), let .task(id, _, _): id
             }
         }
 
         var memberIDs: [String] {
-            guard case let .task(_, memberIDs) = self else { return [] }
+            guard case let .task(_, memberIDs, _) = self else { return [] }
 
             return memberIDs
         }
 
+        var isAutoExpanded: Bool {
+            guard case let .task(_, _, isAutoExpanded) = self else { return false }
+
+            return isAutoExpanded
+        }
+
         var sessionCount: Int {
-            guard case let .task(_, memberIDs) = self else { return 1 }
+            guard case let .task(_, memberIDs, _) = self else { return 1 }
 
             return memberIDs.count
         }
@@ -37,16 +43,12 @@ struct SidebarLayout: Equatable {
 
     let terminalIDs: [Tab.ID]
     let attentionIDs: [String]
-    let workingIDs: [String]
-    let unreadIDs: [String]
     let pinnedIDs: [String]
     let active: Group?
     let groups: [Group]
     let snoozedIDs: [String]
     let archivedIDs: [String]
     let isEmpty: Bool
-    let isCaughtUp: Bool
-    let showsTriage: Bool
     let filter: String
     let status: SidebarStatus
     let hasNoMatches: Bool
@@ -55,11 +57,8 @@ struct SidebarLayout: Equatable {
 struct Sidebar: View, Equatable {
     @Environment(Store.self) private var store
 
-    static let collapsedByDefault: Set = ["recent:older"]
     static let terminalsID = "terminals"
     static let attentionID = "attention"
-    static let workingID = "working"
-    static let unreadID = "unread"
     static let pinnedID = "pinned"
 
     // Its property wrappers never compare equal, so SwiftUI would re-render it on every ContentView update.
@@ -166,6 +165,7 @@ private struct SidebarList: View, Equatable {
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
+    @AppStorage("expandedTasks") private var expandedTasks = ""
     @AppStorage("archivedExpanded") private var isArchiveExpanded = false
     @AppStorage("snoozedExpanded") private var isSnoozedExpanded = false
     @State private var expandedGroups = Snapshot.expandedGroups
@@ -215,9 +215,9 @@ private struct SidebarList: View, Equatable {
 
     private func rows(of entries: [SidebarLayout.Entry]) -> [Row] {
         entries.flatMap { entry -> [Row] in
-            guard case let .task(id, memberIDs) = entry else { return [.session(entry.id)] }
+            guard case let .task(id, memberIDs, _) = entry else { return [.session(entry.id)] }
 
-            return [.task(id)] + (isCollapsed(id) ? [] : memberIDs.map(Row.member))
+            return [.task(id)] + (isTaskExpanded(id) ? memberIDs.map(Row.member) : [])
         }
     }
 
@@ -231,8 +231,6 @@ private struct SidebarList: View, Equatable {
         (isCollapsed(Sidebar.terminalsID) ? [] : layout.terminalIDs).map(SidebarItem.tab)
             + (isCollapsed(Sidebar.attentionID) ? [] : layout.attentionIDs).map(SidebarItem.session)
             + activeItems
-            + (isCollapsed(Sidebar.workingID) ? [] : layout.workingIDs).map(SidebarItem.session)
-            + (isCollapsed(Sidebar.unreadID) ? [] : layout.unreadIDs).map(SidebarItem.session)
             + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
             + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries).map(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
@@ -246,9 +244,9 @@ private struct SidebarList: View, Equatable {
                 terminalsSection
             }
             if !layout.attentionIDs.isEmpty {
-                SidebarSection(title: layout.showsTriage ? "Needs You" : "Needs Attention", help: "Waiting for you", count: layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
+                SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
                     ForEach(layout.attentionIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .triage, select: select)
+                        SessionItem(id: id, place: .attention, select: select)
                             .id(SidebarItem.session(id))
                     }
                 }
@@ -256,11 +254,6 @@ private struct SidebarList: View, Equatable {
             if let active {
                 section(active, at: 0, in: [])
             }
-            if layout.isCaughtUp {
-                caughtUp
-            }
-            triageSection(Sidebar.workingID, title: "Working", help: "Sessions that are working", ids: layout.workingIDs, tint: theme.working)
-            triageSection(Sidebar.unreadID, title: "Unread", help: "Sessions with replies you haven’t seen", ids: layout.unreadIDs, tint: theme.unread)
             if !layout.pinnedIDs.isEmpty {
                 SidebarSection(title: "Pinned", help: "Pinned sessions", count: layout.pinnedIDs.count, isExpanded: expansion(of: Sidebar.pinnedID)) {
                     ForEach(Array(layout.pinnedIDs.enumerated()), id: \.element) { index, id in
@@ -341,8 +334,8 @@ private struct SidebarList: View, Equatable {
             let working = task.sessions.count { store.liveBySession[$0.id]?.activity == .working }
             Text("^[\(working) session](inflect: true) \(working == 1 ? "is" : "are") still working. Marking the task as done closes them.")
         }
-        .onKeyPress(.leftArrow) { setExpanded(false, in: groups) }
-        .onKeyPress(.rightArrow) { setExpanded(true, in: groups) }
+        .onKeyPress(.leftArrow) { setExpanded(false, in: (active.map { [$0] } ?? []) + groups) }
+        .onKeyPress(.rightArrow) { setExpanded(true, in: (active.map { [$0] } ?? []) + groups) }
         .onHover { store.isPointerInSidebar = $0 }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .fileImporter(isPresented: Binding(get: { browseRoot != nil }, set: { if !$0 { browseRoot = nil } }), allowedContentTypes: [.folder]) { result in
@@ -360,32 +353,6 @@ private struct SidebarList: View, Equatable {
                 ContentUnavailableView("No Claude Sessions", systemImage: "bubble.left.and.text.bubble.right", description: Text("Sessions you start with claude show up here, grouped by project."))
             }
         }
-    }
-
-    @ViewBuilder
-    private func triageSection(_ id: String, title: String, help: String, ids: [String], tint: Color?) -> some View {
-        if !ids.isEmpty {
-            SidebarSection(title: title, help: help, count: ids.count, tint: tint, isExpanded: expansion(of: id)) {
-                ForEach(ids, id: \.self) { id in
-                    SessionItem(id: id, place: .triage, select: select)
-                        .id(SidebarItem.session(id))
-                }
-            }
-        }
-    }
-
-    private var caughtUp: some View {
-        VStack(spacing: 2) {
-            Text("All caught up")
-                .font(.headline)
-            Text("Nothing needs you right now")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
-        .listRowSeparator(.hidden)
-        .accessibilityElement(children: .combine)
     }
 
     private func markDone() -> KeyPress.Result {
@@ -451,24 +418,16 @@ private struct SidebarList: View, Equatable {
             expansion(of: Sidebar.attentionID).wrappedValue = expanded
             return .handled
         }
-        if case let .session(id) = item, layout.workingIDs.contains(id) {
-            expansion(of: Sidebar.workingID).wrappedValue = expanded
-            return .handled
-        }
-        if case let .session(id) = item, layout.unreadIDs.contains(id) {
-            expansion(of: Sidebar.unreadID).wrappedValue = expanded
-            return .handled
-        }
         if case let .session(id) = item, layout.pinnedIDs.contains(id) {
             expansion(of: Sidebar.pinnedID).wrappedValue = expanded
             return .handled
         }
         if case let .task(id) = item {
-            expansion(of: id).wrappedValue = expanded
+            taskExpansion(of: id).wrappedValue = expanded
             return .handled
         }
         if !expanded, case let .session(sessionID) = item, let task = groups.flatMap(\.layout.entries).first(where: { $0.memberIDs.contains(sessionID) }) {
-            expansion(of: task.id).wrappedValue = false
+            taskExpansion(of: task.id).wrappedValue = false
             store.sidebarCursor = .task(task.id)
             return .handled
         }
@@ -540,7 +499,7 @@ private struct SidebarList: View, Equatable {
                         .id(SidebarItem.session(id))
 
                 case let .task(id):
-                    TaskItem(id: id, isExpanded: expansion(of: id), select: select, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                    TaskItem(id: id, isExpanded: taskExpansion(of: id), select: select, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
                         .id(SidebarItem.task(id))
 
                 case let .member(id):
@@ -667,7 +626,7 @@ private struct SidebarList: View, Equatable {
     private func isCollapsed(_ id: String) -> Bool {
         if !layout.filter.isEmpty { return false }
 
-        return collapsedGroups.split(separator: "\n").contains { $0 == id } != Sidebar.collapsedByDefault.contains(id)
+        return collapsedGroups.split(separator: "\n").contains { $0 == id }
     }
 
     private func expansion(of id: String) -> Binding<Bool> {
@@ -675,8 +634,25 @@ private struct SidebarList: View, Equatable {
             !isCollapsed(id)
         } set: { expanded in
             let others = collapsedGroups.split(separator: "\n").filter { $0 != id }.map(String.init)
-            let isListed = expanded == Sidebar.collapsedByDefault.contains(id)
-            collapsedGroups = (isListed ? others + [id] : others).joined(separator: "\n")
+            collapsedGroups = (expanded ? others : others + [id]).joined(separator: "\n")
+        }
+    }
+
+    private func isTaskExpanded(_ id: String) -> Bool {
+        if !layout.filter.isEmpty { return true }
+
+        let entries = (layout.active?.entries ?? []) + layout.groups.flatMap(\.entries)
+        if entries.contains(where: { $0.id == id && $0.isAutoExpanded }) { return true }
+
+        return expandedTasks.split(separator: "\n").contains { $0 == id }
+    }
+
+    private func taskExpansion(of id: String) -> Binding<Bool> {
+        Binding {
+            isTaskExpanded(id)
+        } set: { expanded in
+            let others = expandedTasks.split(separator: "\n").filter { $0 != id }.map(String.init)
+            expandedTasks = (expanded ? others + [id] : others).joined(separator: "\n")
         }
     }
 }
@@ -723,7 +699,7 @@ private struct TabItem: View {
 
 private struct SessionItem: View {
     enum Place: Equatable {
-        case triage
+        case attention
         case pinned
         case group
         case task
@@ -736,7 +712,7 @@ private struct SessionItem: View {
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
-    private let taskIndent = 14.0
+    private let taskIndent = 10.0
 
     var body: some View {
         let session = store.sessionsByID[id]
@@ -784,7 +760,7 @@ private struct SessionItem: View {
                     }
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, indent: place == .task ? taskIndent : 0, showsGuide: place == .task) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, indent: place == .task ? taskIndent : 0) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")
@@ -808,7 +784,7 @@ private struct SessionItem: View {
     }
 
     private func projectName(for session: SessionSummary) -> String? {
-        guard place == .triage || place == .pinned else { return nil }
+        guard place == .attention || place == .pinned else { return nil }
 
         return URL(filePath: session.checkout).lastPathComponent
     }
@@ -846,7 +822,7 @@ private struct SessionItem: View {
         Button("Mark as Done") { store.archive(id) }
         Menu("Snooze") {
             Button("1 Hour") { store.snooze(id, .until(.now.addingTimeInterval(3600))) }
-            Button("Tomorrow") { store.snooze(id, .until(SessionTriage.tomorrowMorning(after: .now))) }
+            Button("Tomorrow") { store.snooze(id, .until(SessionSnooze.tomorrowMorning(after: .now))) }
             Button("Until It Needs You") { store.snooze(id, .needsYou) }
         }
         if store.task(containing: id) != nil || store.taskSuggestions[id] != nil {
@@ -931,9 +907,6 @@ struct GroupingMenuItems: View {
         }
         .pickerStyle(.inline)
         .labelsHidden()
-        Divider()
-        Toggle("Show Custom Groups", isOn: $store.showsCustomGroups)
-        Toggle("Show Triage", isOn: $store.showsTriage)
     }
 }
 
@@ -1040,7 +1013,6 @@ private struct RowChrome: ViewModifier {
     let item: SidebarItem
     let hoverID: String
     var indent = 0.0
-    var showsGuide = false
     var close: (() -> Void)?
     let select: () -> Void
     @State private var isHovering = false
@@ -1093,7 +1065,7 @@ private struct RowChrome: ViewModifier {
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
             .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
-            .listRowBackground(RowFill(opacity: fill, indent: indent, showsGuide: showsGuide, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1))
+            .listRowBackground(RowFill(opacity: fill, indent: indent, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1))
             .listRowSeparator(.hidden)
     }
 }
@@ -1101,7 +1073,6 @@ private struct RowChrome: ViewModifier {
 struct RowFill: View {
     let opacity: Double
     var indent = 0.0
-    var showsGuide = false
     var color = Color.primary
     var cornerRadius = 10.0
     var verticalInset = 2.0
@@ -1112,14 +1083,6 @@ struct RowFill: View {
             .padding(.leading, 8 + indent)
             .padding(.trailing, 8)
             .padding(.vertical, verticalInset)
-            .background(alignment: .leading) {
-                if showsGuide {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(width: 1)
-                        .padding(.leading, 8 + SidebarRowLayout.horizontalInset + StatusSlot.width / 2 - 0.5)
-                }
-            }
     }
 }
 
@@ -1169,6 +1132,7 @@ private struct TaskItem: View {
                 TaskRow(
                     task: task,
                     isExpanded: isExpanded,
+                    repositories: repositories(of: task),
                     state: states(of: task),
                     isUnread: task.sessions.contains(where: store.isUnread)
                 )
@@ -1191,9 +1155,16 @@ private struct TaskItem: View {
         }
     }
 
+    private func repositories(of task: SessionTask) -> [String] {
+        var seen = Set<String>()
+        return task.sessions
+            .map { URL(filePath: store.repositoryRoots[$0.checkout] ?? $0.checkout).lastPathComponent }
+            .filter { seen.insert($0).inserted }
+    }
+
     private func states(of task: SessionTask) -> RowState? {
         let states = task.sessions.compactMap { RowState(live: store.liveBySession[$0.id]) }
-        return states.contains(.working) ? .working : states.first
+        return states.first { if case .needsYou = $0 { true } else { false } } ?? states.first
     }
 }
 
