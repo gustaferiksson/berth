@@ -57,7 +57,7 @@ You also need the `claude` CLI.
 | ⌘1 to ⌘8, ⌘9 | Select a tab, the last tab |
 | ⇧⌘] / ⇧⌘[ or ⌃⇥ / ⌃⇧⇥ | Next or previous tab |
 | ↑ / ↓, Return | Move through the sidebar, open the session |
-| ← / → | Collapse or expand a sidebar group |
+| ← / → | Collapse or expand a task |
 | ⌘, | Settings |
 
 ## Berth Remote

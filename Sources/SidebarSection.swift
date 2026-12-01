@@ -49,9 +49,11 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
     @Binding var isExpanded: Bool
     let accessory: Accessory?
     let replacementTitle: ReplacementTitle?
+    var isCollapsible = true
     @State private var isHovering = false
     @Environment(\.showsSidebarHeadersAsRows) private var showsHeadersAsRows
     private static var listTrailingInset: Double { 2 }
+    private static var chevronWidth: Double { 14 }
 
     var body: some View {
         let isHighlighted = isHovering || Snapshot.forcedHover.contains(title)
@@ -60,16 +62,25 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
             .font(.system(size: 9, weight: .semibold))
             .rotationEffect(.degrees(isExpanded ? 90 : 0))
             .opacity(isHighlighted ? 1 : 0.32)
-            .frame(width: 14)
+            .frame(width: Self.chevronWidth)
             .accessibilityHidden(true)
 
         HStack(spacing: 6) {
             if let replacementTitle {
-                Button { isExpanded.toggle() } label: { chevron.contentShape(.rect) }
-                    .buttonStyle(.plain)
-                    .help(help)
-                    .accessibilityHidden(true)
+                if isCollapsible {
+                    Button { isExpanded.toggle() } label: { chevron.contentShape(.rect) }
+                        .buttonStyle(.plain)
+                        .help(help)
+                        .accessibilityHidden(true)
+                }
                 replacementTitle
+                    .padding(.leading, isCollapsible ? 0 : Self.chevronWidth + 6)
+                Spacer(minLength: 0)
+            } else if !isCollapsible {
+                Text(title)
+                    .lineLimit(1)
+                    .help(help)
+                    .padding(.leading, Self.chevronWidth + 6)
                 Spacer(minLength: 0)
             } else {
                 Button {
@@ -124,5 +135,37 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
 extension SidebarSectionHeader where ReplacementTitle == EmptyView {
     init(title: String, help: String, count: Int? = nil, tint: Color? = nil, isExpanded: Binding<Bool>, @ViewBuilder accessory: () -> Accessory) {
         self.init(title: title, help: help, count: count, tint: tint, isExpanded: isExpanded, accessory: accessory(), replacementTitle: nil)
+    }
+}
+
+struct SidebarSummaryRow: View {
+    let title: String
+    let count: Int
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button {
+            isExpanded.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                Text(count, format: .number)
+                    .monospacedDigit()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.secondary)
+        .frame(minHeight: 28)
+        .padding(.leading, 20)
+        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+        .listRowSeparator(.hidden)
     }
 }

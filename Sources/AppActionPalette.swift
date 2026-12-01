@@ -185,7 +185,7 @@ extension AppAction {
 
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions,
              .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession,
-             .groupBy, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor,
+             .groupBy, .newGroup, .showStats, .harbor,
              .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .simulatorScale,
              .homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance,
              .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage,

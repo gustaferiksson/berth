@@ -603,31 +603,25 @@ struct GroupingTests {
         #expect(groups[0].sessions.map(\.id) == ["1", "2"])
     }
 
-    @Test func activeHoldsLiveSessionsByLastPromptNotStatus() {
-        let live = ["idle-new": "idle", "idle-old": "idle", "busy": "busy", "wait": "waiting", "shell": "shell"].map { id, status in
-            LiveSession(pid: 1, sessionId: id, cwd: "/a", kind: nil, jobId: nil, status: status, waitingFor: nil, statusUpdatedAt: nil, startedAt: nil)
-        }
-        let sessions = [
-            session("dead", "/a"), session("idle-old", "/a", ago: 50), session("shell", "/a", ago: 40), session("busy", "/a", ago: 30),
-            session("idle-new", "/a", ago: 5), session("wait", "/a", ago: 90),
-        ]
-        let byID = Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }
-        let recent = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:])
-        #expect(recent.active(sessions, live: byID).map(\.id) == ["idle-new", "busy", "shell", "idle-old", "wait"])
-        #expect(SessionGroup(kind: .active, sessions: []).id == "active")
-        #expect(SessionGroup(kind: .active, sessions: []).title == "Active")
-    }
-
-    @Test func activeIgnoresFresherActivityAndBreaksTiesById() {
+    @Test func needingYouKeepsWaitingSessionsNewestPromptFirstAndBreaksTiesById() {
         let older = SessionSummary(id: "older", cwd: "/a", title: "older", lastActivity: now, lastPrompt: now.addingTimeInterval(-43 * 60))
         let newer = SessionSummary(id: "newer", cwd: "/a", title: "newer", lastActivity: now.addingTimeInterval(-3600), lastPrompt: now.addingTimeInterval(-60))
         let tieB = SessionSummary(id: "b", cwd: "/a", title: "b", lastActivity: now, lastPrompt: now.addingTimeInterval(-3600))
         let tieA = SessionSummary(id: "a", cwd: "/a", title: "a", lastActivity: now, lastPrompt: now.addingTimeInterval(-3600))
-        let live = Dictionary(uniqueKeysWithValues: ["older", "newer", "a", "b"].map { id in
-            (id, LiveSession(pid: 1, sessionId: id, cwd: "/a", status: id == "older" ? "waiting" : "busy", statusUpdatedAt: now.timeIntervalSince1970))
-        })
-        let grouping = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:])
-        #expect(grouping.active([older, tieB, newer, tieA], live: live).map(\.id) == ["newer", "older", "a", "b"])
+        let busy = SessionSummary(id: "busy", cwd: "/a", title: "busy", lastActivity: now, lastPrompt: now)
+        let expected: [GroupEntry] = [.session("newer"), .session("older"), .session("a"), .session("b")]
+        #expect(SessionGrouping.needingYou([older, tieB, busy, newer, tieA], tasks: [], waiting: ["older", "newer", "a", "b"]) == expected)
+    }
+
+    @Test func needingYouFloatsATaskByItsNewestWaitingMember() {
+        let waitingNew = SessionSummary(id: "m1", cwd: "/a", title: "m1", lastActivity: now, lastPrompt: now.addingTimeInterval(-120))
+        let waitingOld = SessionSummary(id: "m2", cwd: "/a", title: "m2", lastActivity: now, lastPrompt: now.addingTimeInterval(-9000))
+        let calm = SessionSummary(id: "m3", cwd: "/a", title: "m3", lastActivity: now, lastPrompt: now)
+        let solo = SessionSummary(id: "solo", cwd: "/a", title: "solo", lastActivity: now, lastPrompt: now.addingTimeInterval(-600))
+        let waitingTask = SessionTask(id: "t1", title: "T1", issue: nil, sessions: [waitingNew, waitingOld])
+        let calmTask = SessionTask(id: "t2", title: "T2", issue: nil, sessions: [calm])
+        let entries = SessionGrouping.needingYou([solo], tasks: [waitingTask, calmTask], waiting: ["m1", "m2", "solo"])
+        #expect(entries == [.task("t1"), .session("solo")])
     }
 
     @Test func recentBucketsFollowCalendarDays() {

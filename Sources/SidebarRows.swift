@@ -25,6 +25,7 @@ struct SessionRow: View {
     let hasBackgroundShell: Bool
     let isUnread: Bool
     let isFlagged: Bool
+    var isPinned = false
     let context: SessionContext?
     let pullRequest: PullRequest?
     let morePullRequests: Int
@@ -85,6 +86,9 @@ struct SessionRow: View {
                 StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
                 RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
                     .layoutPriority(1)
+                if isPinned {
+                    RowGlyph(symbol: "pin.fill", title: "Pinned")
+                }
                 if let suggestion {
                     RowGlyph(symbol: "sparkle", title: suggestion)
                 }

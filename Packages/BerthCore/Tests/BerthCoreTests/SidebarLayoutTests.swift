@@ -10,8 +10,7 @@ struct SidebarLayoutTests {
     }
 
     private struct Sidebar {
-        let attention: [String]
-        let active: [GroupEntry]
+        let attention: [GroupEntry]
         let pinned: [String]
         let groups: [(id: String, entries: [GroupEntry])]
         let snoozed: [String]
@@ -22,8 +21,7 @@ struct SidebarLayoutTests {
         mode: GroupingMode,
         customGroups: [CustomGroup] = [],
         roots: [String: String] = [:],
-        waiting: Set<String> = [],
-        live: Set<String> = []
+        waiting: Set<String> = []
     ) -> Sidebar {
         let sessions = [
             session("api", "/r/acme", minutesAgo: 1),
@@ -39,15 +37,18 @@ struct SidebarLayoutTests {
         let snooze = SessionSnooze.split(archive.active, snoozes: ["snoozed": .until(now.addingTimeInterval(3600))], waiting: [], now: now)
         let pins = SessionPins.split(snooze.awake, pinned: ["pinned"])
         let grouping = SessionGrouping(mode: mode, customGroups: customGroups, repositoryRoots: roots)
-        let liveSessions = Dictionary(uniqueKeysWithValues: live.map { ($0, LiveSession(pid: 1, sessionId: $0, cwd: "/", status: waiting.contains($0) ? "waiting" : "busy")) })
-        let active = grouping.active(pins.rest, live: liveSessions)
-        let liveIDs = Set(active.map(\.id))
-        let groups = grouping.groups(pins.rest).map { ($0.id, SessionTask.entries(of: $0.sessions, tasks: [task], liveIDs: liveIDs)) }
-        let standalone = active.map(\.id).filter { id in waiting.contains(id) && task.sessions.allSatisfy { $0.id != id } }
+        let all = grouping.groups(pins.rest).map { ($0.id, SessionTask.entries(of: $0.sessions, tasks: [task])) }
+        let standalone = (all.flatMap(\.1) + pins.pinned.map { GroupEntry.session($0.id) }).compactMap { entry -> SessionSummary? in
+            guard case let .session(id) = entry else { return nil }
+
+            return sessions.first { $0.id == id }
+        }
+        let shownTasks = all.flatMap(\.1).filter { if case .task = $0 { true } else { false } }.map { _ in task }
+        let attention = SessionGrouping.needingYou(standalone, tasks: shownTasks, waiting: waiting)
+        let groups = all.map { ($0.0, $0.1.filter { !attention.contains($0) }) }
         return Sidebar(
-            attention: standalone,
-            active: SessionTask.activeEntries(of: active, tasks: [task]),
-            pinned: pins.pinned.map(\.id),
+            attention: attention,
+            pinned: pins.pinned.map(\.id).filter { id in !attention.contains(.session(id)) },
             groups: groups.filter { !$0.1.isEmpty || $0.0.hasPrefix("custom:") },
             snoozed: snooze.snoozed.map(\.id),
             done: archive.archived.map(\.id)
@@ -58,7 +59,6 @@ struct SidebarLayoutTests {
         let layout = sidebar(mode: .flat)
         #expect(layout.groups.map(\.id) == ["flat"])
         #expect(layout.groups[0].entries == [.task("task:one"), .session("solo")])
-        #expect(layout.active.isEmpty)
         #expect(layout.pinned == ["pinned"])
         #expect(layout.snoozed == ["snoozed"])
         #expect(layout.done == ["done"])
@@ -71,13 +71,24 @@ struct SidebarLayoutTests {
         #expect(layout.groups[1].entries == [.session("solo")])
     }
 
-    @Test func liveSessionsLeaveTheListsInBothModes() {
+    @Test func waitingSessionsAndTasksFloatToTheTopNewestFirstAndLeaveTheirGroups() {
         for mode in GroupingMode.allCases {
-            let layout = sidebar(mode: mode, waiting: ["solo"], live: ["web", "solo"])
-            #expect(layout.active == [.task("task:one"), .session("solo")])
-            #expect(layout.attention == ["solo"])
+            let layout = sidebar(mode: mode, waiting: ["solo", "web", "pinned"])
+            #expect(layout.attention == [.task("task:one"), .session("pinned"), .session("solo")])
+            #expect(layout.pinned.isEmpty)
             #expect(layout.groups.flatMap(\.entries).isEmpty)
         }
+    }
+
+    @Test func busySessionsStayInTheirGroupsWithoutAnActiveSection() {
+        let layout = sidebar(mode: .flat, waiting: ["solo"])
+        #expect(layout.attention == [.session("solo")])
+        #expect(layout.pinned == ["pinned"])
+        #expect(layout.groups[0].entries == [.task("task:one")])
+    }
+
+    @Test func nothingFloatsWhenNothingIsWaiting() {
+        #expect(sidebar(mode: .flat).attention.isEmpty)
     }
 
     @Test func customGroupsSitInTheirSlotInBothModes() {

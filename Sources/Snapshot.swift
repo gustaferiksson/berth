@@ -741,7 +741,6 @@ enum Snapshot {
             }
             print("stored: \(store.tasks.tasks.map { "\($0.id) \($0.sessionIDs) excluded \($0.excluded)" })")
             print("suggestions: \(store.taskSuggestions.map { "\($0.key) -> \($0.value.key) task \($0.value.taskID ?? "new") sessions \($0.value.sessionIDs)" }.sorted())")
-            print("active: \(store.sidebarActive.map { $0.entries.map { "\($0)" } } ?? [])")
             print("sidebar: \(store.sidebarGroups.map { "\($0.group.title) \($0.entries.map { "\($0)" })" })")
         }
         if let status = UserDefaults.standard.string(forKey: "snapshotSidebarStatus").flatMap(SidebarStatus.init(rawValue:)) { store.sidebarStatus = status }
@@ -752,9 +751,12 @@ enum Snapshot {
                 store.sidebarFilter = filter
                 let layout = store.sidebarLayout
                 let title = { (id: String) in store.sessionsByID[id]?.title ?? id }
-                let terminals = layout.terminalIDs.compactMap { id in store.tabs.first { $0.id == id }?.terminal.title }
+                let terminals = layout.tabIDs.compactMap { id in store.tabs.first { $0.id == id }?.terminal.title }
                 let groups = layout.groups.map { group in "\(group.source.title): \(group.entries.map { entry in entry.memberIDs.isEmpty ? title(entry.id) : "task \(store.sessionTasks.first { $0.id == entry.id }?.title ?? "?") \(entry.memberIDs.map(title))" })" }
-                print("filter \(filter.debugDescription): terminals \(terminals), attention \(layout.attentionIDs.map(title)), pinned \(layout.pinnedIDs.map(title)), groups \(groups), archived \(layout.archivedIDs.map(title)), no matches \(layout.hasNoMatches)")
+                let ids = { (entries: [SidebarLayout.Entry]) in entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs }.map(title) }
+                print("order \(filter.debugDescription): \(ids(layout.attention) + layout.pinnedIDs.map(title) + layout.groups.flatMap { ids($0.entries) })")
+                print("tab order \(filter.debugDescription): \(store.sidebarOrderedTabs.map { $0.title(terminalTitle: $0.terminal.title, sessionTitle: store.sessionTitle(of: $0)) })")
+                print("filter \(filter.debugDescription): terminals \(terminals), attention \(layout.attention.map(\.id).map(title)), pinned \(layout.pinnedIDs.map(title)), groups \(groups), archived \(layout.archivedIDs.map(title)), no matches \(layout.hasNoMatches)")
             }
         }
         if UserDefaults.standard.bool(forKey: "snapshotUnread") {

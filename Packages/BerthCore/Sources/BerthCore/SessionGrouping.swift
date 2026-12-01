@@ -61,7 +61,6 @@ public struct SessionGroup: Identifiable, Sendable, Equatable {
         case custom(CustomGroup)
         case folder(String)
         case flat
-        case active
     }
 
     public let kind: Kind
@@ -75,14 +74,12 @@ public struct SessionGroup: Identifiable, Sendable, Equatable {
     public var id: String {
         if case let .custom(group) = kind { return "custom:\(group.id.uuidString)" }
         if kind == .flat { return "flat" }
-        if kind == .active { return "active" }
         return folder ?? ""
     }
 
     public var title: String {
         if case let .custom(group) = kind { return group.name }
         if kind == .flat { return "Recent" }
-        if kind == .active { return "Active" }
         return URL(filePath: folder ?? "/").lastPathComponent
     }
 
@@ -128,10 +125,16 @@ public struct SessionGrouping: Sendable {
         return Self.place(custom, among: automatic)
     }
 
-    public func active(_ sessions: [SessionSummary], live: [String: LiveSession]) -> [SessionSummary] {
-        sessions
-            .filter { live[$0.id]?.status != nil }
-            .sorted { ($0.lastPrompt, $1.id) > ($1.lastPrompt, $0.id) }
+    public static func needingYou(_ sessions: [SessionSummary], tasks: [SessionTask], waiting: Set<String>) -> [GroupEntry] {
+        let single = sessions.filter { waiting.contains($0.id) }.map { (entry: GroupEntry.session($0.id), id: $0.id, prompt: $0.lastPrompt) }
+        let grouped = tasks.compactMap { task -> (entry: GroupEntry, id: String, prompt: Date)? in
+            guard let newest = task.sessions.filter({ waiting.contains($0.id) }).map(\.lastPrompt).max() else { return nil }
+
+            return (.task(task.id), task.id, newest)
+        }
+        return (single + grouped)
+            .sorted { ($0.prompt, $1.id) > ($1.prompt, $0.id) }
+            .map(\.entry)
     }
 
     public static func place(_ custom: [SessionGroup], among automatic: [SessionGroup]) -> [SessionGroup] {

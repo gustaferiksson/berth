@@ -597,32 +597,32 @@ final class RemoteServer {
                 )
             }
         }
-        func section(_ group: SidebarLayout.Group) -> RemoteGroup {
-            let starting = group.tabIDs.compactMap { tabID -> RemoteSession? in
-                guard let tab = tabs[tabID], tab.kind == .claude, tab.agent.harness.supports(.remote),
-                      let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
+        let starting = layout.tabIDs.compactMap { tabID -> RemoteSession? in
+            guard let tab = tabs[tabID], tab.kind == .claude, tab.agent.harness.supports(.remote),
+                  let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
 
-                let live = store.liveBySession[id]
-                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id))
-            }
+            let live = store.liveBySession[id]
+            return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id))
+        }
+        func section(_ group: SidebarLayout.Group) -> RemoteGroup {
             let entries = group.entries.map { entry in
                 switch entry {
                 case let .session(id): sessions([id])
                 case let .task(_, memberIDs, _): sessions(memberIDs)
                 }
             }
-            let allSessions = starting + entries.flatMap(\.self)
-            let visibleCount = starting.count + entries.prefix(group.visibleLimit).reduce(0) { $0 + $1.count }
+            let allSessions = entries.flatMap(\.self)
+            let visibleCount = entries.prefix(group.visibleLimit).reduce(0) { $0 + $1.count }
             return RemoteGroup(id: group.id, title: group.source.title, sessions: allSessions, visibleCount: visibleCount < allSessions.count ? visibleCount : nil)
         }
-        let attention = RemoteGroup(id: Sidebar.attentionID, title: "Needs Attention", sessions: sessions(layout.attentionIDs))
-        let active = layout.active.map { [section($0)] } ?? []
+        let attention = RemoteGroup(id: Sidebar.attentionID, title: "Needs Attention", sessions: layout.attention.flatMap { entry in sessions(entry.memberIDs.isEmpty ? [entry.id] : entry.memberIDs) })
+        let startingGroup = RemoteGroup(id: "starting", title: "Starting", sessions: starting)
         let pinnedGroup = RemoteGroup(id: Sidebar.pinnedID, title: "Pinned", sessions: sessions(layout.pinnedIDs))
         let hidden = [
             RemoteGroup(id: RemoteTriageFeature.snoozedGroupID, title: "Snoozed", sessions: sessions(layout.snoozedIDs), isCollapsed: true),
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
-        let groups = [attention] + active + [pinnedGroup] + layout.groups.map(section) + hidden
+        let groups = [startingGroup, attention, pinnedGroup] + layout.groups.map(section) + hidden
         return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
     }
 

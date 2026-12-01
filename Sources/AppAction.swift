@@ -7,7 +7,7 @@ enum AppAction: Hashable {
     case groupBy(GroupingMode)
     case simulatorScale(SimulatorScale)
     case homeButton, lockDevice, siriButton, saveSimulatorScreenshot, toggleSimulatorAppearance
-    case newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
+    case newGroup, showStats, harbor, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
     case goBack, goForward, previousChange, nextChange
     case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, showBrowserHistory, reloadPage, browserBack, browserForward, showWebInspector, findInPage, findNextInPage, findPreviousInPage
     case closeTerminal, copyTerminal, pasteTerminal, selectAllInTerminal, nextTab, previousTab
@@ -20,7 +20,7 @@ enum AppAction: Hashable {
     case continueIn(Agent)
 
     private static let launcherActions: [Self] = [.filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
-    private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
+    private static let workspaceActions: [Self] = [.newGroup, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
     static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
@@ -50,8 +50,6 @@ enum AppAction: Hashable {
         case .unflagCurrentSession: "Unflag Current Session"
         case let .groupBy(mode): "Group By \(mode.title)"
         case .newGroup: "New Group…"
-        case .collapseAllGroups: "Collapse All Groups"
-        case .expandAllGroups: "Expand All Groups"
         case .showStats: "Show Stats"
         case .harbor: "Harbor"
         case .showChanges: "Show Changes"
@@ -261,8 +259,6 @@ enum AppAction: Hashable {
         case .unflagCurrentSession: "flag.slash"
         case .groupBy: "square.grid.3x1.below.line.grid.1x2"
         case .newGroup: "folder.badge.plus"
-        case .collapseAllGroups: "rectangle.compress.vertical"
-        case .expandAllGroups: "rectangle.expand.vertical"
         case .showStats: "chart.bar.xaxis"
         case .harbor: "sailboat"
         case .showChanges, .hideChanges, .showChangesPane: "plus.forwardslash.minus"
@@ -522,7 +518,7 @@ enum AppAction: Hashable {
         case .caret: store.isReviewTextFocused
 
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .searchSessions, .newTerminal, .switchTerminal,
-             .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .settings, .checkForUpdates: true
+             .newGroup, .showStats, .harbor, .settings, .checkForUpdates: true
 
         default: store.launcherMode == .palette && isAvailableInContext(in: store)
         }
@@ -564,10 +560,6 @@ enum AppAction: Hashable {
         case let .groupBy(mode): store.groupingMode = mode
 
         case .newGroup: store.editingGroup = CustomGroup(name: "", rules: [])
-
-        case .collapseAllGroups: store.setGroupsExpanded(false)
-
-        case .expandAllGroups: store.setGroupsExpanded(true)
 
         case .showStats: store.isStatsRequested = true
 
