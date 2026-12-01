@@ -49,10 +49,14 @@ struct SessionRow: View {
     @ViewBuilder private var content: some View {
         if secondaryLine.showsRepository || lastActivity != nil {
             let state = RowState(live: live)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: secondaryLine.showsRepository ? 0 : 2) {
                 if secondaryLine.showsRepository {
                     HStack(spacing: Self.columnSpacing) {
-                        RepoAndBranch(checkout: session.checkout, branch: session.branch)
+                        Text(verbatim: URL(filePath: session.checkout).lastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         trailing(projectName: nil)
                     }

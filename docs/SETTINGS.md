@@ -20,7 +20,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `unloadIdleSessionsAfter` | `-float` | `14400` | Seconds before an idle Claude tab is unloaded; `0` is never. Settings offers 3600, 14400 and 86400. |
 | `startsInWorktree` | `-bool` | `false` | Start new sessions in a git repo with `claude -w`. |
 | `sidebarPosition` | `-string` | `left` | `left` or `right`. |
-| `sidebarSecondaryLine` | `-string` | `single` | `single`, `repository` (repository folder and branch above the title), `activity` (last thing that happened below it) or `both`. Unset follows the older `sidebarTwoLineRows` bool. Settings > Appearance > Extra row lines. |
+| `sidebarSecondaryLine` | `-string` | `single` | `single`, `repository` (repository folder above the title), `activity` (last thing that happened below it) or `both`. Unset follows the older `sidebarTwoLineRows` bool. Settings > Appearance > Extra row lines. |
 | `groupingMode` | `-string` | `project` | `project`, `repository`, `recent` or `flat`. Read at launch. |
 | `showsCustomGroups` | `-bool` | `true` | Show custom groups in the sidebar. Read at launch. |
 | `reviewEnabled` | `-bool` | `false` | Turn on Review (⇧⌘R). |
