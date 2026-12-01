@@ -87,6 +87,7 @@ public enum APNs {
             aps["alert"] = ["title": "Berth", "body": state.attention > 0 ? "\(state.attention) needs attention" : "\(state.active) working"]
 
         case .update: aps["stale-date"] = timestamp + LiveActivityState.staleAfter
+
         case .end: aps["dismissal-date"] = timestamp + LiveActivityState.dismissAfter
         }
         var request = URLRequest(url: url)

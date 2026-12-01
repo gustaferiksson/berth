@@ -101,9 +101,9 @@ struct LiveActivityTests {
 
         #expect(RemoteSessionLink.url(for: id).absoluteString == "berthremote://session/\(id)")
         #expect(RemoteSessionLink.sessionID(in: RemoteSessionLink.url(for: id)) == id)
-        #expect(RemoteSessionLink.sessionID(in: try #require(URL(string: "berthremote://pair?url=x"))) == nil)
-        #expect(RemoteSessionLink.sessionID(in: try #require(URL(string: "https://session/\(id)"))) == nil)
-        #expect(RemoteSessionLink.sessionID(in: try #require(URL(string: "berthremote://session/"))) == nil)
+        #expect(try RemoteSessionLink.sessionID(in: #require(URL(string: "berthremote://pair?url=x"))) == nil)
+        #expect(try RemoteSessionLink.sessionID(in: #require(URL(string: "https://session/\(id)"))) == nil)
+        #expect(try RemoteSessionLink.sessionID(in: #require(URL(string: "berthremote://session/"))) == nil)
     }
 
     @Test func tokenMessagesRoundTrip() throws {
