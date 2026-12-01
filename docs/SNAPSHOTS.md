@@ -97,7 +97,7 @@ It also prints the mode: side by side, or unified with the right side's width an
 
 `-snapshotFiles YES` (with `-snapshotReview /abs/repo -snapshotReviewNoFile YES`) switches to Files mode and prints the shown pane, tree rows, filter matches and selection. `-snapshotFilesExpand "a;a/b"` expands those folders, `-snapshotFilesOpen <path>` selects and opens that file (add `-rendersMarkdown YES` for the rendered Markdown), `-snapshotFilesFilter <text>` fills the filter field.
 
-Review pull request fixtures use these flags.
+Review pull request fixtures use these flags. Their cards show in the Pull Requests scope, so add `-snapshotReviewScope pullRequests` to see them.
 
 - `-snapshotReviewPullRequest "<branch>"` adds fixture PR #4821 for the named branch.
 - `-snapshotReviewPullRequestState open|draft|merged|closed|none` sets its state. Use `none` for the empty branch summary.
