@@ -24,19 +24,38 @@ SIGN_ARGS+=( "MARKETING_VERSION=${MARKETING_VERSION}" )
 echo "▸ Generating Xcode project…"
 xcodegen generate --quiet
 
+CACHE_ROOT="${BERTH_BUILD_CACHE:-$HOME/Library/Caches/dev.gustaf.berth.build}"
+mkdir -p "$CACHE_ROOT/SourcePackages" "$CACHE_ROOT/CAS"
+
+# Concurrent resolves into one checkout corrupt it, so they take turns.
+LOCK="$CACHE_ROOT/resolve.lock"
+until mkdir "$LOCK" 2>/dev/null; do
+  [[ -n "$(find "$LOCK" -maxdepth 0 -mmin +10)" ]] && rmdir "$LOCK" 2>/dev/null
+  sleep 1
+done
+trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+xcodebuild -resolvePackageDependencies -project Berth.xcodeproj -scheme Berth \
+  -clonedSourcePackagesDirPath "$CACHE_ROOT/SourcePackages" -skipPackagePluginValidation -skipMacroValidation -quiet
+rmdir "$LOCK"
+trap - EXIT
+
 echo "▸ Building (${CONFIGURATION})…  signing identity: ${SIGN_ID}"
 xcodebuild \
   -project Berth.xcodeproj \
   -scheme Berth \
   -configuration "${CONFIGURATION}" \
   -derivedDataPath .build \
+  -clonedSourcePackagesDirPath "$CACHE_ROOT/SourcePackages" \
   -destination 'platform=macOS,arch=arm64' \
   -skipPackagePluginValidation \
   -skipMacroValidation \
+  -disableAutomaticPackageResolution \
   -quiet \
   "${SIGN_ARGS[@]}" \
   ONLY_ACTIVE_ARCH=YES \
   COMPILER_INDEX_STORE_ENABLE=NO \
+  COMPILATION_CACHE_ENABLE_CACHING=YES \
+  COMPILATION_CACHE_CAS_PATH="$CACHE_ROOT/CAS" \
   build
 
 [[ "$CONFIGURATION" != "Release" ]] && exit 0

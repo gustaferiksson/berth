@@ -24,6 +24,8 @@ The IPA and install page job runs even when the shared workflow's cask bump fail
 
 The Mac build and the IPA job restore main CI's `.build` cache (`mac-Release-*`, `ios-Release-*`) and never save one, so a release compiles only what changed since the last green main commit.
 
+Local builds share caches across worktrees and clones: `build.sh` keeps SwiftPM checkouts and the Xcode compilation cache (CAS) in `~/Library/Caches/dev.gustaf.berth.build` (override with `BERTH_BUILD_CACHE`). Package resolution takes a lock there, so concurrent builds are safe. A second copy builds in about 48 s against 93 s for the first. Delete the directory to start cold.
+
 The tag sets the version (`v0.2.0` → `CFBundleShortVersionString` `0.2.0`); the build number is the Actions run
 number. The updater depends on three things staying in lockstep: the repo `gustaferiksson/berth`, the tag format
 `v<version>`, and the asset name `Berth-<version>.zip` (the workflow's `name: Berth`).
