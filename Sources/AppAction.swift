@@ -9,7 +9,7 @@ enum AppAction: Hashable {
     case homeButton, lockDevice, siriButton, saveSimulatorScreenshot, toggleSimulatorAppearance
     case showTriage, hideTriage, newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
     case goBack, goForward, previousChange, nextChange
-    case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, showBrowserHistory, reloadPage, browserBack, browserForward, showWebInspector
+    case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, showBrowserHistory, reloadPage, browserBack, browserForward, showWebInspector, findInPage, findNextInPage, findPreviousInPage
     case closeTerminal, copyTerminal, pasteTerminal, selectAllInTerminal, nextTab, previousTab
     case pinSession, unpinSession, snoozeHour, snoozeTomorrow, snoozeUntilNeeded, unsnoozeSession, unloadSession, reopenSession, copySessionID, markSessionRead, markSessionUnread, stopWatchingSession, newTaskFromSessions, removeSessionFromTask, reopenSessionTask, acceptTaskSuggestion, dismissTaskSuggestion
     case stopConversation, closeSubagentConversation
@@ -23,7 +23,7 @@ enum AppAction: Hashable {
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
     static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + browser + simulatorScales + simulatorDeviceActions
-    static let browser: [Self] = [.openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector]
+    static let browser: [Self] = [.openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage]
     static let simulatorScales = SimulatorScale.allCases.map(Self.simulatorScale)
     static let simulatorDeviceActions: [Self] = [.homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance]
     static let simulatorPaneShortcuts = simulatorScales + simulatorDeviceActions.filter { $0.shortcut != nil }
@@ -75,6 +75,9 @@ enum AppAction: Hashable {
         case .showBrowserHistory: "Show History"
         case .reloadPage: "Reload Page"
         case .browserBack: "Back"
+        case .findInPage: "Find in Page…"
+        case .findNextInPage: "Find Next in Page"
+        case .findPreviousInPage: "Find Previous in Page"
         case .browserForward: "Forward"
         case .showWebInspector: "Show Web Inspector"
         case .openPreview: "Open Preview"
@@ -276,6 +279,7 @@ enum AppAction: Hashable {
         case .openPreview, .showBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .reloadPage, .showWebInspector: "globe"
         case .showBrowserHistory: "clock.arrow.circlepath"
         case .browserBack: "chevron.backward"
+        case .findInPage, .findNextInPage, .findPreviousInPage: "text.magnifyingglass"
         case .browserForward: "chevron.forward"
         case .showSideBySide: "rectangle.split.2x1"
         case .showInline: "rectangle"
@@ -381,6 +385,9 @@ enum AppAction: Hashable {
         case .showBrowserHistory: KeyboardShortcut("y")
         case .reloadPage: KeyboardShortcut("r")
         case .browserBack: KeyboardShortcut("[")
+        case .findInPage: KeyboardShortcut("f")
+        case .findNextInPage: KeyboardShortcut("g")
+        case .findPreviousInPage: KeyboardShortcut("g", modifiers: [.command, .shift])
         case .browserForward: KeyboardShortcut("]")
         case .showWebInspector: KeyboardShortcut("i", modifiers: [.option, .command])
         case .wrapLines: KeyboardShortcut("z", modifiers: [.command, .option])
@@ -424,7 +431,7 @@ enum AppAction: Hashable {
         case .stopConversation, .closeSubagentConversation, .showTerminal: [.conversation]
         case .newSession: [.conversation, .session]
         case .findInReview, .refreshReview, .toggleReviewTree, .toggleReviewComments, .collapseAllComments, .expandAllComments, .clearReviewMarks, .sendReviewComments, .closeReviewTab, .closeOtherReviewTabs, .closeReviewPreview, .revealReviewFile, .copyReviewPath, .copyReviewRelativePath, .openReviewFile, .goBack, .goForward, .previousChange, .nextChange, .save, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showSideBySide, .showInline: [.review, .files]
-        case .stopBrowserLoading, .copyBrowserURL, .openInDefaultBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector: [.browser]
+        case .stopBrowserLoading, .copyBrowserURL, .openInDefaultBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage: [.browser]
         case .toggleIgnoredFiles, .clearFilesFilter, .openSelectedFile, .revealSelectedFile, .openFileInDefaultApp, .copyFilePath, .copyRelativeFilePath: [.files]
         case .findInTerminal, .clearTerminal, .showConversation: [.terminal]
         case .showChanges, .hideChanges, .showChangesPane, .showPullRequestInReview, .openPreview, .showClaudeBelow, .showClaudeBeside: [.review]
@@ -482,6 +489,10 @@ enum AppAction: Hashable {
         case .openLocation: store.shownPane == .browser
 
         case .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward: store.shownPane == .browser
+
+        case .findInPage: store.shownPane == .browser && store.browser.shownTab?.loadedWebView != nil && store.browser.shownTab?.url != nil
+
+        case .findNextInPage, .findPreviousInPage: Self.findInPage.isAvailable(in: store) && store.browser.shownTab?.find != nil
 
         case .showWebInspector: Self.reloadPage.isAvailable(in: store) && store.browser.shownTab?.canShowInspector == true
 
@@ -572,7 +583,7 @@ enum AppAction: Hashable {
 
         case .openLocation: openBrowserLocation(in: store)
 
-        case .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector: store.browser.perform(self)
+        case .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage: store.browser.perform(self)
 
         case .hideChanges: store.hideSessionPanel()
 

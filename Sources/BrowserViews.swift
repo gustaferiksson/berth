@@ -46,6 +46,12 @@ struct BrowserPane: View {
             }
             .clipShape(.rect(cornerRadius: CardBorder.radius, style: .continuous))
             .overlay { CardBorder() }
+            .overlay(alignment: .topTrailing) {
+                if let tab, tab.find != nil {
+                    BrowserFindBar(tab: tab)
+                        .padding(12)
+                }
+            }
         }
         .overlayPreferenceValue(BrowserSuggestionAnchor.self) { suggestion in
             if let suggestion {
