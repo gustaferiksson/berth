@@ -295,7 +295,7 @@ Add `-snapshotConversationSlashCommands YES` to capture the Claude composer with
 
 `-snapshotConversationDrive` also takes `slash:<name>:<args>:<output>`, which appends the two `system` `local_command` records CLI 2.1.325 writes for a local slash command (for example `type:/rename Ledger step C|send|snap:pending|slash:rename:Ledger step C:Session renamed to: Ledger step C|wait:1500|snap:recorded`).
 
-Add `-snapshotConversationSlashRows YES` to show an invented `/reload-skills` command with local output, an `/update-config` command with arguments, and an assistant reply in the Conversation transcript.
+Add `-snapshotConversationSlashRows YES` to show an invented `/reload-skills` command with local output, an `/update-config` command with arguments, a failed Skill call between two Bash calls, a bare skill command with the message tag first, and an assistant reply in the Conversation transcript.
 
 Add `-snapshotConversationShellCompletions YES` to capture shell mode with `!git ch` and the tine completion popover open. A fake tine socket in a temp path answers with invented items, so the real tine is never contacted. Add `-snapshotTineReal YES` to query the installed tine instead.
 

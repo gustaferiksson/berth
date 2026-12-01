@@ -442,7 +442,20 @@ extension Snapshot {
             output["subtype"] = "local_command"
             output["content"] = "<local-command-stdout>Reloaded skills: 12 skills available (1 added, 0 removed).</local-command-stdout>"
             output["commandRun"] = ["command": "reload-skills", "args": ""]
-            return [setup, reload, output, slash("update-config", "enable export previews"), assistant(2, [text("Export previews are now enabled for this workspace.")])]
+            let call = { (id: String, name: String, input: [String: Any]) in assistant(2, [["type": "tool_use", "id": id, "name": name, "input": input]]) }
+            let outcome = { (id: String, output: String, isError: Bool) in
+                base("user", 1, ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": output, "is_error": isError]]])
+            }
+            let bareSkill = prompt("<command-message>ledger:close-month</command-message>\n<command-name>/ledger:close-month</command-name>", 1)
+            return [
+                setup, reload, output, slash("update-config", "enable export previews"),
+                call("s1", "Bash", ["command": "ls exports"]), outcome("s1", "march.csv", false),
+                call("s2", "Skill", ["skill": "ledger:close-month"]),
+                outcome("s2", "Skill ledger:close-month cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /ledger:close-month themselves.", true),
+                call("s3", "Bash", ["command": "ls exports/archive"]), outcome("s3", "2025.csv", false),
+                bareSkill,
+                assistant(2, [text("Export previews are now enabled for this workspace.")]),
+            ]
         }
         if showsLongCode {
             let input = (1...60).map { "export TZ_REGION_\($0)=Europe/Stockholm" }.joined(separator: "\n")
