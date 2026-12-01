@@ -389,7 +389,12 @@ final class RemoteServer {
 
     private func sendChanges(of sessionID: String, to connection: NWConnection) async {
         let reply = { (changes: RemoteChanges?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.changes(sessionID: sessionID, changes: changes)), to: connection) }
-        let folder = store.sessionsByID[sessionID].map { FileManager.default.fileExists(atPath: $0.cwd) ? $0.cwd : $0.checkout } ?? store.tab(forSession: sessionID)?.cwd
+        if let shown = store.reviewModels[sessionID]?.changes, shown.since == nil {
+            reviewChanges[sessionID] = shown
+            return reply(RemoteChanges(shown))
+        }
+
+        let folder = store.tab(forSession: sessionID)?.cwd ?? store.sessionsByID[sessionID].map { FileManager.default.fileExists(atPath: $0.cwd) ? $0.cwd : $0.checkout }
         guard let folder else { return reply(nil) }
 
         let picks = UserDefaults.standard.dictionary(forKey: ReviewModel.baseBranchesKey) as? [String: [String: String]] ?? [:]
