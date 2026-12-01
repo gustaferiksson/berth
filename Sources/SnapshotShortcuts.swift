@@ -32,12 +32,18 @@ extension Snapshot {
         if !passed { shortcutFailures += 1 }
     }
 
-    nonisolated(unsafe) private static var shortcutFailures = 0
+    private nonisolated(unsafe) static var shortcutFailures = 0
 
-    private static func printFileMenu() {
-        let items = NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu?.items ?? []
-        let rows = items.filter { !$0.isSeparatorItem }.map { "\($0.title)\($0.keyEquivalent.isEmpty ? "" : " [\(($0.keyEquivalentModifierMask.contains(.shift) ? "shift+" : "") + $0.keyEquivalent)]")" }
-        print("shortcut file menu \(rows)")
+    private static func printMenus(_ context: String) async {
+        for name in ["File", "Window"] {
+            guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == name })?.submenu else { continue }
+
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.update()
+            try? await Task.sleep(for: .milliseconds(300))
+            let rows = menu.items.filter { !$0.isSeparatorItem && ($0.keyEquivalent.contains { "tw1[]9".contains($0) } || $0.title.hasPrefix("Close")) }.map { "\($0.title) [\(($0.keyEquivalentModifierMask.contains(.shift) ? "shift+" : "") + $0.keyEquivalent)]" }
+            print("shortcut \(context) \(name) menu \(rows)")
+        }
     }
 
     static func captureShortcutsBrowser(store: Store, window: NSWindow) async {
@@ -67,7 +73,7 @@ extension Snapshot {
             if store.shownPane != .browser { store.showBrowserPane() }
             window.makeFirstResponder(terminal)
         }
-        let shells = { store.tabs.filter { $0.kind == .shell }.count }
+        let shells = { store.tabs.count(where: { $0.kind == .shell }) }
         let browserTabs = { store.browser.tabs(in: key).count }
         let selectedIndex = { store.browser.tabs(in: key).firstIndex { $0 === store.browser.shownTab } ?? -1 }
         let inField = { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
@@ -76,11 +82,12 @@ extension Snapshot {
         let landed = window.firstResponder.map { "\(type(of: $0))" } ?? "nil"
         window.makeFirstResponder(terminal)
         report("cmd-shift-b shows Browser, focus returned to the terminal", store.shownPane == .browser && window.firstResponder === terminal, "pane \(store.shownPane?.rawValue ?? "-"), focus had landed in \(landed)")
-        printFileMenu()
+        await printMenus("Browser")
 
-        var (s, b) = (shells(), browserTabs())
+        var shellCount = shells()
+        var tabCount = browserTabs()
         await press("t", keyCode: 17, in: window, store: store)
-        report("cmd-t in Browser", shells() == s && browserTabs() == b + 1, "terminals \(s) to \(shells()), browser tabs \(b) to \(browserTabs())")
+        report("cmd-t in Browser", shells() == shellCount && browserTabs() == tabCount + 1, "terminals \(shellCount) to \(shells()), browser tabs \(tabCount) to \(browserTabs())")
 
         reset()
         let requests = store.browser.addressFocusRequests
@@ -95,14 +102,14 @@ extension Snapshot {
 
         reset()
         let sessions = store.tabs.count
-        (s, b) = (shells(), browserTabs())
+        (shellCount, tabCount) = (shells(), browserTabs())
         await press("w", keyCode: 13, in: window, store: store)
-        report("cmd-w in Browser", shells() == s && browserTabs() == b - 1 && store.tabs.count == sessions, "terminals \(s) to \(shells()), browser tabs \(b) to \(browserTabs()), tabs \(sessions) to \(store.tabs.count)")
+        report("cmd-w in Browser", shells() == shellCount && browserTabs() == tabCount - 1 && store.tabs.count == sessions, "terminals \(shellCount) to \(shells()), browser tabs \(tabCount) to \(browserTabs()), tabs \(sessions) to \(store.tabs.count)")
 
         reset()
-        b = browserTabs()
+        tabCount = browserTabs()
         await press("t", keyCode: 17, flags: [.command, .shift], in: window, store: store)
-        report("cmd-shift-t in Browser", browserTabs() == b + 1, "browser tabs \(b) to \(browserTabs())")
+        report("cmd-shift-t in Browser", browserTabs() == tabCount + 1, "browser tabs \(tabCount) to \(browserTabs())")
 
         reset()
         let before = selectedIndex()
@@ -113,18 +120,19 @@ extension Snapshot {
         await press("b", keyCode: 11, flags: [.command, .shift], in: window, store: store)
         window.makeFirstResponder(terminal)
         report("cmd-shift-b hides Browser", store.shownPane != .browser, "pane \(store.shownPane?.rawValue ?? "-")")
-        (s, b) = (shells(), browserTabs())
+        (shellCount, tabCount) = (shells(), browserTabs())
         await press("t", keyCode: 17, in: window, store: store)
-        report("cmd-t in Terminal", shells() == s + 1 && browserTabs() == b, "terminals \(s) to \(shells()), browser tabs \(b) to \(browserTabs())")
+        report("cmd-t in Terminal", shells() == shellCount + 1 && browserTabs() == tabCount, "terminals \(shellCount) to \(shells()), browser tabs \(tabCount) to \(browserTabs())")
 
+        await printMenus("Terminal")
         print("shortcut failures \(shortcutFailures)")
         store.isTerminating = true
         ProcessAncestry.hangUpDescendants()
         exit(shortcutFailures == 0 ? 0 : 1)
     }
 
-    static func captureShortcutsFiles(store: Store) async {
-        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }), let model = store.reviewModel else { fail("-snapshotShortcutsFiles needs the Review fixture with a file open") }
+    static func captureShortcutsFiles(store: Store, model: ReviewModel) async {
+        guard let window = NSApp.windows.first(where: { $0.contentViewController != nil && $0.isVisible }) else { fail("-snapshotShortcutsFiles found no window") }
 
         makeKeyForProbe(window)
 
@@ -133,9 +141,9 @@ extension Snapshot {
         await press("w", keyCode: 13, in: window, store: store)
         report("cmd-w in Files", store.shownPane == .files && model.tabs.count == openFiles - 1 && store.tabs.count == sessions, "pane \(store.shownPane?.rawValue ?? "-"), file tabs \(openFiles) to \(model.tabs.count), tabs \(sessions) to \(store.tabs.count)")
 
-        let shells = store.tabs.filter { $0.kind == .shell }.count
+        let shells = store.tabs.count(where: { $0.kind == .shell })
         await press("t", keyCode: 17, in: window, store: store)
-        report("cmd-t in Files", store.tabs.filter { $0.kind == .shell }.count == shells + 1, "terminals \(shells) to \(store.tabs.filter { $0.kind == .shell }.count)")
+        report("cmd-t in Files", store.tabs.count(where: { $0.kind == .shell }) == shells + 1, "terminals \(shells) to \(store.tabs.count(where: { $0.kind == .shell }))")
 
         print("shortcut failures \(shortcutFailures)")
         store.isTerminating = true
