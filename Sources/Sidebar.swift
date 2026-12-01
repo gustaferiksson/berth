@@ -56,6 +56,7 @@ struct SidebarLayout: Equatable {
 
 struct Sidebar: View, Equatable {
     @Environment(Store.self) private var store
+    @State private var footerHeight = 0.0
 
     static let terminalsID = "terminals"
     static let attentionID = "attention"
@@ -90,7 +91,8 @@ struct Sidebar: View, Equatable {
                     proxy.scrollTo(cursor)
                 }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaPadding(.bottom, footerHeight + 8)
+        .overlay(alignment: .bottom) {
             GlassEffectContainer(spacing: 4) {
                 VStack(spacing: 8) {
                     UsageBar()
@@ -98,6 +100,7 @@ struct Sidebar: View, Equatable {
                 }
             }
             .padding(10)
+            .onGeometryChange(for: Double.self) { $0.size.height } action: { footerHeight = $0 }
         }
     }
 }
