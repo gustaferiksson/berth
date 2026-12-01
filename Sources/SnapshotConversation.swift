@@ -654,6 +654,7 @@ extension Snapshot {
         print("composerscroll \(fraction) origin \(scrollView.contentView.bounds.origin.y) of \(travel)")
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private static func driveConversation(_ script: String, store: Store, tab: Tab, rawLog: String?, save: (String) -> Void) async {
         var shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
         let state = {
@@ -679,7 +680,13 @@ extension Snapshot {
 
             case "remove": store.conversationModels[tab.id]?.remove(URL(fileURLWithPath: argument))
 
-            case "send": await store.conversationModels[tab.id]?.send()
+            case "send":
+                if UserDefaults.standard.string(forKey: "snapshotSubmitDelay") != nil {
+                    let model = store.conversationModels[tab.id]
+                    Task { await model?.send() }
+                } else {
+                    await store.conversationModels[tab.id]?.send()
+                }
 
             case "reviewComments":
                 let comments = argument.split(separator: ";").enumerated().map { ReviewComment(id: "drive-\($0.offset)", path: "README.md", line: $0.offset + 1, endLine: $0.offset + 1, text: String($0.element), snippet: "") }
