@@ -645,6 +645,15 @@ extension Snapshot {
         try? handle.close()
     }
 
+    private static func scrollComposer(to fraction: Double) {
+        guard let scrollView = conversationComposer?.enclosingScrollView, let documentView = scrollView.documentView else { return }
+
+        let travel = max(0, documentView.frame.height - scrollView.contentView.bounds.height)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: travel * fraction))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        print("composerscroll \(fraction) origin \(scrollView.contentView.bounds.origin.y) of \(travel)")
+    }
+
     private static func driveConversation(_ script: String, store: Store, tab: Tab, rawLog: String?, save: (String) -> Void) async {
         var shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
         let state = {
@@ -785,6 +794,8 @@ extension Snapshot {
                 guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: argument == "ctrlc" ? .control : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) else { break }
 
                 window.sendEvent(event)
+
+            case "composerscroll": scrollComposer(to: Double(argument) ?? 0)
 
             case "composerprobe":
                 print("composerprobe \(argument) field \(conversationComposer?.string.debugDescription ?? "unavailable") draft \(store.conversationModels[tab.id]?.draft.text.debugDescription ?? "-")")
