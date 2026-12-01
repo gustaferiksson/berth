@@ -58,6 +58,7 @@ final class ConversationModel {
     @ObservationIgnored private var completedCalls: Set<String> = []
     private var transcriptTasks: [RemoteTask] = []
     private var shellTasks: [RemoteTask] = []
+    private var processShells: [RemoteTask] = []
     private var rolloutApproval: (live: LiveSession, approval: PendingApproval)?
     private var reportedContext: RemoteContext?
     private(set) var isTurnOpen = false
@@ -132,10 +133,24 @@ final class ConversationModel {
         if case let .refused(message) = await store.stopWatching(sessionID) { notice = message }
     }
 
-    var tasks: [RemoteTask] {
-        guard !shellTasks.isEmpty, let sessionID, let live = store.liveBySession[sessionID], live.status == "idle", live.reportsWaiting else { return transcriptTasks }
+    var processShellIDs: Set<String> {
+        Set(processShells.map(\.id)).subtracting(transcriptTasks.map(\.id))
+    }
 
-        return transcriptTasks + shellTasks
+    func stopProcessShell(_ id: String) {
+        guard let sessionID, let pid = store.liveBySession[sessionID]?.pid else { return }
+
+        Task {
+            _ = await Task.detached { await ProcessShells.stop(id: id, under: pid, session: sessionID) }.value
+            refresh()
+        }
+    }
+
+    var tasks: [RemoteTask] {
+        let base = transcriptTasks + processShells.filter { processShellIDs.contains($0.id) }
+        guard !shellTasks.isEmpty, let sessionID, let live = store.liveBySession[sessionID], live.status == "idle", live.reportsWaiting else { return base }
+
+        return base + shellTasks
     }
 
     func approval(for live: LiveSession?, harness: Harness) -> PendingApproval? {
@@ -457,6 +472,7 @@ final class ConversationModel {
         notice = nil
         pending.removeAll { $0.shellCommand == nil }
         shellTasks.removeAll()
+        processShells.removeAll()
         pickedModel = nil
         pickedEffort = nil
         pickedMode = nil
@@ -538,11 +554,20 @@ final class ConversationModel {
             let chunk = await Task.detached { readTranscript(url, after, queue) }.value
             if self.sessionID == sessionID { ConversationPerfCounters.time("apply") { apply(chunk, url: url) } }
 
-            let (result, tasks, approval) = await Task.detached {
+            let (result, tasks, approval, shells) = await Task.detached {
                 let result = harness.usesTranscriptActivity ? TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, isProcessGone: { output in claudePID.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false }) : nil
                 let tasks = harness.supports(.backgroundTasks) ? harness.readTasks?(root, url) : nil
                 let approval = live?.status == "waiting" ? harness.readApproval?(url) : nil
-                return (result, tasks, approval)
+                let shells: [RemoteTask]? = if !harness.usesTranscriptActivity {
+                    nil
+                } else if live == nil {
+                    []
+                } else if live?.status == "idle", let claudePID {
+                    ProcessShells.running(under: claudePID, session: sessionID)
+                } else {
+                    nil
+                }
+                return (result, tasks, approval, shells)
             }.value
             isReading = false
             if self.sessionID == sessionID {
@@ -555,6 +580,7 @@ final class ConversationModel {
                     }
                 }
                 if let tasks, transcriptTasks != tasks { transcriptTasks = tasks }
+                if let shells, processShells != shells { processShells = shells }
                 if let result { apply(result) }
             }
             if needsRead { refresh() }
