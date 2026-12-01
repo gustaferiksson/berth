@@ -16,7 +16,6 @@ extension Snapshot {
         let extensions = store.browser.extensions
         extensions.grantsForSnapshot = true
         extensions.nativeHostDirectories = defaults.string(forKey: "snapshotNativeHosts").map { [URL(filePath: $0)] } ?? []
-        extensions.updateWindows(focus: session.id, in: store.browser)
         extensions.setEnabled(true)
         for path in paths.split(separator: ",") {
             do { try extensions.add(contentsOf: URL(filePath: String(path))) } catch { fail("could not add \(path): \(error.localizedDescription)") }
@@ -45,7 +44,7 @@ extension Snapshot {
         for entry in tab.console(since: 0).console ?? [] { print("extension page console \(entry.level) \(entry.text)") }
         let actions = extensions.actions(for: tab)
         for item in actions {
-            print("extension action \(item.entry.name) badge \"\(item.action.badgeText)\" enabled \(item.action.isEnabled) popup \(item.action.presentsPopup) icon \(item.action.icon(for: CGSize(width: 18, height: 18)) != nil)")
+            print("extension action \(item.entry.name) badge \"\(item.action.badgeText)\" label \"\(item.action.label)\" enabled \(item.action.isEnabled) popup \(item.action.presentsPopup) icon \(item.action.icon(for: CGSize(width: 18, height: 18)) != nil)")
         }
 
         if defaults.bool(forKey: "snapshotBrowserExtensionMenu") {

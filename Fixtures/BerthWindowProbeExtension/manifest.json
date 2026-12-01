@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Berth Window Probe Extension",
+  "version": "1.0",
+  "description": "Invented fixture: reports windows.getCurrent, getLastFocused and tabs.query in the action title.",
+  "permissions": [
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Berth Window Probe Extension"
+  }
+}
