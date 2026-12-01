@@ -1,19 +1,42 @@
 import Foundation
 
 public extension RemoteChanges {
-    init(_ changes: ReviewChanges) {
+    init(_ changes: ReviewChanges, edited: [RemoteChangedFile]? = nil, pullRequests: [RemoteSessionPullRequest]? = nil) {
         let file = { (file: ReviewFile) in RemoteChangedFile(path: file.path, oldPath: file.oldPath, status: file.status == .untracked ? ReviewFile.Status.added.rawValue : file.status.rawValue, additions: file.additions, deletions: file.deletions) }
         self.init(
             branch: changes.branch,
             base: changes.isDefaultBranch ? nil : changes.base,
             uncommitted: changes.uncommitted.prefix(RemoteChangesFeature.maxFiles).map(file),
             committed: changes.committed.prefix(RemoteChangesFeature.maxFiles).map(file),
-            isTruncated: max(changes.uncommitted.count, changes.committed.count) > RemoteChangesFeature.maxFiles
+            isTruncated: max(changes.uncommitted.count, changes.committed.count) > RemoteChangesFeature.maxFiles,
+            edited: edited,
+            pullRequests: pullRequests
         )
     }
 }
 
 extension RemoteFileDiff {
+    public init(fileContents text: ReviewText, maxBytes: Int = RemoteChangesFeature.maxDiffBytes) {
+        guard case let .text(text) = text else {
+            self.init(lines: [], isBinary: text == .binary, isTruncated: text != .binary)
+            return
+        }
+
+        var bytes = 0
+        var lines: [RemoteDiffLine] = []
+        var isTruncated = false
+        for (index, line) in Self.lines(of: text).enumerated() {
+            guard bytes < maxBytes else {
+                isTruncated = true
+                break
+            }
+
+            lines.append(RemoteDiffLine(kind: .context, old: index + 1, new: index + 1, text: line))
+            bytes += line.utf8.count
+        }
+        self.init(lines: lines, isBinary: false, isTruncated: isTruncated)
+    }
+
     public init(_ contents: ReviewContents, context: Int = 3, maxBytes: Int = RemoteChangesFeature.maxDiffBytes) {
         self = Self.build(contents, context: context, maxBytes: maxBytes)
     }
@@ -76,7 +99,13 @@ extension RemoteFileDiff {
     }
 
     private static func lines(of text: ReviewText?) -> [String] {
-        guard case let .text(text)? = text, !text.isEmpty else { return [] }
+        guard case let .text(text)? = text else { return [] }
+
+        return lines(of: text)
+    }
+
+    private static func lines(of text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
 
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.hasSuffix("\r") ? String($0.dropLast()) : String($0) }
         return text.hasSuffix("\n") ? Array(lines.dropLast()) : lines

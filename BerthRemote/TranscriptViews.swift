@@ -413,7 +413,7 @@ struct PromptImageTag: View {
     }
 }
 
-private struct MarkdownText: View {
+struct MarkdownText: View {
     let text: String
 
     var body: some View {

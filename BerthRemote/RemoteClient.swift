@@ -17,8 +17,23 @@ final class RemoteClient {
         case failed(String)
     }
 
+    struct PullRequestKey: Hashable {
+        let sessionID: String
+        let number: Int?
+    }
+
     enum PullRequestLoad: Equatable {
         case loaded(RemotePullRequestDetail)
+        case failed
+    }
+
+    enum PullRequestFilesLoad: Equatable {
+        case loaded(files: [RemoteChangedFile], total: Int)
+        case failed
+    }
+
+    enum PullRequestCommitsLoad: Equatable {
+        case loaded([RemotePullRequestCommit])
         case failed
     }
 
@@ -44,9 +59,16 @@ final class RemoteClient {
     }
 
     struct ChangeKey: Hashable {
+        enum Source: Hashable {
+            case uncommitted
+            case committed
+            case pullRequest(Int?)
+            case edited
+        }
+
         let sessionID: String
         let path: String
-        let isCommitted: Bool
+        let source: Source
     }
 
     enum State: Equatable {
@@ -73,6 +95,8 @@ final class RemoteClient {
             launchOptions = nil
             inbox = nil
             pullRequests = [:]
+            pullRequestFiles = [:]
+            pullRequestCommits = [:]
             changes = [:]
             diffs = [:]
             taskDetails = [:]
@@ -102,7 +126,9 @@ final class RemoteClient {
     private(set) var pending: [String: [PendingPrompt]] = [:]
     @ObservationIgnored private(set) var pendingAttachments: [String: [Date: [Attachment]]] = [:]
     private(set) var activity: [String: RemoteActivity] = [:]
-    private(set) var pullRequests: [String: PullRequestLoad] = [:]
+    private(set) var pullRequests: [PullRequestKey: PullRequestLoad] = [:]
+    private(set) var pullRequestFiles: [PullRequestKey: PullRequestFilesLoad] = [:]
+    private(set) var pullRequestCommits: [PullRequestKey: PullRequestCommitsLoad] = [:]
     private(set) var changes: [String: ChangesLoad] = [:]
     private(set) var diffs: [ChangeKey: DiffLoad] = [:]
     private(set) var taskDetails: [String: RemoteTaskDetail] = [:]
@@ -186,7 +212,7 @@ final class RemoteClient {
 
     func seedDemo() {
         state = .connected
-        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name]
+        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name]
         if Self.showsDemoNewSession {
             let folders = ["/Projects/fieldnotes", "/Projects/atlas-api", "/Projects/tidewater"]
             self.folders = folders
@@ -375,10 +401,59 @@ final class RemoteClient {
             let diff = Self.demoDiff(text)
             return (RemoteChangedFile(path: file.path, oldPath: file.oldPath, status: file.status, additions: diff.lines.count { $0.kind == .added }, deletions: diff.lines.count { $0.kind == .removed }), demo.first { $0.0.path == file.path }?.1 ?? false, diff)
         }
-        changes[sessionID] = .loaded(RemoteChanges(branch: "fix/restore-feed-position", base: "origin/main", uncommitted: files.filter { !$0.1 }.map(\.0), committed: files.filter(\.1).map(\.0), isTruncated: false))
+        let empty = RemoteChangedFile(path: "scratch/9", oldPath: nil, status: "A", additions: 0, deletions: 0)
+        let edited = [
+            RemoteChangedFile(path: "/Users/demo/notes/anchor-plan.md", oldPath: nil, status: "M", additions: nil, deletions: nil),
+            RemoteChangedFile(path: "/Users/demo/.config/fieldnotes/feed.json", oldPath: nil, status: "M", additions: nil, deletions: nil),
+        ]
+        let sessionPullRequests = [
+            RemoteSessionPullRequest(repository: "acme/fieldnotes", number: 142, title: "Keep the activity feed anchored when a new entry arrives", state: "Open", url: URL(string: "https://example.invalid/fieldnotes/pull/142") ?? URL(filePath: "/"), checks: "failed"),
+            RemoteSessionPullRequest(repository: "acme/fieldnotes", number: 139, title: "Rank journal search by tag", state: "Merged", url: URL(string: "https://example.invalid/fieldnotes/pull/139") ?? URL(filePath: "/"), checks: "passed"),
+        ]
+        changes[sessionID] = .loaded(RemoteChanges(branch: "fix/restore-feed-position", base: "origin/main", uncommitted: [empty] + files.filter { !$0.1 }.map(\.0), committed: files.filter(\.1).map(\.0), isTruncated: false, edited: edited, pullRequests: sessionPullRequests))
+        diffs[ChangeKey(sessionID: sessionID, path: empty.path, source: .uncommitted)] = .loaded(RemoteFileDiff(lines: [], isBinary: false, isTruncated: false))
         for (file, isCommitted, diff) in files {
-            diffs[ChangeKey(sessionID: sessionID, path: file.path, isCommitted: isCommitted)] = .loaded(diff)
+            diffs[ChangeKey(sessionID: sessionID, path: file.path, source: isCommitted ? .committed : .uncommitted)] = .loaded(diff)
         }
+        diffs[ChangeKey(sessionID: sessionID, path: edited[0].path, source: .edited)] = .loaded(Self.demoFile("# Anchor plan\n\nKeep the feed anchored on the newest entry.\nRows are keyed by entry ID, never by position."))
+        diffs[ChangeKey(sessionID: sessionID, path: edited[1].path, source: .edited)] = .loaded(Self.demoFile("{\n  \"anchor\": \"newest\",\n  \"pageSize\": 40\n}"))
+        let pullRequestFiles = files.map(\.0)
+        let detail = Self.demoPullRequest(files: pullRequestFiles)
+        for number in [nil, 142] where !UserDefaults.standard.bool(forKey: "snapshotPullRequestLoading") {
+            let key = PullRequestKey(sessionID: sessionID, number: number)
+            pullRequests[key] = .loaded(detail)
+            self.pullRequestFiles[key] = .loaded(files: pullRequestFiles, total: pullRequestFiles.count)
+            pullRequestCommits[key] = .loaded([
+                RemotePullRequestCommit(sha: "3fa91c2", subject: "Anchor the feed to the newest entry", date: .now.addingTimeInterval(-2 * 86_400)),
+                RemotePullRequestCommit(sha: "b7d04e8", subject: "Key feed rows by entry ID", date: .now.addingTimeInterval(-30 * 3600)),
+                RemotePullRequestCommit(sha: "09c5ae1", subject: "Add anchor tests", date: .now.addingTimeInterval(-3 * 3600)),
+            ])
+            for (file, _, diff) in files { diffs[ChangeKey(sessionID: sessionID, path: file.path, source: .pullRequest(number))] = .loaded(diff) }
+        }
+    }
+
+    private static func demoFile(_ text: String) -> RemoteFileDiff {
+        RemoteFileDiff(lines: text.split(separator: "\n", omittingEmptySubsequences: false).enumerated().map { RemoteDiffLine(kind: .context, old: $0 + 1, new: $0 + 1, text: String($1)) }, isBinary: false, isTruncated: false)
+    }
+
+    private static func demoPullRequest(files: [RemoteChangedFile]) -> RemotePullRequestDetail {
+        let body = "The activity feed rebuilt every row when a new entry arrived, so the scroll position jumped.\n\n## What changed\n- Rows are keyed by entry ID instead of their position.\n- The list scrolls to the anchor entry after a rebuild.\n- Added tests for the anchor rules.\n\n## Notes\nThe old behaviour is still available by setting the anchor to none in the feed settings, in case a reader prefers the newest entry to push the list down."
+        return RemotePullRequestDetail(
+            number: 142, title: "Keep the activity feed anchored when a new entry arrives", state: "Open", url: URL(string: "https://example.invalid/fieldnotes/pull/142") ?? URL(filePath: "/"),
+            repository: "acme/fieldnotes", head: "fix/anchor-feed", base: "main", checks: "failed", checksPassed: 4, checksFailed: 1, checksRunning: 1, reviewDecision: "CHANGES_REQUESTED", unresolvedThreads: 2,
+            additions: files.reduce(0) { $0 + ($1.additions ?? 0) }, deletions: files.reduce(0) { $0 + ($1.deletions ?? 0) }, changedFiles: files.count, commits: 3,
+            author: "mara", createdAt: .now.addingTimeInterval(-2 * 86_400), body: body,
+            reviewers: [RemotePullRequestReviewer(login: "jun", state: "APPROVED"), RemotePullRequestReviewer(login: "lee", state: "CHANGES_REQUESTED"), RemotePullRequestReviewer(login: "sam", state: "requested")],
+            checkItems: [
+                RemotePullRequestCheck(name: "Unit tests", outcome: "failed", seconds: 184),
+                RemotePullRequestCheck(name: "Lint", outcome: "running"),
+                RemotePullRequestCheck(name: "Build iOS", outcome: "passed", seconds: 412),
+                RemotePullRequestCheck(name: "Build macOS", outcome: "passed", seconds: 367),
+                RemotePullRequestCheck(name: "Type check", outcome: "passed", seconds: 48),
+                RemotePullRequestCheck(name: "Docs", outcome: "passed", seconds: 22),
+                RemotePullRequestCheck(name: "Release notes", outcome: "skipped"),
+            ]
+        )
     }
 
     private static func demoDiff(_ text: String) -> RemoteFileDiff {
@@ -567,8 +642,20 @@ final class RemoteClient {
         send(.stopTask(sessionID: sessionID, taskID: taskID))
     }
 
-    func loadPullRequest(of sessionID: String) {
-        send(.pullRequest(sessionID: sessionID))
+    func loadPullRequest(_ key: PullRequestKey) {
+        send(.pullRequest(sessionID: key.sessionID, number: key.number))
+    }
+
+    func loadPullRequestFiles(_ key: PullRequestKey, offset: Int = 0) {
+        guard features.contains(RemotePullRequestDiffFeature.name) else { return }
+
+        send(.pullRequestFiles(sessionID: key.sessionID, number: key.number, offset: offset))
+    }
+
+    func loadPullRequestCommits(_ key: PullRequestKey) {
+        guard features.contains(RemotePullRequestDiffFeature.name) else { return }
+
+        send(.pullRequestCommits(sessionID: key.sessionID, number: key.number))
     }
 
     func loadUsage() {
@@ -609,7 +696,12 @@ final class RemoteClient {
     }
 
     func loadDiff(_ key: ChangeKey) {
-        send(.changeDiff(sessionID: key.sessionID, path: key.path, isCommitted: key.isCommitted))
+        switch key.source {
+        case .uncommitted: send(.changeDiff(sessionID: key.sessionID, path: key.path, isCommitted: false))
+        case .committed: send(.changeDiff(sessionID: key.sessionID, path: key.path, isCommitted: true))
+        case let .pullRequest(number): send(.pullRequestDiff(sessionID: key.sessionID, number: number, path: key.path))
+        case .edited: send(.editedFile(sessionID: key.sessionID, path: key.path))
+        }
     }
 
     func press(_ keys: [RemoteKey], in session: RemoteSession) async {
@@ -847,8 +939,27 @@ final class RemoteClient {
         case let .uploaded(id, error):
             uploads[id] = error.map(UploadState.failed) ?? .done
 
-        case let .pullRequest(sessionID, detail):
-            pullRequests[sessionID] = detail.map(PullRequestLoad.loaded) ?? .failed
+        case let .pullRequest(sessionID, number, detail):
+            pullRequests[PullRequestKey(sessionID: sessionID, number: number)] = detail.map(PullRequestLoad.loaded) ?? .failed
+
+        case let .pullRequestFiles(sessionID, number, page):
+            let key = PullRequestKey(sessionID: sessionID, number: number)
+            guard let page else {
+                pullRequestFiles[key] = .failed
+                return
+            }
+
+            let earlier: [RemoteChangedFile] = if case let .loaded(files, _) = pullRequestFiles[key] { Array(files.prefix(page.offset)) } else { [] }
+            pullRequestFiles[key] = .loaded(files: earlier + page.files, total: page.total)
+
+        case let .pullRequestDiff(sessionID, number, path, diff):
+            diffs[ChangeKey(sessionID: sessionID, path: path, source: .pullRequest(number))] = diff.map(DiffLoad.loaded) ?? .failed
+
+        case let .pullRequestCommits(sessionID, number, commits):
+            pullRequestCommits[PullRequestKey(sessionID: sessionID, number: number)] = commits.map(PullRequestCommitsLoad.loaded) ?? .failed
+
+        case let .editedFile(sessionID, path, diff):
+            diffs[ChangeKey(sessionID: sessionID, path: path, source: .edited)] = diff.map(DiffLoad.loaded) ?? .failed
 
         case let .searchResults(query, hits, isIndexing):
             transcriptSearch = (query, hits, isIndexing)
@@ -860,7 +971,7 @@ final class RemoteClient {
             images[ImageKey(id: id, variant: variant)] = data.map(ImageLoad.loaded) ?? .failed
 
         case let .changeDiff(sessionID, path, isCommitted, diff):
-            diffs[ChangeKey(sessionID: sessionID, path: path, isCommitted: isCommitted)] = diff.map(DiffLoad.loaded) ?? .failed
+            diffs[ChangeKey(sessionID: sessionID, path: path, source: isCommitted ? .committed : .uncommitted)] = diff.map(DiffLoad.loaded) ?? .failed
 
         case let .usage(usage):
             if features.contains(RemoteUsageFeature.name) { self.usage = usage }

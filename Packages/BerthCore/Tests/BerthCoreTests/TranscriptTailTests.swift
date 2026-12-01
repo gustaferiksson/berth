@@ -476,13 +476,13 @@ struct RemoteProtocolTests {
     }
 
     @Test func pullRequestMessagesRoundTrip() throws {
-        let request = RemoteClientMessage.pullRequest(sessionID: "s")
-        guard case let .pullRequest(sessionID) = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(request)) else { throw CancellationError() }
+        let request = RemoteClientMessage.pullRequest(sessionID: "s", number: nil)
+        guard case let .pullRequest(sessionID, _) = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(request)) else { throw CancellationError() }
 
         #expect(sessionID == "s")
 
-        let reply = RemoteServerMessage.pullRequest(sessionID: "s", detail: nil)
-        guard case let .pullRequest(_, detail) = try JSONDecoder().decode(RemoteServerMessage.self, from: JSONEncoder().encode(reply)) else { throw CancellationError() }
+        let reply = RemoteServerMessage.pullRequest(sessionID: "s", number: nil, detail: nil)
+        guard case let .pullRequest(_, _, detail) = try JSONDecoder().decode(RemoteServerMessage.self, from: JSONEncoder().encode(reply)) else { throw CancellationError() }
 
         #expect(detail == nil)
     }
