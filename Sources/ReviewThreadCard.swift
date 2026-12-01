@@ -302,7 +302,7 @@ struct ReviewThreadRows: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(thread.line.map { "Open \(path) at line \($0)" } ?? "Open \(path)")
+                .help(thread.line.map { "Open \(path) at line \(String($0))" } ?? "Open \(path)")
                 .reviewRow(top: 4, bottom: 4)
             }
         }

@@ -69,7 +69,7 @@ struct SessionRow: View {
         return HStack(spacing: Self.columnSpacing) {
             HStack(spacing: Self.columnSpacing) {
                 StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
-                RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\($0.number)" })
+                RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
                     .layoutPriority(1)
                 if let suggestion {
                     RowGlyph(symbol: "sparkle", title: suggestion)
@@ -165,7 +165,7 @@ struct TaskRow: View {
         HStack(spacing: 6) {
             StatusSlot(state: nil, isUnread: false, chevron: isExpanded ? "chevron.down" : "chevron.right")
             RowTitle(title: task.title, isUnread: !isExpanded && isUnread)
-                .help(task.issue.map { "\(task.title) · Issue \($0.repository)#\($0.number)" } ?? task.title)
+                .help(task.issue.map { "\(task.title) · Issue \($0.repository)#\(String($0.number))" } ?? task.title)
             if !isExpanded, state != nil || isUnread {
                 MemberDot(state: state)
                     .scaleEffect(state == .working ? 0.875 : 1)

@@ -20,7 +20,7 @@ struct ToolImageRow: View {
                         ImageThumbnail(ref: ref)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(refs.count == 1 ? "Image" : "Image \(index + 1) of \(refs.count)")
+                    .accessibilityLabel(refs.count == 1 ? "Image" : "Image \(String(index + 1)) of \(refs.count)")
                     .accessibilityHint("Opens the image full screen")
                 }
             }
