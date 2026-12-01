@@ -621,6 +621,30 @@ extension Snapshot {
         await store.conversationModels[tab.id]?.answer(keys, waitingFor: shown?.waitingFor, since: shown?.since)
     }
 
+    private static func previewFirstPromptImage(store: Store, tab: Tab) async {
+        guard let model = store.conversationModels[tab.id], let prompt = model.turns.lazy.compactMap(\.prompt).first(where: { $0.images != nil }) else { return }
+
+        if let data = await model.promptImage(entryID: prompt.id, index: 0) { ConversationImagePreview.shared.showOriginal(data) }
+    }
+
+    private static func appendSlashRecords(_ argument: String) {
+        let parts = argument.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        let stamp = { Date.now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+        let base: [String: Any] = ["type": "system", "subtype": "local_command", "sessionId": conversationSession, "cwd": conversationFolder, "isMeta": false]
+        let call = "<command-name>/\(parts[0])</command-name>\n            <command-message>\(parts[0])</command-message>\n            <command-args>\(parts[1])</command-args>"
+        let output = "<local-command-stdout>\(parts[2])</local-command-stdout>"
+        let records = [
+            base.merging(["uuid": UUID().uuidString, "timestamp": stamp(), "content": call]) { $1 },
+            base.merging(["uuid": UUID().uuidString, "timestamp": stamp(), "content": output, "commandRun": ["command": parts[0], "args": parts[1]]]) { $1 },
+        ]
+        let data = records.compactMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]) }.reduce(into: Data()) { $0.append($1); $0.append(10) }
+        guard let handle = try? FileHandle(forWritingTo: conversationTranscript) else { return }
+
+        handle.seekToEndOfFile()
+        handle.write(data)
+        try? handle.close()
+    }
+
     private static func driveConversation(_ script: String, store: Store, tab: Tab, rawLog: String?, save: (String) -> Void) async {
         var shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
         let state = {
@@ -701,12 +725,11 @@ extension Snapshot {
                 print("switch visibility at \(argument): toolbar button \(store.canShowConversation), footer \(store.selectedStatusBarIsReachable), suspended \(store.conversationSuspended.contains(tab.id))")
                 save(".\(argument).png")
 
-            case "preview":
-                guard let model = store.conversationModels[tab.id], let prompt = model.turns.lazy.compactMap(\.prompt).first(where: { $0.images != nil }) else { break }
-
-                if let data = await model.promptImage(entryID: prompt.id, index: 0) { ConversationImagePreview.shared.showOriginal(data) }
+            case "preview": await previewFirstPromptImage(store: store, tab: tab)
 
             case "log": log()
+
+            case "slash": appendSlashRecords(argument)
 
             case "enqueue", "dequeue", "reply":
                 let operation: [String: Any] = name == "reply"
