@@ -190,6 +190,41 @@ struct TranscriptTests {
         #expect(Transcript.summary(id: "a", folder: "-x", modified: .now, head: records, tail: resumed)?.continuedIn == nil)
     }
 
+    private func recap(_ lines: String) -> String? {
+        let head = records(#"{"type":"user","cwd":"/x","timestamp":"2026-10-29T09:00:00.000Z","message":{"content":"start"}}"#)
+        return Transcript.summary(id: "a", folder: "-x", modified: .now, head: head, tail: records(lines))?.recap
+    }
+
+    @Test func recapWrittenByClaudeCodeWinsOverEarlierReplies() {
+        let line = recap("""
+        {"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"Done with the parser."}]}}
+        {"type":"system","subtype":"away_summary","content":"Two agents are fixing the browser. Next, merge both. (turn off recaps in /config)"}
+        """)
+        #expect(line == "Two agents are fixing the browser. Next, merge both.")
+    }
+
+    @Test func recapIsTheFirstSentenceOfTheLatestReplyWithoutMarkdown() {
+        let line = recap("""
+        {"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"Old reply."}]}}
+        {"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"## Result\\n\\n**Fixed** the [rounding bug](https://example.com) in `totals.ts`. Tests pass.\\n\\n```swift\\nlet x = 1\\n```"}]}}
+        {"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"Bash"}]}}
+        {"type":"user","message":{"content":"thanks"}}
+        """)
+        #expect(line == "Fixed the rounding bug in totals.ts.")
+        #expect(recap(#"{"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"**Fixed** the [rounding bug](https://example.com) in `totals.ts`. Tests pass."}]}}"#) == "Fixed the rounding bug in totals.ts.")
+    }
+
+    @Test func recapOfAReplyEndingInAQuestionIsThatQuestion() {
+        let line = recap(#"{"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"I found two options. Should I keep the old export format?"}]}}"#)
+        #expect(line == "Should I keep the old export format?")
+    }
+
+    @Test func recapIsEmptyForASessionWithoutAReplyAndIgnoresSubagents() {
+        #expect(recap(#"{"type":"user","message":{"content":"hello"}}"#) == nil)
+        #expect(recap(#"{"type":"assistant","isSidechain":true,"message":{"model":"m","content":[{"type":"text","text":"Subagent chatter."}]}}"#) == nil)
+        #expect(recap(#"{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}}"#) == nil)
+    }
+
     private func records(_ lines: String) -> [Record] {
         Transcript.records(in: Data(lines.utf8), dropFirst: false, dropLast: false)
     }
