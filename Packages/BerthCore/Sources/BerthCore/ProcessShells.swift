@@ -3,12 +3,34 @@ import Foundation
 
 public enum ProcessShells {
     public static func running(under claude: Int32, session: String) -> [RemoteTask] {
+        shells(under: claude, session: session).map(\.task)
+    }
+
+    public static func stop(id: String, under claude: Int32, session: String) async -> Bool {
+        guard let root = shells(under: claude, session: session).first(where: { $0.task.id == id })?.root else { return false }
+
+        let pids = [root] + descendants(of: root).map(\.pid)
+        for pid in pids { kill(pid, SIGTERM) }
+        for _ in 0..<30 where pids.contains(where: isAlive) {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        for pid in pids where isAlive(pid) { kill(pid, SIGKILL) }
+        return true
+    }
+
+    private static func isAlive(_ pid: Int32) -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size && info.pbi_status != UInt32(SZOMB)
+    }
+
+    private static func shells(under claude: Int32, session: String) -> [(task: RemoteTask, root: Int32)] {
         guard session.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { return [] }
 
         let outputs = descendants(of: claude).compactMap { process -> (process: Process, output: String)? in
             output(of: process.pid, session: session).map { (process, $0) }
         }
-        return Dictionary(grouping: outputs, by: \.output).compactMap { output, members -> RemoteTask? in
+        return Dictionary(grouping: outputs, by: \.output).compactMap { output, members -> (task: RemoteTask, root: Int32)? in
             let pids = Set(members.map(\.process.pid))
             let tops = members.map(\.process).filter { !pids.contains($0.parent) }
             guard let top = tops.min(by: { $0.started < $1.started }) else { return nil }
@@ -20,8 +42,8 @@ public enum ProcessShells {
             guard !command.isEmpty else { return nil }
 
             let id = URL(filePath: output).deletingPathExtension().lastPathComponent
-            return RemoteTask(id: id, kind: RemoteTask.shell, title: command, started: top.started, command: command)
-        }.sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+            return (RemoteTask(id: id, kind: RemoteTask.shell, title: command, started: top.started, command: command), top.pid)
+        }.sorted { ($0.task.started, $0.task.id) < ($1.task.started, $1.task.id) }
     }
 
     private struct Process {

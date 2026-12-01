@@ -37,4 +37,22 @@ struct ProcessShellsTests {
         watcher.waitUntilExit()
         #expect(ProcessShells.running(under: getpid(), session: "session-1").isEmpty)
     }
+
+    @Test func stopTerminatesTheShellAndItsChildren() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "process-shells-\(UUID())")
+        let tasks = root.appending(path: "-example-project/session-stop/tasks")
+        try FileManager.default.createDirectory(at: tasks, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let watcher = try spawn(["-c", "sleep 30; true"], writingTo: tasks.appending(path: "bwatch1.output"))
+        defer { watcher.terminate() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(ProcessShells.running(under: getpid(), session: "session-stop").map(\.id) == ["bwatch1"])
+        #expect(await !ProcessShells.stop(id: "missing", under: getpid(), session: "session-stop"))
+
+        #expect(await ProcessShells.stop(id: "bwatch1", under: getpid(), session: "session-stop"))
+        watcher.waitUntilExit()
+        #expect(watcher.terminationReason == .uncaughtSignal)
+        #expect(ProcessShells.running(under: getpid(), session: "session-stop").isEmpty)
+    }
 }

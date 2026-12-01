@@ -546,6 +546,7 @@ private struct ConversationStatusBar: View {
     let since: Date?
     let isWorking: Bool
     let tasks: [RemoteTask]
+    let model: ConversationModel
     let isAtBottom: Bool
     let showsTasks: Bool
     let setShowsTasks: (Bool) -> Void
@@ -595,7 +596,7 @@ private struct ConversationStatusBar: View {
         if showsTasks {
             VStack(alignment: .leading, spacing: 0) {
                 taskHeader
-                ConversationTaskList(tasks: tasks, close: { setShowsTasks(false) })
+                ConversationTaskList(tasks: tasks, model: model, close: { setShowsTasks(false) })
             }
             .frame(width: 320)
             .fixedSize(horizontal: false, vertical: true)
@@ -651,6 +652,7 @@ private struct ConversationStatusBar: View {
 
 private struct ConversationTaskList: View {
     let tasks: [RemoteTask]
+    let model: ConversationModel
     let close: () -> Void
 
     @Environment(\.ghosttyTheme) private var theme
@@ -683,7 +685,10 @@ private struct ConversationTaskList: View {
                         .padding(.vertical, 6)
                         .accessibilityElement(children: .combine)
                     }
-                    if task.kind == RemoteTask.shell {
+                    if model.processShellIDs.contains(task.id) {
+                        StopButton(title: "Stop Shell") { model.stopProcessShell(task.id) }
+                            .help("Stop Shell")
+                    } else if task.kind == RemoteTask.shell {
                         let canStop = store.backgroundTask(matching: task.id).map(store.canStop) ?? false
                         StopButton(title: "Stop Shell") { store.stopBackgroundTask(task.id) }
                             .disabled(!canStop)
@@ -698,21 +703,23 @@ private struct ConversationTaskList: View {
                 .padding(.trailing, 8)
                 .modifier(PopoverRowHover())
             }
-            Divider()
-                .padding(.vertical, 4)
-            Button {
-                close()
-                store.showTasksPane(selecting: tasks.first?.id)
-            } label: {
-                Text("Show Background Tasks")
-                    .padding(.horizontal, 8)
+            if let selectable = tasks.first(where: { !model.processShellIDs.contains($0.id) }) {
+                Divider()
                     .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
+                Button {
+                    close()
+                    store.showTasksPane(selecting: selectable.id)
+                } label: {
+                    Text("Show Background Tasks")
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .modifier(PopoverRowHover())
+                .focusEffectDisabled()
             }
-            .buttonStyle(.plain)
-            .modifier(PopoverRowHover())
-            .focusEffectDisabled()
         }
         .padding([.horizontal, .bottom], 8)
         .transaction { $0.animation = nil }
@@ -851,7 +858,7 @@ private struct ConversationBottomBar: View {
         .padding(.bottom, 8)
         .allowsHitTesting(!presentsTasks)
         .background(alignment: .top) {
-            ConversationStatusBar(agent: tab.agent, since: since, isWorking: isWorking, tasks: tasks, isAtBottom: isAtBottom, showsTasks: presentsTasks, setShowsTasks: setShowsTasks, jump: jump)
+            ConversationStatusBar(agent: tab.agent, since: since, isWorking: isWorking, tasks: tasks, model: model, isAtBottom: isAtBottom, showsTasks: presentsTasks, setShowsTasks: setShowsTasks, jump: jump)
                 .alignmentGuide(.top) { $0[.bottom] + 10 }
         }
         .frame(maxWidth: .infinity)

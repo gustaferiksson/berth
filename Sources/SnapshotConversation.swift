@@ -32,6 +32,7 @@ extension Snapshot {
     private static var showsShellCompletions: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellCompletions") }
 
     private nonisolated(unsafe) static var tineStub: TineStubServer?
+    private nonisolated(unsafe) static var processShell: Process?
     private static var usesCodexConversation: Bool {
         showsCodexApproval || showsCodexTasks || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "codex"
     }
@@ -164,6 +165,7 @@ extension Snapshot {
         process.arguments = ["-c", "bash \(script.path) && pwd -P"]
         process.standardOutput = try? FileHandle(forWritingTo: output)
         try? process.run()
+        processShell = process
     }
 
     private static func seedWorktreeFixture(_ lines: [String]) -> [String] {
@@ -1032,6 +1034,16 @@ extension Snapshot {
                 print("  turn \(turn.prompt?.text.prefix(30) ?? "no prompt") | duration \(turn.duration.map { $0.formatted() } ?? "-") | changes \(turn.fileChanges.map { "\($0.files) files +\($0.added ?? 0) -\($0.removed ?? 0)" } ?? "none") | \(parts.joined(separator: ", "))")
             }
             for task in model.tasks { print("  running \(task.kind) \(task.title) \(task.agentType ?? "")") }
+            if UserDefaults.standard.bool(forKey: "snapshotConversationStopProcessShell"), let shell = processShell, let id = model.processShellIDs.first {
+                let before = model.tasks.count
+                print("stop process shell \(id): rows \(before), running \(shell.isRunning)")
+                model.stopProcessShell(id)
+                let deadline = Date.now + 6
+                while shell.isRunning || model.processShellIDs.contains(id), Date.now < deadline {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                print("stopped process shell \(id): rows \(model.tasks.count), running \(shell.isRunning), signal \(shell.terminationReason == .uncaughtSignal)")
+            }
         }
         if UserDefaults.standard.string(forKey: "snapshotConversationOpenTask") != nil {
             let taskPaneDeadline = Date.now + 3

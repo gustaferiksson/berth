@@ -133,9 +133,21 @@ final class ConversationModel {
         if case let .refused(message) = await store.stopWatching(sessionID) { notice = message }
     }
 
+    var processShellIDs: Set<String> {
+        Set(processShells.map(\.id)).subtracting(transcriptTasks.map(\.id))
+    }
+
+    func stopProcessShell(_ id: String) {
+        guard let sessionID, let pid = store.liveBySession[sessionID]?.pid else { return }
+
+        Task {
+            _ = await Task.detached { await ProcessShells.stop(id: id, under: pid, session: sessionID) }.value
+            refresh()
+        }
+    }
+
     var tasks: [RemoteTask] {
-        let known = Set(transcriptTasks.map(\.id))
-        let base = transcriptTasks + processShells.filter { !known.contains($0.id) }
+        let base = transcriptTasks + processShells.filter { processShellIDs.contains($0.id) }
         guard !shellTasks.isEmpty, let sessionID, let live = store.liveBySession[sessionID], live.status == "idle", live.reportsWaiting else { return base }
 
         return base + shellTasks
