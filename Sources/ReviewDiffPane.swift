@@ -2,13 +2,6 @@ import BerthCore
 import os
 import SwiftUI
 
-struct ReviewCommentDraft {
-    var isOriginalSide: Bool
-    var lines: ClosedRange<Int>
-    var text: String
-    var selection: NSRange
-}
-
 struct ReviewDiffPane: View {
     let path: String
     let compare: ReviewCompare?
@@ -18,7 +11,6 @@ struct ReviewDiffPane: View {
     @Binding var comments: [ReviewComment]
     let threads: [ReviewThread]
     @Binding var replyDrafts: [String: String]
-    @Binding var commentDraft: ReviewCommentDraft?
     @Binding var collapse: ReviewCommentCollapse
     let isWritingPullRequest: Bool
     let style: ReviewStyle
@@ -87,7 +79,6 @@ struct ReviewDiffPane: View {
                 comments: $comments,
                 threads: threads,
                 replyDrafts: $replyDrafts,
-                commentDraft: $commentDraft,
                 collapse: $collapse,
                 isWritingPullRequest: isWritingPullRequest,
                 language: language,
@@ -191,7 +182,6 @@ private struct ReviewDiffViews: NSViewRepresentable {
     @Binding var comments: [ReviewComment]
     let threads: [ReviewThread]
     @Binding var replyDrafts: [String: String]
-    @Binding var commentDraft: ReviewCommentDraft?
     @Binding var collapse: ReviewCommentCollapse
     let isWritingPullRequest: Bool
     let language: ReviewLanguage?
@@ -411,7 +401,6 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 for clip in [left, right].compactMap({ $0.enclosingScrollView?.contentView }) { clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY)) }
             }
             layoutInline()
-            if draft == nil, let saved = view.commentDraft, applied != nil { comment(on: saved.isOriginalSide ? left : right, lines: saved.lines, restoring: saved) }
             if let anchor, let rows = right.side?.rows, rows.indices.contains(anchor.line) {
                 right.scrollVertically(to: right.top(ofRow: rows[anchor.line]) + anchor.offset)
             }
@@ -688,7 +677,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
             }
         }
 
-        private func comment(on textView: ReviewTextView, lines: ClosedRange<Int>, restoring saved: ReviewCommentDraft? = nil) {
+        private func comment(on textView: ReviewTextView, lines: ClosedRange<Int>) {
             guard let parent, parent.compare?.isHistorical != true, parent.editor != nil || parent.compare != nil, let rows = textView.side?.rows, rows.indices.contains(lines.upperBound) else { return }
 
             let isRemoval = textView === left && lines.contains { left.side?.changedLines.contains($0) == true }
@@ -701,34 +690,15 @@ private struct ReviewDiffViews: NSViewRepresentable {
             let texts = source.split(separator: "\n", omittingEmptySubsequences: false).dropFirst(first).prefix(last - first + 1)
             let snippet = texts.map { isRemoval ? "-\($0)" : String($0) }.joined(separator: "\n")
             let numbers = last > first ? "Lines \(first + 1)–\(last + 1)" : "Line \(first + 1)"
-            let path = parent.path
-            let compare = parent.compare
 
+            let selected = (left.selectedLines, right.selectedLines)
+            closeDraft()
+            (left.selectedLines, right.selectedLines) = selected
             let other = textView === left ? right : left
-            draft?.view.removeFromSuperview()
             other.selectedLines = nil
             other.needsDisplay = true
-            let view = ReviewInlineComment(title: isRemoval ? "Removed \(numbers)" : numbers, text: saved?.text ?? "", kind: .draft(
-                onAdd: { [weak self] text in
-                    guard !text.isEmpty else { return }
-
-                    self?.parent?.comments.append(ReviewComment(id: UUID().uuidString, path: path, line: first + 1, endLine: last + 1, text: text, snippet: snippet, side: isRemoval ? .original : .modified, compare: compare))
-                    self?.closeDraft()
-                },
-                onCancel: { [weak self] in self?.closeDraft() },
-                onResize: { [weak self, weak textView] in
-                    guard let self, let textView, let draft, draft.editing == nil, draft.replyingTo == nil else { return self?.layoutInline() ?? () }
-
-                    self.parent?.commentDraft = ReviewCommentDraft(isOriginalSide: textView === left, lines: lines, text: draft.view.field.string, selection: draft.view.field.selectedRange())
-                    layoutInline()
-                }
-            ), style: owner.style)
-            draft = (view, numbered, last, nil, nil)
-            parent.commentDraft = ReviewCommentDraft(isOriginalSide: textView === left, lines: lines, text: saved?.text ?? "", selection: saved?.selection ?? NSRange(location: 0, length: 0))
-            layoutInline()
-            owner.window?.makeFirstResponder(view.field)
-            if let saved { view.field.setSelectedRange(saved.selection) }
-            owner.scrollToVisible(NSRect(x: owner.visibleRect.minX, y: view.frame.minY, width: 1, height: view.frame.height))
+            let pending = ReviewComment(id: UUID().uuidString, path: parent.path, line: first + 1, endLine: last + 1, text: "", snippet: snippet, side: isRemoval ? .original : .modified, compare: parent.compare)
+            openNote(on: numbered, owner: owner, title: isRemoval ? "Removed \(numbers)" : numbers, comment: pending, isStored: false)
         }
 
         private func edit(_ id: String) {
@@ -736,19 +706,41 @@ private struct ReviewDiffViews: NSViewRepresentable {
 
             closeDraft()
             let numbered = comment.side == .original ? left : right
-            let owner = right.unifiedOriginal != nil ? right : numbered
-            let view = ReviewInlineComment(title: card.header.stringValue, text: comment.text, kind: .draft(
-                onAdd: { [weak self] text in
-                    if !text.isEmpty, let index = self?.parent?.comments.firstIndex(where: { $0.id == id }) { self?.parent?.comments[index].text = text }
+            openNote(on: numbered, owner: right.unifiedOriginal != nil ? right : numbered, title: card.header.stringValue, comment: comment, isStored: true)
+        }
+
+        private func openNote(on numbered: ReviewTextView, owner: ReviewTextView, title: String, comment: ReviewComment, isStored: Bool) {
+            let view = ReviewInlineComment(title: title, text: comment.text, kind: .note(
+                onChange: { [weak self] text in self?.store(note: text, for: comment) },
+                onDone: { [weak self] in self?.closeDraft() },
+                onDelete: { [weak self] in
                     self?.closeDraft()
-                },
-                onCancel: { [weak self] in self?.closeDraft() },
-                onResize: { [weak self] in self?.layoutInline() }
-            ), style: owner.style, savesEdit: true)
-            draft = (view, numbered, comment.endLine - 1, id, nil)
+                    self?.parent?.comments.removeAll { $0.id == comment.id }
+                }
+            ), style: owner.style)
+            draft = (view, numbered, comment.endLine - 1, isStored ? comment.id : nil, nil)
             layoutInline()
             owner.window?.makeFirstResponder(view.field)
             owner.scrollToVisible(NSRect(x: owner.visibleRect.minX, y: view.frame.minY, width: 1, height: view.frame.height))
+        }
+
+        private func store(note text: String, for comment: ReviewComment) {
+            guard let parent else { return }
+
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let index = parent.comments.firstIndex { $0.id == comment.id }
+            if let index, !trimmed.isEmpty {
+                parent.comments[index].text = trimmed
+            } else if let index {
+                draft?.editing = nil
+                parent.comments.remove(at: index)
+            } else if !trimmed.isEmpty {
+                var stored = comment
+                stored.text = trimmed
+                draft?.editing = comment.id
+                parent.comments.append(stored)
+            }
+            layoutInline()
         }
 
         private func reply(to thread: ReviewThread) {
@@ -781,7 +773,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
                     self.parent?.replyDrafts[thread.id] = draft.view.field.string
                     layoutInline()
                 }
-            ), style: owner.style, submitTitle: "Send Reply")
+            ), style: owner.style)
             draft = (view, thread.side == .original ? left : right, line - 1, nil, thread.id)
             layoutInline()
             owner.window?.makeFirstResponder(view.field)
@@ -791,10 +783,9 @@ private struct ReviewDiffViews: NSViewRepresentable {
         private func closeDraft() {
             guard let draft else { return }
 
+            self.draft = nil
             if let window = draft.view.window, window.firstResponder === draft.view.field { window.makeFirstResponder(draft.view.superview) }
             draft.view.removeFromSuperview()
-            if draft.editing == nil, draft.replyingTo == nil { parent?.commentDraft = nil }
-            self.draft = nil
             for textView in [left, right] {
                 textView.selectedLines = nil
                 textView.needsDisplay = true

@@ -1648,7 +1648,7 @@ enum Snapshot {
             print("wheel \(spec) over \(target.map { "\(type(of: $0))" } ?? "nil"): clip y left/right \(before) → \(clips())")
         }
         await captureCommentReturn(store: store, window: window, model: model, save: save, report: report)
-        await captureDraftReturn(window: window, model: model, save: save)
+        await captureAutosave(window: window, model: model, save: save)
         let mouse = { (view: NSView, ys: [CGFloat]) in
             for (index, y) in ys.enumerated() {
                 let type: NSEvent.EventType = index == 0 ? .leftMouseDown : index == ys.count - 1 ? .leftMouseUp : .leftMouseDragged
@@ -1703,7 +1703,6 @@ enum Snapshot {
                 type(character, keyCode, flags)
             }
             try? await Task.sleep(for: .milliseconds(300))
-            print("typed: field \(draft()?.field.string.debugDescription ?? "-"), Add Comment enabled \(draft()?.subviews.compactMap { $0 as? NSButton }.first { $0.title == "Add Comment" }?.isEnabled ?? false), draft height \(draft()?.frame.height ?? -1), reserved \(sides[1].reserved)")
             report("typed")
             type("\r", 36, [])
             try? await Task.sleep(for: .milliseconds(500))

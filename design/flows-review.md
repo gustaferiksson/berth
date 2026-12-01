@@ -196,8 +196,12 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   lines (number and text) and opens an inline comment box below the last one, spanning the
   text width, with the same space reserved on the other side so lines stay aligned: header
   "Line 33" / "Lines 31–33", a borderless field in the editor font ("Leave a comment",
-  focused at once), Cancel and Add Comment (default, enabled with text). ↩ adds, ⇧↩ inserts
-  a newline, Esc cancels. One box at a time; a new selection replaces it. Right side numbers
+  focused at once) and a × to delete. A comment is saved as you type: the first character
+  creates it in the model (so Send includes it with nothing to press), every edit updates it,
+  and a box left empty, or cleared, leaves no comment. ↩ or Esc ends the box, ⇧↩ inserts a
+  newline, and clicking elsewhere does the same, leaving the card as typed. One box at a
+  time; a new selection ends the open one first. The comment, not a separate draft, is what
+  survives switching files. Right side numbers
   are used and unchanged lines on the left map to their right side numbers (the box opens on
   the right); changed lines on the left keep the base's numbers, the box opens on the left and
   the snippet's lines are prefixed with `-`. In the unified diff, a selection that starts on a
@@ -207,10 +211,10 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
 - Added comments stay in the diff as compact cards (line label, text, pencil and × on hover) on their
   side, below their last line; switching between side by side and unified moves them, and an
   open box, with the rows. Deleting a card or the comment in the panel removes both.
-- The pencil or a double-click on a card swaps it for the comment box in its place, prefilled
-  with the text, caret at the end, with Save instead of Add Comment. ↩ saves (same id, lines,
-  side, compare and order), Esc or ↩ with the text cleared restores the card unchanged (×
-  deletes). It is the one box: a new selection or another edit replaces it. Double-clicking a
+- The pencil or a double-click on a card swaps it for the same box in its place, prefilled
+  with the text. Edits save as you type (same id, lines, side, compare and order); clearing
+  the text removes the comment when the box ends. It is the one box: a new selection or
+  another edit ends it. Double-clicking a
   comment in the panel opens its document and starts the same edit.
 - Edits on the right become the file's draft; 300 ms after the last edit the diff and
   highlighting are recomputed off the main thread. Save (⌘S) appears in the tab strip while

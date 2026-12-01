@@ -3,6 +3,7 @@ import AppKit
 final class ReviewInlineComment: NSView {
     enum Kind {
         case draft(onAdd: (String) -> Void, onCancel: () -> Void, onResize: () -> Void)
+        case note(onChange: (String) -> Void, onDone: () -> Void, onDelete: () -> Void)
         case card(onEdit: () -> Void, onDelete: () -> Void, onToggle: (Bool) -> Void)
     }
 
@@ -37,18 +38,17 @@ final class ReviewInlineComment: NSView {
         }
     }
 
-    init(title: String, text: String, kind: Kind, style: ReviewStyle, submitTitle: String? = nil, savesEdit: Bool = false) {
+    init(title: String, text: String, kind: Kind, style: ReviewStyle) {
         self.kind = kind
         header = NSTextField(labelWithString: title)
         if case .draft = kind {
-            buttons = [NSButton(title: "Cancel", target: nil, action: #selector(cancel)), NSButton(title: submitTitle ?? (savesEdit ? "Save" : "Add Comment"), target: nil, action: #selector(add))]
-            buttons[1].keyEquivalent = submitTitle == nil ? "\r" : ""
+            buttons = [NSButton(title: "Cancel", target: nil, action: #selector(cancel)), NSButton(title: "Send Reply", target: nil, action: #selector(add))]
             buttons[1].isEnabled = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if submitTitle != nil { buttons[1].toolTip = "Add to your pending review, then submit the review on GitHub" }
+            buttons[1].toolTip = "Add to your pending review, then submit the review on GitHub"
         } else {
             let delete = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Delete Comment") ?? NSImage(), target: nil, action: #selector(delete))
             delete.isBordered = false
-            delete.isHidden = true
+            if case .card = kind { delete.isHidden = true }
             delete.toolTip = "Delete Comment"
             buttons = [delete]
         }
@@ -80,8 +80,9 @@ final class ReviewInlineComment: NSView {
         field.textContainer?.lineFragmentPadding = 0
         field.textContainer?.widthTracksTextView = false
         field.onSubmit = { [weak self] in self?.add() }
-        field.submitsOnReturn = submitTitle == nil
+        if case .draft = kind { field.submitsOnReturn = false }
         field.onCancel = { [weak self] in self?.cancel() }
+        if case .note = kind { field.onBlur = { [weak self] in self?.cancel() } }
         field.onChange = { [weak self] in self?.fieldDidChange() }
         field.onClick = { [weak self] in self?.edit() }
         if case .card = kind {
@@ -129,7 +130,7 @@ final class ReviewInlineComment: NSView {
         header.textColor = style.secondary
         summary.textColor = style.secondary
         disclosure.contentTintColor = style.secondary
-        if case .card = kind { buttons.forEach { $0.contentTintColor = style.secondary } }
+        for button in buttons where button.image != nil { button.contentTintColor = style.secondary }
         field.font = style.font
         field.textColor = style.foreground
         field.insertionPointColor = style.foreground
@@ -149,6 +150,13 @@ final class ReviewInlineComment: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width - 2 * padding
+        if case .note = kind {
+            buttons[0].frame = NSRect(x: bounds.width - padding - 16, y: padding, width: 16, height: 16)
+            header.frame = NSRect(x: padding, y: padding, width: width - 24, height: headerHeight)
+            field.frame = NSRect(x: padding, y: padding + headerHeight + 4, width: width, height: textHeight(forWidth: width))
+            return
+        }
+
         guard case .draft = kind else {
             let trailing = bounds.width - padding - 16
             summary.stringValue = field.string.split(maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isNewline).first.map(String.init) ?? ""
@@ -233,6 +241,7 @@ final class ReviewInlineComment: NSView {
     }
 
     private func fieldDidChange() {
+        if case let .note(onChange, _, _) = kind { return onChange(field.string) }
         guard case let .draft(_, _, onResize) = kind else { return }
 
         buttons[1].isEnabled = !isSubmitting && !field.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -240,12 +249,14 @@ final class ReviewInlineComment: NSView {
     }
 
     @objc private func add() {
+        if case let .note(_, onDone, _) = kind { return onDone() }
         guard !isSubmitting, case let .draft(onAdd, _, _) = kind else { return }
 
         onAdd(field.string.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     @objc private func cancel() {
+        if case let .note(_, onDone, _) = kind { return onDone() }
         guard !isSubmitting, case let .draft(_, onCancel, _) = kind else { return }
 
         onCancel()
@@ -260,9 +271,10 @@ final class ReviewInlineComment: NSView {
     }
 
     @objc private func delete() {
-        guard case let .card(_, onDelete, _) = kind else { return }
-
-        onDelete()
+        switch kind {
+        case let .card(_, onDelete, _), let .note(_, _, onDelete): onDelete()
+        case .draft: break
+        }
     }
 }
 
@@ -272,7 +284,14 @@ final class ReviewCommentField: NSTextView {
     var onCancel: () -> Void = {}
     var onChange: () -> Void = {}
     var onClick: () -> Void = {}
+    var onBlur: () -> Void = {}
     var submitsOnReturn = true
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onBlur() }
+        return resigned
+    }
 
     override func resetCursorRects() {
         if !isEditable { return addCursorRect(bounds, cursor: .arrow) }
