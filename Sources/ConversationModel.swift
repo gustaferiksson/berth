@@ -68,6 +68,9 @@ final class ConversationModel {
     private(set) var queued: [String] = []
     private(set) var pending: [PendingPrompt] = []
     private(set) var hasLoaded = false
+    private static let maxMissingTranscriptRetries = 10
+    @ObservationIgnored private var missingTranscriptRetries = 0
+    @ObservationIgnored private var missingTranscriptRetry: Task<Void, Never>?
     private(set) var earlierStart: Int?
     private(set) var isLoadingEarlier = false
     private(set) var isSending = false
@@ -557,6 +560,23 @@ final class ConversationModel {
         if tasks != shellTasks { shellTasks = tasks }
     }
 
+    private func retryMissingTranscript(sessionID: String) {
+        guard missingTranscriptRetries < Self.maxMissingTranscriptRetries else {
+            conversationLog.info("no transcript for session \(sessionID, privacy: .public) after \(self.missingTranscriptRetries, privacy: .public) retries, giving up")
+            hasLoaded = true
+            return
+        }
+        guard missingTranscriptRetry == nil else { return }
+
+        missingTranscriptRetries += 1
+        conversationLog.info("no transcript for session \(sessionID, privacy: .public) yet, retry \(self.missingTranscriptRetries, privacy: .public)")
+        missingTranscriptRetry = Task {
+            try? await Task.sleep(for: .seconds(1))
+            missingTranscriptRetry = nil
+            refresh()
+        }
+    }
+
     func refresh() {
         guard !isReading else {
             needsRead = true
@@ -570,11 +590,17 @@ final class ConversationModel {
         let harness = tab.agent.harness
         let live = store.liveBySession[sessionID]
         let index = store.sessionIndex(for: tab.agent)
-        guard let harnessRead = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
-            if harness.readApproval != nil, let live, live.status == "waiting" { rolloutApproval = (live, .loading) }
+        guard let harnessRead = harness.readTranscript else {
             hasLoaded = true
             return
         }
+        guard let url = index.url(ofSession: sessionID) else {
+            if harness.readApproval != nil, let live, live.status == "waiting" { rolloutApproval = (live, .loading) }
+            retryMissingTranscript(sessionID: sessionID)
+            return
+        }
+
+        missingTranscriptRetries = 0
 
         let readTranscript: Harness.ReadTranscript = if harness.usesTranscriptActivity {
             { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }
@@ -593,7 +619,9 @@ final class ConversationModel {
         let claudePID = live?.pid
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         Task {
+            let began = ContinuousClock.now
             let chunk = await Task.detached { readTranscript(url, after, queue) }.value
+            conversationLog.info("read \(url.lastPathComponent, privacy: .public) after \(after ?? -1, privacy: .public) in \(ContinuousClock.now - began, privacy: .public), chunk \(chunk == nil ? "nil" : "ok", privacy: .public), entries \(chunk?.entries.count ?? 0, privacy: .public), prompts \(chunk?.entries.count { $0.kind == .prompt } ?? 0, privacy: .public), start \(chunk?.start ?? 0, privacy: .public), end \(chunk?.end ?? 0, privacy: .public), same session \(self.sessionID == sessionID, privacy: .public)")
             if self.sessionID == sessionID { ConversationPerfCounters.time("apply") { apply(chunk, url: url) } }
 
             let (result, tasks, approval, shells) = await Task.detached {
@@ -681,6 +709,13 @@ final class ConversationModel {
         }
         if entries.count > previousCount || isTurnOpen != wasTurnOpen { lastChange = .now }
         reconcilePending()
+        if !chunk.isContinuation, earlierStart != nil, !chunk.entries.contains(where: { $0.kind == .prompt }) { Task { await showEarlierUntilPrompt() } }
+    }
+
+    private func showEarlierUntilPrompt() async {
+        for _ in 0..<4 where earlierStart != nil && !turns.contains(where: { $0.prompt != nil }) {
+            await showEarlier()
+        }
     }
 
     func showEarlier() async {

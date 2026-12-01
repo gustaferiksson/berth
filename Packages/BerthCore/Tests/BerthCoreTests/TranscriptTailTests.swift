@@ -26,6 +26,47 @@ struct TranscriptTailTests {
         #expect(parsed.queue.isEmpty)
     }
 
+    @Test func rendersATailMadeOfScriptRecordsAndAHugeLine() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "session.jsonl")
+        let huge = String(repeating: "x", count: 3 * 1024 * 1024)
+        let records = [
+            #"{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00.000Z","message":{"content":"Check the lantern"}}"#,
+            #"{"type":"assistant","uuid":"a1","timestamp":"2026-12-01T10:00:01.000Z","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"REPL","input":{"code":"await poll()"}}]}}"#,
+            #"{"type":"assistant","uuid":"a2","timestamp":"2026-12-01T10:00:02.000Z","message":{"content":[{"type":"tool_use","id":"repl_1","name":"Bash","input":{"command":"ls"}}]}}"#,
+            #"{"type":"user","uuid":"u2","timestamp":"2026-12-01T10:00:03.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"repl_1","content":""}]},"toolUseResult":{"stdout":"\#(huge)","evalId":3,"asyncDispatched":true}}"#,
+            #"{"type":"assistant","uuid":"a3","timestamp":"2026-12-01T10:00:04.000Z","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Poll","input":{}}]}}"#,
+            #"{"type":"user","uuid":"u3","timestamp":"2026-12-01T10:00:05.000Z","isVirtual":true,"message":{"content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"<event kind=\"repl-eval\">done</event>"}]}}"#,
+            #"{"type":"assistant","uuid":"a4","timestamp":"2026-12-01T10:00:06.000Z","message":{"content":[{"type":"text","text":"Lantern is fine."}]}}"#,
+        ]
+        try Data((records.joined(separator: "\n") + "\n").utf8).write(to: url)
+
+        let chunk = try #require(TranscriptTail.read(url, after: nil, includesCompaction: true))
+        let turns = Turn.turns(from: chunk.entries)
+
+        #expect(turns.count == 1)
+        #expect(turns[0].prompt?.text == "Check the lantern")
+        #expect(turns[0].parts.contains { if case .reply = $0 { true } else { false } })
+    }
+
+    @Test func findsASessionOnlyOnceTheIndexHasScannedItsFile() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let project = root.appending(path: "-work")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var index = TranscriptIndex(root: root)
+        _ = index.refresh()
+        try Data((lines[0] + "\n").utf8).write(to: project.appending(path: "sess-1.jsonl"))
+
+        #expect(index.url(ofSession: "sess-1") == nil)
+
+        _ = index.refresh()
+
+        #expect(index.url(ofSession: "sess-1")?.lastPathComponent == "sess-1.jsonl")
+    }
+
     @Test func readsConversationAndToolCalls() {
         let parsed = TranscriptTail.entries(in: Data((lines.joined(separator: "\n") + "\n").utf8), dropFirst: false, queue: [])
         #expect(parsed.entries.map(\.kind) == [.prompt, .reply, .toolUse, .toolResult, .toolUse])
