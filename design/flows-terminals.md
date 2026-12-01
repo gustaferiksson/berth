@@ -28,9 +28,8 @@ the terminal area exactly like Claude tabs.
 
 ## Sidebar
 
-- A "Terminals" group sits at the very top, above Pinned, hidden when there are no
-  terminals. Same header as other groups: chevron, title, count, + (New Terminal).
-  Collapse state is shared with the other groups (`collapsedGroups`, id `terminals`).
+- Terminals are plain rows at the very top, above the sessions, with no header (the terminal
+  symbol in the status slot marks them), hidden when there are none. New Terminal is ⌘T and File ▸ New Terminal.
 - Rows in opening order. Line 1: Ghostty's title while a command runs, else the folder
   name. Line 2: the folder, abbreviated with `~`. Working dots while a command runs, else a terminal symbol in the same leading slot as session status dots, so titles align with session titles; the close button sits at the same trailing inset as a session's age.
   Same selection and hover chrome as session rows. Context menu: Close Terminal.
