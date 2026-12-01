@@ -25,7 +25,7 @@ extension Snapshot {
         let session: [String]
     }
 
-    private static func drop(_ tab: BrowserTab, at point: NSPoint, in window: NSWindow) -> Bool {
+    private static func drop(_ tab: BrowserTab, at point: NSPoint, in window: NSWindow, abandoning: Bool = false) -> Bool {
         guard let frameView = window.contentView?.superview else { return false }
 
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("berth-tab-drag-\(UUID().uuidString)"))
@@ -47,6 +47,8 @@ extension Snapshot {
         guard let destination, !destination.draggingEntered(info).isEmpty else { return false }
 
         _ = destination.draggingUpdated(info)
+        if abandoning { return true }
+
         return destination.performDragOperation(info)
     }
 
@@ -54,6 +56,34 @@ extension Snapshot {
         guard let image = image(of: window) else { return }
 
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func probeIndicatorClears(store: Store, window: NSWindow, key: String, directory: URL) async {
+        let order = { (store.browser.pinned + store.browser.tabs(in: key)).map(\.displayTitle) }
+        let before = order()
+        guard let height = window.contentView?.bounds.height, let tab = store.browser.tabs(in: key).first, let frame = tabFrames[tab.displayTitle] else { return }
+
+        let point = NSPoint(x: frame.maxX - 3, y: height - frame.midY)
+        let strip = { () -> [UInt8]? in
+            guard let image = image(of: window), let width = window.contentView?.bounds.width else { return nil }
+
+            let scale = CGFloat(image.width) / width
+            let region = CGRect(x: (frame.maxX - 12) * scale, y: (frame.midY - 14) * scale, width: 24 * scale, height: 28 * scale)
+            guard let data = image.cropping(to: region)?.dataProvider?.data else { return nil }
+
+            return Array(UnsafeBufferPointer(start: CFDataGetBytePtr(data), count: CFDataGetLength(data)))
+        }
+        let resting = strip()
+        for (name, abandoning) in [("dropped on its own slot", false), ("abandoned over a tab", true)] {
+            let performed = drop(tab, at: point, in: window, abandoning: abandoning)
+            if abandoning { write(window, to: directory.appending(path: "indicator-during.png")) }
+            try? await Task.sleep(for: .seconds(2))
+            write(window, to: directory.appending(path: "indicator-\(name.replacing(" ", with: "-")).png"))
+            let after = strip()
+            let changed = zip(resting ?? [], after ?? []).count { abs(Int($0) - Int($1)) > 8 }
+            let passes = performed && order() == before && resting?.count == after?.count && changed == 0
+            print("browser tab drag indicator \(name) \(passes ? "PASS" : "FAIL"): performed \(performed), order unchanged \(order() == before), \(changed) indicator-area bytes differ from resting")
+        }
     }
 
     static func probeTabDrag(store: Store, window: NSWindow, directory: URL) async {
@@ -93,6 +123,7 @@ extension Snapshot {
             print("browser tab drag \(step.name) \(passes ? "PASS" : "FAIL"): performed \(performed), pinned \(pinned), session \(session), selection kept \(keepsSelection)")
             write(window, to: directory.appending(path: "\(index + 1)-\(step.name.replacing(" ", with: "-")).png"))
         }
+        await probeIndicatorClears(store: store, window: window, key: key, directory: directory)
     }
 }
 #else

@@ -590,6 +590,7 @@ private struct BrowserHeaderTab: View {
     @State private var isHovering = false
     @State private var width: CGFloat = 0
     @State private var dropEdge: HorizontalEdge?
+    @State private var dropUpdates = 0
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -617,7 +618,14 @@ private struct BrowserHeaderTab: View {
             Snapshot.recordTabFrame(frame, for: tab.displayTitle)
         }
         .draggable(tab.id.uuidString)
-        .onDrop(of: [.plainText], delegate: BrowserTabDrop(browser: browser, target: tab, width: width, edge: $dropEdge))
+        .onDrop(of: [.plainText], delegate: BrowserTabDrop(browser: browser, target: tab, width: width, edge: $dropEdge, updates: $dropUpdates))
+        .task(id: dropUpdates) {
+            guard dropEdge != nil else { return }
+
+            // AppKit keeps sending draggingUpdated while a drag hovers; a cancelled drag never sends draggingExited.
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { dropEdge = nil }
+        }
         .overlay(alignment: indicatorEdge == .trailing ? .trailing : .leading) {
             if indicatorEdge != nil { BrowserDropIndicator().offset(x: isPinned ? (indicatorEdge == .trailing ? 5 : -5) : 0) }
         }
@@ -733,6 +741,7 @@ private struct BrowserTabDrop: DropDelegate {
     let target: BrowserTab
     let width: CGFloat
     @Binding var edge: HorizontalEdge?
+    @Binding var updates: Int
 
     func validateDrop(info: DropInfo) -> Bool {
         info.hasItemsConforming(to: [.plainText])
@@ -743,6 +752,7 @@ private struct BrowserTabDrop: DropDelegate {
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
+        updates += 1
         edge = info.location.x < width / 2 ? .leading : .trailing
         return DropProposal(operation: .move)
     }
