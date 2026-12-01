@@ -130,10 +130,11 @@ struct ContentView: View {
                                 store.launcherRole = .reviewRequested
                                 store.launcherMode = .pullRequests
                             } label: {
-                                Label { Text("\(reviewRequests) to review") } icon: { OcticonImage(.pullRequest) }
+                                Label { Text(reviewRequests, format: .number) } icon: { OcticonImage(.pullRequest) }
                                     .labelStyle(.titleAndIcon)
                                     .foregroundStyle(store.theme.needsYou)
                             }
+                            .accessibilityLabel(Text("^[\(reviewRequests) pull request](inflect: true) to review"))
                             .help(Text("^[\(reviewRequests) pull request](inflect: true) waiting for your review"))
                         }
                     }
