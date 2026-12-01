@@ -68,6 +68,9 @@ final class ConversationModel {
     private(set) var queued: [String] = []
     private(set) var pending: [PendingPrompt] = []
     private(set) var hasLoaded = false
+    private static let maxMissingTranscriptRetries = 10
+    @ObservationIgnored private var missingTranscriptRetries = 0
+    @ObservationIgnored private var missingTranscriptRetry: Task<Void, Never>?
     private(set) var earlierStart: Int?
     private(set) var isLoadingEarlier = false
     private(set) var isSending = false
@@ -557,6 +560,23 @@ final class ConversationModel {
         if tasks != shellTasks { shellTasks = tasks }
     }
 
+    private func retryMissingTranscript(sessionID: String) {
+        guard missingTranscriptRetries < Self.maxMissingTranscriptRetries else {
+            conversationLog.info("no transcript for session \(sessionID, privacy: .public) after \(self.missingTranscriptRetries, privacy: .public) retries, giving up")
+            hasLoaded = true
+            return
+        }
+        guard missingTranscriptRetry == nil else { return }
+
+        missingTranscriptRetries += 1
+        conversationLog.info("no transcript for session \(sessionID, privacy: .public) yet, retry \(self.missingTranscriptRetries, privacy: .public)")
+        missingTranscriptRetry = Task {
+            try? await Task.sleep(for: .seconds(1))
+            missingTranscriptRetry = nil
+            refresh()
+        }
+    }
+
     func refresh() {
         guard !isReading else {
             needsRead = true
@@ -570,11 +590,17 @@ final class ConversationModel {
         let harness = tab.agent.harness
         let live = store.liveBySession[sessionID]
         let index = store.sessionIndex(for: tab.agent)
-        guard let harnessRead = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
-            if harness.readApproval != nil, let live, live.status == "waiting" { rolloutApproval = (live, .loading) }
+        guard let harnessRead = harness.readTranscript else {
             hasLoaded = true
             return
         }
+        guard let url = index.url(ofSession: sessionID) else {
+            if harness.readApproval != nil, let live, live.status == "waiting" { rolloutApproval = (live, .loading) }
+            retryMissingTranscript(sessionID: sessionID)
+            return
+        }
+
+        missingTranscriptRetries = 0
 
         let readTranscript: Harness.ReadTranscript = if harness.usesTranscriptActivity {
             { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }

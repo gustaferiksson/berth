@@ -51,6 +51,22 @@ struct TranscriptTailTests {
         #expect(turns[0].parts.contains { if case .reply = $0 { true } else { false } })
     }
 
+    @Test func findsASessionOnlyOnceTheIndexHasScannedItsFile() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let project = root.appending(path: "-work")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var index = TranscriptIndex(root: root)
+        _ = index.refresh()
+        try Data((lines[0] + "\n").utf8).write(to: project.appending(path: "sess-1.jsonl"))
+
+        #expect(index.url(ofSession: "sess-1") == nil)
+
+        _ = index.refresh()
+
+        #expect(index.url(ofSession: "sess-1")?.lastPathComponent == "sess-1.jsonl")
+    }
+
     @Test func readsConversationAndToolCalls() {
         let parsed = TranscriptTail.entries(in: Data((lines.joined(separator: "\n") + "\n").utf8), dropFirst: false, queue: [])
         #expect(parsed.entries.map(\.kind) == [.prompt, .reply, .toolUse, .toolResult, .toolUse])
