@@ -22,6 +22,11 @@ extension Store {
         submittingSessions.insert(sessionID)
         defer { submittingSessions.remove(sessionID) }
 
+        #if DEBUG
+        if let delay = UserDefaults.standard.string(forKey: "snapshotSubmitDelay").flatMap(Int.init) { try? await Task.sleep(for: .milliseconds(delay)) }
+        if UserDefaults.standard.bool(forKey: "snapshotSubmitRefuse") { return .refused("Snapshot refusal") }
+        #endif
+
         guard sessionsByID[sessionID] != nil || tab(forSession: sessionID) != nil else { return .refused("Unknown session") }
 
         let harness = (tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent ?? .claude).harness

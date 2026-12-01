@@ -227,12 +227,17 @@ final class ConversationModel {
 
         let text = sent.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sentAt = Date.now
+        let images = sent.orderedFiles.filter(ConversationDraft.isImage).compactMap { try? Data(contentsOf: $0) }.compactMap { TranscriptImages.jpeg($0, maxPixel: 640, quality: 0.7) }
+        let numbers = text.matches(of: PromptTextPart.imageToken).compactMap { Int($0.output.1) }
+        if !text.isEmpty { show(pending: text, sentAt: sentAt, images: images, imageNumbers: numbers.count == images.count ? numbers : nil, isSubmitting: true) }
+
         let outcome = await store.submit(sent.text, files: sent.orderedFiles, to: sessionID)
         guard case let .refused(message) = outcome else {
-            if !text.isEmpty { show(pending: text, sentAt: sentAt) }
+            finishSubmitting(sentAt: sentAt)
             return
         }
 
+        pending.removeAll { $0.sentAt == sentAt }
         notice = message
         if draft.isEmpty {
             externalWrites += 1
@@ -249,9 +254,15 @@ final class ConversationModel {
         defer { isSending = false }
 
         let sentAt = Date.now
-        if case let .refused(message) = await store.submit(prompt, files: [], to: sessionID) { return message }
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { show(pending: text, sentAt: sentAt, isSubmitting: true) }
 
-        show(pending: prompt.trimmingCharacters(in: .whitespacesAndNewlines), sentAt: sentAt)
+        if case let .refused(message) = await store.submit(prompt, files: [], to: sessionID) {
+            pending.removeAll { $0.sentAt == sentAt }
+            return message
+        }
+
+        finishSubmitting(sentAt: sentAt)
         return nil
     }
 
@@ -283,9 +294,21 @@ final class ConversationModel {
         setText(draft.text.isEmpty ? recalled.text : recalled.text + "\n" + draft.text)
     }
 
-    func show(pending text: String, sentAt: Date) {
-        pending.append(PendingPrompt(text: text, sentAt: sentAt))
+    func show(pending text: String, sentAt: Date, images: [Data] = [], imageNumbers: [Int]? = nil, isSubmitting: Bool = false) {
+        pending.append(PendingPrompt(text: text, sentAt: sentAt, images: images, imageNumbers: imageNumbers, isSubmitting: isSubmitting))
         reconcilePending()
+        if !isSubmitting { expirePending() }
+    }
+
+    private func finishSubmitting(sentAt: Date) {
+        guard let index = pending.firstIndex(where: { $0.sentAt == sentAt }) else { return }
+
+        pending[index].isSubmitting = false
+        pending[index].submittedAt = .now
+        expirePending()
+    }
+
+    private func expirePending() {
         Task {
             try? await Task.sleep(for: .seconds(PendingPrompts.grace + 1))
             reconcilePending()
@@ -294,6 +317,11 @@ final class ConversationModel {
 
     private func reconcilePending() {
         let kept = PendingPrompts.reconcile(pending, entries: entries, queued: queued, now: .now)
+        #if DEBUG
+        for prompt in pending where !kept.contains(where: { $0.sentAt == prompt.sentAt }) {
+            print("pending prompt \"\(prompt.text.prefix(20))\" dropped \(Int(Date.now.timeIntervalSince(prompt.sentAt) * 1000)) ms after send")
+        }
+        #endif
         if pending != kept { pending = kept }
     }
 

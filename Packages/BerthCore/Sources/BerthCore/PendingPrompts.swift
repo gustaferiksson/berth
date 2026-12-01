@@ -8,6 +8,10 @@ public struct PendingPrompt: Equatable, Sendable {
     public let promptBaseline: Int?
     public var isFailed: Bool
     public var wasQueued = false
+    public var isSubmitting = false
+    public var submittedAt: Date?
+    public let images: [Data]
+    public let imageNumbers: [Int]?
     fileprivate var claimedEntryIDs: Set<String> = []
 
     public var shellCommand: String? {
@@ -17,13 +21,16 @@ public struct PendingPrompt: Equatable, Sendable {
         return command.isEmpty ? nil : command
     }
 
-    public init(text: String, sentAt: Date, attachmentCount: Int = 0, baseline: Int? = nil, promptBaseline: Int? = nil, isFailed: Bool = false) {
+    public init(text: String, sentAt: Date, attachmentCount: Int = 0, baseline: Int? = nil, promptBaseline: Int? = nil, isFailed: Bool = false, images: [Data] = [], imageNumbers: [Int]? = nil, isSubmitting: Bool = false) {
         self.text = text
         self.sentAt = sentAt
         self.attachmentCount = attachmentCount
         self.baseline = baseline
         self.promptBaseline = promptBaseline
         self.isFailed = isFailed
+        self.images = images
+        self.imageNumbers = imageNumbers
+        self.isSubmitting = isSubmitting
     }
 }
 
@@ -82,7 +89,8 @@ public enum PendingPrompts {
                 nil
             }
             if let match { claimedEntryIDs.insert(match.id) }
-            if match != nil || prompt.wasQueued || now.timeIntervalSince(prompt.sentAt) > grace { remaining[index] = nil }
+            let expired = !prompt.isSubmitting && now.timeIntervalSince(prompt.submittedAt ?? prompt.sentAt) > grace
+            if match != nil || prompt.wasQueued || expired { remaining[index] = nil }
         }
 
         return remaining.compactMap { prompt in
