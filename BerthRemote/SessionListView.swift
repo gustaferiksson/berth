@@ -113,7 +113,6 @@ struct SessionListView: View {
             }
             .listStyle(.insetGrouped)
             .listSectionSpacing(.compact)
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
             .sensoryFeedback(trigger: feedback) { _, new in
                 new.action == .archive ? .warning : .impact(weight: .light)
             }
@@ -477,8 +476,9 @@ private struct SessionRowLabel: View {
             .fixedSize(horizontal: true, vertical: false)
 
         HStack(alignment: .top, spacing: 6) {
-            SessionStatusSlot(session: session, unreadDotSize: unreadDotSize)
+            Color.clear
                 .frame(width: statusSlotWidth, height: titleLineHeight)
+                .overlay { SessionStatusSlot(session: session, unreadDotSize: unreadDotSize) }
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -526,6 +526,7 @@ private struct SessionRowLabel: View {
                     }
                 }
             }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .padding(.vertical, 10)
         .opacity(session.isLocked ? 0.55 : 1)
