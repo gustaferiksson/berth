@@ -22,6 +22,41 @@ struct TranscriptTailTests {
         #expect(parsed.entries[4].command == "swift test" && parsed.entries[4].toolID == "t2")
     }
 
+    @Test func groupsAnAdvisorCallWithTheToolsAroundIt() {
+        let data = Data("""
+        {"type":"user","uuid":"u1","timestamp":"2026-01-01T10:00:00.000Z","message":{"content":"Plan the lantern"}}
+        {"type":"assistant","uuid":"a1","timestamp":"2026-01-01T10:00:01.000Z","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/a.md"}}]}}
+        {"type":"assistant","uuid":"a2","timestamp":"2026-01-01T10:00:02.000Z","message":{"id":"m2","content":[{"type":"server_tool_use","id":"srvtoolu_1","name":"advisor","input":{}}]}}
+        {"type":"assistant","uuid":"a3","timestamp":"2026-01-01T10:00:14.000Z","message":{"id":"m2","content":[{"type":"advisor_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"advisor_redacted_result","encrypted_content":"c2VjcmV0"}}]}}
+        {"type":"assistant","uuid":"a4","timestamp":"2026-01-01T10:00:15.000Z","message":{"id":"m3","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}}]}}
+
+        """.utf8)
+        let entries = TranscriptTail.entries(in: data, dropFirst: false, queue: []).entries
+        let turns = Turn.turns(from: entries)
+
+        #expect(entries.map(\.kind) == [.prompt, .toolUse, .toolUse, .toolResult, .toolUse])
+        #expect(!entries.contains { $0.text.contains("c2VjcmV0") })
+        #expect(turns[0].parts.count == 1)
+        guard case let .work(calls) = turns[0].parts[0] else {
+            Issue.record("Expected one work part")
+            return
+        }
+
+        #expect(calls.map(\.kind) == [.read, .advisor, .command])
+        #expect(calls[1].result?.date?.timeIntervalSince(calls[1].use.date ?? .distantFuture) == 12)
+        #expect(ToolCall.summary(of: calls) == "Read 1 file, consulted the advisor, and ran 1 command")
+    }
+
+    @Test func resolvesTheAdvisorModelFromSettingsAndTheCatalog() {
+        let catalog = Data(#"{"catalog":{"config":{"models":[{"id":"claude-fable-5-1"},{"id":"claude-fable-5-2"},{"id":"claude-opus-5-5"}]}}}"#.utf8)
+        let name = { (setting: String) in AdvisorModel.name(settings: [Data(#"{"advisorModel":"\#(setting)"}"#.utf8)], catalogs: [catalog]) }
+
+        #expect(name("fable") == "Fable 5.2")
+        #expect(name("claude-opus-5-5") == "Opus 5.5")
+        #expect(name("sonnet") == "Sonnet")
+        #expect(AdvisorModel.name(settings: [Data("{}".utf8)], catalogs: [catalog]) == nil)
+    }
+
     @Test func marksAnApiErrorReply() {
         let data = Data("""
         {"type":"assistant","uuid":"a1","isApiErrorMessage":true,"error":"unknown","message":{"content":[{"type":"text","text":"API Error: The lantern server is unreachable (ENOTFOUND)"}]}}

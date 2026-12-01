@@ -125,6 +125,8 @@ struct ConversationView: View {
             }
             .environment(\.openAgentConversation, OpenAgentConversation(open: model.openAgent))
             .environment(\.conversationFolder, tab.cwd)
+            .environment(\.conversationWorkingLabel, model.workingLabel)
+            .environment(\.conversationAdvisorModel, model.advisorModel)
             .environment(\.openURL, OpenURLAction { url in
                 store.openLink(url, from: .conversation)
                 return .handled

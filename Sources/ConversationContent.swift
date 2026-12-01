@@ -22,6 +22,8 @@ private let collapsedDiffRows = 14
 
 extension EnvironmentValues {
     @Entry var conversationFolder = ""
+    @Entry var conversationWorkingLabel = "Working"
+    @Entry var conversationAdvisorModel: String?
     @Entry var promptImageLoader = PromptImageLoader { _, _ in nil }
 }
 
@@ -624,10 +626,11 @@ struct ConversationToolRow: View {
 
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.conversationFolder) private var folder
+    @Environment(\.conversationAdvisorModel) private var advisorModel
     @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
-        let summary = details.summary
+        let summary = call.kind == .advisor ? advisorSummary : details.summary
         let isError = summary?.isError == true
         let arguments = details.arguments.replacing("\(folder)/", with: "")
         let diff = details.diff
@@ -664,6 +667,15 @@ struct ConversationToolRow: View {
             if let path = call.use.filePath { Button("Copy Path") { copyToPasteboard(path) } }
             if let result = call.result, !result.text.isEmpty { Button("Copy Output") { copyToPasteboard(result.text) } }
         }
+    }
+
+    private var advisorSummary: ToolResultSummary? {
+        guard let finished = call.result else { return nil }
+
+        let seconds = finished.date.flatMap { end in call.use.date.map { end.timeIntervalSince($0).rounded() } } ?? 0
+        let model = advisorModel.map { " using \($0)" } ?? ""
+        let took = seconds >= 1 ? " in \(Duration.seconds(seconds).formatted(elapsedFormat))" : ""
+        return ToolResultSummary(text: "Consulted the advisor\(model)\(took)", moreLines: 0, isError: false)
     }
 
     @ViewBuilder

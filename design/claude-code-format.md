@@ -90,6 +90,12 @@ Other processes' environment is unreadable on this macOS (`KERN_PROCARGS2`, `ps 
 
 Launched from inside Claude Code, Berth inherits `CLAUDECODE`/`CLAUDE_CODE_*`, which turns transcript saving off in child sessions; they are unset at launch.
 
+## Advisor
+
+When the model consults the advisor, an assistant record carries `{"type":"server_tool_use","id":"srvtoolu_…","name":"advisor","input":{}}` (`stop_reason` `tool_use`). A later assistant record with the same `message.id` carries `{"type":"advisor_tool_result","tool_use_id":"srvtoolu_…","content":{"type":"advisor_redacted_result","encrypted_content":"…"}}`. The advice is encrypted, so Berth never shows it. Neither block names the model: `advisorModel` in `settings.local.json` or `settings.json` (project, then `~/.claude`) holds an alias such as `fable` or a full id, which `AdvisorModel` resolves to the newest catalog id with that prefix (`Fable 5.2`), falling back to the capitalised alias.
+
+`TranscriptTail` turns the pair into a `toolUse` named `advisor` and an empty `toolResult`, so the call stays in the surrounding tool group (`ToolKind.advisor`). While the call has no result and the session is working, the status row reads "Advising using <model>"; the finished row reads "Consulted the advisor using <model> in <time>" from the two records' timestamps.
+
 ## Errors, retries and failure notices
 
 Searched 8.8 GB of real transcripts on CLI 2.1.322 and later. No `system` record has subtype `api_error`; the system subtypes present are `stop_hook_summary`, `turn_duration`, `away_summary`, `informational`, `compact_boundary`, `local_command`, `scheduled_task_fire`, `agents_killed` and `bridge_status`. Nothing records `retryInMs`, `retryAttempt`, `maxRetries` or an auto-update failure.

@@ -70,6 +70,7 @@ final class ConversationModel {
     private(set) var isSending = false
     private(set) var pickedModel: ModelChoice?
     private(set) var pickedEffort: EffortLevel?
+    private(set) var advisorModel: String?
     var openSubagent: ConversationSubagentModel?
     var notice: String?
 
@@ -92,6 +93,17 @@ final class ConversationModel {
     init(tabID: Tab.ID, store: Store) {
         self.tabID = tabID
         self.store = store
+        let folder = store.tabs.first { $0.id == tabID }?.cwd
+        let claudeDirectory = Store.claudeDirectory
+        Task {
+            advisorModel = await Task.detached { AdvisorModel.load(claudeDirectory: claudeDirectory, folder: folder) }.value
+        }
+    }
+
+    var workingLabel: String {
+        guard turns.last?.openCall?.kind == .advisor else { return "Working" }
+
+        return advisorModel.map { "Advising using \($0)" } ?? "Advising"
     }
 
     var context: RemoteContext? {

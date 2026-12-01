@@ -96,7 +96,7 @@ public struct ToolCall: Identifiable, Sendable {
         if let path = use.filePath { return URL(filePath: path).lastPathComponent }
         if use.name == "WebFetch", let host = use.detail.flatMap(URL.init(string:))?.host() { return host }
         if kind == .other { return (use.name ?? "").components(separatedBy: "__").last ?? "" }
-        return kind == .todo ? "" : use.detail ?? ""
+        return kind == .todo || kind == .advisor ? "" : use.detail ?? ""
     }
 
     public static func summary(of calls: [Self]) -> String {
@@ -114,7 +114,7 @@ public struct ToolCall: Identifiable, Sendable {
 }
 
 public enum ToolKind: Sendable {
-    case command, read, edit, search, web, agent, todo, question, skill, other
+    case command, read, edit, search, web, agent, todo, question, skill, advisor, other
 
     public init(name: String) {
         self = switch name {
@@ -127,6 +127,7 @@ public enum ToolKind: Sendable {
         case "TodoWrite": .todo
         case "AskUserQuestion": .question
         case "Skill": .skill
+        case "advisor": .advisor
         default: .other
         }
     }
@@ -142,6 +143,7 @@ public enum ToolKind: Sendable {
         case .todo: "checklist"
         case .question: "questionmark.bubble"
         case .skill: "sparkles"
+        case .advisor: "lightbulb"
         case .other: "hammer"
         }
     }
@@ -156,6 +158,7 @@ public enum ToolKind: Sendable {
         case .todo: ("Updated the todo list", "Updating the todo list")
         case .question: ("Asked", "Asking")
         case .skill: ("Loaded", "Loading")
+        case .advisor: ("Consulted the advisor", "Consulting the advisor")
         case .other: ("Used", "Using")
         }
     }
@@ -172,6 +175,7 @@ public enum ToolKind: Sendable {
         case .todo: "updated the todo list"
         case .question: "asked \(count) \(count == 1 ? "question" : "questions")"
         case .skill: "loaded \(count) \(count == 1 ? "skill" : "skills")"
+        case .advisor: "consulted the advisor\(count == 1 ? "" : " \(count) times")"
         case .other: "used \(count) \(count == 1 ? "tool" : "tools")"
         }
     }
