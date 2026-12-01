@@ -695,10 +695,12 @@ private struct BrowserHeaderTab: View {
         .font(.system(size: 13, weight: .medium))
         .accessibilityLabel(tab.displayTitle)
         .overlay(alignment: .leading) {
-            BrowserCloseButton(browser: browser, tab: tab)
-                .opacity(isHovered ? 1 : 0)
-                .allowsHitTesting(isHovered)
-                .accessibilityHidden(!isHovered)
+            if showsTitle {
+                BrowserCloseButton(browser: browser, tab: tab)
+                    .opacity(isHovered ? 1 : 0)
+                    .allowsHitTesting(isHovered)
+                    .accessibilityHidden(!isHovered)
+            }
         }
         .overlay(alignment: .trailing) {
             if tab.isDrivenByAgent, let key = browser.sessionKey { BrowserAgentBadge(browser: browser, key: key).padding(.trailing, 4) }
