@@ -63,3 +63,13 @@ extension SnapshotPullRequests {
 }
 
 #endif
+
+extension Snapshot {
+    static var fixturePreparingPullRequests: [PullRequestLink] {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "snapshotPreparingPullRequest").flatMap(Int.init).map { [PullRequestLink(repository: "acme/billing", number: $0)] } ?? []
+        #else
+        []
+        #endif
+    }
+}
