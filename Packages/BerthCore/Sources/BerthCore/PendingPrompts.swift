@@ -76,6 +76,7 @@ public enum PendingPrompts {
 
             if isQueued(prompt, queued: queued) {
                 prompt.wasQueued = true
+                prompt.submittedAt = now
                 remaining[index] = prompt
                 continue
             }
@@ -90,7 +91,7 @@ public enum PendingPrompts {
             }
             if let match { claimedEntryIDs.insert(match.id) }
             let expired = !prompt.isSubmitting && now.timeIntervalSince(prompt.submittedAt ?? prompt.sentAt) > grace
-            if match != nil || prompt.wasQueued || expired { remaining[index] = nil }
+            if match != nil || expired { remaining[index] = nil }
         }
 
         return remaining.compactMap { prompt in
