@@ -130,10 +130,11 @@ struct ContentView: View {
                                 store.launcherRole = .reviewRequested
                                 store.launcherMode = .pullRequests
                             } label: {
-                                Label { Text("\(reviewRequests) to review") } icon: { OcticonImage(.pullRequest) }
+                                Label { Text(reviewRequests, format: .number) } icon: { OcticonImage(.pullRequest) }
                                     .labelStyle(.titleAndIcon)
                                     .foregroundStyle(store.theme.needsYou)
                             }
+                            .accessibilityLabel(Text("^[\(reviewRequests) pull request](inflect: true) to review"))
                             .help(Text("^[\(reviewRequests) pull request](inflect: true) waiting for your review"))
                         }
                     }
@@ -141,7 +142,7 @@ struct ContentView: View {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
                     SessionToolbar(store: store, isTrailing: isTrailing)
-                    if isReviewEnabled, !isTrailing, !store.showsSessionToolbar {
+                    if isReviewEnabled, !isTrailing, !store.showsSessionToolbar, !showsPanelSidebar {
                         ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") }
                     }
                     if store.showsSessionToolbar {
@@ -173,6 +174,9 @@ struct ContentView: View {
                     .glassSidebarTint(fill: sidebarFill)
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
+                    .toolbar {
+                        if isReviewEnabled, !store.showsSessionToolbar { ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") } }
+                    }
             }
         }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
