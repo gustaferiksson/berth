@@ -930,7 +930,11 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         if action == .reopenBrowserTab { return reopenClosedTab(in: key) }
         guard let tab = shownTab else { return }
 
-        if action == .closeBrowserTab { return close(tab, in: key) }
+        if action == .closeBrowserTab {
+            close(tab, in: key)
+            if pinned.isEmpty, tabs(in: key).isEmpty { store.hideSessionPanel() }
+            return
+        }
         if action == .reloadPage, tab.loadedWebView != nil { tab.reload() }
         if action == .showWebInspector { tab.showInspector() }
         if action == .browserBack { tab.loadedWebView?.goBack() }
