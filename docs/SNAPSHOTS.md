@@ -12,7 +12,7 @@ Use `-windowBackground theme|glass|darker` to select the detail background throu
 
 ## Sidebar fixtures
 
-`-snapshotBusySidebar YES` seeds 28 sessions in eight projects and two terminals. It includes all pull request and check states, live activity, unread and flagged sessions, pins, two tasks with members, Snoozed and Done. Add `-snapshotBusyWorktrees YES` to replace the sessions with two in linked worktrees of acme/api (a sibling `.worktrees` folder and `.claude/worktrees`). Use `-sidebarSecondaryLine repository|activity|both` to show the repository above session titles (the selected session also shows its branch below), the last activity line below them, or both. The fixture shows triage and expands Snoozed and Done by default. Use `-snapshotSidebarWidth <pt>` to change the leading sidebar’s ideal width from 300 pt.
+`-snapshotBusySidebar YES` seeds 28 sessions in eight projects and two terminals. It includes all pull request and check states, live activity, unread and flagged sessions, pins, four tasks with members (two span three repositories, one holds waiting sessions and opens by itself), Snoozed and Done. Add `-snapshotBusyWorktrees YES` to replace the sessions with two in linked worktrees of acme/api (a sibling `.worktrees` folder and `.claude/worktrees`). Use `-sidebarSecondaryLine repository|activity|both` to show the repository above session titles (the selected session also shows its branch below), the last activity line below them, or both. The fixture expands Snoozed and Done by default; add `-groupingMode repository`, `-collapsedGroups "<id>\n<id>"` or `-expandedTasks "<task id>"` for the other layouts. Use `-snapshotSidebarWidth <pt>` to change the leading sidebar’s ideal width from 300 pt.
 
 `-snapshotTerminalCloseClicks YES` (with `-snapshotShell YES` and an empty temporary `CFFIXED_USER_HOME`) forces hover on the unselected terminal row and saves the window to the `-snapshot` path before clicking. It reads the close glyph centre from SwiftUI geometry, sends window mouse events at the centre and 4 and 6 pt in each cardinal direction, and prints `closed`, `selected`, or `nothing` for each click. It recreates the fixture between clicks.
 
@@ -438,7 +438,6 @@ It also runs `open-session --cwd <dir> --background -- "hello"` with the system 
 
 ### Grouping
 
-`-snapshotTriage YES` (with `-showsTriage YES`, `-snapshotAllDone YES`, `-snoozedExpanded YES`).
 
 ### Needs Attention
 

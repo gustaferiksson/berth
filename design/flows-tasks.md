@@ -120,23 +120,24 @@ Decided from the mock (`place` groups, `row` nested, `keep` move, `sugg` inline)
 
 - Order: Terminals, Pinned, the groups, Done. Tasks have no section of their own: a task row
   sits in the group where its newest member session would sit, at that member's position, so it is
-  ordered among the session rows by the member's `lastPrompt`. In Recent grouping that is the day
-  bucket of the newest member, in Project and Repository the newest member's project, custom groups
-  the same rule. Group order and the pointer freeze are untouched.
+  ordered among the session rows by the member's `lastPrompt`. In Activity that is the one list, in Repository
+  the newest member's repository, custom groups the same rule. Group order and the pointer freeze are untouched.
 - Members move: a member appears only under its task, never also as a standalone row in its own
   group. A group left with no rows disappears (custom groups stay). A pinned member stays in
   Pinned; the task row then lists only its unpinned, unarchived members and is hidden with none.
   Done members show in Done. `Store.groups` stays whole (Harbor, remote, search and
   Review see every session); only the sidebar layer folds members into task rows.
-- Task row, nested: a chevron and the task title in semibold, the age of the newest member's last
-  prompt, and the roll-up status in the status slot (working dots when any member is busy, else
-  needs-you, else the unread dot). Line 2 is the issue chip (`#57`, opens the issue) and the member
-  count. No repo pills and no PR tags on the row. Title: the renamed name, the issue's title, the
-  newest member's title. Members are ordinary session rows indented by 16 pt (text under the title,
-  the hover and selection fill indented too) with the project name always shown, since members span
-  projects.
-- Collapse is the sidebar's own `collapsedGroups` list, keyed `task:<id>`, expanded by default.
-  Task rows are flat sibling rows with their own chevron, not a `DisclosureGroup`.
+- Task row, one line (`TaskRow`): chevron, title, issue chip (`#57`), up to 3 repository chips then `+N`
+  (the repositories of the members, first seen newest first), session count, the age of the newest
+  member's last prompt, and the roll-up dot (needs-you, else working, else the unread dot). When the
+  row is too narrow the chips drop first (3 repositories, then 1, then none). No PR tags on the row.
+  Title: the renamed name, the issue's title, the newest member's title. Members are ordinary
+  session rows indented by 10 pt (the hover and selection fill indented too), with no guide line; the
+  repository shows on their extra row line like any session.
+- A task starts collapsed. It expands by itself, computed and never stored, while it holds the selected
+  session or a session that needs you; that expansion cannot be collapsed by hand. Expanding by hand
+  is stored in the `expandedTasks` list (`@AppStorage`, one id per line). Task rows are flat sibling
+  rows with their own chevron, not a `DisclosureGroup`.
 - Click toggles the task. A double-click toggles twice and opens the newest member (`Store.activate`
   with `SidebarItem.task`, the same path as Return on a task row). A locked newest member shows the
   usual notice. Shift and command clicks do not select task rows.
@@ -287,7 +288,7 @@ Moved from CLAUDE.md. Some of this repeats the sections above.
 
 Tasks (`design/flows-tasks.md`): `SessionSummary.issueRefs` are issue URLs typed in prompts (head and tail, oldest first, kept across scans like branches); `PullRequestStatus` reads `closingIssuesReferences` in the per-repo batch. Tasks form in `Store.formTasks` after each scan, repository resolve and PR lookup: sessions sharing an issue or PR join, a lone session forms one only across 2 repos, a sweep (6+ PRs or 4+ typed issues) never joins, a branch name shared across repos only suggests (a third caption line with ✓/×, or Join / Not Related in the row menu).
 
-Joins and removals are sticky; a deleted task dismisses its keys. Tasks have no section: a task row sits in the group of its newest unpinned member and members appear only under it (`SidebarItem.task`, `SessionTask.entries`); `Store.groups` still holds every session (Harbor, remote, search). A click toggles it (collapse in `collapsedGroups` as `task:<id>`), a double-click or Return opens the newest member. Task rows always put their chevron in the status slot (right collapsed, down expanded), so the row leads with its issue chip (before the title, after the chevron) and a task's text starts at a plain session's title x; a collapsed task with a working, needs-you or unread member shows that state left of the row's time, in the activity dot's slot, and an expanded task shows none; issue chips are coloured by state (open green, completed purple, not planned or unknown grey) from the PR batch's `closingIssuesReferences { state stateReason }`.
+Joins and removals are sticky; a deleted task dismisses its keys. Tasks have no section: a task row sits in the group of its newest unpinned member and members appear only under it (`SidebarItem.task`, `SessionTask.entries`); `Store.groups` still holds every session (Harbor, remote, search). A click toggles it (`expandedTasks`, see Row above), a double-click or Return opens the newest member. Task rows always put their chevron in the status slot (right collapsed, down expanded) and show the roll-up dot of a working, needs-you or unread member at the trailing edge, expanded or not; issue chips are coloured by state (open green, completed purple, not planned or unknown grey) from the PR batch's `closingIssuesReferences { state stateReason }`.
 
 In Review, a session in a task gets a task header (above the repo picker) and one `Section` per repo (its own, the task members' other repos, and repos it edited outside its own, from BerthCore's `TranscriptEdits`); other repos' models are `reviewModels["<session>\n<root>"]` listed in `Store.reviewRepositories`, `Store.activeReviewRoots` names the one the diff column shows (every `ReviewModel.open` sets it; tabs are per repo), `ReviewDocument.root` tags rows, and Send pastes all models' comments into the selected session, other repos' prefixed `repo:`.
 

@@ -246,7 +246,7 @@ struct TranscriptTests {
             let sessions = try [("alpha", alphaTail), ("beta", betaTail)].map { id, tail in
                 try #require(Transcript.summary(id: id, folder: "-x", modified: .now, head: head, tail: tail))
             }
-            return SessionGrouping(mode: .project, customGroups: [], repositoryRoots: [:]).groups(sessions).flatMap(\.sessions).map(\.id)
+            return SessionGrouping(mode: .repository, customGroups: [], repositoryRoots: [:]).groups(sessions).flatMap(\.sessions).map(\.id)
         }
         #expect(try order(alpha, beta) == ["beta", "alpha"])
         #expect(try order(alpha + streaming, beta) == ["beta", "alpha"])
@@ -512,8 +512,8 @@ struct GroupingTests {
         #expect(FolderRule(path: "/", includesSubfolders: true).matches("/anything"))
     }
 
-    @Test func projectModeGroupsByFolderMostRecentFirst() {
-        let groups = SessionGrouping(mode: .project, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar).groups([
+    @Test func repositoryModeGroupsByFolderMostRecentFirst() {
+        let groups = SessionGrouping(mode: .repository, customGroups: [], repositoryRoots: [:]).groups([
             session("1", "/a", ago: 100), session("2", "/b", ago: 50), session("3", "/a"),
         ])
         #expect(groups.map(\.id) == ["/a", "/b"])
@@ -525,7 +525,7 @@ struct GroupingTests {
         let acme = CustomGroup(name: "Acme", rules: [FolderRule(path: "/r/acme", includesSubfolders: true)])
         let web = CustomGroup(name: "Web", rules: [FolderRule(path: "/r/acme/web", includesSubfolders: false)])
         let empty = CustomGroup(name: "Empty", rules: [FolderRule(path: "/nowhere", includesSubfolders: false)])
-        let groups = SessionGrouping(mode: .project, customGroups: [acme, web, empty], repositoryRoots: [:], now: now, calendar: calendar).groups([
+        let groups = SessionGrouping(mode: .repository, customGroups: [acme, web, empty], repositoryRoots: [:]).groups([
             session("web", "/r/acme/web"), session("api", "/r/acme/api", ago: 10), session("other", "/r/other"),
         ])
         #expect(groups.map(\.title) == ["Acme", "Web", "Empty", "other"])
@@ -539,7 +539,7 @@ struct GroupingTests {
         let middle = CustomGroup(name: "Middle", rules: [FolderRule(path: "/r/middle", includesSubfolders: false)], slot: 2)
         let after = CustomGroup(name: "After", rules: [FolderRule(path: "/r/after", includesSubfolders: false)])
         let last = CustomGroup(name: "Last", rules: [FolderRule(path: "/r/last", includesSubfolders: false)], slot: 50)
-        let grouping = SessionGrouping(mode: .project, customGroups: [pinned, middle, after, last], repositoryRoots: [:], now: now, calendar: calendar)
+        let grouping = SessionGrouping(mode: .repository, customGroups: [pinned, middle, after, last], repositoryRoots: [:])
         let few = grouping.groups([session("1", "/r/acme-web"), session("2", "/r/acme-api", ago: 5)])
         #expect(few.map(\.title) == ["Pinned", "acme-web", "Middle", "After", "acme-api", "Last"])
         let many = grouping.groups([session("1", "/r/acme-web"), session("2", "/r/acme-api", ago: 5), session("3", "/r/nova", ago: 9)])
@@ -551,25 +551,16 @@ struct GroupingTests {
     @Test func customGroupsSharingASlotStayInDefinitionOrder() {
         let first = CustomGroup(name: "First", rules: [], slot: 1)
         let second = CustomGroup(name: "Second", rules: [], slot: 1)
-        let groups = SessionGrouping(mode: .project, customGroups: [first, second], repositoryRoots: [:], now: now, calendar: calendar).groups([
+        let groups = SessionGrouping(mode: .repository, customGroups: [first, second], repositoryRoots: [:]).groups([
             session("1", "/r/acme-web"), session("2", "/r/acme-api", ago: 5),
         ])
         #expect(groups.map(\.title) == ["acme-web", "First", "Second", "acme-api"])
     }
 
-    @Test func recentBucketsFillAroundCustomSlots() {
-        let day: TimeInterval = 86_400
-        let custom = CustomGroup(name: "Acme", rules: [FolderRule(path: "/r/acme", includesSubfolders: true)], slot: 1)
-        let groups = SessionGrouping(mode: .recent, customGroups: [custom], repositoryRoots: [:], now: now, calendar: calendar).groups([
-            session("old", "/a", ago: 30 * day), session("today", "/b"), session("acme", "/r/acme/web"),
-        ])
-        #expect(groups.map(\.id) == ["recent:today", "custom:\(custom.id.uuidString)", "recent:older"])
-    }
-
     @Test func flatModeIsOneNewestFirstGroupWithTasksKeptTogether() {
         let day: TimeInterval = 86_400
         let sessions = [session("old", "/a", ago: 30 * day), session("api", "/b", ago: 3 * day), session("new", "/c"), session("web", "/d", ago: 60)]
-        let groups = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar).groups(sessions)
+        let groups = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:]).groups(sessions)
         #expect(groups.map(\.id) == ["flat"])
         #expect(groups[0].sessions.map(\.id) == ["new", "web", "api", "old"])
         let task = SessionTask(id: "t", title: "T", issue: nil, sessions: [sessions[3], sessions[1]])
@@ -579,7 +570,7 @@ struct GroupingTests {
     @Test func movingAGroupStoresEveryCustomSlotInDisplayOrder() {
         let acme = CustomGroup(name: "Acme", rules: [])
         let nova = CustomGroup(name: "Nova", rules: [])
-        let grouping = SessionGrouping(mode: .project, customGroups: [acme, nova], repositoryRoots: [:], now: now, calendar: calendar)
+        let grouping = SessionGrouping(mode: .repository, customGroups: [acme, nova], repositoryRoots: [:])
         let groups = grouping.groups([session("1", "/r/acme-web"), session("2", "/r/acme-api", ago: 5)])
         #expect(groups.map(\.title) == ["Acme", "Nova", "acme-web", "acme-api"])
 
@@ -592,7 +583,7 @@ struct GroupingTests {
         #expect(up.map(\.slot) == [0, 1])
 
         let between = SessionGrouping.moving(groups, from: 0, to: 3)
-        let regrouped = SessionGrouping(mode: .project, customGroups: between, repositoryRoots: [:], now: now, calendar: calendar)
+        let regrouped = SessionGrouping(mode: .repository, customGroups: between, repositoryRoots: [:])
             .groups([session("1", "/r/acme-web"), session("2", "/r/acme-api", ago: 5)])
         #expect(regrouped.map(\.title) == ["Nova", "acme-web", "Acme", "acme-api"])
     }
@@ -605,20 +596,11 @@ struct GroupingTests {
     }
 
     @Test func repositoryModeMergesWorktreesUnderTheirRoot() {
-        let groups = SessionGrouping(mode: .repository, customGroups: [], repositoryRoots: ["/r/web-filters": "/r/web", "/r/web": "/r/web"], now: now, calendar: calendar).groups([
+        let groups = SessionGrouping(mode: .repository, customGroups: [], repositoryRoots: ["/r/web-filters": "/r/web", "/r/web": "/r/web"]).groups([
             session("1", "/r/web-filters"), session("2", "/r/web", ago: 5), session("3", "/r/nova", ago: 9),
         ])
         #expect(groups.map(\.id) == ["/r/web", "/r/nova"])
         #expect(groups[0].sessions.map(\.id) == ["1", "2"])
-    }
-
-    @Test func recentModeBucketsInFixedOrderAndSkipsEmptyOnes() {
-        let day: TimeInterval = 86_400
-        let groups = SessionGrouping(mode: .recent, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar).groups([
-            session("old", "/a", ago: 30 * day), session("today", "/b"), session("week", "/a", ago: 3 * day),
-        ])
-        #expect(groups.map(\.id) == ["recent:today", "recent:thisWeek", "recent:older"])
-        #expect(groups.map(\.title) == ["Today", "This Week", "Older"])
     }
 
     @Test func activeHoldsLiveSessionsByLastPromptNotStatus() {
@@ -630,11 +612,10 @@ struct GroupingTests {
             session("idle-new", "/a", ago: 5), session("wait", "/a", ago: 90),
         ]
         let byID = Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }
-        let recent = SessionGrouping(mode: .recent, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar)
+        let recent = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:])
         #expect(recent.active(sessions, live: byID).map(\.id) == ["idle-new", "busy", "shell", "idle-old", "wait"])
-        #expect(SessionGroup(kind: .active, sessions: []).id == "recent:active")
+        #expect(SessionGroup(kind: .active, sessions: []).id == "active")
         #expect(SessionGroup(kind: .active, sessions: []).title == "Active")
-        #expect(SessionGrouping(mode: .project, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar).active(sessions, live: byID).isEmpty)
     }
 
     @Test func activeIgnoresFresherActivityAndBreaksTiesById() {
@@ -645,7 +626,7 @@ struct GroupingTests {
         let live = Dictionary(uniqueKeysWithValues: ["older", "newer", "a", "b"].map { id in
             (id, LiveSession(pid: 1, sessionId: id, cwd: "/a", status: id == "older" ? "waiting" : "busy", statusUpdatedAt: now.timeIntervalSince1970))
         })
-        let grouping = SessionGrouping(mode: .recent, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar)
+        let grouping = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:])
         #expect(grouping.active([older, tieB, newer, tieA], live: live).map(\.id) == ["newer", "older", "a", "b"])
     }
 
