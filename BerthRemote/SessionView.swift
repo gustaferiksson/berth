@@ -210,11 +210,11 @@ struct SessionView: View {
                     }
                 }
                 .animation(.smooth(duration: 0.2), value: headerAction?.kind)
+                if client.features.contains(RemoteChangesFeature.name) {
+                    Button("Changes", systemImage: "arrow.triangle.branch") { isShowingChanges = true }
+                }
                 Menu("Session Actions", systemImage: "ellipsis") {
                     Section {
-                        if client.features.contains(RemoteChangesFeature.name) {
-                            Button("Changes", systemImage: "plusminus") { isShowingChanges = true }
-                        }
                         if let pullRequest = session?.pullRequest {
                             Button { openPullRequest(pullRequest) } label: { Label("Pull Request #\(String(pullRequest.number))", image: Octicon.pullRequest.assetName()) }
                         }
