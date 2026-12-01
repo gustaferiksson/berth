@@ -277,22 +277,11 @@ final class Store {
     var isFilesPanelFocused = false
     @ObservationIgnored var launcherQuery = Snapshot.launcherQuery
     var launcherRole: InboxPullRequest.Role?
-    var groupingMode = GroupingMode(rawValue: UserDefaults.standard.string(forKey: "groupingMode") ?? "") ?? .project {
+    var groupingMode = SidebarLayoutMigration.groupingMode(stored: UserDefaults.standard.string(forKey: "groupingMode")) {
         didSet {
             if persistsTabs { UserDefaults.standard.set(groupingMode.rawValue, forKey: "groupingMode") }
             applyGroups()
         }
-    }
-
-    var showsCustomGroups = UserDefaults.standard.object(forKey: "showsCustomGroups") == nil || UserDefaults.standard.bool(forKey: "showsCustomGroups") {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(showsCustomGroups, forKey: "showsCustomGroups") }
-            applyGroups()
-        }
-    }
-
-    var showsTriage = UserDefaults.standard.bool(forKey: "showsTriage") {
-        didSet { if persistsTabs { UserDefaults.standard.set(showsTriage, forKey: "showsTriage") } }
     }
 
     var customGroups = (UserDefaults.standard.string(forKey: "customGroups")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([CustomGroup].self, from: $0) } ?? [] {
@@ -393,7 +382,7 @@ final class Store {
     @ObservationIgnored private var formation = TaskFormationMemo()
     @ObservationIgnored private var unreadableTasks = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
-    @ObservationIgnored private var repositoryRoots: [String: String] = [:]
+    @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:]
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
     private var repositories = Snapshot.fixtureRepositories
@@ -450,7 +439,21 @@ final class Store {
     @ObservationIgnored var fakeContexts: [String: SessionContext] = [:]
     #endif
 
+    private func migrateSidebarLayout() {
+        let defaults = UserDefaults.standard
+        guard persistsTabs, defaults.integer(forKey: "sidebarLayoutVersion") < SidebarLayoutMigration.version else { return }
+
+        let collapsed = (defaults.string(forKey: "collapsedGroups") ?? "").split(separator: "\n").map(String.init)
+        let migrated = SidebarLayoutMigration.collapsedGroups(collapsed, showsCustomGroups: defaults.object(forKey: "showsCustomGroups") as? Bool, customGroupIDs: customGroups.map(\.id))
+        defaults.set(migrated.joined(separator: "\n"), forKey: "collapsedGroups")
+        defaults.set(groupingMode.rawValue, forKey: "groupingMode")
+        defaults.removeObject(forKey: "showsCustomGroups")
+        defaults.removeObject(forKey: "showsTriage")
+        defaults.set(SidebarLayoutMigration.version, forKey: "sidebarLayoutVersion")
+    }
+
     func start(restoringTabs: Bool) {
+        migrateSidebarLayout()
         updater.busySessions = { [weak self] in self?.busySessionCount ?? 0 }
         updater.isIdle = { [weak self] in self?.isIdle ?? false }
         let sessions = Self.claudeDirectory.appending(path: "sessions").path
@@ -540,7 +543,7 @@ final class Store {
         let selected = multiSelection.filter { item in if case let .session(id) = item { byID[id] != nil } else { true } }
         if selected != multiSelection { multiSelection = selected }
         let waiting = Set(liveBySession.values.filter { if case .needsInput = $0.activity { true } else { false } }.map(\.sessionId))
-        let snooze = SessionTriage.split(split.active, snoozes: snoozes, waiting: waiting, now: .now)
+        let snooze = SessionSnooze.split(split.active, snoozes: snoozes, waiting: waiting, now: .now)
         let keptSnoozes = snooze.kept.merging(snoozes.filter { retained.contains($0.key) }) { first, _ in first }
         if hasScanned {
             if keptSnoozes != snoozes { snoozes = keptSnoozes }
@@ -690,7 +693,7 @@ final class Store {
     }
 
     var grouping: SessionGrouping {
-        SessionGrouping(mode: groupingMode, customGroups: showsCustomGroups ? customGroups : [], repositoryRoots: repositoryRoots)
+        SessionGrouping(mode: groupingMode, customGroups: customGroups, repositoryRoots: repositoryRoots)
     }
 
     var knownFolders: [(path: String, sessions: Int, lastActivity: Date)] {
@@ -1122,7 +1125,7 @@ final class Store {
             liveBySession = byID
             if previous.mapValues(\.pid) != byID.mapValues(\.pid) || previous.mapValues(\.startedAt) != byID.mapValues(\.startedAt) { refreshPullRequestWatches() }
             refreshConversations()
-            if groupingMode.hasActive || !snoozes.isEmpty { applyGroups() }
+            applyGroups()
         }
         resumeSuspendedConversations()
         // Claude reports `shell` only while idle; a turn shows `busy`, so keep the mark until it reports plain idle.
@@ -1959,13 +1962,9 @@ final class Store {
         if kind == .shell { newTerminal() }
     }
 
-    var showsActive: Bool { groupingMode.hasActive && !showsTriage }
+    var activeLiveIDs: Set<String> { Set(liveSessions.map(\.id)) }
 
-    var activeLiveIDs: Set<String> { showsActive ? Set(liveSessions.map(\.id)) : [] }
-
-    var sidebarActive: (group: SessionGroup, tabs: [Tab], entries: [GroupEntry])? {
-        guard showsActive else { return nil }
-
+    var sidebarActive: SidebarSource? {
         let starting = unlistedClaudeTabs
         guard !liveSessions.isEmpty || !starting.isEmpty else { return nil }
 
@@ -1977,27 +1976,18 @@ final class Store {
         return tabs.filter { $0.kind == .claude && !($0.sessionID.map(listed.contains) ?? false) }
     }
 
-    var sidebarGroups: [(group: SessionGroup, tabs: [Tab], entries: [GroupEntry])] {
+    var sidebarGroups: [SidebarSource] {
         let liveIDs = activeLiveIDs
-        let unlisted = showsActive ? [] : unlistedClaudeTabs
-        let grouping = grouping
-        let placed = Dictionary(grouping: unlisted) { SessionGroup(kind: grouping.kind(forFolder: $0.cwd, lastPrompt: $0.opened), sessions: []).id }
-        let known = Set(groups.map(\.id))
-        let extra = Array(Set(unlisted.map { grouping.kind(forFolder: $0.cwd, lastPrompt: $0.opened) }))
-            .map { SessionGroup(kind: $0, sessions: []) }
-            .filter { !known.contains($0.id) }
-            .sorted { $0.id < $1.id }
-        return SessionGrouping.place(groups.filter { $0.custom != nil }, among: extra + groups.filter { $0.custom == nil })
-            .map { group in (group, placed[group.id] ?? [], SessionTask.entries(of: group.sessions, tasks: sessionTasks, liveIDs: liveIDs)) }
-            .filter { $0.0.custom != nil || !$0.1.isEmpty || !$0.2.isEmpty }
+        return groups
+            .map { group in (group, [], SessionTask.entries(of: group.sessions, tasks: sessionTasks, liveIDs: liveIDs)) }
+            .filter { $0.0.custom != nil || !$0.2.isEmpty }
     }
 
     var sidebarOrderedTabs: [Tab] {
         let liveIDs = activeLiveIDs
         let sources = sidebarSources
         let attentionIDs = sources.attention.map(\.id)
-        let triageIDs = sources.working.map(\.id) + sources.unread.map(\.id)
-        let attention = Set(attentionIDs + triageIDs)
+        let attention = Set(attentionIDs)
         let tabs = { (entries: [GroupEntry]) -> [Tab] in
             entries.flatMap { entry in
                 switch entry {
@@ -2008,7 +1998,6 @@ final class Store {
         }
         let active = sources.active
         return terminals + attentionIDs.compactMap { tab(forSession: $0) } + (active?.tabs ?? []) + tabs(active?.entries ?? [])
-            + triageIDs.compactMap { tab(forSession: $0) }
             + pinnedSessions.filter { !liveIDs.contains($0.id) && !attention.contains($0.id) }.compactMap { tab(forSession: $0.id) }
             + sources.groups.flatMap { $0.tabs + tabs($0.entries) }
     }
@@ -2187,7 +2176,7 @@ final class Store {
 
     func moveGroup(from source: Int, to destination: Int) {
         let shown = sidebarGroups.map(\.group)
-        guard showsCustomGroups, shown.indices.contains(source), shown[source].custom != nil else { return }
+        guard shown.indices.contains(source), shown[source].custom != nil else { return }
 
         let moved = SessionGrouping.moving(shown, from: source, to: min(max(destination, 0), shown.count))
         guard moved.count == customGroups.count else { return }
@@ -2198,9 +2187,9 @@ final class Store {
     func setGroupsExpanded(_ expanded: Bool) {
         guard persistsTabs else { return }
 
-        let current = Set(sidebarGroups.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID, Sidebar.workingID, Sidebar.unreadID] + (sidebarActive.map { [$0.group.id] } ?? []))
+        let current = Set(sidebarGroups.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID] + (sidebarActive.map { [$0.group.id] } ?? []))
         let others = (UserDefaults.standard.string(forKey: "collapsedGroups") ?? "").split(separator: "\n").map(String.init).filter { !current.contains($0) }
-        let listed = current.filter { Sidebar.collapsedByDefault.contains($0) == expanded }.sorted()
+        let listed = expanded ? [] : current.sorted()
         UserDefaults.standard.set((others + listed).joined(separator: "\n"), forKey: "collapsedGroups")
     }
 

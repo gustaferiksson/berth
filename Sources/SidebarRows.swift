@@ -49,10 +49,14 @@ struct SessionRow: View {
     @ViewBuilder private var content: some View {
         if secondaryLine.showsRepository || lastActivity != nil {
             let state = RowState(live: live)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: secondaryLine.showsRepository ? 0 : 2) {
                 if secondaryLine.showsRepository {
                     HStack(spacing: Self.columnSpacing) {
-                        RepoAndBranch(checkout: session.checkout, branch: session.branch)
+                        Text(verbatim: URL(filePath: session.checkout).lastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         trailing(projectName: nil)
                     }
@@ -71,6 +75,14 @@ struct SessionRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .padding(.leading, StatusSlot.width + Self.columnSpacing)
+                }
+                if secondaryLine.showsRepository, let branch = session.branch, (store.sidebarCursor ?? store.selection) == .session(session.id) {
+                    Text(verbatim: branch)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .padding(.leading, StatusSlot.width + Self.columnSpacing)
                 }
             }
@@ -115,15 +127,6 @@ struct SessionRow: View {
             if isLocked {
                 RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
                     .accessibilityHidden(true)
-            }
-            if let tab = store.tab(forSession: session.id) {
-                let count = store.tabs.count { $0.parentTabID == tab.id }
-                if count > 0 {
-                    OwnedTerminalCount(count: count) {
-                        store.activate(.tab(tab.id))
-                        store.showTerminalPane()
-                    }
-                }
             }
             if let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 {
                 ContextRing(context: context, window: window)
@@ -206,18 +209,36 @@ struct RepoAndBranch: View {
 struct TaskRow: View {
     let task: SessionTask
     let isExpanded: Bool
+    let repositories: [String]
     let state: RowState?
     let isUnread: Bool
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(repositoryLimit: 3, showsIssue: true)
+            row(repositoryLimit: 1, showsIssue: true)
+            row(repositoryLimit: 0, showsIssue: false)
+        }
+        .frame(minHeight: 28)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+    }
+
+    private func row(repositoryLimit: Int, showsIssue: Bool) -> some View {
         HStack(spacing: 6) {
             StatusSlot(state: nil, isUnread: false, chevron: isExpanded ? "chevron.down" : "chevron.right")
             RowTitle(title: task.title, isUnread: !isExpanded && isUnread)
                 .help(task.issue.map { "\(task.title) · Issue \($0.repository)#\(String($0.number))" } ?? task.title)
-            if !isExpanded, state != nil || isUnread {
-                MemberDot(state: state)
-                    .scaleEffect(state == .working ? 0.875 : 1)
-                    .fixedSize()
+            if showsIssue, let issue = task.issue {
+                chip("#\(issue.number)")
+                    .help("Issue \(issue.repository)#\(String(issue.number))")
+            }
+            ForEach(repositories.prefix(repositoryLimit), id: \.self) { repository in
+                chip(repository)
+            }
+            if repositoryLimit > 0, repositories.count > repositoryLimit {
+                chip("+\(repositories.count - repositoryLimit)")
+                    .help(repositories.dropFirst(repositoryLimit).joined(separator: ", "))
             }
             Text(task.sessions.count, format: .number)
                 .font(.caption.monospacedDigit())
@@ -225,10 +246,29 @@ struct TaskRow: View {
                 .fixedSize()
                 .help("^[\(task.sessions.count) session](inflect: true)")
                 .accessibilityLabel("^[\(task.sessions.count) session](inflect: true)")
+            if let newest = task.sessions.first {
+                Text(age(since: newest.lastPrompt))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            if state != nil || isUnread {
+                MemberDot(state: state)
+                    .scaleEffect(state == .working ? 0.875 : 1)
+                    .fixedSize()
+            }
         }
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+    }
+
+    private func chip(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.caption.monospaced())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Color.primary.opacity(0.08), in: .capsule)
+            .fixedSize()
     }
 }
 
@@ -303,30 +343,6 @@ private struct RowGlyph: View {
             .fixedSize()
             .help(title)
             .accessibilityLabel(title)
-    }
-}
-
-private struct OwnedTerminalCount: View {
-    let count: Int
-    let action: () -> Void
-
-    var body: some View {
-        let title = count == 1 ? "1 terminal" : "\(count) terminals"
-        Button(action: action) {
-            HStack(spacing: 2) {
-                Image(systemName: "apple.terminal")
-                    .font(.system(size: 9))
-                Text(verbatim: String(count))
-                    .font(.caption2)
-                    .monospacedDigit()
-            }
-            .foregroundStyle(.secondary)
-            .fixedSize()
-            .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        .help("Show \(title)")
-        .accessibilityLabel("Show \(title)")
     }
 }
 

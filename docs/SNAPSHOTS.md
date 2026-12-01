@@ -12,7 +12,7 @@ Use `-windowBackground theme|glass|darker` to select the detail background throu
 
 ## Sidebar fixtures
 
-`-snapshotBusySidebar YES` seeds 28 sessions in eight projects and two terminals. It includes all pull request and check states, live activity, unread and flagged sessions, pins, two tasks with members, Snoozed and Done. Add `-snapshotBusyWorktrees YES` to replace the sessions with two in linked worktrees of acme/api (a sibling `.worktrees` folder and `.claude/worktrees`). Use `-sidebarSecondaryLine repository|activity|both` to show the repository and branch above session titles, the last activity line below them, or both. The fixture shows triage and expands Snoozed and Done by default. Use `-snapshotSidebarWidth <pt>` to change the leading sidebar’s ideal width from 300 pt.
+`-snapshotBusySidebar YES` seeds 28 sessions in eight projects and two terminals. It includes all pull request and check states, live activity, unread and flagged sessions, pins, four tasks with members (two span three repositories, one holds waiting sessions and opens by itself), Snoozed and Done. Add `-snapshotBusyWorktrees YES` to replace the sessions with two in linked worktrees of acme/api (a sibling `.worktrees` folder and `.claude/worktrees`). Use `-sidebarSecondaryLine repository|activity|both` to show the repository above session titles (the selected session also shows its branch below), the last activity line below them, or both. The fixture expands Snoozed and Done by default; add `-groupingMode repository`, `-collapsedGroups "<id>\n<id>"` or `-expandedTasks "<task id>"` for the other layouts. Use `-snapshotSidebarWidth <pt>` to change the leading sidebar’s ideal width from 300 pt.
 
 `-snapshotTerminalCloseClicks YES` (with `-snapshotShell YES` and an empty temporary `CFFIXED_USER_HOME`) forces hover on the unselected terminal row and saves the window to the `-snapshot` path before clicking. It reads the close glyph centre from SwiftUI geometry, sends window mouse events at the centre and 4 and 6 pt in each cardinal direction, and prints `closed`, `selected`, or `nothing` for each click. It recreates the fixture between clicks.
 
@@ -170,7 +170,7 @@ Fixture: `Packages/BerthCore` with a scratch type error, or a copy of the packag
 
 ## Terminals, Harbor, archive, unload, drops and performance
 
-`-snapshotTerminalSearch "<needle>"` (with `-snapshotShell YES`) prints lines into the first terminal, opens Find, types the needle, steps ↩ ↩ ⇧↩, clears and Escs, printing total, selected and first responder; saves `<out>.find.png` and `<out>.cleared.png`. `-snapshotHarbor YES` shows Harbor; with `-snapshotFakeStatus YES` the faked sessions get shell-backed claude tabs so they moor undimmed (`-snapshotHover "<title>"` shows a boat's card). `-snapshotArchiveRow <n>` archives the top project's nth session in memory and scrolls to the Archived section (add `-archivedExpanded YES`; pick a session that isn't live, or new activity unarchives it at once).
+`-snapshotTerminalSearch "<needle>"` (with `-snapshotShell YES`) prints lines into the first terminal, opens Find, types the needle, steps ↩ ↩ ⇧↩, clears and Escs, printing total, selected and first responder; saves `<out>.find.png` and `<out>.cleared.png`. `-snapshotHarbor YES` shows Harbor; with `-snapshotFakeStatus YES` the faked sessions get shell-backed claude tabs so they moor undimmed (`-snapshotHover "<title>"` shows a boat's card). `-snapshotSidebarScrollEnd YES` scrolls the sessions sidebar to its end after layout and prints the list's bottom inset (the footer's height plus 8 pt). `-snapshotArchiveRow <n>` archives the top project's nth session in memory and scrolls to the Archived section (add `-archivedExpanded YES`; pick a session that isn't live, or new activity unarchives it at once).
 
 `-snapshotCloseTabs YES` closes every tab after the wait and prints which of Berth's child processes are still alive 3 s later. `-snapshotArchiveTab YES` opens two shell surfaces as claude tabs, archives the background then the selected one through `Store.archive` and prints whether each `TerminalView` was freed and Berth's `/dev/ptmx` count. `-snapshotUnloadIdle YES` (with `-unloadIdleSessionsAfter 2`) opens fake idle, touched, selected, pinned, busy, waiting, attach and dead claude tabs plus a terminal, runs `Store.unloadIdleTabs` at once and after 3 s and prints what was unloaded and kept.
 
@@ -438,7 +438,6 @@ It also runs `open-session --cwd <dir> --background -- "hello"` with the system 
 
 ### Grouping
 
-`-snapshotTriage YES` (with `-showsTriage YES`, `-snapshotAllDone YES`, `-snoozedExpanded YES`).
 
 ### Needs Attention
 

@@ -372,27 +372,6 @@ enum Snapshot {
         )
     }()
 
-    private static let triageFixtures: [SessionSummary]? = {
-        guard UserDefaults.standard.bool(forKey: "snapshotTriage") else { return nil }
-
-        let code = NSTemporaryDirectory() + "berth-triage"
-        let rows: [(id: String, folder: String, title: String, minutes: Double)] = [
-            ("triage-needs", "billing", "Fix rounding in invoice totals", 3),
-            ("triage-busy-a", "billing", "Add the usage export CSV endpoint", 5),
-            ("triage-busy-b", "web", "Polish the export modal copy", 8),
-            ("triage-unread-a", "web", "Explain the onboarding state machine", 30),
-            ("triage-unread-b", "billing", "Add pagination to the audit log", 90),
-            ("triage-idle-live", "infra", "Tidy the CI pipeline", 120),
-            ("triage-read-a", "billing", "Rename the invoice repository", 400),
-            ("triage-read-b", "web", "Upgrade the web build tooling", 1500),
-            ("triage-hour", "infra", "Review the retry backoff change", 200),
-            ("triage-wait", "infra", "Draft the migration plan", 300),
-            ("triage-tomorrow", "web", "Investigate the flaky checkout test", 600),
-            ("triage-done", "billing", "Remove the legacy importer", 700),
-        ]
-        return rows.map { SessionSummary(id: $0.id, cwd: "\(code)/\($0.folder)", title: $0.title, lastActivity: .now - $0.minutes * 60) }
-    }()
-
     private struct BusySidebarFixture {
         let sessions: [SessionSummary]
         let repositories: [String: String?]
@@ -400,12 +379,14 @@ enum Snapshot {
 
         static let exportTask = "task:busy-export"
         static let releaseTask = "task:busy-release"
+        static let webhookTask = "task:busy-webhooks"
         static let exportIssue = IssueRef(repository: "acme/billing", number: 57)
 
         var tasks: TaskState {
             TaskState(tasks: [
-                StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-export-api", "busy-export-tests"]),
+                StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-export-api", "busy-export-tests", "busy-draft", "busy-docs-unread"]),
                 StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-release-signing", "busy-release-notes"]),
+                StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-web-needs", "busy-infra-working"]),
             ])
         }
     }
@@ -500,7 +481,7 @@ enum Snapshot {
         if let busySidebar { return busySidebar.sessions }
         if let issueFixtures { return issueFixtures.sessions }
 
-        if let fixtures = triageFixtures ?? inboxFixtures?.sessions ?? taskFixtures?.sessions ?? sessionTerminalFixtures ?? browserFixtures ?? simulatorFixtures { return fixtures }
+        if let fixtures = inboxFixtures?.sessions ?? taskFixtures?.sessions ?? sessionTerminalFixtures ?? browserFixtures ?? simulatorFixtures { return fixtures }
         if !pullRequestFixtures.isEmpty { return pullRequestFixtures.map(\.session) }
         if launcherKeys != nil { return hubFolders }
         if showsWatching, !UserDefaults.standard.bool(forKey: "snapshotConversation") { return longNames.map(\.session) }
@@ -615,11 +596,9 @@ enum Snapshot {
         }
 
         var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        arguments["showsTriage"] = arguments["showsTriage"] ?? true
         arguments["snoozedExpanded"] = arguments["snoozedExpanded"] ?? true
         arguments["archivedExpanded"] = arguments["archivedExpanded"] ?? true
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
-        store.showsTriage = UserDefaults.standard.bool(forKey: "showsTriage")
     }
     #endif
 
@@ -631,6 +610,7 @@ enum Snapshot {
         await prepareSessionProbes(store: store)
         let (reviewFolder, shownPullRequestClone) = await prepareReviewAndLauncher(store: store)
         let (window, hosting, showsStats) = await prepareWindow(to: output, store: store, reviewFolder: reviewFolder)
+        await scrollSidebarToEnd(window: window)
         if let target = terminalCloseClickTarget { await captureTerminalCloseClicks(target: target, store: store, window: window, output: output) }
         if let target = sidebarHoverTarget { await captureSidebarHover(target: target, store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotTerminalReach") { await captureTerminalReach(store: store) }
@@ -780,29 +760,6 @@ enum Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotUnread") {
             for session in topSessions.enumerated().filter({ [1, 3].contains($0.offset) }).map(\.element) { store.markUnread(session.id) }
         }
-        if UserDefaults.standard.bool(forKey: "snapshotTriage") {
-            let live = { (id: String, status: String) in
-                try? JSONDecoder().decode(LiveSession.self, from: Data(#"{"sessionId":"\#(id)","cwd":"/","startedAt":0,"statusUpdatedAt":\#(Int((Date.now.timeIntervalSince1970 - 95) * 1000)),\#(status),"pid":1}"#.utf8))
-            }
-            store.fakeLiveSessions = [
-                live("triage-needs", #""status":"waiting","waitingFor":"permission prompt""#), live("triage-busy-a", #""status":"busy""#),
-                live("triage-busy-b", #""status":"busy""#), live("triage-idle-live", #""status":"idle""#),
-            ].compactMap(\.self)
-            store.refreshLive()
-            for id in ["triage-unread-a", "triage-unread-b"] { store.markUnread(id) }
-            store.snooze("triage-hour", .until(.now.addingTimeInterval(3600)))
-            store.snooze("triage-tomorrow", .until(SessionTriage.tomorrowMorning(after: .now)))
-            store.snooze("triage-wait", .needsYou)
-            store.archive("triage-done")
-            if UserDefaults.standard.bool(forKey: "snapshotAllDone") {
-                for session in store.activeSessions where store.snooze(of: session.id) == nil { store.archive(session.id) }
-            }
-            let layout = store.sidebarLayout
-            let title = { (id: String) in store.sessionsByID[id]?.title ?? id }
-            let groups = layout.groups.map { group in "\(group.source.title): \(group.entries.map { title($0.id) })" }
-            print("triage \(layout.showsTriage ? "on" : "off"): attention \(layout.attentionIDs.map(title)), working \(layout.workingIDs.map(title)), unread \(layout.unreadIDs.map(title)), active \(layout.active.map { $0.entries.map { title($0.id) } } ?? []), pinned \(layout.pinnedIDs.map(title)), groups \(groups), snoozed \(layout.snoozedIDs.map(title)), archived \(layout.archivedIDs.map(title)), caught up \(layout.isCaughtUp), empty \(layout.isEmpty)")
-            print("ordered tabs: \(store.sidebarOrderedTabs.count)")
-        }
         if UserDefaults.standard.bool(forKey: "snapshotPlanUsage") {
             let ahead = UserDefaults.standard.bool(forKey: "snapshotPlanUsageAhead")
             store.planUsage = PlanUsage(windows: [
@@ -837,7 +794,7 @@ enum Snapshot {
             for session in store.activeSessions { print("session \(session.id) pull requests \(session.pullRequests.map { "\($0.repository)#\($0.number)" })") }
             exit(0)
         }
-        if store.selection == nil, let forced = forcedSelection(in: store.groups) { store.sidebarCursor = forced }
+        if let forced = forcedSelection(in: store.groups) { store.sidebarCursor = forced }
         if UserDefaults.standard.bool(forKey: "snapshotArchiveTab") {
             for _ in 0..<2 { store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path) }
             store.tabs = store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: UUID().uuidString.lowercased(), terminal: $0.terminal) }

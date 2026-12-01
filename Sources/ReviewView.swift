@@ -584,6 +584,7 @@ struct ReviewFileList: View {
 
     private var refreshButton: some View {
         Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+            .imageScale(.small)
             .disabled(model.isLoading)
             .help("Refresh")
     }
