@@ -298,7 +298,6 @@ final class Store {
     }
 
     private(set) var sessionTasks: [SessionTask] = []
-    private(set) var liveSessions: [SessionSummary] = []
     private(set) var taskSuggestions: [String: TaskSuggestion] = [:]
     private(set) var groups: [SessionGroup] = []
     private(set) var activeSessions: [SessionSummary] = []
@@ -554,10 +553,6 @@ final class Store {
         let keptPins = pinnedIDs.filter { pins.kept.contains($0) || retained.contains($0) }
         if hasScanned, keptPins != pinnedIDs { pinnedIDs = keptPins }
         if pins.pinned != pinnedSessions { pinnedSessions = pins.pinned }
-        let live = grouping.active(snooze.awake, live: liveBySession)
-        let liveRank = Dictionary(uniqueKeysWithValues: liveSessions.enumerated().map { ($1.id, $0) })
-        let shownLive = isPointerInSidebar ? live.sorted { liveRank[$0.id, default: -1] < liveRank[$1.id, default: -1] } : live
-        if shownLive != liveSessions { liveSessions = shownLive }
         let restByID = Dictionary(pins.rest.map { ($0.id, $0) }) { first, _ in first }
         let issueTitles = Dictionary(pullRequests.values.compactMap(\.self).flatMap(\.closingIssues).map { ($0.ref, $0.title) }) { first, _ in first }
         let rows = shownTasks.compactMap { task -> SessionTask? in
@@ -1962,44 +1957,32 @@ final class Store {
         if kind == .shell { newTerminal() }
     }
 
-    var activeLiveIDs: Set<String> { Set(liveSessions.map(\.id)) }
-
-    var sidebarActive: SidebarSource? {
-        let starting = unlistedClaudeTabs
-        guard !liveSessions.isEmpty || !starting.isEmpty else { return nil }
-
-        return (SessionGroup(kind: .active, sessions: liveSessions), starting, SessionTask.activeEntries(of: liveSessions, tasks: sessionTasks))
-    }
-
-    private var unlistedClaudeTabs: [Tab] {
+    var unlistedClaudeTabs: [Tab] {
         let listed = Set(activeSessions.map(\.id))
         return tabs.filter { $0.kind == .claude && !($0.sessionID.map(listed.contains) ?? false) }
     }
 
     var sidebarGroups: [SidebarSource] {
-        let liveIDs = activeLiveIDs
-        return groups
-            .map { group in (group, [], SessionTask.entries(of: group.sessions, tasks: sessionTasks, liveIDs: liveIDs)) }
-            .filter { $0.0.custom != nil || !$0.2.isEmpty }
+        groups
+            .map { group in (group, SessionTask.entries(of: group.sessions, tasks: sessionTasks)) }
+            .filter { $0.0.custom != nil || !$0.1.isEmpty }
     }
 
     var sidebarOrderedTabs: [Tab] {
-        let liveIDs = activeLiveIDs
         let sources = sidebarSources
-        let attentionIDs = sources.attention.map(\.id)
-        let attention = Set(attentionIDs)
-        let tabs = { (entries: [GroupEntry]) -> [Tab] in
+        let sessionIDs = { (entries: [GroupEntry]) -> [String] in
             entries.flatMap { entry in
                 switch entry {
                 case let .session(id): [id]
                 case let .task(id): self.sessionTasks.first { $0.id == id }?.sessions.map(\.id) ?? []
                 }
-            }.filter { !attention.contains($0) }.compactMap { self.tab(forSession: $0) }
+            }
         }
-        let active = sources.active
-        return terminals + attentionIDs.compactMap { tab(forSession: $0) } + (active?.tabs ?? []) + tabs(active?.entries ?? [])
-            + pinnedSessions.filter { !liveIDs.contains($0.id) && !attention.contains($0.id) }.compactMap { tab(forSession: $0.id) }
-            + sources.groups.flatMap { $0.tabs + tabs($0.entries) }
+        let attentionIDs = sessionIDs(sources.attention)
+        let attention = Set(attentionIDs)
+        return terminals + unlistedClaudeTabs + attentionIDs.compactMap { tab(forSession: $0) }
+            + pinnedSessions.filter { !attention.contains($0.id) }.compactMap { tab(forSession: $0.id) }
+            + sources.groups.flatMap { sessionIDs($0.entries).filter { !attention.contains($0) } }.compactMap { tab(forSession: $0) }
     }
 
     func selectTab(number: Int) {
@@ -2182,15 +2165,6 @@ final class Store {
         guard moved.count == customGroups.count else { return }
 
         customGroups = moved
-    }
-
-    func setGroupsExpanded(_ expanded: Bool) {
-        guard persistsTabs else { return }
-
-        let current = Set(sidebarGroups.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID] + (sidebarActive.map { [$0.group.id] } ?? []))
-        let others = (UserDefaults.standard.string(forKey: "collapsedGroups") ?? "").split(separator: "\n").map(String.init).filter { !current.contains($0) }
-        let listed = expanded ? [] : current.sorted()
-        UserDefaults.standard.set((others + listed).joined(separator: "\n"), forKey: "collapsedGroups")
     }
 
     func archive(_ sessionID: String) {

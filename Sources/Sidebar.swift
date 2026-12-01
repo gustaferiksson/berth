@@ -34,17 +34,15 @@ struct SidebarLayout: Equatable {
 
     struct Group: Equatable, Identifiable {
         let source: SessionGroup
-        let tabIDs: [Tab.ID]
         let entries: [Entry]
         let visibleLimit: Int
         let folders: [String]
         var id: String { source.id }
     }
 
-    let terminalIDs: [Tab.ID]
-    let attentionIDs: [String]
+    let tabIDs: [Tab.ID]
+    let attention: [Entry]
     let pinnedIDs: [String]
-    let active: Group?
     let groups: [Group]
     let snoozedIDs: [String]
     let archivedIDs: [String]
@@ -59,7 +57,6 @@ struct Sidebar: View, Equatable {
     @AppStorage(SessionRowLayout.key) private var rowLayout = SessionRowLayout.standard.json
     @State private var footerHeight = 0.0
 
-    static let terminalsID = "terminals"
     static let attentionID = "attention"
     static let pinnedID = "pinned"
 
@@ -168,8 +165,6 @@ private struct SidebarFilterField: View {
 private struct SidebarList: View, Equatable {
     let layout: SidebarLayout
     @Environment(Store.self) private var store
-    @Environment(\.ghosttyTheme) private var theme
-    @AppStorage("collapsedGroups") private var collapsedGroups = ""
     @AppStorage("expandedTasks") private var expandedTasks = ""
     @AppStorage("archivedExpanded") private var isArchiveExpanded = false
     @AppStorage("snoozedExpanded") private var isSnoozedExpanded = false
@@ -187,7 +182,6 @@ private struct SidebarList: View, Equatable {
         let entries: [SidebarLayout.Entry]
         let hiddenSessions: Int
         var id: String { layout.id }
-        var count: Int { layout.tabIDs.count + layout.entries.reduce(0) { $0 + $1.sessionCount } }
     }
 
     private enum Row: Hashable {
@@ -209,10 +203,6 @@ private struct SidebarList: View, Equatable {
         layout.groups.map(visible)
     }
 
-    private var active: Group? {
-        layout.active.map(visible)
-    }
-
     private func visible(_ group: SidebarLayout.Group) -> Group {
         let entries = expandedGroups.contains(group.id) || !layout.filter.isEmpty ? group.entries : Array(group.entries.prefix(group.visibleLimit))
         return Group(layout: group, entries: entries, hiddenSessions: group.entries.count - entries.count)
@@ -226,18 +216,11 @@ private struct SidebarList: View, Equatable {
         }
     }
 
-    private var activeItems: [SidebarItem] {
-        guard let active, !isCollapsed(active.id) else { return [] }
-
-        return active.layout.tabIDs.map(SidebarItem.tab) + rows(of: active.entries).map(\.item)
-    }
-
     private var items: [SidebarItem] {
-        (isCollapsed(Sidebar.terminalsID) ? [] : layout.terminalIDs).map(SidebarItem.tab)
-            + (isCollapsed(Sidebar.attentionID) ? [] : layout.attentionIDs).map(SidebarItem.session)
-            + activeItems
-            + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
-            + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries).map(\.item) }
+        layout.tabIDs.map(SidebarItem.tab)
+            + rows(of: layout.attention).map(\.item)
+            + layout.pinnedIDs.map(SidebarItem.session)
+            + groups.flatMap { rows(of: $0.entries).map(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
             + (isArchiveExpanded ? layout.archivedIDs : []).map(SidebarItem.session)
     }
@@ -245,29 +228,16 @@ private struct SidebarList: View, Equatable {
     var body: some View {
         let groups = groups
         List {
-            if !layout.terminalIDs.isEmpty {
-                terminalsSection
+            ForEach(layout.tabIDs, id: \.self) { id in
+                TabItem(id: id, select: select)
+                    .id(SidebarItem.tab(id))
             }
-            if !layout.attentionIDs.isEmpty {
-                SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
-                    ForEach(layout.attentionIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .attention, select: select)
-                            .id(SidebarItem.session(id))
-                    }
-                }
-            }
-            if let active {
-                section(active, at: 0, in: [])
-            }
-            if !layout.pinnedIDs.isEmpty {
-                SidebarSection(title: "Pinned", help: "Pinned sessions", count: layout.pinnedIDs.count, isExpanded: expansion(of: Sidebar.pinnedID)) {
-                    ForEach(Array(layout.pinnedIDs.enumerated()), id: \.element) { index, id in
-                        SessionItem(id: id, place: .pinned, select: select)
-                            .id(SidebarItem.session(id))
-                            .draggable(PinDrag(id: id))
-                            .modifier(GroupDropTarget<PinDrag>(indicatorOffset: 0) { movePin($0, onto: index) })
-                    }
-                }
+            entryRows(layout.attention, place: .attention)
+            ForEach(Array(layout.pinnedIDs.enumerated()), id: \.element) { index, id in
+                SessionItem(id: id, place: .pinned, select: select)
+                    .id(SidebarItem.session(id))
+                    .draggable(PinDrag(id: id))
+                    .modifier(GroupDropTarget<PinDrag>(indicatorOffset: 0) { movePin($0, onto: index) })
             }
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                 section(group, at: index, in: groups)
@@ -280,7 +250,8 @@ private struct SidebarList: View, Equatable {
                     .accessibilityHidden(true)
             }
             if !layout.snoozedIDs.isEmpty {
-                SidebarSection(title: "Snoozed", help: "Snoozed sessions", count: layout.snoozedIDs.count, isExpanded: $isSnoozedExpanded) {
+                SidebarSummaryRow(title: "Snoozed", count: layout.snoozedIDs.count, isExpanded: $isSnoozedExpanded)
+                if isSnoozedExpanded {
                     ForEach(layout.snoozedIDs, id: \.self) { id in
                         SessionItem(id: id, place: .snoozed, select: select)
                             .id(SidebarItem.session(id))
@@ -288,7 +259,8 @@ private struct SidebarList: View, Equatable {
                 }
             }
             if !layout.archivedIDs.isEmpty {
-                SidebarSection(title: "Done", help: "Done sessions", count: layout.archivedIDs.count, isExpanded: $isArchiveExpanded) {
+                SidebarSummaryRow(title: "Done", count: layout.archivedIDs.count, isExpanded: $isArchiveExpanded)
+                if isArchiveExpanded {
                     ForEach(layout.archivedIDs, id: \.self) { id in
                         SessionItem(id: id, place: .archived, select: select)
                             .id(SidebarItem.session(id))
@@ -339,8 +311,8 @@ private struct SidebarList: View, Equatable {
             let working = task.sessions.count { store.liveBySession[$0.id]?.activity == .working }
             Text("^[\(working) session](inflect: true) \(working == 1 ? "is" : "are") still working. Marking the task as done closes them.")
         }
-        .onKeyPress(.leftArrow) { setExpanded(false, in: (active.map { [$0] } ?? []) + groups) }
-        .onKeyPress(.rightArrow) { setExpanded(true, in: (active.map { [$0] } ?? []) + groups) }
+        .onKeyPress(.leftArrow) { setExpanded(false) }
+        .onKeyPress(.rightArrow) { setExpanded(true) }
         .onHover { store.isPointerInSidebar = $0 }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .fileImporter(isPresented: Binding(get: { browseRoot != nil }, set: { if !$0 { browseRoot = nil } }), allowedContentTypes: [.folder]) { result in
@@ -413,37 +385,18 @@ private struct SidebarList: View, Equatable {
         return .handled
     }
 
-    private func setExpanded(_ expanded: Bool, in groups: [Group]) -> KeyPress.Result {
+    private func setExpanded(_ expanded: Bool) -> KeyPress.Result {
         let item = store.sidebarCursor ?? store.selection
-        if layout.terminalIDs.contains(where: { .tab($0) == item }) {
-            expansion(of: Sidebar.terminalsID).wrappedValue = expanded
-            return .handled
-        }
-        if case let .session(id) = item, layout.attentionIDs.contains(id) {
-            expansion(of: Sidebar.attentionID).wrappedValue = expanded
-            return .handled
-        }
-        if case let .session(id) = item, layout.pinnedIDs.contains(id) {
-            expansion(of: Sidebar.pinnedID).wrappedValue = expanded
-            return .handled
-        }
         if case let .task(id) = item {
             taskExpansion(of: id).wrappedValue = expanded
             return .handled
         }
-        if !expanded, case let .session(sessionID) = item, let task = groups.flatMap(\.layout.entries).first(where: { $0.memberIDs.contains(sessionID) }) {
+        if !expanded, case let .session(sessionID) = item, let task = (layout.attention + groups.flatMap(\.layout.entries)).first(where: { $0.memberIDs.contains(sessionID) }) {
             taskExpansion(of: task.id).wrappedValue = false
             store.sidebarCursor = .task(task.id)
             return .handled
         }
-        guard let item, let group = groups.first(where: { group in
-            group.layout.tabIDs.contains { .tab($0) == item } || group.layout.entries.contains { entry in
-                if case let .session(id) = item { entry.id == id || entry.memberIDs.contains(id) } else { false }
-            }
-        }) else { return .ignored }
-
-        expansion(of: group.id).wrappedValue = expanded
-        return .handled
+        return .ignored
     }
 
     private func select(_ item: SidebarItem) {
@@ -475,52 +428,46 @@ private struct SidebarList: View, Equatable {
         return true
     }
 
-    private var terminalsSection: some View {
-        SidebarSection(isExpanded: expansion(of: Sidebar.terminalsID)) {
-            ForEach(layout.terminalIDs, id: \.self) { id in
-                TabItem(id: id, select: select)
-                    .id(SidebarItem.tab(id))
-            }
-        } header: { expansion in
-            SidebarSectionHeader(title: "Terminals", help: "Terminals", count: layout.terminalIDs.count, isExpanded: expansion) {
-                Button("New Terminal", systemImage: "plus") { store.newTerminal() }
-                    .help("New terminal (⌘T)")
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(HeaderButtonStyle())
+    @ViewBuilder
+    private func section(_ group: Group, at index: Int, in groups: [Group]) -> some View {
+        if group.layout.source.kind == .flat {
+            rowViews(of: group)
+        } else {
+            SidebarSection(isExpanded: .constant(true)) {
+                rowViews(of: group)
+            } header: { expansion in
+                header(group, at: index, in: groups, expansion: expansion)
             }
         }
     }
 
-    private func section(_ group: Group, at index: Int, in groups: [Group]) -> some View {
-        SidebarSection(isExpanded: expansion(of: group.id)) {
-            ForEach(group.layout.tabIDs, id: \.self) { id in
-                TabItem(id: id, select: select)
-                    .id(SidebarItem.tab(id))
-            }
-            ForEach(rows(of: group.entries), id: \.self) { row in
-                switch row {
-                case let .session(id):
-                    SessionItem(id: id, place: .group, select: select)
-                        .id(SidebarItem.session(id))
+    private func entryRows(_ entries: [SidebarLayout.Entry], place: SessionItem.Place) -> some View {
+        ForEach(rows(of: entries), id: \.self) { row in
+            switch row {
+            case let .session(id):
+                SessionItem(id: id, place: place, select: select)
+                    .id(SidebarItem.session(id))
 
-                case let .task(id):
-                    TaskItem(id: id, isExpanded: taskExpansion(of: id), select: select, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
-                        .id(SidebarItem.task(id))
+            case let .task(id):
+                TaskItem(id: id, isExpanded: taskExpansion(of: id), select: select, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                    .id(SidebarItem.task(id))
 
-                case let .member(id):
-                    SessionItem(id: id, place: .task, select: select)
-                        .id(SidebarItem.session(id))
-                }
+            case let .member(id):
+                SessionItem(id: id, place: .task, select: select)
+                    .id(SidebarItem.session(id))
             }
-            if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
-                let isExpanded = expandedGroups.contains(group.id)
-                let toggle = {
-                    if isExpanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
-                }
-                ShowMoreRow(isExpanded: isExpanded, hiddenCount: group.hiddenSessions, toggle: toggle)
+        }
+    }
+
+    @ViewBuilder
+    private func rowViews(of group: Group) -> some View {
+        entryRows(group.entries, place: .group)
+        if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
+            let isExpanded = expandedGroups.contains(group.id)
+            let toggle = {
+                if isExpanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
             }
-        } header: { expansion in
-            header(group, at: index, in: groups, expansion: expansion)
+            ShowMoreRow(isExpanded: isExpanded, hiddenCount: group.hiddenSessions, toggle: toggle)
         }
     }
 
@@ -535,10 +482,11 @@ private struct SidebarList: View, Equatable {
         let header = SidebarSectionHeader(
             title: source.title,
             help: source.folder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? custom.map { $0.rules.map { ($0.path as NSString).abbreviatingWithTildeInPath }.joined(separator: ", ") } ?? source.title,
-            count: group.count,
+            count: nil,
             isExpanded: expansion,
             accessory: singleFolder != nil || custom != nil ? newSessionAccessory(folder: singleFolder, custom: custom) : nil,
-            replacementTitle: rename
+            replacementTitle: rename,
+            isCollapsible: false
         )
         .contextMenu {
             if let custom {
@@ -628,26 +576,10 @@ private struct SidebarList: View, Equatable {
         Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: root)]) }
     }
 
-    private func isCollapsed(_ id: String) -> Bool {
-        if !layout.filter.isEmpty { return false }
-
-        return collapsedGroups.split(separator: "\n").contains { $0 == id }
-    }
-
-    private func expansion(of id: String) -> Binding<Bool> {
-        Binding {
-            !isCollapsed(id)
-        } set: { expanded in
-            let others = collapsedGroups.split(separator: "\n").filter { $0 != id }.map(String.init)
-            collapsedGroups = (expanded ? others : others + [id]).joined(separator: "\n")
-        }
-    }
-
     private func isTaskExpanded(_ id: String) -> Bool {
         if !layout.filter.isEmpty { return true }
 
-        let entries = (layout.active?.entries ?? []) + layout.groups.flatMap(\.entries)
-        if entries.contains(where: { $0.id == id && $0.isAutoExpanded }) { return true }
+        if (layout.attention + layout.groups.flatMap(\.entries)).contains(where: { $0.id == id && $0.isAutoExpanded }) { return true }
 
         return expandedTasks.split(separator: "\n").contains { $0 == id }
     }
@@ -741,6 +673,7 @@ private struct SessionItem: View {
                         hasBackgroundShell: store.backgroundShellIDs.contains(id),
                         isUnread: store.isUnread(session),
                         isFlagged: store.flaggedIDs.contains(id),
+                        isPinned: place == .pinned,
                         context: tab != nil || live != nil ? session.context : nil,
                         pullRequest: pullRequests.first.map { link in
                             var pullRequest = link.pullRequest

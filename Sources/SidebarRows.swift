@@ -25,6 +25,7 @@ struct SessionRow: View {
     let hasBackgroundShell: Bool
     let isUnread: Bool
     let isFlagged: Bool
+    var isPinned = false
     let context: SessionContext?
     let pullRequest: PullRequest?
     let morePullRequests: Int
@@ -122,7 +123,7 @@ struct SessionRow: View {
         case .lastActivity: lastActivity != nil
         case .statusText: statusText != nil
         case .pullRequest: pullRequest != nil || (watch != nil && live == nil)
-        case .flag: isFlagged || isLocked
+        case .flag: isFlagged || isLocked || isPinned
         case .contextRing: ringWindow != nil
         }
     }
@@ -158,6 +159,7 @@ struct SessionRow: View {
             pullRequestOrWatch(state: state)
 
         case .flag:
+            if isPinned { RowGlyph(symbol: "pin.fill", title: "Pinned") }
             if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
             if isLocked {
                 RowGlyph(symbol: "lock.fill", title: "Running in another terminal")

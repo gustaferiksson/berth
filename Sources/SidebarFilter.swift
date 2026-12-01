@@ -35,12 +35,11 @@ enum SidebarStatus: String, CaseIterable, Identifiable {
     }
 }
 
-typealias SidebarSource = (group: SessionGroup, tabs: [Tab], entries: [GroupEntry])
+typealias SidebarSource = (group: SessionGroup, entries: [GroupEntry])
 
 struct SidebarSources {
-    let active: SidebarSource?
     let groups: [SidebarSource]
-    let attention: [SessionSummary]
+    let attention: [GroupEntry]
 }
 
 extension Store {
@@ -61,20 +60,20 @@ extension Store {
     }
 
     var sidebarSources: SidebarSources {
-        let active = sidebarActive
         let groups = sidebarGroups
-        let liveIDs = activeLiveIDs
-        let pinned = pinnedSessions.filter { !liveIDs.contains($0.id) }.map { GroupEntry.session($0.id) }
-        let entries = (active.map { [$0.entries] } ?? []) + groups.map(\.entries) + [pinned]
-        let standalone = entries.joined().compactMap { entry -> SessionSummary? in
+        let entries = groups.flatMap(\.entries)
+        let standalone = (entries + pinnedSessions.map { GroupEntry.session($0.id) }).compactMap { entry -> SessionSummary? in
             guard case let .session(id) = entry else { return nil }
 
             return sessionsByID[id]
         }
-        let attention = standalone
-            .filter { if case .needsInput = liveBySession[$0.id]?.activity { true } else { false } }
-            .sorted { ($1.lastPrompt, $0.id) < ($0.lastPrompt, $1.id) }
-        return SidebarSources(active: active, groups: groups, attention: attention)
+        let tasks = entries.compactMap { entry -> SessionTask? in
+            guard case let .task(id) = entry else { return nil }
+
+            return sessionTasks.first { $0.id == id }
+        }
+        let waiting = Set(liveBySession.values.filter { if case .needsInput = $0.activity { true } else { false } }.map(\.sessionId))
+        return SidebarSources(groups: groups, attention: SessionGrouping.needingYou(standalone, tasks: tasks, waiting: waiting))
     }
 
     var sidebarLayout: SidebarLayout { sidebarLayout(filter: sidebarFilter, status: sidebarStatus) }
@@ -90,71 +89,63 @@ extension Store {
             status == .all && (words.isEmpty || matches([tab.title(terminalTitle: tab.terminal.title, sessionTitle: self.sessionTitle(of: tab)), URL(filePath: tab.folder).lastPathComponent]))
         }
         let sources = sidebarSources
-        let source = (sources.active.map { [$0] } ?? []) + sources.groups
-        let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
-        let attention = Set(attentionIDs)
         let selected = selectedSessionID
-        let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
-            let tabs = tabs.filter(matchesTab)
-            let entries = entries.compactMap { entry -> SidebarLayout.Entry? in
-                switch entry {
-                case let .session(id):
-                    return attention.contains(id) || sessionsByID[id].map(matchesSession) == false ? nil : .session(id)
+        let layoutEntry = { (entry: GroupEntry) -> SidebarLayout.Entry? in
+            switch entry {
+            case let .session(id):
+                return self.sessionsByID[id].map(matchesSession) == false ? nil : .session(id)
 
-                case let .task(id):
-                    let task = sessionTasks.first { $0.id == id }
-                    let isTaskMatch = words.isEmpty || task.map { matches([$0.title] + ($0.issue.map { ["#\($0.number)"] } ?? [])) } == true
-                    let members = task?.sessions.filter { matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id) ?? []
-                    guard task?.sessions.count != 1 else { return members.first.map { .session($0) } }
+            case let .task(id):
+                let task = self.sessionTasks.first { $0.id == id }
+                let isTaskMatch = words.isEmpty || task.map { matches([$0.title] + ($0.issue.map { ["#\($0.number)"] } ?? [])) } == true
+                let members = task?.sessions.filter { self.matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id) ?? []
+                guard task?.sessions.count != 1 else { return members.first.map { .session($0) } }
 
-                    let isAutoExpanded = task?.sessions.contains { session in
-                        if session.id == selected { return true }
-                        if case .needsInput = liveBySession[session.id]?.activity { return true }
-                        return false
-                    } == true
-                    return members.isEmpty ? nil : .task(id: id, memberIDs: members, isAutoExpanded: isAutoExpanded)
-                }
+                let isAutoExpanded = task?.sessions.contains { session in
+                    if session.id == selected { return true }
+                    if case .needsInput = self.liveBySession[session.id]?.activity { return true }
+                    return false
+                } == true
+                return members.isEmpty ? nil : .task(id: id, memberIDs: members, isAutoExpanded: isAutoExpanded)
             }
-            guard !tabs.isEmpty || !entries.isEmpty || (group.custom != nil && !isFiltering) else { return nil }
+        }
+        let attention = sources.attention.compactMap(layoutEntry)
+        let attentionIDs = Set(attention.map(\.id))
+        let sidebarGroups = sources.groups.compactMap { group, entries -> SidebarLayout.Group? in
+            let entries = entries.compactMap(layoutEntry).filter { !attentionIDs.contains($0.id) }
+            guard !entries.isEmpty || (group.custom != nil && !isFiltering) else { return nil }
 
             let lastInUse = entries.lastIndex { entry in
                 guard case let .session(id) = entry else { return false }
 
                 return selected == id || (liveBySession[id]?.activity ?? .idle) != .idle
             }
-            let visibleLimit = switch group.kind {
-            case .flat: 15
-            case .active: max(5, (lastInUse ?? -1) + 1)
-            default: 5
-            }
+            let visibleLimit = max(group.kind == .flat ? 15 : 5, (lastInUse ?? -1) + 1)
 
             return SidebarLayout.Group(
                 source: SessionGroup(kind: group.kind, sessions: []),
-                tabIDs: tabs.map(\.id),
                 entries: entries,
                 visibleLimit: visibleLimit,
                 folders: group.folder.map { Array(Set(group.sessions.map(\.checkout)).union([$0])).sorted() } ?? []
             )
         }
-        let terminalIDs = terminals.filter(matchesTab).map(\.id)
-        let liveIDs = activeLiveIDs
-        let pinnedIDs = pinnedSessions.filter { !liveIDs.contains($0.id) && !attention.contains($0.id) && matchesSession($0) }.map(\.id)
+        let tabIDs = (terminals + unlistedClaudeTabs).filter(matchesTab).map(\.id)
+        let pinnedIDs = pinnedSessions.filter { !attentionIDs.contains($0.id) && matchesSession($0) }.map(\.id)
         let archivedIDs = archivedSessions.filter(matchesSession).map(\.id)
         let snoozedIDs = snoozedSessions.filter(matchesSession).map(\.id)
         let hasHidden = !archivedSessions.isEmpty || !snoozedSessions.isEmpty
         let isEmpty = hasScanned && groups.isEmpty && pinnedSessions.isEmpty && tabs.isEmpty && !hasHidden
         return SidebarLayout(
-            terminalIDs: terminalIDs,
-            attentionIDs: attentionIDs,
+            tabIDs: tabIDs,
+            attention: attention,
             pinnedIDs: pinnedIDs,
-            active: sidebarGroups.first { $0.source.kind == .active },
-            groups: sidebarGroups.filter { $0.source.kind != .active },
+            groups: sidebarGroups,
             snoozedIDs: snoozedIDs,
             archivedIDs: archivedIDs,
             isEmpty: isEmpty,
             filter: filter,
             status: status,
-            hasNoMatches: isFiltering && terminalIDs.isEmpty && attentionIDs.isEmpty && pinnedIDs.isEmpty && sidebarGroups.isEmpty && snoozedIDs.isEmpty && archivedIDs.isEmpty
+            hasNoMatches: isFiltering && tabIDs.isEmpty && attention.isEmpty && pinnedIDs.isEmpty && sidebarGroups.isEmpty && snoozedIDs.isEmpty && archivedIDs.isEmpty
         )
     }
 }

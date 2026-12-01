@@ -147,8 +147,6 @@ struct BerthApp: App {
                 AppAction.filterSidebar.menuButton(appDelegate.store)
                 Divider()
                 Menu("Group By") { GroupingMenuItems(store: appDelegate.store) }
-                AppAction.collapseAllGroups.menuButton(appDelegate.store)
-                AppAction.expandAllGroups.menuButton(appDelegate.store)
                 Divider()
                 AppAction.showStats.menuButton(appDelegate.store)
                 Toggle(AppAction.harbor.title, isOn: Bindable(appDelegate.store).isHarborShown)
