@@ -1,0 +1,61 @@
+import BerthCore
+import Foundation
+import GhosttyTerminal
+
+extension Store {
+    func handoffTargets(from tab: Tab?) -> [Agent] {
+        guard let tab, isConversationEnabled, tab.kind == .claude, tab.sessionID != nil, tab.agent.harness.readTranscript != nil else { return [] }
+
+        return Agent.allCases.filter { $0 != tab.agent && Self.isEnabled($0) && $0.harness.supports(.conversation) }
+    }
+
+    func beginHandoff(from id: Tab.ID, to target: Agent) {
+        guard handoffTargets(from: tabs.first { $0.id == id }).contains(target) else { return }
+
+        pendingHandoffs[id] = target
+        activate(.tab(id))
+        if canShowConversation, !selectedShowsConversation { setConversation(true) }
+    }
+
+    func sendHandoff(from id: Tab.ID, message: String) async -> String? {
+        guard let tab = tabs.first(where: { $0.id == id }), let target = pendingHandoffs[id], let sessionID = tab.sessionID else { return "The handoff is no longer pending" }
+
+        let name = tab.agent.name
+        refreshLive()
+        if let status = liveBySession[sessionID]?.status, status == "waiting" || status == "busy" {
+            return "\(name) is \(status == "waiting" ? "waiting for an answer" : "working"), so the handoff wasn’t started. Wait for it to finish."
+        }
+        if conversationModels[id]?.tasks.isEmpty == false { return "\(name) has background work running, so the handoff wasn’t started. Wait for it to finish." }
+
+        guard let url = sessionIndex(for: tab.agent).url(ofSession: sessionID), let read = tab.agent.harness.readTranscript,
+              let chunk = await Task.detached(operation: { read(url, nil, []) }).value
+        else { return "\(name)’s transcript couldn’t be read, so the handoff wasn’t started" }
+
+        let prompt = Handoff.prompt(for: message, turns: Turn.turns(from: chunk.entries), source: tab.agent, sessionID: sessionID, transcript: url, hasEarlier: chunk.start > 0)
+        guard let newID = openSession(target, cwd: tab.cwd, checkout: .main) else { return "The folder is missing" }
+
+        let link = HandoffLink(source: tab.agent, sessionID: sessionID)
+        if let newSession = tabs.first(where: { $0.id == newID })?.sessionID { handoffLinks[newSession] = link } else { handoffClaims[newID] = link }
+        pendingHandoffs[id] = nil
+        Task { await deliver(prompt, to: newID) }
+        return nil
+    }
+
+    private func deliver(_ prompt: String, to id: Tab.ID) async {
+        let deadline = Date.now + 60
+        while let tab = tabs.first(where: { $0.id == id }) {
+            if let sessionID = tab.sessionID {
+                if case .refused = await submit(prompt, files: [], to: sessionID) { draftPrompt(prompt, in: id) }
+                return
+            }
+            if tab.agent.harness.liveSource == .tabSignals, CodexRunState(title: tab.terminal.title) == .ready {
+                tab.terminal.paste(text: prompt)
+                try? await Task.sleep(for: .milliseconds(300))
+                tab.terminal.sendKey(.enter)
+                return
+            }
+            guard Date.now < deadline, await (try? Task.sleep(for: .milliseconds(250))) != nil else { break }
+        }
+        if tabs.contains(where: { $0.id == id }) { draftPrompt(prompt, in: id) }
+    }
+}

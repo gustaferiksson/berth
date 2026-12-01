@@ -17,17 +17,19 @@ enum AppAction: Hashable {
     case stopBrowserLoading, copyBrowserURL, openInDefaultBrowser
     case toggleIgnoredFiles, clearFilesFilter, openSelectedFile, revealSelectedFile, openFileInDefaultApp, copyFilePath, copyRelativeFilePath
     case caret(CaretAction)
+    case continueIn(Agent)
 
     private static let launcherActions: [Self] = [.filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
     private static let workspaceActions: [Self] = [.showTriage, .hideTriage, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
-    static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + browser + simulatorScales + simulatorDeviceActions
+    static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
     static let browser: [Self] = [.openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage]
     static let simulatorScales = SimulatorScale.allCases.map(Self.simulatorScale)
     static let simulatorDeviceActions: [Self] = [.homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance]
     static let simulatorPaneShortcuts = simulatorScales + simulatorDeviceActions.filter { $0.shortcut != nil }
     static let carets = CaretAction.allCases.map(Self.caret)
+    static let handoffActions = Agent.allCases.map(Self.continueIn)
     static let routedPastTerminal = ([.commandPalette] + launcherActions + groupingActions + workspaceActions + carets + reviewNavigationActions).filter { $0.shortcut != nil }
 
     var title: String {
@@ -148,6 +150,7 @@ enum AppAction: Hashable {
         case .copyFilePath: "Copy File Path"
         case .copyRelativeFilePath: "Copy Relative File Path"
         case let .caret(action): action.rawValue
+        case let .continueIn(agent): "Continue in \(agent.name)"
         }
     }
 
@@ -214,6 +217,7 @@ enum AppAction: Hashable {
         case .reopenSessionTask: "sidebar unarchive reopen task"
         case .acceptTaskSuggestion: "sidebar related sessions join"
         case .dismissTaskSuggestion: "sidebar not related decline"
+        case .continueIn: "handoff handover switch move harness agent context claude codex"
         case .stopConversation: "interrupt cancel agent turn"
         case .closeSubagentConversation: "agent transcript back"
         case .findInReview: "search diff file text"
@@ -320,6 +324,7 @@ enum AppAction: Hashable {
         case .reopenSessionTask: "arrow.uturn.backward"
         case .acceptTaskSuggestion: "checkmark.circle"
         case .dismissTaskSuggestion: "xmark.circle"
+        case .continueIn: "arrow.left.arrow.right"
         case .stopConversation: "stop.fill"
         case .closeSubagentConversation: "xmark"
         case .findInReview: "text.magnifyingglass"
@@ -429,6 +434,7 @@ enum AppAction: Hashable {
         case .pinSession, .unpinSession, .snoozeHour, .snoozeTomorrow, .snoozeUntilNeeded, .unsnoozeSession, .unloadSession, .reopenSession, .copySessionID, .markSessionRead, .markSessionUnread, .newTaskFromSessions, .removeSessionFromTask, .reopenSessionTask, .acceptTaskSuggestion, .dismissTaskSuggestion, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession: [.session]
         case .stopWatchingSession: [.session, .conversation]
         case .stopConversation, .closeSubagentConversation, .showTerminal: [.conversation]
+        case .continueIn: [.conversation, .terminal]
         case .newSession: [.conversation, .session]
         case .findInReview, .refreshReview, .toggleReviewTree, .toggleReviewComments, .collapseAllComments, .expandAllComments, .clearReviewMarks, .sendReviewComments, .closeReviewTab, .closeOtherReviewTabs, .closeReviewPreview, .revealReviewFile, .copyReviewPath, .copyReviewRelativePath, .openReviewFile, .goBack, .goForward, .previousChange, .nextChange, .save, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showSideBySide, .showInline: [.review, .files]
         case .stopBrowserLoading, .copyBrowserURL, .openInDefaultBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage: [.browser]
@@ -455,6 +461,8 @@ enum AppAction: Hashable {
             !sessionIDs(in: store).isEmpty
 
         case let .groupBy(mode): store.groupingMode != mode
+
+        case let .continueIn(agent): store.sessionTab.map { store.handoffTargets(from: $0).contains(agent) && store.pendingHandoffs[$0.id] != agent } == true
 
         case .showTriage: !store.showsTriage
 

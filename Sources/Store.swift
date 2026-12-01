@@ -416,6 +416,12 @@ final class Store {
         didSet { if persistsTabs { UserDefaults.standard.set(pinnedIDs, forKey: "pinnedSessions") } }
     }
 
+    var pendingHandoffs: [Tab.ID: Agent] = [:]
+    var handoffLinks = (UserDefaults.standard.string(forKey: "handoffLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: HandoffLink].self, from: $0) } ?? [:] {
+        didSet { if persistsTabs, let data = try? JSONEncoder().encode(handoffLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "handoffLinks") } }
+    }
+
+    @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
     @ObservationIgnored var isPointerInSidebar = false {
         didSet { if !isPointerInSidebar { applyGroups() } }
     }
@@ -2060,7 +2066,12 @@ final class Store {
             model: UserDefaults.standard.string(forKey: "launchModel.\(agent.rawValue)"),
             effort: UserDefaults.standard.string(forKey: "launchEffort.\(agent.rawValue)")
         )
-        let launch = hostLaunch(harness.command(start, options), id: id)
+        #if DEBUG
+        let command = Snapshot.launchCommandOverride ?? harness.command(start, options)
+        #else
+        let command = harness.command(start, options)
+        #endif
+        let launch = hostLaunch(command, id: id)
         tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id) }, isHosted: launch.isHosted))
         applyConversationView(to: id, agent: agent, saved: nil)
         if selectsTab {
@@ -2101,27 +2112,9 @@ final class Store {
 
             browser.rekey(from: BrowserModel.key(of: tabs[index]), to: session.id)
             tabs[index].sessionID = session.id
+            if let link = handoffClaims.removeValue(forKey: tabs[index].id) { handoffLinks[session.id] = link }
             claimed.insert(session.id)
         }
-    }
-
-    var isCodexEnabled: Bool {
-        Self.isEnabled(.codex)
-    }
-
-    static func isEnabled(_ agent: Agent) -> Bool {
-        let key = "\(agent.rawValue)Enabled"
-        return UserDefaults.standard.object(forKey: key) == nil ? !agent.harness.isOptIn : UserDefaults.standard.bool(forKey: key)
-    }
-
-    static var defaultAgent: Agent {
-        let enabled = Agent.allCases.filter(isEnabled)
-        let chosen = UserDefaults.standard.string(forKey: GeneralSettings.defaultAgentKey).flatMap(Agent.init(rawValue:))
-        return chosen.flatMap { enabled.contains($0) ? $0 : nil } ?? enabled.first ?? .claude
-    }
-
-    static var otherAgent: Agent? {
-        Agent.allCases.first { $0 != defaultAgent && isEnabled($0) }
     }
 
     func applyCodexSetting() {

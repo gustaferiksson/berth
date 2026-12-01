@@ -1088,6 +1088,7 @@ extension Snapshot {
             }
             try? await Task.sleep(for: .seconds(1))
         }
+        if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }
         save(".conversation.png")
         if let turnsBack = UserDefaults.standard.string(forKey: "snapshotConversationScrolledUp").flatMap(Int.init), let id = store.conversationModels[tab.id]?.turns.dropLast(turnsBack).last?.id {
             ConversationProbe.scrollToTurnBottom?(id)

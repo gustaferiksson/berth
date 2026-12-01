@@ -132,34 +132,61 @@ private struct SessionModelMenu: View {
     let isWorking: Bool
     let isWaiting: Bool
 
+    @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @State private var showsContext = false
+
+    private var handoffTargets: [Agent] {
+        store.handoffTargets(from: store.tabs.first { $0.id == model.tabID })
+    }
 
     var body: some View {
         Group {
             if harness.supports(.modelEffortMenu) {
                 modelMenu
+            } else if handoffTargets.isEmpty {
+                Button { showsContext = true } label: { readOnlyLabel }
+                    .buttonStyle(.plain)
+                    .help("Context")
             } else {
-                Button { showsContext = true } label: {
-                    HStack(spacing: 5) {
-                        Text(modelName(context.model))
-                            .foregroundStyle(theme.foreground)
-                        if let effort = context.effort {
-                            Text(effort.capitalized)
-                        }
-                        if let tokens = context.tokens, let window = context.window, window > 0 {
-                            Text((Double(tokens) / Double(window)).formatted(.wholePercent))
-                        }
-                    }
-                    .lineLimit(1)
-                    .foregroundStyle(theme.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Context")
+                Menu {
+                    Button("Context", systemImage: "chart.pie") { showsContext = true }
+                    handoffSection
+                } label: { readOnlyLabel }
+                    .menuIndicator(.hidden)
+                    .buttonStyle(.plain)
+                    .help("Context and handoff")
             }
         }
         .accessibilityLabel("Model and effort")
         .popover(isPresented: $showsContext, arrowEdge: .top) { contextPopover }
+    }
+
+    private var readOnlyLabel: some View {
+        HStack(spacing: 5) {
+            Text(modelName(context.model))
+                .foregroundStyle(theme.foreground)
+            if let effort = context.effort {
+                Text(effort.capitalized)
+            }
+            if let tokens = context.tokens, let window = context.window, window > 0 {
+                Text((Double(tokens) / Double(window)).formatted(.wholePercent))
+            }
+        }
+        .lineLimit(1)
+        .foregroundStyle(theme.secondary)
+    }
+
+    @ViewBuilder private var handoffSection: some View {
+        let targets = handoffTargets
+        if !targets.isEmpty {
+            Divider()
+            Section("Handoff") {
+                ForEach(targets, id: \.self) { target in
+                    Button("Continue in \(target.name)", systemImage: "arrow.left.arrow.right") { store.beginHandoff(from: model.tabID, to: target) }
+                }
+            }
+        }
     }
 
     private var modelMenu: some View {
@@ -199,6 +226,7 @@ private struct SessionModelMenu: View {
             .disabled(!canChange || context.effort == nil && model.pickedEffort == nil)
             Divider()
             Button("Context", systemImage: "chart.pie") { showsContext = true }
+            handoffSection
             Text(canChange ? "Changes apply to this session only" : "Available while \(harness.name) is idle")
         } label: {
             HStack(spacing: 5) {

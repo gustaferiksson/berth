@@ -171,6 +171,8 @@ extension AppAction {
                 if self == .acceptTaskSuggestion { store.accept(suggestion) } else { store.dismiss(suggestion) }
             }
 
+        case let .continueIn(agent): if isAvailable(in: store), let id = store.sessionTab?.id { store.beginHandoff(from: id, to: agent) }
+
         case .stopConversation: if let id = store.mainTabID { store.conversationModels[id]?.interrupt() }
 
         case .closeSubagentConversation: if let id = store.mainTabID { store.conversationModels[id]?.openSubagent = nil }

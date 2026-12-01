@@ -146,7 +146,7 @@ public enum Transcript {
 
         let titleKeys: [KeyPath<Record, String?>] = [\.customTitle, \.aiTitle, \.summary, \.agentName]
         let recordedTitle = titleKeys.lazy.compactMap { key in tail.last { $0[keyPath: key] != nil }?[keyPath: key] }.first
-        guard let title = recordedTitle ?? head.lazy.compactMap(\.promptText).first else { return nil }
+        guard let title = recordedTitle ?? head.lazy.compactMap(\.promptText).first.map(Handoff.message(in:)) else { return nil }
 
         let oneLine = title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         let branch = tail.last { $0.gitBranch != nil }?.gitBranch
