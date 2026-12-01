@@ -48,12 +48,20 @@ struct SessionRow: View {
 
     @ViewBuilder private var content: some View {
         if showsTwoLines {
-            VStack(alignment: .leading, spacing: 4) {
-                line(projectName: nil)
-                RepoAndBranch(checkout: session.checkout, branch: session.branch)
-                    .padding(.leading, StatusSlot.width + Self.columnSpacing)
+            let state = RowState(live: live)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Self.columnSpacing) {
+                    RepoAndBranch(checkout: session.checkout, branch: session.branch)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    trailing(projectName: nil)
+                }
+                .padding(.leading, StatusSlot.width + Self.columnSpacing)
+                HStack(spacing: Self.columnSpacing) {
+                    titleGroup(state: state)
+                    pullRequestOrWatch(state: state)
+                }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
         } else if let projectName {
             ViewThatFits(in: .horizontal) {
                 line(projectName: projectName)
@@ -67,64 +75,75 @@ struct SessionRow: View {
     private func line(projectName: String?) -> some View {
         let state = RowState(live: live)
         return HStack(spacing: Self.columnSpacing) {
-            HStack(spacing: Self.columnSpacing) {
-                StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
-                RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
-                    .layoutPriority(1)
-                if let suggestion {
-                    RowGlyph(symbol: "sparkle", title: suggestion)
-                }
-                if isFlagged {
-                    RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed)
-                }
-                if isLocked {
-                    RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
-                        .accessibilityHidden(true)
-                }
-                if let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 {
-                    ContextRing(context: context, window: window)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityValue([session.agent.harness.isOptIn ? session.agent.harness.name : nil, isLocked ? "locked, running in another terminal" : nil].compactMap(\.self).joined(separator: ", "))
-            .layoutPriority(1)
-
-            if let watch, state == nil {
-                RowGlyph(symbol: "eye", title: watch.title)
-            } else if let pullRequest {
-                let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
-                let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(morePullRequests > 0 ? ", \(morePullRequests) more on this session" : "")"
-                PullRequestTag(pullRequest: pullRequest, more: morePullRequests)
-                    .fixedSize()
-                    .accessibilityLabel(label)
-                    .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
-            }
-
-            ZStack(alignment: .trailing) {
-                HStack(spacing: 6) {
-                    if let projectName {
-                        Text(projectName)
-                            .help(projectName)
-                    }
-                    Text(age(since: session.lastPrompt))
-                        .monospacedDigit()
-                }
-                .font(.caption)
-                .foregroundStyle(Color.secondary)
-                .lineLimit(1)
-                .opacity(showsActions ? 0 : 1)
-                .animation(.easeOut(duration: 0.12), value: showsActions)
-                .allowsHitTesting(!showsActions)
-                .accessibilityHidden(showsActions)
-
-                HStack(spacing: 6) { actions }
-                    .opacity(showsActions ? 1 : 0)
-                    .allowsHitTesting(showsActions)
-                    .accessibilityHidden(!showsActions)
-            }
-            .frame(minWidth: 14, alignment: .trailing)
-            .fixedSize()
+            titleGroup(state: state)
+            pullRequestOrWatch(state: state)
+            trailing(projectName: projectName)
         }
+    }
+
+    private func titleGroup(state: RowState?) -> some View {
+        HStack(spacing: Self.columnSpacing) {
+            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
+            RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
+                .layoutPriority(1)
+            if let suggestion {
+                RowGlyph(symbol: "sparkle", title: suggestion)
+            }
+            if isFlagged {
+                RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed)
+            }
+            if isLocked {
+                RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
+                    .accessibilityHidden(true)
+            }
+            if let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 {
+                ContextRing(context: context, window: window)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue([session.agent.harness.isOptIn ? session.agent.harness.name : nil, isLocked ? "locked, running in another terminal" : nil].compactMap(\.self).joined(separator: ", "))
+        .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private func pullRequestOrWatch(state: RowState?) -> some View {
+        if let watch, state == nil {
+            RowGlyph(symbol: "eye", title: watch.title)
+        } else if let pullRequest {
+            let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
+            let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(morePullRequests > 0 ? ", \(morePullRequests) more on this session" : "")"
+            PullRequestTag(pullRequest: pullRequest, more: morePullRequests)
+                .fixedSize()
+                .accessibilityLabel(label)
+                .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
+        }
+    }
+
+    private func trailing(projectName: String?) -> some View {
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 6) {
+                if let projectName {
+                    Text(projectName)
+                        .help(projectName)
+                }
+                Text(age(since: session.lastPrompt))
+                    .monospacedDigit()
+            }
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+            .lineLimit(1)
+            .opacity(showsActions ? 0 : 1)
+            .animation(.easeOut(duration: 0.12), value: showsActions)
+            .allowsHitTesting(!showsActions)
+            .accessibilityHidden(showsActions)
+
+            HStack(spacing: 6) { actions }
+                .opacity(showsActions ? 1 : 0)
+                .allowsHitTesting(showsActions)
+                .accessibilityHidden(!showsActions)
+        }
+        .frame(minWidth: 14, alignment: .trailing)
+        .fixedSize()
     }
 
     @ViewBuilder private var actions: some View {

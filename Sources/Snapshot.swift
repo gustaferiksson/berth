@@ -483,7 +483,7 @@ enum Snapshot {
             }
             return SessionSummary(id: "scale-\(index)", cwd: folder, title: "Scale fixture session \(index)", lastActivity: now - Double(60 * (index + 30)), branch: branch)
         }
-        return BusySidebarFixture(sessions: sessions + scaled, repositories: repositories, pullRequests: pullRequests)
+        return BusySidebarFixture(sessions: busyWorktreeSessions(root: root, now: now, otherwise: sessions + scaled), repositories: repositories, pullRequests: pullRequests)
     }()
 
     static let fixtureTasks = busySidebar?.tasks ?? taskFixtures?.tasks
@@ -609,7 +609,7 @@ enum Snapshot {
             }
         }
         store.refreshLive()
-        for id in ["busy-web-unread", "busy-docs-unread", "busy-desktop-unread"] { store.markUnread(id) }
+        for id in ["busy-web-unread", "busy-docs-unread", "busy-desktop-unread"] + fixture.sessions.map(\.id).filter({ $0.hasPrefix("busy-worktree-") }) { store.markUnread(id) }
         for id in ["busy-rounding", "busy-ledger-index"] { store.flag(id) }
         for id in ["busy-api-pin", "busy-mobile-pin"] { store.pin(id) }
         store.snooze("busy-docs-snoozed", .until(.now.addingTimeInterval(3600)))
