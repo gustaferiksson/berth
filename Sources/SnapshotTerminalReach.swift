@@ -1,8 +1,29 @@
 #if DEBUG
 import AppKit
+import BerthCore
 import GhosttyTerminal
 
 extension Snapshot {
+    static func prepareSessionTerminals(store: Store) {
+        guard let sessions = fixtureSessions, let session = sessions.first else { return }
+
+        let parent = openFixtureClaudeTab(session, in: store)
+        store.openShell(cwd: session.cwd, parent: parent)
+        store.openShell(cwd: session.cwd, parent: parent)
+        store.openShell(cwd: session.cwd)
+        if let plain = sessions.dropFirst().first { openFixtureClaudeTab(plain, in: store) }
+        store.activate(.tab(parent))
+        if UserDefaults.standard.bool(forKey: "snapshotSelectNestedTerminal"), let nested = store.tabs.first(where: { $0.parentTabID == parent }) { store.activate(.tab(nested.id)) }
+    }
+
+    @discardableResult
+    private static func openFixtureClaudeTab(_ session: SessionSummary, in store: Store) -> Tab.ID {
+        let id = UUID()
+        store.openShell(cwd: session.cwd, id: id)
+        store.tabs = store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+        return id
+    }
+
     static func captureTerminalReach(store: Store) async {
         let owned = store.tabs.filter { $0.parentTabID != nil }
         let plain = store.terminals

@@ -2000,11 +2000,10 @@ final class Store {
             }.filter { !attention.contains($0) }.compactMap { self.tab(forSession: $0) }
         }
         let active = sources.active
-        let ordered = terminals + attentionIDs.compactMap { tab(forSession: $0) } + (active?.tabs ?? []) + tabs(active?.entries ?? [])
+        return terminals + attentionIDs.compactMap { tab(forSession: $0) } + (active?.tabs ?? []) + tabs(active?.entries ?? [])
             + triageIDs.compactMap { tab(forSession: $0) }
             + pinnedSessions.filter { !liveIDs.contains($0.id) && !attention.contains($0.id) }.compactMap { tab(forSession: $0.id) }
             + sources.groups.flatMap { $0.tabs + tabs($0.entries) }
-        return ordered
     }
 
     func selectTab(number: Int) {
