@@ -25,6 +25,11 @@ extension ReviewModel {
             guard target.hasPrefix(copyRoot) else { return nil }
 
             let path = String(target.dropFirst(copyRoot.count))
+            if let loaded = pullRequestFiles[ReviewPullRequestLocation(link: link, root: root)], loaded.files.contains(where: { $0.path == path && $0.status != .deleted }) {
+                let changed = ReviewDocument(path: path, compare: loaded.compare, root: root, pullRequestLink: link)
+                return changed.compare == selected.compare && path == selected.path ? selected : changed
+            }
+
             if selected.path == path { return selected }
 
             let document = ReviewDocument(path: path, compare: .range(base: head, head: head), root: root, pullRequestLink: link)
@@ -34,6 +39,11 @@ extension ReviewModel {
         guard selected.compare?.isHistorical != true, let root = changes.map({ URL(filePath: $0.root).resolvingSymlinksInPath().path + "/" }), target.hasPrefix(root) else { return nil }
 
         let path = String(target.dropFirst(root.count))
+        let branchDocument = ReviewDocument(path: path, compare: .committed)
+        if selected.compare == .committed, changes?.uncommitted.contains(where: { $0.path == path }) == false, listedFile(for: branchDocument).map({ $0.status != .deleted }) == true {
+            return branchDocument
+        }
+
         let isReadOnly = selected.compare == .committed && changes?.uncommitted.contains { $0.path == path } != false
         return selected.path == path && !isReadOnly ? selected : workingDocument(path)
     }
