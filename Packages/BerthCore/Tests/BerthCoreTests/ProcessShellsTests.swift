@@ -55,4 +55,28 @@ struct ProcessShellsTests {
         #expect(watcher.terminationReason == .uncaughtSignal)
         #expect(ProcessShells.running(under: getpid(), session: "session-stop").isEmpty)
     }
+
+    @Test func skipsShellsWhoseIdNoTranscriptRecorded() async throws {
+        let project = FileManager.default.temporaryDirectory.appending(path: "process-shells-\(UUID())/-example-project")
+        let tasks = project.appending(path: "session-sub/tasks")
+        let subagents = project.appending(path: "session-sub/subagents")
+        try FileManager.default.createDirectory(at: tasks, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: subagents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: project.deletingLastPathComponent()) }
+
+        let foreground = try spawn(["-c", "sleep 5; true"], writingTo: tasks.appending(path: "bforeground1.output"))
+        let background = try spawn(["-c", "sleep 6; true"], writingTo: tasks.appending(path: "bbackground1.output"))
+        defer {
+            foreground.terminate()
+            background.terminate()
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let transcript = project.appending(path: "session-sub.jsonl")
+        try "{}\n".write(to: transcript, atomically: true, encoding: .utf8)
+        let moved = #"{"type":"queue-operation","content":"<event kind=\"repl-eval\" eval=\"3\">It went on as task bbackground1, writing to \#(tasks.path)/bbackground1.output.</event>"}"#
+        try (moved + "\n").write(to: subagents.appending(path: "agent-a1.jsonl"), atomically: true, encoding: .utf8)
+
+        #expect(ProcessShells.running(under: getpid(), session: "session-sub").map(\.id) == ["bforeground1", "bbackground1"])
+        #expect(ProcessShells.running(under: getpid(), session: "session-sub", transcript: transcript).map(\.id) == ["bbackground1"])
+    }
 }

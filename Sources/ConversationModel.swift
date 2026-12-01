@@ -605,7 +605,7 @@ final class ConversationModel {
                 } else if live == nil {
                     []
                 } else if live?.status == "idle", let claudePID {
-                    ProcessShells.running(under: claudePID, session: sessionID)
+                    ProcessShells.running(under: claudePID, session: sessionID, transcript: url)
                 } else {
                     nil
                 }
