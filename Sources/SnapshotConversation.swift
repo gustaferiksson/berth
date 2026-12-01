@@ -448,7 +448,7 @@ extension Snapshot {
         let file = "\(conversationFolder)/Sources/Export.swift"
         let start = clock
         let records = [
-            prompt("Why does the usage export fail on CI? It passes locally.", 0),
+            prompt(UserDefaults.standard.string(forKey: "snapshotConversationPrompt") ?? "Why does the usage export fail on CI? It passes locally.", 0),
             assistant(4, [text("I'll start with the export code and the CI log.")]),
             assistant(3, [use("t1", "Grep", ["pattern": "func exportRows", "path": "Sources"])]),
             result("t1", "Sources/Export.swift:12:func exportRows(for account: Account) throws -> [Row] {", 1, [:]),
@@ -970,6 +970,10 @@ extension Snapshot {
             composer.window?.makeFirstResponder(composer)
             composer.setSelectedRange(NSRange(location: slashText.distance(from: slashText.startIndex, to: caret), length: 0))
             composer.refreshCompletions()
+            try? await Task.sleep(for: .seconds(1))
+        }
+        if UserDefaults.standard.bool(forKey: "snapshotHideSessions") {
+            window.contentView.flatMap(sidebarSplitController)?.toggleSidebar(nil)
             try? await Task.sleep(for: .seconds(1))
         }
         surface("in conversation")
