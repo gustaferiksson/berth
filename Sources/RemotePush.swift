@@ -15,15 +15,13 @@ final class RemotePush {
         let isSandbox: Bool
     }
 
-    private struct Activity {
-        let device: Device
-        let registeredAt: Date
-        var last: LiveActivityState.Status
-        var hasBeenActive = false
-    }
-
     private(set) var devices: [Device]
-    @ObservationIgnored private var activities: [String: Activity] = [:]
+    @ObservationIgnored private var startDevice: Device?
+    @ObservationIgnored private var updateDevice: Device?
+    @ObservationIgnored private var tracker = LiveActivityTracker()
+    @ObservationIgnored private var lastSent: LiveActivityState?
+    @ObservationIgnored private var lastStartAt: Date?
+    @ObservationIgnored private var isDismissed = false
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var cachedJWT: (value: String, identity: String, issuedAt: Date)?
 
@@ -50,38 +48,51 @@ final class RemotePush {
         save()
     }
 
-    func registerActivity(sessionID: String, token: String, isSandbox: Bool) {
+    func registerStartToken(_ token: String, isSandbox: Bool) {
         guard APNs.isValidDeviceToken(token) else { return }
 
-        let device = Device(token: token.lowercased(), isSandbox: isSandbox)
-        let previous = activities[sessionID]
-        activities[sessionID] = Activity(device: device, registeredAt: previous?.registeredAt ?? .now, last: previous?.last ?? .working, hasBeenActive: previous?.hasBeenActive ?? false)
+        startDevice = Device(token: token.lowercased(), isSandbox: isSandbox)
         syncActivities()
     }
 
-    func endActivity(sessionID: String) {
-        activities[sessionID] = nil
+    func registerUpdateToken(_ token: String, isSandbox: Bool) {
+        guard APNs.isValidDeviceToken(token) else { return }
+
+        updateDevice = Device(token: token.lowercased(), isSandbox: isSandbox)
+        syncActivities()
+    }
+
+    func endActivity() {
+        if (lastSent?.active ?? 0) > 0 { isDismissed = true }
+        updateDevice = nil
+        lastSent = nil
     }
 
     func syncActivities() {
-        guard !activities.isEmpty else { return }
+        let sources = store.liveBySession.compactMap { id, live -> LiveActivityState.Source? in
+            guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote) else { return nil }
 
-        for (sessionID, activity) in activities {
-            let live = store.liveBySession[sessionID]
-            let current = LiveActivityState(sessionStatus: live?.status, statusUpdatedAt: live?.statusUpdatedAt, turnStart: store.turnStarts[sessionID], now: .now)
-            let step = LiveActivityStep.next(current: current, last: activity.last, hasBeenActive: activity.hasBeenActive, age: Date.now.timeIntervalSince(activity.registeredAt))
-            if current != nil { activities[sessionID]?.hasBeenActive = true }
-            switch step {
-            case .keep: continue
+            return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor)
+        }
+        let state = tracker.state(from: sources, now: .now)
+        guard let state, state.active > 0 else {
+            isDismissed = false
+            guard let updateDevice else { return }
 
-            case let .update(state):
-                activities[sessionID]?.last = state.status
-                sendActivity(.update, state, sessionID: sessionID, to: activity.device)
+            sendActivity(.end, state ?? lastSent ?? .init(rows: [], active: 0, attention: 0), to: updateDevice)
+            self.updateDevice = nil
+            lastSent = nil
+            return
+        }
+        guard !isDismissed, state != lastSent else { return }
 
-            case .end:
-                activities[sessionID] = nil
-                sendActivity(.end, LiveActivityState(status: .finished, since: Date.now.timeIntervalSince1970), sessionID: sessionID, to: activity.device)
-            }
+        if let updateDevice {
+            lastSent = state
+            sendActivity(.update, state, to: updateDevice)
+        } else if let startDevice, Date.now.timeIntervalSince(lastStartAt ?? .distantPast) > LiveActivityState.startGrace {
+            lastSent = state
+            lastStartAt = .now
+            sendActivity(.start, state, to: startDevice)
         }
     }
 
@@ -121,8 +132,8 @@ final class RemotePush {
         return outcomes
     }
 
-    private func sendActivity(_ event: LiveActivityEvent, _ state: LiveActivityState, sessionID: String, to device: Device) {
-        if Self.logsInsteadOfSending { print("would push live activity \(sessionID): \(event.rawValue) \(state.status.rawValue)") }
+    private func sendActivity(_ event: LiveActivityEvent, _ state: LiveActivityState, to device: Device) {
+        if Self.logsInsteadOfSending { print("would push live activity \(event.rawValue) active \(state.active) attention \(state.attention) rows \(state.rows.map { "\($0.title) \($0.phase.rawValue)" })") }
         guard !Self.logsInsteadOfSending, isConfigured, let jwt = providerToken() else { return }
 
         Task {
@@ -131,7 +142,10 @@ final class RemotePush {
             else { return }
 
             let outcome = APNs.outcome(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
-            if outcome == .unregistered { activities[sessionID] = nil }
+            if outcome == .unregistered {
+                if updateDevice == device { updateDevice = nil }
+                if startDevice == device { startDevice = nil }
+            }
             if case let .rejected(reason) = outcome, reason.hasSuffix("ProviderToken") { cachedJWT = nil }
         }
     }

@@ -33,6 +33,7 @@ struct BerthRemoteApp: App {
                 }
             }
             .onContinueUserActivity(SessionHandoff.activityType) { client.continueHandoff($0) }
+            .onOpenURL { client.openSession(from: $0) }
             .environment(client)
             .environment(updates)
             #if DEBUG

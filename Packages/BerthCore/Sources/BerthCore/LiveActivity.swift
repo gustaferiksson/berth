@@ -1,43 +1,117 @@
 import Foundation
 
 public nonisolated enum RemoteLiveActivityFeature {
-    public static let name = "liveActivity"
+    public static let name = "liveActivityOverview"
 }
 
 public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
-    public enum Status: String, Codable, Sendable {
-        case working, waiting, finished
+    public enum Phase: String, Codable, Sendable {
+        case approval, input, working, done
+
+        var rank: Int {
+            switch self {
+            case .approval: 0
+            case .input: 1
+            case .working: 2
+            case .done: 3
+            }
+        }
+    }
+
+    public struct Row: Codable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let title: String
+        public let repo: String
+        public let phase: Phase
+
+        public init(id: String, title: String, repo: String, phase: Phase) {
+            self.id = id
+            self.title = title
+            self.repo = repo
+            self.phase = phase
+        }
+    }
+
+    public struct Source: Sendable {
+        public let id: String
+        public let title: String
+        public let folder: String
+        public let status: String?
+        public let waitingFor: String?
+
+        public init(id: String, title: String, folder: String, status: String?, waitingFor: String?) {
+            self.id = id
+            self.title = title
+            self.folder = folder
+            self.status = status
+            self.waitingFor = waitingFor
+        }
     }
 
     public static let startGrace: TimeInterval = 30
+    public static let maxRows = 4
+    public static let maxTitle = 60
+    public static let doneVisible: TimeInterval = 120
     public static let staleAfter = 8 * 3600
     public static let dismissAfter = 120
 
-    public let status: Status
-    public let since: Double
+    public let rows: [Row]
+    public let active: Int
+    public let attention: Int
 
-    public init(status: Status, since: Double) {
-        self.status = status
-        self.since = since
-    }
-
-    public init?(sessionStatus: String?, statusUpdatedAt: Double?, turnStart: Date?, now: Date) {
-        switch sessionStatus {
-        case "busy": self.init(status: .working, since: turnStart?.timeIntervalSince1970 ?? statusUpdatedAt.map { $0 / 1000 } ?? now.timeIntervalSince1970)
-        case "waiting": self.init(status: .waiting, since: statusUpdatedAt.map { $0 / 1000 } ?? now.timeIntervalSince1970)
-        default: return nil
-        }
+    public init(rows: [Row], active: Int, attention: Int) {
+        self.rows = rows
+        self.active = active
+        self.attention = attention
     }
 }
 
-public nonisolated enum LiveActivityStep: Equatable, Sendable {
-    case keep
-    case update(LiveActivityState)
-    case end
+public nonisolated struct LiveActivityTracker: Sendable {
+    private var lastActive: [String: LiveActivityState.Row] = [:]
+    private var done: [String: (row: LiveActivityState.Row, at: Date)] = [:]
 
-    public static func next(current: LiveActivityState?, last: LiveActivityState.Status, hasBeenActive: Bool, age: TimeInterval) -> Self {
-        guard let current else { return hasBeenActive || age > LiveActivityState.startGrace ? .end : .keep }
+    public init() {}
 
-        return current.status == last ? .keep : .update(current)
+    public mutating func state(from sources: [LiveActivityState.Source], now: Date) -> LiveActivityState? {
+        let current = Dictionary(sources.compactMap { source -> (String, LiveActivityState.Row)? in
+            let phase: LiveActivityState.Phase
+            switch source.status {
+            case "busy": phase = .working
+            case "waiting": phase = source.waitingFor == "needs input" ? .input : .approval
+            default: return nil
+            }
+            return (source.id, .init(id: source.id, title: String(source.title.prefix(LiveActivityState.maxTitle)), repo: URL(filePath: source.folder).lastPathComponent, phase: phase))
+        }) { first, _ in first }
+
+        for (id, row) in lastActive where current[id] == nil {
+            done[id] = (.init(id: id, title: row.title, repo: row.repo, phase: .done), now)
+        }
+        for id in current.keys { done[id] = nil }
+        done = done.filter { now.timeIntervalSince($0.value.at) < LiveActivityState.doneVisible }
+        lastActive = current
+
+        let active = current.values.sorted { ($0.phase.rank, $0.title, $0.id) < ($1.phase.rank, $1.title, $1.id) }
+        let finished = done.values.sorted { $0.at > $1.at }.map(\.row)
+        let rows = Array((active + finished).prefix(LiveActivityState.maxRows))
+        guard !rows.isEmpty else { return nil }
+
+        return LiveActivityState(rows: rows, active: active.count, attention: active.count { $0.phase == .approval || $0.phase == .input })
+    }
+}
+
+public nonisolated enum RemoteSessionLink {
+    public static func url(for sessionID: String) -> URL {
+        var components = URLComponents()
+        components.scheme = "berthremote"
+        components.host = "session"
+        components.path = "/" + sessionID
+        return components.url ?? URL(filePath: "/")
+    }
+
+    public static func sessionID(in url: URL) -> String? {
+        guard url.scheme == "berthremote", url.host() == "session" else { return nil }
+
+        let id = url.lastPathComponent
+        return id.isEmpty || id == "/" ? nil : id
     }
 }

@@ -6,70 +6,113 @@ struct LiveActivityTests {
     private let token = String(repeating: "cd", count: 32)
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
-    @Test func stateReadsTheLiveStatusAndAnIdleSessionHasNone() {
-        let turn = Date(timeIntervalSince1970: 1_699_999_700)
-
-        #expect(LiveActivityState(sessionStatus: "busy", statusUpdatedAt: 1_699_999_900_000, turnStart: turn, now: now) == .init(status: .working, since: 1_699_999_700))
-        #expect(LiveActivityState(sessionStatus: "busy", statusUpdatedAt: 1_699_999_900_000, turnStart: nil, now: now) == .init(status: .working, since: 1_699_999_900))
-        #expect(LiveActivityState(sessionStatus: "waiting", statusUpdatedAt: 1_699_999_950_000, turnStart: turn, now: now) == .init(status: .waiting, since: 1_699_999_950))
-        #expect(LiveActivityState(sessionStatus: "idle", statusUpdatedAt: nil, turnStart: nil, now: now) == nil)
-        #expect(LiveActivityState(sessionStatus: nil, statusUpdatedAt: nil, turnStart: nil, now: now) == nil)
+    private func source(_ id: String, _ status: String?, waitingFor: String? = nil) -> LiveActivityState.Source {
+        .init(id: id, title: "Session \(id)", folder: "/Projects/atlas-api", status: status, waitingFor: waitingFor)
     }
 
-    @Test func stepsFlipOnStatusChangeAndEndOnlyAfterTheSessionWasActiveOrTheGraceRanOut() {
-        let working = LiveActivityState(status: .working, since: 1)
-        let waiting = LiveActivityState(status: .waiting, since: 2)
-
-        #expect(LiveActivityStep.next(current: working, last: .working, hasBeenActive: true, age: 100) == .keep)
-        #expect(LiveActivityStep.next(current: waiting, last: .working, hasBeenActive: false, age: 1) == .update(waiting))
-        #expect(LiveActivityStep.next(current: nil, last: .working, hasBeenActive: false, age: 5) == .keep)
-        #expect(LiveActivityStep.next(current: nil, last: .working, hasBeenActive: false, age: 31) == .end)
-        #expect(LiveActivityStep.next(current: nil, last: .waiting, hasBeenActive: true, age: 5) == .end)
+    private func aps(_ request: URLRequest) throws -> [String: Any] {
+        let data = try #require(request.httpBody)
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try #require(body["aps"] as? [String: Any])
     }
 
-    @Test func updateRequestIsALiveActivityPushWithTheContentStateTheSystemDecodes() throws {
-        let state = LiveActivityState(status: .waiting, since: 1_699_999_950.5)
-        let request = try APNs.liveActivityRequest(deviceToken: token, isSandbox: true, jwt: "jwt", event: .update, state: state, now: now)
+    @Test func aggregateOrdersAttentionFirstCapsAtFourRowsAndCountsAll() {
+        var tracker = LiveActivityTracker()
+        let state = tracker.state(from: [
+            source("a", "busy"), source("b", "waiting", waitingFor: "needs input"), source("c", "waiting", waitingFor: "permission prompt"),
+            source("d", "busy"), source("e", "busy"), source("f", "idle"),
+        ], now: now)
 
-        #expect(request.url?.absoluteString == "https://api.sandbox.push.apple.com/3/device/\(token)")
+        #expect(state?.rows.map(\.id) == ["c", "b", "a", "d"])
+        #expect(state?.rows.map(\.phase) == [.approval, .input, .working, .working])
+        #expect(state?.rows.first?.repo == "atlas-api")
+        #expect(state?.active == 5)
+        #expect(state?.attention == 2)
+    }
+
+    @Test func aSessionThatStopsStaysAsDoneForTwoMinutesThenTheActivityHasNothingToShow() {
+        var tracker = LiveActivityTracker()
+        _ = tracker.state(from: [source("a", "busy"), source("b", "busy")], now: now)
+        let finished = tracker.state(from: [source("a", "busy"), source("b", "idle")], now: now.addingTimeInterval(10))
+        let last = tracker.state(from: [source("a", "idle"), source("b", "idle")], now: now.addingTimeInterval(20))
+        let expired = tracker.state(from: [], now: now.addingTimeInterval(20 + LiveActivityState.doneVisible))
+
+        #expect(finished?.rows.map(\.phase) == [.working, .done])
+        #expect(finished?.active == 1)
+        #expect(last?.active == 0 && last?.rows.map(\.phase) == [.done, .done])
+        #expect(expired == nil)
+    }
+
+    @Test func aSessionThatIsActiveAgainLeavesTheDoneRows() {
+        var tracker = LiveActivityTracker()
+        _ = tracker.state(from: [source("a", "busy")], now: now)
+        _ = tracker.state(from: [], now: now.addingTimeInterval(5))
+        let again = tracker.state(from: [source("a", "busy")], now: now.addingTimeInterval(8))
+
+        #expect(again?.rows.map(\.phase) == [.working])
+    }
+
+    @Test func contentStateRoundTripsThroughTheDefaultDecoderAndStaysSmall() throws {
+        var tracker = LiveActivityTracker()
+        let sources = (0..<6).map { LiveActivityState.Source(id: "\($0)", title: String(repeating: "x", count: 500), folder: "/Projects/atlas-api", status: "busy", waitingFor: nil) }
+        let result = tracker.state(from: sources, now: now)
+        let state = try #require(result)
+        let data = try JSONEncoder().encode(state)
+
+        #expect(try JSONDecoder().decode(LiveActivityState.self, from: data) == state)
+        #expect(state.rows.allSatisfy { $0.title.count == LiveActivityState.maxTitle })
+        #expect(data.count < 2000)
+    }
+
+    @Test func startRequestCarriesTheAttributesTypeAlertAndContentState() throws {
+        let state = LiveActivityState(rows: [.init(id: "a", title: "Repair the import checks", repo: "fieldnotes", phase: .approval)], active: 1, attention: 1)
+        let request = try APNs.liveActivityRequest(deviceToken: token, isSandbox: true, jwt: "jwt", event: .start, state: state, now: now)
+        let aps = try aps(request)
+
+        let contentState = try #require(aps["content-state"])
+
         #expect(request.value(forHTTPHeaderField: "apns-push-type") == "liveactivity")
         #expect(request.value(forHTTPHeaderField: "apns-topic") == "dev.gustaf.berth.remote.push-type.liveactivity")
-
-        let bodyData = try #require(request.httpBody)
-        let body = try #require(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
-        let aps = try #require(body["aps"] as? [String: Any])
-
-        #expect(Set(body.keys) == ["aps"])
-        #expect(aps["event"] as? String == "update")
-        #expect(aps["timestamp"] as? Int == 1_700_000_000)
-        #expect(aps["stale-date"] as? Int == 1_700_000_000 + LiveActivityState.staleAfter)
-        #expect(aps["dismissal-date"] == nil)
-
-        let rawState = try #require(aps["content-state"])
-        let contentState = try JSONSerialization.data(withJSONObject: rawState)
-        #expect(String(decoding: contentState, as: UTF8.self).contains("\"waiting\""))
-        #expect(try JSONDecoder().decode(LiveActivityState.self, from: contentState) == state)
+        #expect(aps["event"] as? String == "start")
+        #expect(aps["attributes-type"] as? String == "OverviewActivityAttributes")
+        #expect((aps["attributes"] as? [String: Any])?.isEmpty == true)
+        #expect(aps["input-push-token"] as? Int == 1)
+        #expect((aps["alert"] as? [String: Any])?["body"] as? String == "1 needs attention")
+        #expect(try JSONDecoder().decode(LiveActivityState.self, from: JSONSerialization.data(withJSONObject: contentState)) == state)
     }
 
-    @Test func endRequestDismissesSoonAndCarriesNoStaleDate() throws {
-        let request = try APNs.liveActivityRequest(deviceToken: token, isSandbox: false, jwt: "jwt", event: .end, state: .init(status: .finished, since: 1_700_000_000), now: now)
-        let bodyData = try #require(request.httpBody)
-        let body = try #require(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
-        let aps = try #require(body["aps"] as? [String: Any])
+    @Test func updateAndEndRequestsCarryStaleAndDismissalDates() throws {
+        let state = LiveActivityState(rows: [.init(id: "a", title: "T", repo: "r", phase: .done)], active: 0, attention: 0)
+        let update = try APNs.liveActivityRequest(deviceToken: token, isSandbox: false, jwt: "jwt", event: .update, state: state, now: now)
+        let end = try APNs.liveActivityRequest(deviceToken: token, isSandbox: false, jwt: "jwt", event: .end, state: state, now: now)
+        let updateAPS = try aps(update)
+        let endAPS = try aps(end)
 
-        #expect(request.url?.host() == "api.push.apple.com")
-        #expect(aps["event"] as? String == "end")
-        #expect(aps["dismissal-date"] as? Int == 1_700_000_000 + LiveActivityState.dismissAfter)
-        #expect(aps["stale-date"] == nil)
-        #expect(throws: URLError.self) { try APNs.liveActivityRequest(deviceToken: "../x", isSandbox: false, jwt: "j", event: .end, state: .init(status: .finished, since: 0), now: now) }
+        #expect(update.url?.host() == "api.push.apple.com")
+        #expect(updateAPS["stale-date"] as? Int == 1_700_000_000 + LiveActivityState.staleAfter)
+        #expect(updateAPS["alert"] == nil && updateAPS["attributes-type"] == nil)
+        #expect(endAPS["dismissal-date"] as? Int == 1_700_000_000 + LiveActivityState.dismissAfter)
+        #expect(endAPS["stale-date"] == nil)
+        #expect(throws: URLError.self) { try APNs.liveActivityRequest(deviceToken: "../x", isSandbox: false, jwt: "j", event: .end, state: state, now: now) }
+    }
+
+    @Test func sessionLinkRoundTripsAndRejectsOtherURLs() throws {
+        let id = "3b1f0c9e-7d2a-4c55-9a40-0e6f1d2b8a11"
+
+        #expect(RemoteSessionLink.url(for: id).absoluteString == "berthremote://session/\(id)")
+        #expect(RemoteSessionLink.sessionID(in: RemoteSessionLink.url(for: id)) == id)
+        #expect(try RemoteSessionLink.sessionID(in: #require(URL(string: "berthremote://pair?url=x"))) == nil)
+        #expect(try RemoteSessionLink.sessionID(in: #require(URL(string: "https://session/\(id)"))) == nil)
+        #expect(try RemoteSessionLink.sessionID(in: #require(URL(string: "berthremote://session/"))) == nil)
     }
 
     @Test func tokenMessagesRoundTrip() throws {
-        let register = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityToken(sessionID: "s1", token: token, isSandbox: true)))
-        let end = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityEnded(sessionID: "s1")))
+        let start = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityStartToken(token: token, isSandbox: true)))
+        let update = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityUpdateToken(token: token, isSandbox: false)))
+        let end = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityEnded))
 
-        guard case let .liveActivityToken(sessionID, decoded, isSandbox) = register, case let .liveActivityEnded(endedID) = end else { throw CancellationError() }
+        guard case let .liveActivityStartToken(startToken, startSandbox) = start, case let .liveActivityUpdateToken(updateToken, updateSandbox) = update, case .liveActivityEnded = end else { throw CancellationError() }
 
-        #expect(sessionID == "s1" && decoded == token && isSandbox && endedID == "s1")
+        #expect(startToken == token && startSandbox && updateToken == token && !updateSandbox)
     }
 }
