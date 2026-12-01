@@ -8,6 +8,7 @@ public struct PendingPrompt: Equatable, Sendable {
     public let promptBaseline: Int?
     public var isFailed: Bool
     public var wasQueued = false
+    public var wasDequeued = false
     public var isSubmitting = false
     public var submittedAt: Date?
     public let images: [Data]
@@ -38,7 +39,7 @@ public enum PendingPrompts {
     public static let grace: TimeInterval = 10
     public static var uploadPath: Regex<(Substring, Substring)> { /@\S*\/RemoteUploads\/[0-9A-Fa-f-]{36}\/(\S+)/ }
 
-    public static func reconcile(_ pending: [PendingPrompt], entries: [RemoteEntry], queued: [String], now: Date) -> [PendingPrompt] {
+    public static func reconcile(_ pending: [PendingPrompt], entries: [RemoteEntry], queued: [String], dequeued: [String] = [], now: Date) -> [PendingPrompt] {
         let sendOrder = pending.indices.filter { !pending[$0].isFailed }.sorted { pending[$0].sentAt < pending[$1].sentAt }
         guard !sendOrder.isEmpty else { return pending }
 
@@ -76,9 +77,18 @@ public enum PendingPrompts {
 
             if isQueued(prompt, queued: queued) {
                 prompt.wasQueued = true
-                prompt.submittedAt = now
                 remaining[index] = prompt
                 continue
+            }
+
+            if prompt.wasQueued, !prompt.wasDequeued {
+                guard isQueued(prompt, queued: dequeued) else {
+                    remaining[index] = nil
+                    continue
+                }
+
+                prompt.wasDequeued = true
+                prompt.submittedAt = now
             }
 
             let earliest = prompt.sentAt.addingTimeInterval(-1)
@@ -91,7 +101,7 @@ public enum PendingPrompts {
             }
             if let match { claimedEntryIDs.insert(match.id) }
             let expired = !prompt.isSubmitting && now.timeIntervalSince(prompt.submittedAt ?? prompt.sentAt) > grace
-            if match != nil || expired { remaining[index] = nil }
+            if match != nil || expired { remaining[index] = nil } else { remaining[index] = prompt }
         }
 
         return remaining.compactMap { prompt in

@@ -48,7 +48,7 @@ struct PendingPromptsTests {
         let pending = [PendingPrompt(text: "check this [Image #1]", sentAt: sent, baseline: 0, promptBaseline: 0)]
         let queued = ["check this [Image #1]"]
         let whileQueued = PendingPrompts.reconcile(pending, entries: [], queued: queued, now: sent.addingTimeInterval(30))
-        let dequeued = PendingPrompts.reconcile(whileQueued, entries: [], queued: [], now: sent.addingTimeInterval(32))
+        let dequeued = PendingPrompts.reconcile(whileQueued, entries: [], queued: [], dequeued: queued, now: sent.addingTimeInterval(32))
         let recorded = RemoteEntry(id: "u1", kind: .prompt, text: "check this [Image #1]", date: sent.addingTimeInterval(33))
         let landed = PendingPrompts.reconcile(dequeued, entries: [recorded], queued: [], now: sent.addingTimeInterval(33))
         let neverRecorded = PendingPrompts.reconcile(dequeued, entries: [], queued: [], now: sent.addingTimeInterval(32 + PendingPrompts.grace + 1))
@@ -151,7 +151,7 @@ struct PendingPromptsTests {
         let pending = [PendingPrompt(text: "second", sentAt: sent)]
         let queued = PendingPrompts.reconcile(pending, entries: [], queued: ["second"], now: sent.addingTimeInterval(1))
 
-        #expect(PendingPrompts.reconcile(queued, entries: [], queued: [], now: sent.addingTimeInterval(1 + PendingPrompts.grace + 1)).isEmpty)
+        #expect(PendingPrompts.reconcile(queued, entries: [], queued: [], now: sent.addingTimeInterval(2)).isEmpty)
     }
 
     @Test func dropsAPromptTheTranscriptNeverShows() {

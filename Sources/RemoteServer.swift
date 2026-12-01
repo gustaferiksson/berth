@@ -686,7 +686,7 @@ final class RemoteServer {
         let harness = agent.harness
         let index = store.sessionIndex(for: agent)
         guard let readTranscript = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
-            if client.end == nil { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], activity: nil)), to: client.connection) }
+            if client.end == nil { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], dequeued: nil, activity: nil)), to: client.connection) }
             clients[id]?.end = 0
             return
         }
@@ -734,7 +734,7 @@ final class RemoteServer {
                 activities[url] = (activity, logs)
             }
             if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, activity: report)), to: current.connection)
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report)), to: current.connection)
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }

@@ -617,10 +617,10 @@ final class RemoteClient {
         pending[sessionID]?[index].isFailed = true
     }
 
-    private func reconcilePending(in sessionID: String, queued: [String]? = nil) {
+    private func reconcilePending(in sessionID: String, queued: [String]? = nil, dequeued: [String] = []) {
         guard let prompts = pending[sessionID] else { return }
 
-        let kept = PendingPrompts.reconcile(prompts, entries: promptEntries(in: sessionID), queued: queued ?? self.queued[sessionID] ?? [], now: .now)
+        let kept = PendingPrompts.reconcile(prompts, entries: promptEntries(in: sessionID), queued: queued ?? self.queued[sessionID] ?? [], dequeued: dequeued, now: .now)
         pendingAttachments[sessionID] = kept.isEmpty ? nil : pendingAttachments[sessionID]?.filter { date, _ in kept.contains { $0.sentAt == date } }
         if kept.isEmpty || kept != prompts { pending[sessionID] = kept.isEmpty ? nil : kept }
     }
@@ -740,11 +740,17 @@ final class RemoteClient {
             if self.features.contains(RemotePushFeature.name) { enablePush() }
             if let subscribedSessionID { send(.subscribe(sessionID: subscribedSessionID)) }
 
-        case let .transcript(sessionID, chunk, isContinuation, queued, activity):
+        case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity):
             entries[sessionID] = (isContinuation ? entries[sessionID] ?? [] : []) + chunk
             self.queued[sessionID] = queued ?? []
             self.activity[sessionID] = activity
-            reconcilePending(in: sessionID)
+            reconcilePending(in: sessionID, dequeued: dequeued ?? [])
+            if dequeued?.isEmpty == false {
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(PendingPrompts.grace + 1))
+                    self?.reconcilePending(in: sessionID)
+                }
+            }
 
         case let .opened(sessionID):
             openedSessionID = sessionID
