@@ -228,13 +228,15 @@ public struct Turn: Identifiable, Sendable {
     public var parts: [TurnPart] = []
     public var end: Date?
     public var isInterrupted = false
+    public var isCompaction = false
 
-    public init(id: String, prompt: RemoteEntry?, parts: [TurnPart] = [], end: Date? = nil, isInterrupted: Bool = false) {
+    public init(id: String, prompt: RemoteEntry?, parts: [TurnPart] = [], end: Date? = nil, isInterrupted: Bool = false, isCompaction: Bool = false) {
         self.id = id
         self.prompt = prompt
         self.parts = parts
         self.end = end
         self.isInterrupted = isInterrupted
+        self.isCompaction = isCompaction
     }
 
     public var openCall: ToolCall? {
@@ -326,6 +328,10 @@ public struct Turn: Identifiable, Sendable {
 
     private static func append(_ entries: [RemoteEntry], to turns: inout [Self], hiddenScripts: Set<String>, results: [String: RemoteEntry]) {
         for entry in entries {
+            if entry.kind == .toolResult, entry.name == "compaction" {
+                turns.append(Self(id: entry.id, prompt: nil, end: entry.date, isCompaction: true))
+                continue
+            }
             if entry.kind == .toolResult, entry.name == "slash-output" {
                 let index = if let invocation = entry.command {
                     turns.lastIndex { $0.prompt?.name == "slash" && $0.prompt?.text == invocation }

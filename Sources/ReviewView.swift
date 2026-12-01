@@ -1230,6 +1230,11 @@ struct ReviewFileList: View {
                 ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, isExpanded: expansion) {
                     ReviewRepositoryAccessory(branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { $0.isDefaultBranch ? nil : $0.base }, pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil)
                 }
+                .contextMenu {
+                    if store.addedReviewFolders[sessionID]?.contains(extra.repository.root) == true {
+                        Button("Remove from Review", systemImage: "minus.circle") { store.removeReviewFolder(extra.repository.root, from: sessionID) }
+                    }
+                }
             }
         }
     }

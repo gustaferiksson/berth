@@ -5,6 +5,11 @@ import GhosttyTerminal
 import os
 import SwiftUI
 
+private final class SurfaceFrameChanges: @unchecked Sendable {
+    var hidden = 0
+    var shown = 0
+}
+
 extension Snapshot {
     static func conversationPerfFailure(_ message: String) -> Never {
         FileHandle.standardError.write(Data("perf conversation error: \(message)\n".utf8))
@@ -170,6 +175,15 @@ extension Snapshot {
             var mainTimes: [Double] = []
             var stalls: [Double] = []
             var hitches = 0
+            let frameChanges = SurfaceFrameChanges()
+            let observers = store.tabs.compactMap { tab in
+                tab.terminal.attachedPlatformView.map { view in
+                    NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { _ in
+                        MainActor.assumeIsolated { if tab.terminal.isSurfaceVisible { frameChanges.shown += 1 } else { frameChanges.hidden += 1 } }
+                    }
+                }
+            }
+            defer { observers.forEach(NotificationCenter.default.removeObserver) }
             for index in 0..<count {
                 let mainStart = mainThreadMilliseconds()
                 let time = timed { action(index) }
@@ -184,9 +198,11 @@ extension Snapshot {
                 hitches += sample.hitches
             }
             reportPerformance(label, times, cpuMilliseconds() - cpuStart)
+            let selectedFrame = store.tabs.first(where: \.terminal.isSurfaceVisible)?.terminal.attachedPlatformView?.frame
+            let selectedSurface = selectedFrame.map { "\(Int($0.width))x\(Int($0.height))" } ?? "none"
             mainTimes.sort()
             stalls.sort()
-            print("perf \(label) settled: main thread CPU median \(String(format: "%.1f", mainTimes[count / 2])) ms, longest stall median \(String(format: "%.1f", stalls[count / 2])) ms, hitches >12 ms total \(hitches)")
+            print("perf \(label) settled: main thread CPU median \(String(format: "%.1f", mainTimes[count / 2])) ms, longest stall median \(String(format: "%.1f", stalls[count / 2])) ms, hitches >12 ms total \(hitches), surface frame changes hidden \(frameChanges.hidden) shown \(frameChanges.shown), selected surface \(selectedSurface)")
         }
         func openTabs(count: Int) {
             let sessions = store.groups.flatMap(\.sessions).filter { store.tab(forSession: $0.id) == nil }.prefix(max(count, 0))
@@ -202,6 +218,7 @@ extension Snapshot {
         }
 
         print("perf setup: sidebar split controller \(sidebarSplit == nil ? "not found" : "found")")
+        defer { print("perf setup: \(store.tabs.count) tabs open") }
         for step in (UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").split(separator: ",") {
             if step == "closeDiff" { store.closeDiff() }
             if step == "hidePanel" { AppAction.hideChanges.perform(on: store) }
@@ -260,7 +277,7 @@ extension Snapshot {
             }
         }
         if steps.contains("select") {
-            openTabs(count: 6)
+            if !(UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").contains("openTabs") { openTabs(count: 6) }
             try? await Task.sleep(for: .seconds(1))
             let selections = [
                 ("select tab", store.tabs.map { SidebarItem.tab($0.id) }),

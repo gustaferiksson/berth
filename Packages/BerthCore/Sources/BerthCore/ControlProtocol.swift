@@ -4,6 +4,7 @@ import Foundation
 public enum ControlOp: String, Codable, Sendable {
     case list = "ls", open, openSession = "open-session", openPath = "open-path", openURL = "open-url", send, capture, close, wait, showPullRequest = "show-pr"
     case reviewMark = "review-mark", reviewClearMarks = "review-marks-clear"
+    case reviewAddFolder = "review-add", reviewRemoveFolder = "review-remove", reviewFolders = "review-folders"
     case browserTabs = "browser-tabs", browserScreenshot = "browser-screenshot", browserConsole = "browser-console", browserURL = "browser-url"
     case browserReload = "browser-reload", browserNavigate = "browser-navigate", browserText = "browser-text"
     case browserHTML = "browser-html", browserSnapshot = "browser-snapshot"
@@ -102,6 +103,16 @@ public struct ControlTab: Codable, Equatable, Sendable {
     }
 }
 
+public struct ControlReviewFolder: Codable, Equatable, Sendable {
+    public let path: String
+    public let branch: String?
+
+    public init(path: String, branch: String? = nil) {
+        self.path = path
+        self.branch = branch
+    }
+}
+
 public struct ControlBrowserTab: Codable, Equatable, Sendable {
     public let id: String
     public let title: String
@@ -161,8 +172,9 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var console: [ControlConsoleEntry]?
     public var consoleHasMore: Bool?
     public var devices: [ControlSimulatorDevice]?
+    public var folders: [ControlReviewFolder]?
 
-    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil) {
+    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil) {
         self.succeeded = succeeded
         self.error = error
         self.tabs = tabs
@@ -173,6 +185,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.console = console
         self.consoleHasMore = consoleHasMore
         self.devices = devices
+        self.folders = folders
     }
 
     public static func failure(_ message: String) -> Self {

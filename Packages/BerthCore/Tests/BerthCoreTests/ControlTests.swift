@@ -399,6 +399,29 @@ struct ControlTests {
         #expect(ControlCommand.usage.contains("berth review marks clear"))
     }
 
+    @Test func reviewFolderCommandsParse() throws {
+        let environment = ControlEnvironment.variables(socketPath: "/s.sock", token: "tok", tab: "me")
+        let added = try ControlCommand.parse(["review", "add", "../feat-x", "--base", "origin/main", "--json"], environment: environment, currentDirectory: "/work/app")
+        #expect(added.request == ControlRequest(token: "tok", caller: "me", operation: .reviewAddFolder, path: "/work/feat-x", base: "origin/main"))
+        #expect(added.request.operation.rawValue == "review-add")
+        #expect(added.json)
+
+        let removed = try ControlCommand.parse(["review", "remove", "/work/feat-x"], environment: environment, currentDirectory: "/work/app")
+        #expect(removed.request == ControlRequest(token: "tok", caller: "me", operation: .reviewRemoveFolder, path: "/work/feat-x"))
+
+        let listed = try ControlCommand.parse(["review", "folders", "--json"], environment: environment, currentDirectory: "/work/app")
+        #expect(listed.request == ControlRequest(token: "tok", caller: "me", operation: .reviewFolders))
+
+        for arguments in [["add"], ["add", "a", "b"], ["add", "a", "--base"], ["add", "a", "--base", "x", "--base", "y"], ["add", "a", "--base", "a b"], ["remove", "a", "--base", "main"], ["remove"], ["folders", "a"], ["folders", "--note"]] {
+            #expect(throws: ControlCommand.UsageError.self) {
+                try ControlCommand.parse(["review"] + arguments, environment: environment, currentDirectory: "/work/app")
+            }
+        }
+        #expect(ControlCommand.usage.contains("berth review add <folder> [--base <ref>] [--json]"))
+        #expect(ControlInstall.skill.contains("berth review add <path>"))
+        #expect(ControlCommand.render(ControlResponse(folders: [ControlReviewFolder(path: "/work/feat-x", branch: "feat/x"), ControlReviewFolder(path: "/work/y")]), json: false) == "/work/feat-x  feat/x\n/work/y")
+    }
+
     @Test func reviewMarksRejectBadCommandArguments() {
         let environment = ControlEnvironment.variables(socketPath: "/s.sock", token: "tok", tab: "me")
         for arguments in [

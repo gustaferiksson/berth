@@ -1633,6 +1633,7 @@ enum Snapshot {
             try? await Task.sleep(for: .milliseconds(500))
             print("wheel \(spec) over \(target.map { "\(type(of: $0))" } ?? "nil"): clip y left/right \(before) → \(clips())")
         }
+        await captureCommentReturn(store: store, window: window, model: model, save: save, report: report)
         let mouse = { (view: NSView, ys: [CGFloat]) in
             for (index, y) in ys.enumerated() {
                 let type: NSEvent.EventType = index == 0 ? .leftMouseDown : index == ys.count - 1 ? .leftMouseUp : .leftMouseDragged

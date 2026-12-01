@@ -67,6 +67,8 @@ final class ConversationModel {
     private(set) var queued: [String] = []
     private(set) var pending: [PendingPrompt] = []
     private(set) var hasLoaded = false
+    private(set) var earlierStart: Int?
+    private(set) var isLoadingEarlier = false
     private(set) var isSending = false
     private(set) var pickedModel: ModelChoice?
     private(set) var pickedEffort: EffortLevel?
@@ -76,6 +78,9 @@ final class ConversationModel {
 
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var entries: [RemoteEntry] = []
+    @ObservationIgnored private var tailTurns: [Turn] = []
+    @ObservationIgnored private var earlierTurns: [Turn] = []
+    @ObservationIgnored private var earlierDetails: [String: ToolCallDetails] = [:]
     @ObservationIgnored private var url: URL?
     @ObservationIgnored private var imageLines: [String: Range<Int>] = [:]
     @ObservationIgnored private var end: Int?
@@ -507,10 +512,16 @@ final class ConversationModel {
         let harness = tab.agent.harness
         let live = store.liveBySession[sessionID]
         let index = store.sessionIndex(for: tab.agent)
-        guard let readTranscript = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
+        guard let harnessRead = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
             if harness.readApproval != nil, let live, live.status == "waiting" { rolloutApproval = (live, .loading) }
             hasLoaded = true
             return
+        }
+
+        let readTranscript: Harness.ReadTranscript = if harness.usesTranscriptActivity {
+            { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }
+        } else {
+            harnessRead
         }
 
         isReading = true
@@ -588,10 +599,14 @@ final class ConversationModel {
                 entries.removeAll()
                 details.removeAll()
                 completedCalls.removeAll()
+                earlierTurns.removeAll()
+                earlierDetails.removeAll()
+                earlierStart = chunk.start > 0 ? chunk.start : nil
             }
             entries.append(contentsOf: chunk.entries)
-            if chunk.isContinuation, let continued = Turn.continuing(turns, with: chunk.entries) {
-                turns = continued
+            if chunk.isContinuation, let continued = Turn.continuing(tailTurns, with: chunk.entries) {
+                tailTurns = continued
+                turns = earlierTurns + tailTurns
             } else {
                 rebuildTurns()
             }
@@ -600,21 +615,47 @@ final class ConversationModel {
         reconcilePending()
     }
 
-    private func rebuildTurns() {
-        turns = ConversationPerfCounters.time("turns") { Turn.turns(from: entries) }
-        var currentDetails: [String: ToolCallDetails] = [:]
-        var currentCompleted: Set<String> = []
-        for turn in turns {
-            for part in turn.parts {
-                let calls: [ToolCall] = switch part {
+    func showEarlier() async {
+        guard let url, let before = earlierStart, !isLoadingEarlier else { return }
+
+        isLoadingEarlier = true
+        defer { isLoadingEarlier = false }
+
+        let loaded = await Task.detached { () -> (start: Int, imageLines: [String: Range<Int>], turns: [Turn], details: [String: ToolCallDetails])? in
+            guard let chunk = TranscriptTail.readEarlier(url, before: before) else { return nil }
+
+            let turns = Turn.turns(from: chunk.entries)
+            return (chunk.start, chunk.imageLines, turns, Dictionary(Self.calls(in: turns).map { ($0.id, $0.details) }) { $1 })
+        }.value
+        guard let loaded, self.url == url, earlierStart == before else { return }
+
+        imageLines.merge(loaded.imageLines) { $1 }
+        earlierDetails.merge(loaded.details) { $1 }
+        details.merge(loaded.details) { $1 }
+        earlierTurns = loaded.turns + earlierTurns
+        earlierStart = loaded.start > 0 ? loaded.start : nil
+        turns = earlierTurns + tailTurns
+    }
+
+    private nonisolated static func calls(in turns: [Turn]) -> [ToolCall] {
+        turns.flatMap { turn in
+            turn.parts.flatMap { part -> [ToolCall] in
+                switch part {
                 case let .work(calls), let .cards(calls): calls
                 case .reply: []
                 }
-                for call in calls {
-                    currentDetails[call.id] = if let cached = details[call.id], call.result == nil || completedCalls.contains(call.id) { cached } else { call.details }
-                    if call.result != nil { currentCompleted.insert(call.id) }
-                }
             }
+        }
+    }
+
+    private func rebuildTurns() {
+        tailTurns = ConversationPerfCounters.time("turns") { Turn.turns(from: entries) }
+        turns = earlierTurns + tailTurns
+        var currentDetails = earlierDetails
+        var currentCompleted: Set<String> = []
+        for call in Self.calls(in: tailTurns) {
+            currentDetails[call.id] = if let cached = details[call.id], call.result == nil || completedCalls.contains(call.id) { cached } else { call.details }
+            if call.result != nil { currentCompleted.insert(call.id) }
         }
         details = currentDetails
         completedCalls = currentCompleted
