@@ -109,7 +109,7 @@ Edit ▸ Find… (⌘F, `AppAction.findInTerminal`, Ghostty's `super+f` unbound)
 
 #### Context routing
 
-The context is the pane the session shows (`Store.shownPane`), not the first responder, so a shortcut does the same thing whether focus sits in the Claude terminal, the composer, the sidebar or the pane (the menu cannot see first responder, so it would lie otherwise). The monitor in `BerthApp` resolves it in one place; a shortcut with no meaning in the pane falls through to the global row. Only ⌘F stays focus-driven (terminal find follows the focused surface, Review's find bar needs focus in the pane). Probes: `-snapshotShortcutsBrowser YES`, `-snapshotShortcutsFiles YES` (docs/SNAPSHOTS.md).
+The context is the pane the session shows (`Store.shownPane`), not the first responder, so a shortcut does the same thing whether focus sits in the Claude terminal, the composer, the sidebar or the pane (the menu cannot see first responder, so it would lie otherwise). The monitor in `BerthApp` resolves it in one place; a shortcut with no meaning in the pane falls through to the global row. Only ⌘F outside Browser stays focus-driven (terminal find follows the focused surface, Review's find bar needs focus in the pane). Find in Page counts matches with a script over `document.body.innerText` and highlights with `WKWebView.find`, which reports no count, so the "n of m" position is tracked by the bar and can drift from the page's own order. Probes: `-snapshotShortcutsBrowser YES`, `-snapshotShortcutsFiles YES` (docs/SNAPSHOTS.md).
 
 | Key | Browser pane | Review or Files pane | Simulator pane | Terminal, Conversation, no pane |
 | --- | --- | --- | --- | --- |
@@ -123,7 +123,8 @@ The context is the pane the session shows (`Store.shownPane`), not the first res
 | ⌃⇥ ⌃⇧⇥ | next, previous browser tab | next, previous session tab | next, previous session tab | next, previous session tab |
 | ⌘1–⌘8, ⌘9 | browser tab 1–8, last browser tab | session tab 1–8, last | ⌘1–⌘4 set the scale, others session tab | session tab 1–8, last |
 | ⌘Y, ⌥⌘I | History, Web Inspector | none | none | none |
-| ⌘F | none (no find in page yet, so terminal find if focused) | Review's find bar (focus in the pane) | terminal find if focused | terminal find |
+| ⌘F | Find in Page (`BrowserFindBar` over the page; a blank tab falls through to terminal find) | Review's find bar (focus in the pane) | terminal find if focused | terminal find |
+| ⌘G ⇧⌘G, esc | next, previous match; esc closes the bar and clears the highlight | none | none | terminal find navigation |
 | ⌘S | none | Save the draft | Save Screenshot | none |
 | ⇧⌘H | none | none | Home | none |
 
