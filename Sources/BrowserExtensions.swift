@@ -68,6 +68,7 @@ final class BrowserExtensions: NSObject {
     @ObservationIgnored private var errorObservers: [UUID: any NSObjectProtocol] = [:]
     @ObservationIgnored var windows: [String: BrowserExtensionWindow] = [:]
     @ObservationIgnored var focusedKey: String?
+    @ObservationIgnored weak var announcedFocus: BrowserExtensionWindow?
     @ObservationIgnored var tabPositions: [BrowserTab: BrowserExtensionTabPosition] = [:]
     @ObservationIgnored var activeTabs: [String: BrowserTab] = [:]
     @ObservationIgnored var grants: [String: BrowserExtensionGrants]

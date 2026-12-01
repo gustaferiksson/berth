@@ -39,6 +39,16 @@ extension Snapshot {
         if tab.webView.responds(to: selector) { tab.webView.perform(selector, with: nil) }
         try? await Task.sleep(for: .seconds(4 + defaults.double(forKey: "snapshotBrowserExtensionDelay")))
 
+        if defaults.bool(forKey: "snapshotBrowserExtensionSwitch") {
+            let other = UUID()
+            store.openShell(cwd: session.cwd, id: other)
+            store.tabs = store.tabs.map { $0.id == other ? Tab(id: other, kind: .claude, cwd: session.cwd, sessionID: "\(session.id)-other", terminal: $0.terminal) : $0 }
+            store.activate(.tab(parent))
+            store.activate(.tab(other))
+            print("extension switched to \(session.id)-other")
+            try? await Task.sleep(for: .seconds(3))
+        }
+
         let background = try? await tab.webView.evaluateJavaScript("document.body ? getComputedStyle(document.body).backgroundColor : 'none'") as? String
         print("extension page background \(background ?? "unavailable")")
         for entry in tab.console(since: 0).console ?? [] { print("extension page console \(entry.level) \(entry.text)") }
