@@ -27,9 +27,11 @@ private struct WidgetPreviewHost: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if showsActivities {
-                    activity(.init(status: .working, since: Date.now.timeIntervalSince1970 - 252))
-                    activity(.init(status: .waiting, since: Date.now.timeIntervalSince1970 - 40))
-                    activity(.init(status: .finished, since: Date.now.timeIntervalSince1970))
+                    activity(.fixture("all"))
+                    activity(.fixture("working"))
+                    activity(.fixture("done"))
+                    island(.fixture("all"))
+                    island(.fixture("working"))
                 } else {
                     HStack(alignment: .top, spacing: 16) {
                         tile(.systemSmall, full, size: CGSize(width: 158, height: 158))
@@ -49,8 +51,34 @@ private struct WidgetPreviewHost: View {
     }
 
     private func activity(_ state: LiveActivityState) -> some View {
-        SessionActivityLockScreenView(title: "Repair the import checks", state: state, isStale: false)
+        OverviewLockScreenView(state: state, isStale: false)
             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private func island(_ state: LiveActivityState) -> some View {
+        VStack(spacing: 12) {
+            HStack {
+                Image(systemName: "terminal.fill")
+                    .foregroundStyle(state.attention > 0 ? .orange : .green)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 48)
+                OverviewCompactTrailing(state: state)
+            }
+            .padding(.horizontal, 14)
+            .frame(width: 190, height: 37)
+            .background(.black, in: Capsule())
+            VStack(alignment: .leading, spacing: 8) {
+                Text(state.summary)
+                    .font(.footnote)
+                    .foregroundStyle(state.attention > 0 ? Color.orange : .secondary)
+                OverviewRows(state: state)
+            }
+            .padding(20)
+            .frame(width: 370, alignment: .leading)
+            .background(.black, in: RoundedRectangle(cornerRadius: 44))
+        }
+        .frame(maxWidth: .infinity)
+        .colorScheme(.dark)
     }
 
     private func tile(_ family: WidgetFamily, _ snapshot: WidgetSnapshot, size: CGSize, isAccessory: Bool = false) -> some View {

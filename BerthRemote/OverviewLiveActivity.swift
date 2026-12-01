@@ -1,0 +1,149 @@
+import ActivityKit
+import Foundation
+import os
+
+private let log = Logger(subsystem: "dev.gustaf.berth.remote", category: "liveActivity")
+
+final class OverviewLiveActivity {
+    private var tracker = LiveActivityTracker()
+    private var startToken: String?
+    private var updateToken: String?
+    private var lastState: LiveActivityState?
+    private var isDismissed = false
+    private var followed: Set<String> = []
+    private var observers: [Task<Void, Never>] = []
+    private let send: (RemoteClientMessage) -> Void
+
+    init(send: @escaping (RemoteClientMessage) -> Void) {
+        self.send = send
+        observers = [
+            Task { [weak self] in
+                for await token in Activity<OverviewActivityAttributes>.pushToStartTokenUpdates { self?.register(startToken: token.hex) }
+            },
+            Task { [weak self] in
+                for await activity in Activity<OverviewActivityAttributes>.activityUpdates { self?.follow(activity) }
+            },
+        ]
+        Activity<OverviewActivityAttributes>.activities.forEach(follow)
+    }
+
+    func sync(groups: [RemoteGroup]) {
+        let sessions = Dictionary(groups.flatMap(\.sessions).map { ($0.id, $0) }) { first, _ in first }
+        let sources = sessions.values.map { LiveActivityState.Source(id: $0.id, title: $0.title, folder: $0.folder, status: $0.status, waitingFor: $0.waitingFor) }
+        let state = tracker.state(from: sources, now: .now)
+        let live = Activity<OverviewActivityAttributes>.activities.first { $0.activityState == .active }
+        guard let state, state.active > 0 else {
+            isDismissed = false
+            guard let live else { return }
+
+            lastState = nil
+            let id = live.id
+            let final = state ?? .init(rows: [], active: 0, attention: 0)
+            Task { await Self.end(id: id, with: final) }
+            return
+        }
+
+        lastState = state
+        guard !isDismissed, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard let live else { return start(state) }
+        guard live.content.state != state else { return }
+
+        let id = live.id
+        Task { await Self.update(id: id, to: state) }
+    }
+
+    func resendTokens() {
+        if let startToken { send(.liveActivityStartToken(token: startToken, isSandbox: RemoteClient.isSandboxBuild)) }
+        if let updateToken { send(.liveActivityUpdateToken(token: updateToken, isSandbox: RemoteClient.isSandboxBuild)) }
+    }
+
+    func start(_ state: LiveActivityState) {
+        do {
+            let activity = try Activity.request(attributes: OverviewActivityAttributes(), content: .init(state: state, staleDate: nil), pushType: .token)
+            log.info("started \(activity.id, privacy: .public)")
+            follow(activity)
+        } catch {
+            log.error("request failed \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func follow(_ activity: Activity<OverviewActivityAttributes>) {
+        guard followed.insert(activity.id).inserted else { return }
+
+        let id = activity.id
+        observers.append(Task { [weak self] in
+            await Self.observeTokens(of: id) { self?.register(updateToken: $0) }
+        })
+        observers.append(Task { [weak self] in
+            await Self.observeEnd(of: id) { self?.finished(id, byUser: $0) }
+        })
+    }
+
+    private func register(startToken token: String) {
+        startToken = token
+        send(.liveActivityStartToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
+    }
+
+    private func register(updateToken token: String) {
+        updateToken = token
+        send(.liveActivityUpdateToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
+    }
+
+    private func finished(_ id: String, byUser: Bool) {
+        guard followed.remove(id) != nil else { return }
+
+        updateToken = nil
+        if byUser, (lastState?.active ?? 0) > 0 { isDismissed = true }
+        send(.liveActivityEnded)
+    }
+
+    private nonisolated static func observeTokens(of id: String, _ handle: @escaping @MainActor (String) -> Void) async {
+        guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
+
+        for await token in activity.pushTokenUpdates { await handle(token.hex) }
+    }
+
+    private nonisolated static func observeEnd(of id: String, _ handle: @escaping @MainActor (Bool) -> Void) async {
+        guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
+
+        for await state in activity.activityStateUpdates where state == .ended || state == .dismissed { await handle(state == .dismissed) }
+    }
+
+    private nonisolated static func update(id: String, to state: LiveActivityState) async {
+        await Activity<OverviewActivityAttributes>.activities.first { $0.id == id }?.update(.init(state: state, staleDate: nil))
+    }
+
+    private nonisolated static func end(id: String, with state: LiveActivityState) async {
+        await Activity<OverviewActivityAttributes>.activities.first { $0.id == id }?.end(.init(state: state, staleDate: nil), dismissalPolicy: .after(.now + TimeInterval(LiveActivityState.dismissAfter)))
+    }
+}
+
+private extension Data {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
+}
+
+#if DEBUG
+func runSnapshotLiveActivity() async {
+    guard let preset = UserDefaults.standard.string(forKey: "snapshotLiveActivity") else { return }
+
+    let state = LiveActivityState.fixture(preset)
+    for activity in Activity<OverviewActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+    RemoteClient.shared.liveActivities.start(state)
+    print("snapshotLiveActivity \(preset) started, activities \(Activity<OverviewActivityAttributes>.activities.count)")
+}
+
+extension LiveActivityState {
+    static func fixture(_ preset: String) -> Self {
+        let approval = Row(id: "demo-waiting", title: "Put the command center in your pocket", repo: "fieldnotes", phase: .approval)
+        let input = Row(id: "demo-input", title: "Make boot logs oddly beautiful", repo: "harbor-log", phase: .input)
+        let working = Row(id: "demo-busy-index", title: "Make Suspense transitions buttery", repo: "atlas-api", phase: .working)
+        let done = Row(id: "demo-busy-charts", title: "Make remote coding feel local", repo: "tidewater", phase: .done)
+        switch preset {
+        case "working": return .init(rows: [working], active: 1, attention: 0)
+        case "done": return .init(rows: [done, .init(id: "demo-pinned", title: "Add a printable harbor log", repo: "harbor-log", phase: .done)], active: 0, attention: 0)
+        case "attention": return .init(rows: [approval], active: 1, attention: 1)
+        default: return .init(rows: [approval, input, working, done], active: 3, attention: 2)
+        }
+    }
+}
+#endif

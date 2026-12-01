@@ -131,7 +131,7 @@ final class RemoteClient {
         didSet { sendPushToken() }
     }
 
-    @ObservationIgnored private(set) lazy var liveActivities = SessionLiveActivities { [weak self] message in self?.send(message) }
+    @ObservationIgnored private(set) lazy var liveActivities = OverviewLiveActivity { [weak self] message in self?.send(message) }
 
     @ObservationIgnored private var task: URLSessionWebSocketTask?
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -429,12 +429,6 @@ final class RemoteClient {
     static let isSandboxBuild = false
     #endif
 
-    func startLiveActivity(for sessionID: String) {
-        guard features.contains(RemoteLiveActivityFeature.name), let session = groups.lazy.flatMap(\.sessions).first(where: { $0.id == sessionID }) else { return }
-
-        liveActivities.start(sessionID: sessionID, title: session.title)
-    }
-
     func disconnect() {
         retry?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
@@ -454,7 +448,12 @@ final class RemoteClient {
         }
         subscribedSessionID = sessionID
         send(.subscribe(sessionID: sessionID))
-        if groups.lazy.flatMap(\.sessions).first(where: { $0.id == sessionID })?.status == "busy" { startLiveActivity(for: sessionID) }
+    }
+
+    func openSession(from url: URL) {
+        guard let id = RemoteSessionLink.sessionID(in: url), groups.contains(where: { $0.sessions.contains { $0.id == id } }) else { return }
+
+        openedSessionID = id
     }
 
     func continueHandoff(_ activity: NSUserActivity) {
@@ -586,7 +585,6 @@ final class RemoteClient {
         guard let task, !prompt.isFailed else { return false }
 
         lastSent = (sessionID, date)
-        startLiveActivity(for: sessionID)
         let message = RemoteClientMessage.prompt(sessionID: sessionID, text: text, attachments: attachments.isEmpty ? nil : attachments.map(\.id))
         Task { [weak self] in
             do {
@@ -713,7 +711,7 @@ final class RemoteClient {
             self.features = features ?? []
             if self.features.contains(RemoteLiveActivityFeature.name) {
                 liveActivities.sync(groups: groups)
-                liveActivities.resendTokens()
+                if !previousFeatures.contains(RemoteLiveActivityFeature.name) { liveActivities.resendTokens() }
             }
             if !self.features.contains(RemoteUsageFeature.name) { usage = nil }
             if !self.features.contains(RemoteCodexUsageFeature.name) { codexUsage = nil }
