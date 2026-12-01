@@ -161,6 +161,7 @@ nonisolated struct ReviewDiffAnalysis: Sendable {
 }
 
 private let reviewCardLog = Logger(subsystem: "dev.gustaf.berth", category: "review-cards")
+private let reviewLog = Logger(subsystem: "dev.gustaf.berth", category: "review")
 
 private struct ReviewDiffViews: NSViewRepresentable {
     let path: String
@@ -539,15 +540,18 @@ private struct ReviewDiffViews: NSViewRepresentable {
         }
 
         private func setCollapsed(_ isCollapsed: Bool, for id: String) {
+            reviewLog.info("comment \(id, privacy: .public) \(isCollapsed ? "collapsed" : "expanded", privacy: .public) on coordinator \(self.hash)")
             parent?.collapse.overrides[id] = isCollapsed
             layoutInline()
         }
 
         private func layoutInline() {
             guard let parent else { return }
+            guard right.delegate === self else { return reviewLog.info("layoutInline skipped on coordinator \(self.hash), its text view now belongs to another") }
 
             let comments = parent.comments.filter { $0.path == parent.path && $0.compare == parent.compare }
             for (id, card) in cards where !comments.contains(where: { $0.id == id }) {
+                reviewLog.info("comment card \(id, privacy: .public) removed on coordinator \(self.hash)")
                 card.removeFromSuperview()
                 cards[id] = nil
                 if draft?.editing == id {
@@ -572,7 +576,10 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 card.onSendToPullRequest = parent.isWritingPullRequest ? nil : parent.onSendComment.map { send in { send(comment) } }
                 let view = draft.flatMap { $0.editing == comment.id ? $0.view : nil } ?? card
                 card.isHidden = view !== card
-                if view.superview !== owner { owner.addSubview(view) }
+                if view.superview !== owner {
+                    reviewLog.info("comment card \(comment.id, privacy: .public) added on coordinator \(self.hash), collapsed \(card.isCollapsed)")
+                    owner.addSubview(view)
+                }
                 let rows = numbered.side?.rows ?? []
                 view.isHidden = !rows.indices.contains(comment.endLine - 1)
                 if !view.isHidden { placed.append((view, owner, rows[comment.endLine - 1])) }
@@ -639,6 +646,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
             var reserved: [Int: CGFloat] = [:]
             for (item, height) in zip(placed, heights) { reserved[item.row, default: 0] += height + inset * 2 }
             reserved = reserved.mapValues { $0.rounded(.up) }
+            reviewLog.info("layoutInline coordinator \(self.hash), cards in text view \(self.right.subviews.count { $0 is ReviewInlineComment }), placed \(placed.count), reserved \(reserved.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }, privacy: .public), unified \(isUnified)")
             if reserved != right.reserved {
                 left.reserved = reserved
                 right.reserved = reserved
