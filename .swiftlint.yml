@@ -175,8 +175,8 @@ custom_rules:
     message: 'Use @Observable with @State, @Bindable and @Environment. Only the libghostty TerminalViewState is an ObservableObject.'
   grouped_identifier_number:
     name: Grouped Identifier Number
-    regex: '(?:(?:Text|Label|Button|Toggle|Section|LabeledContent|Link|\.help|\.navigationTitle|\.accessibilityLabel|\.accessibilityValue|\.accessibilityHint)\(|String\(localized: )"[^"\n]*(?:[#:]\\\((?!String\()|\\\((?![^)]*String\()(?:[\w.]*\.number|(?:[\w.]*\.)?(?:port|pid|line))\))'
-    message: 'A localized string literal groups an Int ("#1,742", "localhost:7,878"). Use Text(verbatim:), or interpolate String(number) in Label, Button, .help and .accessibilityLabel.'
+    regex: '(?:(?:Text|Label|Button|Toggle|Section|LabeledContent|Link|\.help|\.navigationTitle|\.accessibilityLabel|\.accessibilityValue|\.accessibilityHint)\(|String\(localized: )(?:[\w.]+\.map \{ )?"[^"\n]*(?:[#:]\\\((?!String\()|\\\((?![^)]*String\()(?:[\w.]*\.number|(?:[\w.]*\.)?(?:port|pid|line))\))'
+    message: 'A localized string literal groups an Int ("#1,742", "localhost:7,878"). Use Text(verbatim:), or interpolate String(number) in Label, Button, .help and .accessibilityLabel, also inside a .map closure passed to them.'
   leading_accent_bar:
     name: Leading Accent Bar
     regex: '\.(overlay|background)\(alignment: \.(leading|trailing)\)\s*\{\s*(Rectangle|Capsule)\(\)\s*(\.fill\([^\n]*\)\s*)?\.frame\(width: [2-4](\.\d+)?\)|NSRect\(x: 0, y: 0, width: [2-4](\.\d+)?, height: bounds\.height\)'

@@ -982,7 +982,7 @@ private struct ConversationPromptImage: View {
         }
         .buttonStyle(.plain)
         .pointerStyle(.link)
-        .accessibilityLabel("Image \(number)")
+        .accessibilityLabel("Image \(String(number))")
         .accessibilityHint("Opens a preview")
         .contextMenu {
             Button("Copy Image") {

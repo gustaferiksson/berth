@@ -1591,7 +1591,7 @@ struct ReviewFileList: View {
                     let target = store.shownReviewPullRequest(for: owner.model, sessionID: sessionID, root: owner.repository?.root, branchOnly: !isStacked)
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(comment.element.map { "Preview \($0.selector)" } ?? "\(owner.repository.map { "\($0.name):" } ?? "")\(comment.path):\(comment.endLine > comment.line ? "\(comment.line)-\(comment.endLine)" : "\(comment.line)")\(comment.compare == .committed ? ", committed" : "")")
+                            Text(comment.element.map { "Preview \($0.selector)" } ?? "\(owner.repository.map { "\($0.name):" } ?? "")\(comment.path):\(comment.endLine > comment.line ? "\(String(comment.line))-\(String(comment.endLine))" : "\(String(comment.line))")\(comment.compare == .committed ? ", committed" : "")")
                                 .font(.caption)
                                 .foregroundStyle(theme.secondary)
                                 .lineLimit(1)

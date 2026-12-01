@@ -343,6 +343,6 @@ private struct ConversationAttachmentTile: View {
         }
         .help(file.lastPathComponent)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(number.map { "Image \($0), \(file.lastPathComponent)" } ?? file.lastPathComponent)
+        .accessibilityLabel(number.map { "Image \(String($0)), \(file.lastPathComponent)" } ?? file.lastPathComponent)
     }
 }

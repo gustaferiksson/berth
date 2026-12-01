@@ -168,7 +168,7 @@ final class Store {
     var stopWatchingFailure: String?
     var subagentStopFailure: String?
     var confirmingTurnStop: SessionBackgroundTask?
-    private(set) var preparingPullRequests: [PullRequestLink] = []
+    private(set) var preparingPullRequests = Snapshot.fixturePreparingPullRequests
     @ObservationIgnored private var pullRequestPreparation: Task<Void, Never>?
     var editingGroup: CustomGroup?
     var isStatsRequested = false
