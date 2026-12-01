@@ -192,4 +192,24 @@ struct BackgroundTasksTests {
         #expect(try tasks(dispatch + [evalDone], gone: true).isEmpty)
         #expect(try tasks(dispatch + [evalDone, notified]).isEmpty)
     }
+
+    @Test func endsAScriptShellThatALaterScriptStopped() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "script-stop-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let transcript = folder.appending(path: "session.jsonl")
+        let now = try Date("2026-11-26T10:30:00Z", strategy: .iso8601)
+        let live = LiveSession(pid: 1, sessionId: "session", cwd: folder.path, status: "idle", startedAt: (now - 3600).timeIntervalSince1970 * 1000)
+        let launched = #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-26T10:10:00.000Z","content":"<event kind=\"repl-eval\" eval=\"50\">npm start went on as task bdev, writing to \#(folder.path)/bdev.output.</event>"}"#
+        let stopped = #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-26T10:20:00.000Z","content":"<event kind=\"repl-eval\" eval=\"51\"><result>{ message: \"Successfully stopped task: bdev (npm start)\", task_id: 'bdev', task_type: 'local_bash' }</result></event>"}"#
+        func tasks(_ records: [String]) throws -> [RemoteTask] {
+            try (records.joined(separator: "\n") + "\n").write(to: transcript, atomically: true, encoding: .utf8)
+            var activity = TranscriptActivity(keepsTaskHistory: true)
+            activity.read(transcript)
+            return activity.tasks(of: live, now: now, isProcessGone: { _ in false }, isFinished: { _ in false })
+        }
+
+        #expect(try tasks([launched]).map(\.id) == ["bdev"])
+        #expect(try tasks([launched, stopped]).isEmpty)
+    }
 }
