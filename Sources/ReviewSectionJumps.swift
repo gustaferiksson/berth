@@ -23,9 +23,8 @@ struct ReviewJumpMenu: View {
                 }
             }
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
         .menuIndicator(.hidden)
-        .frame(width: 22, height: 24)
         .help("Jump to Section (⌥↑ ⌥↓)")
     }
 }
