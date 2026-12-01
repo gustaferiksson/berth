@@ -39,6 +39,7 @@ struct SessionRow: View {
     let issue: IssueRef?
     let isArchived: Bool
     let isSnoozed: Bool
+    let handoff: HandoffLink?
     @Binding var showsLockedNotice: Bool
     @Environment(\.sessionRowLayout) private var layout
     @Environment(Store.self) private var store
@@ -95,10 +96,32 @@ struct SessionRow: View {
             ForEach(layout.title.filter { isVisible($0) && (showsProject || $0 != .repository) }, id: \.self) { element in
                 view(for: element, state: state, in: .title)
             }
+            if let handoff {
+                handoffButton(handoff)
+            }
             if !layout.contains(.age) {
                 trailingActions
             }
         }
+    }
+
+    private func handoffButton(_ link: HandoffLink) -> some View {
+        Button { _ = store.activate(.session(link.sessionID)) } label: {
+            HStack(spacing: 2) {
+                Image(link.source.harness.asset)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 12, height: 12)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 8))
+                    .foregroundStyle(Color.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Continued from \(link.source.name)")
+        .accessibilityLabel("Continued from \(link.source.name)")
     }
 
     private func extraLine(in slot: SessionRowSlot) -> some View {

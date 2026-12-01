@@ -172,6 +172,7 @@ private struct RowPreview: View {
             issue: nil,
             isArchived: false,
             isSnoozed: false,
+            handoff: nil,
             showsLockedNotice: .constant(false)
         )
         .padding(.horizontal, 8)

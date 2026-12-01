@@ -588,6 +588,9 @@ enum Snapshot {
         store.refreshLive()
         for id in ["busy-web-unread", "busy-docs-unread", "busy-desktop-unread"] + fixture.sessions.map(\.id).filter({ $0.hasPrefix("busy-worktree-") }) { store.markUnread(id) }
         for id in ["busy-rounding", "busy-ledger-index"] { store.flag(id) }
+        if UserDefaults.standard.bool(forKey: "snapshotRowHandoff") {
+            for id in ["busy-rounding", "busy-api-needs", "busy-web-unread"] { store.handoffLinks[id] = HandoffLink(source: .codex, sessionID: "handoff-source-fixture") }
+        }
         for id in ["busy-api-pin", "busy-mobile-pin"] { store.pin(id) }
         store.snooze("busy-docs-snoozed", .until(.now.addingTimeInterval(3600)))
         for id in ["busy-docs-done", "busy-agent-done"] { store.archive(id) }
