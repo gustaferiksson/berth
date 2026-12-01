@@ -4,6 +4,15 @@ import BerthCore
 import GhosttyTerminal
 
 extension Snapshot {
+    static func focusReviewList(in window: NSWindow) {
+        let tables = descendantViews(window.contentView ?? NSView()).compactMap { $0 as? NSTableView }
+        guard let table = tables.max(by: { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }) else { return }
+
+        window.makeFirstResponder(table)
+    }
+
+    private static func descendantViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendantViews) }
+
     static func seedReviewSinceAndMarks(store: Store, model: ReviewModel) async {
         if let ref = UserDefaults.standard.string(forKey: "snapshotReviewSince") {
             let found = await model.setSince(ref)
@@ -161,7 +170,7 @@ extension Snapshot {
                 guard let model, let changes = model.changes else { print("  \(name): no model or changes"); continue }
 
                 let pullRequests = store.pullRequests(inRoot: name == "billing" ? nil : RepositoryRoot.resolve(tasksReviewFolder + "/" + name), of: own, branch: changes.branch)
-                let collapsed = store.collapsedReviewRepositories.contains(RepositoryRoot.resolve(tasksReviewFolder + "/" + name))
+                let collapsed = !(store.reviewRepositoryExpansion[RepositoryRoot.resolve(tasksReviewFolder + "/" + name)] ?? (name == "billing"))
                 print("  \(name)\(collapsed ? " (collapsed)" : ""): \(changes.branch) → \(changes.base ?? "-") | PRs \(pullRequests.map { "#\($0.number) \($0.state.rawValue) checks \($0.checks?.rawValue ?? "-")" }) | uncommitted \(changes.uncommitted.map(\.path)) | committed \(changes.committed.map(\.path)) | base \(model.pullRequestBase.map { "\($0.base)" } ?? "-")")
             }
             print("  extras shown: \(store.reviewRepositories[own]?.map { "\($0.name)\($0.isEdited ? " (edited)" : "")" } ?? []), active root \(store.activeReviewRoots[own] ?? "own"), review roots \(store.sessionReviewModels.compactMap { $0.changes?.root.split(separator: "/").last.map(String.init) })")
@@ -187,7 +196,7 @@ extension Snapshot {
             }
         }
         if let names = UserDefaults.standard.string(forKey: "snapshotTasksReviewCollapse") {
-            store.collapsedReviewRepositories.formUnion(names.split(separator: "|").map { RepositoryRoot.resolve(tasksReviewFolder + "/" + $0) })
+            for name in names.split(separator: "|") { store.reviewRepositoryExpansion[RepositoryRoot.resolve(tasksReviewFolder + "/" + name)] = false }
             try? await Task.sleep(for: .seconds(2))
             save(".collapsed.png")
         }
@@ -230,11 +239,11 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(2))
         report("own repo's file opened through its model")
         let webRoot = RepositoryRoot.resolve(tasksReviewFolder + "/web")
-        store.collapsedReviewRepositories.insert(webRoot)
+        store.reviewRepositoryExpansion[webRoot] = false
         try? await Task.sleep(for: .seconds(1))
         describeRepositories("web collapsed")
         save(".web-collapsed.png")
-        store.collapsedReviewRepositories.remove(webRoot)
+        store.reviewRepositoryExpansion[webRoot] = nil
         if let task = store.task(containing: own) {
             await click("chevron", 1)
             print("after clicking the card's chevron: members shown \(store.expandedReviewTasks.contains(task.id))")

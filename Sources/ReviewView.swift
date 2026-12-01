@@ -2,702 +2,7 @@ import BerthCore
 import GhosttyTerminal
 import SwiftUI
 
-struct ReviewDocument: Hashable {
-    enum PullRequestTab {
-        case diff, details
-    }
-
-    let path: String
-    let compare: ReviewCompare?
-    var root: String?
-    var pullRequestLink: PullRequestLink?
-    var pullRequestTab: PullRequestTab?
-    var pullRequestOrigin: ReviewPullRequestOrigin?
-
-    var pullRequestNumber: Int? { pullRequestLink?.number ?? pullRequestOrigin?.link.number }
-}
-
-struct ReviewPullRequestOrigin: Hashable {
-    let link: PullRequestLink
-    let behind: Int
-    let ahead: Int
-
-    var drift: String? {
-        let parts = [behind > 0 ? "\(behind) behind" : nil, ahead > 0 ? "\(ahead) ahead" : nil].compactMap(\.self)
-        return parts.isEmpty ? nil : parts.joined(separator: ", ") + (ahead == 0 ? " " : " of ") + "PR #\(link.number)"
-    }
-}
-
-struct ReviewTab: Identifiable {
-    let id: UUID
-    var history: [(document: ReviewDocument, range: LanguageServerRange?)]
-    var index: Int
-    var isPreview: Bool
-
-    var document: ReviewDocument { history[index].document }
-}
-
-nonisolated struct ReviewBlameSnapshot: Sendable {
-    let id = UUID()
-    let root: String
-    let entries: [Int: ReviewBlame]
-    let lineCount: Int
-    var currentUser: String?
-    var repository: String?
-    var openCommit: (@MainActor (String) -> Void)?
-    var openLink: (@MainActor (URL) -> Void)?
-}
-
-private struct ReviewBlameKey: Hashable {
-    let root: String
-    let path: String
-    let head: String
-    let contentHash: Int
-}
-
-enum ReviewDiffLayout: String {
-    case auto
-    case sideBySide
-    case inline
-
-    static let key = "reviewDiffLayout"
-}
-
-@Observable
-final class ReviewModel {
-    static let changesAsTreeKey = "reviewChangesAsTree"
-
-    let folder: String
-    let isSessionFiles: Bool
-    private(set) var changes: ReviewChanges?
-    private(set) var status: ReviewBranchStatus?
-    var since: String?
-    private(set) var tree: [ReviewFileTree] = []
-    private(set) var pullRequestDetails: [Int: PullRequestDetail] = [:]
-    private(set) var pullRequestStacks: [ReviewPullRequestStackKey: ReviewPullRequestStack] = [:]
-    private(set) var pullRequestsForDetails: [PullRequestLink: PullRequest] = [:]
-    private(set) var error: (any Error)?
-    private(set) var isLoading = false
-    private(set) var contents: [ReviewDocument: ReviewContents] = [:]
-    var blameHead: String? { changes?.head }
-    private(set) var language: ReviewLanguage?
-    var tabs: [ReviewTab] = []
-    private(set) var graphCommits: [GraphCommit] = []
-    private(set) var graphRows: [GraphRow] = []
-    private(set) var graphShown = 0
-    private(set) var graphHasMore = false
-    private(set) var graphHasLoaded = false
-    private(set) var isLoadingGraph = false
-    private(set) var graphError: String?
-    private(set) var selectedCommit: String?
-    private(set) var commitFiles: [String: [ReviewFile]] = [:]
-    private(set) var pullRequestFiles: [ReviewPullRequestLocation: ReviewPullRequestFiles] = [:]
-    private(set) var loadingPullRequests: [ReviewPullRequestLocation: Task<ReviewPullRequestFiles, any Error>] = [:]
-    var pullRequestCopies: [PullRequestLink: ReviewPullRequestCopy] = [:]
-    var expandedPullRequests: Set<PullRequestLink> = []
-    var expansionOverrides: [String: Bool] = [:]
-    var selectedTabID: UUID? {
-        didSet { if selectedTabID != nil { isPreviewSelected = false } }
-    }
-
-    var isPreviewOpen = false
-    var isPreviewSelected = false
-    var showsCommentList = false
-    var reveal: (document: ReviewDocument, range: LanguageServerRange)?
-    var revealLine: (document: ReviewDocument, line: Int, side: ReviewComment.Side)?
-    var changeStep: Int?
-    var drafts: [String: String] = [:]
-    var comments: [ReviewComment] = []
-    var replyDrafts: [String: String] = [:]
-    var commentCollapse = ReviewCommentCollapse()
-    private(set) var isWritingPullRequest = false
-    let preview = ReviewPreviewModel()
-    var editingComment: String?
-    var notice: String?
-    var movedFolder: String?
-    var focusesEditor = false
-    @ObservationIgnored var pullRequestBase: (branch: String, base: String)?
-    @ObservationIgnored var onOpen: () -> Void = {}
-    var filesReveal: String?
-    var expandedFolders: Set<String> = []
-    var collapsedChangeFolders: Set<ReviewDocument> = []
-    var collapsedSessionFolders: Set<String> = []
-    @ObservationIgnored private var loading: Task<Void, Never>?
-    @ObservationIgnored private var queuedLoad: Task<Void, Never>?
-    @ObservationIgnored private var graphLoading: Task<Void, Never>?
-    @ObservationIgnored private var graphBranch: (name: String, isDefault: Bool)?
-    @ObservationIgnored private var commitSelection = 0
-    @ObservationIgnored var rangeFiles: [ReviewDocument: ReviewFile] = [:]
-    @ObservationIgnored private(set) var loadCount = 0
-    var buffers: [String: ReviewEditBuffer] = [:]
-    @ObservationIgnored private var blameCache: [ReviewBlameKey: Task<ReviewBlameSnapshot?, Never>] = [:]
-    @ObservationIgnored private var pullRequestDetailsLoadedAt: [Int: (repository: String, date: Date)] = [:]
-    @ObservationIgnored private var loadingPullRequestStacks: Set<ReviewPullRequestStackKey> = []
-    @ObservationIgnored private var pullRequestStackDates: [ReviewPullRequestStackKey: Date] = [:]
-    @ObservationIgnored private var pullRequestDiffSelection = UUID()
-    @ObservationIgnored private(set) var editors: [String: ReviewTextView] = [:]
-    @ObservationIgnored private var savedFromCommitted: Set<String> = []
-
-    var hasUnsavedEdits: Bool { !drafts.isEmpty }
-    var selectedTab: ReviewTab? { tabs.first { $0.id == selectedTabID } }
-    var selectedDocument: ReviewDocument? { selectedTab?.document }
-    var selectedDocumentHasBothSides: Bool {
-        guard let document = selectedDocument else { return false }
-
-        let status = listedFile(for: document)?.status
-        return status?.hasOriginal == true && status != .deleted
-    }
-
-    static let baseBranchesKey = "reviewBaseBranches"
-    private static let graphPageSize = 200
-
-    init(folder: String) {
-        self.folder = folder
-        isSessionFiles = false
-    }
-
-    init() {
-        folder = "/"
-        isSessionFiles = true
-    }
-
-    func load() async {
-        _ = Self.launchPrune
-        if let queuedLoad { return await queuedLoad.value }
-
-        let load = Task { [previous = loading] in
-            await previous?.value
-            queuedLoad = nil
-            await loadLists()
-            if queuedLoad == nil { isLoading = false }
-        }
-        queuedLoad = load
-        loading = load
-        isLoading = true
-        await load.value
-    }
-
-    private func loadLists() async {
-        loadCount += 1
-        defer {
-            let head = changes?.head
-            blameCache = blameCache.filter { $0.key.head == head }
-        }
-        if isSessionFiles {
-            contents = contents.filter { $0.key == selectedDocument }
-            if let selectedDocument { await loadContents(of: selectedDocument) }
-            return
-        }
-        let refreshGraph = graphHasLoaded || isLoadingGraph || graphError != nil
-        do {
-            let picks = UserDefaults.standard.dictionary(forKey: Self.baseBranchesKey) as? [String: [String: String]] ?? [:]
-            let pullRequestBase = pullRequestBase
-            let changes = try await ReviewGit.changes(in: folder, since: since) { root, branch in (picks[root]?[branch], pullRequestBase?.branch == branch ? pullRequestBase?.base : nil) }
-            if Store.shared.persistsTabs, picks[changes.root]?[changes.branch] != nil, changes.baseReason != .picked, changes.defaultBase != nil, !changes.isDefaultBranch {
-                var kept = picks
-                kept[changes.root]?[changes.branch] = nil
-                UserDefaults.standard.set(kept, forKey: Self.baseBranchesKey)
-            }
-            let files = try await ReviewGit.files(in: changes.root)
-            status = try? await ReviewGit.branchStatus(of: changes)
-            if changes.since == nil { since = nil }
-            self.changes = changes
-            tree = ReviewFileTree.nodes(files)
-            error = nil
-            if language?.root != changes.root {
-                language?.stop()
-                language = ReviewLanguage(root: changes.root)
-            }
-            contents = contents.filter { $0.key == selectedDocument }
-
-            let existing = { (document: ReviewDocument) -> ReviewDocument? in
-                if document.pullRequestTab != nil || document.compare?.isHistorical == true || self.listedFile(for: document) != nil { return document }
-                return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
-            }
-            tabs = tabs.compactMap { tab in
-                guard existing(tab.document) != nil else { return nil }
-
-                let history = tab.history.compactMap { entry in existing(entry.document).map { (document: $0, range: entry.range) } }
-                return ReviewTab(id: tab.id, history: history, index: tab.history[..<tab.index].compactMap { existing($0.document) }.count, isPreview: tab.isPreview)
-            }
-            for index in tabs.indices {
-                let document = tabs[index].document
-                guard document.compare == .committed, savedFromCommitted.contains(document.path), changes.uncommitted.contains(where: { $0.path == document.path }) else { continue }
-
-                if tabs[index].id == selectedTabID, let editor = editors[document.path], editor.window?.firstResponder === editor { focusesEditor = true }
-                tabs[index].history[tabs[index].index].document = ReviewDocument(path: document.path, compare: .uncommitted)
-            }
-            savedFromCommitted.subtract(changes.uncommitted.map(\.path))
-            if selectedTab == nil { selectedTabID = tabs.last?.id }
-        } catch {
-            self.error = error
-            return
-        }
-        if let selectedDocument { await loadContents(of: selectedDocument) }
-        if refreshGraph {
-            await graphLoading?.value
-            await loadGraph()
-        }
-    }
-
-    func loadGraph(more: Bool = false) async {
-        if let graphLoading { return await graphLoading.value }
-        guard let changes, !more || graphHasMore else { return }
-
-        let root = changes.root
-        let skip = more ? graphCommits.count : 0
-        let limit = more ? Self.graphPageSize : max(Self.graphPageSize, graphCommits.count)
-        isLoadingGraph = true
-        let load = Task {
-            defer {
-                graphLoading = nil
-                isLoadingGraph = false
-            }
-            do {
-                let page = try await ReviewGit.graph(in: root, skip: skip, limit: limit)
-                let loaded = Set(graphCommits.map(\.sha))
-                if more, page.contains(where: { loaded.contains($0.sha) }) {
-                    let refreshed = try await ReviewGit.graph(in: root, skip: 0, limit: skip + limit)
-                    graphCommits = refreshed
-                    graphHasMore = refreshed.count == skip + limit
-                } else {
-                    graphCommits = more ? graphCommits + page : page
-                    graphHasMore = page.count == limit
-                }
-                graphRows = ReviewGraph.layout(graphCommits)
-                if !more, graphBranch?.name != changes.branch || graphBranch?.isDefault != changes.isDefaultBranch {
-                    let mergeBaseIndex = changes.isDefaultBranch ? nil : graphCommits.firstIndex { $0.sha == changes.mergeBase }
-                    graphShown = mergeBaseIndex.map { $0 + 1 } ?? 10
-                    graphBranch = (changes.branch, changes.isDefaultBranch)
-                }
-                if let selectedCommit, !graphCommits.contains(where: { $0.sha == selectedCommit }) { self.selectedCommit = nil }
-                graphHasLoaded = true
-                graphError = nil
-            } catch {
-                graphError = Self.describe(error)
-            }
-        }
-        graphLoading = load
-        await load.value
-    }
-
-    func showMoreGraph() async {
-        guard let changes, !isLoadingGraph, graphBranch?.name == changes.branch, graphBranch?.isDefault == changes.isDefaultBranch else { return }
-
-        let shown = graphShown + 20
-        if shown > graphCommits.count, graphHasMore {
-            await loadGraph(more: true)
-            guard graphError == nil, self.changes?.branch == changes.branch, self.changes?.isDefaultBranch == changes.isDefaultBranch else { return }
-        }
-        graphShown = max(graphShown, shown)
-    }
-
-    func openGraphCommit(at index: Int) async {
-        guard graphCommits.indices.contains(index) else { return }
-
-        graphShown = max(graphShown, index + 1)
-        await openCommit(graphCommits[index].sha)
-    }
-
-    func openCommit(_ sha: String) async {
-        guard let root = changes?.root else { return }
-
-        selectedCommit = sha
-        commitSelection += 1
-        let selection = commitSelection
-        do {
-            let files = if let cached = commitFiles[sha] { cached } else { try await ReviewGit.commitFiles(sha, in: root) }
-            commitFiles[sha] = files
-            guard selection == commitSelection, selectedCommit == sha, let first = files.first else { return }
-
-            open(ReviewDocument(path: first.path, compare: .commit(sha)))
-        } catch {
-            guard selection == commitSelection, selectedCommit == sha else { return }
-
-            selectedCommit = nil
-            notice = "Couldn’t read commit \(sha.prefix(7)). \(Self.describe(error))"
-        }
-    }
-
-    func loadPullRequestFiles(_ entry: ReviewPullRequest) async throws -> ReviewPullRequestFiles {
-        let location = entry.location
-        let link = location.link
-        Self.pullRequestStates[link] = entry.pullRequest.state
-        if let pending = loadingPullRequests[location] { return try await pending.value }
-
-        let task = Task {
-            defer { loadingPullRequests[location] = nil }
-            #if DEBUG
-            if Snapshot.output != nil, Snapshot.reviewSelectedPullRequestNumber == link.number {
-                pullRequestFiles[location] = Snapshot.reviewDiffFixture
-                return Snapshot.reviewDiffFixture
-            }
-            #endif
-            let result = try await ReviewGit.pullRequestFiles(number: link.number, repository: link.repository, base: entry.pullRequest.baseRefName, in: location.root)
-            let loaded = ReviewPullRequestFiles(compare: .range(base: result.base, head: result.head), files: result.files)
-            for file in loaded.files {
-                rangeFiles[ReviewDocument(path: file.path, compare: loaded.compare, root: location.root, pullRequestLink: link)] = file
-            }
-            pullRequestFiles[location] = loaded
-            return loaded
-        }
-        loadingPullRequests[location] = task
-        return try await task.value
-    }
-
-    func expandPullRequest(_ entry: ReviewPullRequest) async {
-        guard expandedPullRequests.insert(entry.id).inserted else { return }
-
-        do {
-            _ = try await loadPullRequestFiles(entry)
-        } catch {
-            expandedPullRequests.remove(entry.id)
-            notice = "Couldn’t read PR #\(entry.id.number). \(Self.describe(error))"
-        }
-    }
-
-    func openPullRequestDiff(_ entry: ReviewPullRequest) async {
-        let link = entry.id
-        let selection = UUID()
-        pullRequestDiffSelection = selection
-        if let tab = tabs.first(where: { $0.document.pullRequestTab == .diff && $0.document.pullRequestLink == link }) {
-            open(tab.document)
-            return
-        }
-
-        let previous = selectedDocument
-        do {
-            let loaded = try await loadPullRequestFiles(entry)
-            guard selection == pullRequestDiffSelection, previous == selectedDocument, !Task.isCancelled else { return }
-
-            open(ReviewDocument(path: loaded.files.first?.path ?? "", compare: loaded.compare, root: entry.location.root, pullRequestLink: link, pullRequestTab: .diff))
-        } catch {
-            guard selection == pullRequestDiffSelection, previous == selectedDocument, !Task.isCancelled else { return }
-
-            notice = "Couldn’t read PR #\(link.number). \(Self.describe(error))"
-        }
-    }
-
-    func selectPullRequestFile(_ file: ReviewFile, in document: ReviewDocument) {
-        guard document == selectedDocument, let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
-
-        let fileDocument = ReviewDocument(path: file.path, compare: document.compare, root: document.root, pullRequestLink: document.pullRequestLink, pullRequestTab: .diff)
-        tabs[index].history[tabs[index].index] = (fileDocument, nil)
-        reveal = nil
-        revealLine = nil
-    }
-
-    func openPullRequestDetails(_ entry: ReviewPullRequest) {
-        pullRequestsForDetails[entry.id] = entry.pullRequest
-        open(ReviewDocument(path: "", compare: nil, pullRequestLink: entry.id, pullRequestTab: .details))
-    }
-
-    func pullRequestContents(_ document: ReviewDocument) async throws -> ReviewContents {
-        #if DEBUG
-        if Snapshot.output != nil, document.compare == Snapshot.reviewDiffFixture.compare { return Snapshot.reviewDiffContents }
-
-        #endif
-        guard let file = listedFile(for: document), let root = document.root, case let .range(base, head) = document.compare else {
-            throw ReviewGitError.notARepository
-        }
-
-        return try await ReviewGit.contents(of: file, base: base, head: head, in: root)
-    }
-
-    func pickBase(_ ref: String) {
-        guard let changes else { return }
-
-        var picks = UserDefaults.standard.dictionary(forKey: Self.baseBranchesKey) as? [String: [String: String]] ?? [:]
-        picks[changes.root, default: [:]][changes.branch] = ref
-        UserDefaults.standard.set(picks, forKey: Self.baseBranchesKey)
-        Task { await load() }
-    }
-
-    func open(_ document: ReviewDocument, loaded: ReviewContents? = nil) {
-        if let loaded { contents[document] = loaded }
-        revealLine = nil
-        onOpen()
-        if let shown = tabs.first(where: { $0.document == document }) {
-            selectedTabID = shown.id
-            return
-        }
-        guard let preview = tabs.firstIndex(where: \.isPreview) else {
-            let tab = ReviewTab(id: UUID(), history: [(document, nil)], index: 0, isPreview: true)
-            tabs.insert(tab, at: tabs.firstIndex { $0.id == selectedTabID }.map { $0 + 1 } ?? tabs.count)
-            selectedTabID = tab.id
-            return
-        }
-
-        tabs[preview].history = Array(tabs[preview].history.prefix(tabs[preview].index + 1)) + [(document, nil)]
-        tabs[preview].index += 1
-        selectedTabID = tabs[preview].id
-    }
-
-    func showPreview() {
-        isPreviewOpen = true
-        isPreviewSelected = true
-    }
-
-    func closePreview() {
-        isPreviewOpen = false
-        isPreviewSelected = false
-    }
-
-    func keep(_ id: ReviewTab.ID) {
-        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-
-        tabs[index].isPreview = false
-    }
-
-    func go(by offset: Int) {
-        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }), tabs[index].history.indices.contains(tabs[index].index + offset) else { return }
-
-        tabs[index].index += offset
-        reveal = tabs[index].history[tabs[index].index].range.map { (tabs[index].document, $0) }
-        focusesEditor = true
-    }
-
-    func close(_ id: ReviewTab.ID) {
-        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-
-        let showsPreview = isPreviewSelected
-        tabs.remove(at: index)
-        if selectedTabID == id { selectedTabID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
-        isPreviewSelected = showsPreview
-        releasePullRequestCopies()
-    }
-
-    func changedDocument(at path: String) -> ReviewDocument? {
-        if changes?.uncommitted.contains(where: { $0.path == path }) == true { return ReviewDocument(path: path, compare: .uncommitted) }
-
-        return changes?.committed.contains { $0.path == path } == true ? ReviewDocument(path: path, compare: .committed) : nil
-    }
-
-    func workingDocument(_ path: String) -> ReviewDocument {
-        ReviewDocument(path: path, compare: changes?.uncommitted.contains { $0.path == path } == true ? .uncommitted : nil)
-    }
-
-    func open(_ thread: ReviewThread) {
-        let document = changes?.committed.contains { $0.path == thread.path } == true ? ReviewDocument(path: thread.path, compare: .committed) : workingDocument(thread.path)
-        reveal = nil
-        open(document)
-        revealLine = thread.line.map { (document, $0, thread.side) }
-    }
-
-    func loadPullRequestDetail(repository: String, number: Int, throttled: Bool = false, stack: ReviewPullRequestStackKey? = nil) async {
-        async let stackRefresh: Void = loadPullRequestStack(stack, throttled: throttled)
-        let lastLoad = pullRequestDetailsLoadedAt[number]
-        if let lastLoad, lastLoad.repository == repository {
-            guard !throttled || lastLoad.date.timeIntervalSinceNow <= -60 else { return await stackRefresh }
-        } else {
-            pullRequestDetails[number] = nil
-        }
-
-        let started = Date.now
-        pullRequestDetailsLoadedAt[number] = (repository, started)
-        let detail = Snapshot.output != nil ? Snapshot.fixturePullRequestDetail : await Task.detached { PullRequestStatus.detail(repository: repository, number: number) }.value
-        if let detail, pullRequestDetailsLoadedAt[number]?.date == started, pullRequestDetailsLoadedAt[number]?.repository == repository {
-            pullRequestDetails[number] = detail
-            pullRequestDetailsLoadedAt[number] = (repository, .now)
-        }
-        await stackRefresh
-    }
-
-    private func loadPullRequestStack(_ key: ReviewPullRequestStackKey?, throttled: Bool) async {
-        guard let key, !loadingPullRequestStacks.contains(key), !throttled || (pullRequestStackDates[key]?.timeIntervalSinceNow ?? -.infinity) <= -60 else { return }
-
-        loadingPullRequestStacks.insert(key)
-        defer { loadingPullRequestStacks.remove(key) }
-        let stack = Snapshot.output != nil ? Snapshot.reviewStackFixture : await Task.detached { PullRequestStatus.stack(key) }.value
-        if let stack {
-            pullRequestStacks[key] = stack
-            pullRequestStackDates[key] = .now
-        }
-    }
-
-    func sendReply(repository: String, number: Int, threadID: String, body: String) async -> Bool {
-        guard !isWritingPullRequest else { return false }
-
-        isWritingPullRequest = true
-        defer { isWritingPullRequest = false }
-        guard Snapshot.output == nil,
-              await Task.detached(operation: { PullRequestStatus.reply(repository: repository, threadID: threadID, body: body) }).value
-        else {
-            notice = "Couldn’t add reply to the pending review"
-            return false
-        }
-
-        await loadPullRequestDetail(repository: repository, number: number)
-        replyDrafts[threadID] = nil
-        return true
-    }
-
-    func sendToPullRequest(_ comment: ReviewComment, repository: String, number: Int) async {
-        guard !isWritingPullRequest, comment.element == nil, comments.contains(comment) else { return }
-
-        isWritingPullRequest = true
-        defer { isWritingPullRequest = false }
-        guard Snapshot.output == nil, pullRequestDetailsLoadedAt[number]?.repository == repository,
-              let pullRequestID = pullRequestDetails[number]?.id,
-              await Task.detached(operation: { PullRequestStatus.addThread(pullRequestID: pullRequestID, comment: comment) }).value
-        else {
-            notice = "Couldn’t add comment to the pending review"
-            return
-        }
-
-        comments.removeAll { $0 == comment }
-        await loadPullRequestDetail(repository: repository, number: number)
-        notice = "Added to your pending review on GitHub"
-    }
-
-    func loadSelectedContents() async {
-        guard let document = selectedDocument, contents[document] == nil else { return }
-
-        await loadContents(of: document)
-    }
-
-    func loadBlame(for document: ReviewDocument) async -> ReviewBlameSnapshot? {
-        let path = document.path
-        guard document.compare == nil || document.compare == .uncommitted, let changes,
-              case let .text(text)? = contents[document]?.modified,
-              changes.uncommitted.first(where: { $0.path == path })?.status.hasOriginal != false
-        else { return nil }
-
-        let contentHash = await Task.detached { text.hashValue }.value
-        guard !Task.isCancelled else { return nil }
-
-        let key = ReviewBlameKey(root: changes.root, path: path, head: changes.head, contentHash: contentHash)
-        let snapshot = await cachedBlame(for: key, text: text, changes: changes)
-        guard var snapshot else { return nil }
-
-        snapshot.openCommit = { [weak self] sha in Task { await self?.openCommit(sha) } }
-        return snapshot
-    }
-
-    private func cachedBlame(for key: ReviewBlameKey, text: String, changes: ReviewChanges) async -> ReviewBlameSnapshot? {
-        if let cached = blameCache[key] { return await cached.value }
-
-        let task = Task.detached(priority: .utility) { () -> ReviewBlameSnapshot? in
-            guard let blame = await ReviewGit.blame(key.path, at: changes.head, text: text, in: changes.root) else { return nil }
-
-            async let user = ReviewGit.userName(in: changes.root)
-            async let repository = RepositoryRoot.gitHubRepository(at: changes.root)
-            return await ReviewBlameSnapshot(root: changes.root, entries: blame.entries, lineCount: blame.lineCount, currentUser: user, repository: repository)
-        }
-        blameCache[key] = task
-        return await task.value
-    }
-
-    func listedFile(for document: ReviewDocument) -> ReviewFile? {
-        let files: [ReviewFile]
-        switch document.compare {
-        case .uncommitted: files = changes?.uncommitted ?? []
-
-        case .committed: files = changes?.committed ?? []
-
-        case let .commit(sha): files = commitFiles[sha] ?? []
-
-        case .range:
-            var file = document
-            file.pullRequestTab = nil
-            return rangeFiles[file]
-
-        case nil: return nil
-        }
-        return files.first { $0.path == document.path }
-    }
-
-    func isReadOnly(_ document: ReviewDocument) -> Bool {
-        if document.pullRequestTab != nil { return true }
-
-        return switch document.compare {
-        case .commit, .range: true
-        case .committed: changes?.uncommitted.contains { $0.path == document.path } != false
-        case .uncommitted: false
-        case nil: isSessionFiles
-        }
-    }
-
-    private func loadContents(of document: ReviewDocument) async {
-        guard document.pullRequestTab != .details, !document.path.isEmpty else { return }
-
-        if isSessionFiles {
-            do {
-                let text = try ReviewGit.plainText(at: URL(filePath: "/" + document.path))
-                contents[document] = ReviewContents(original: text, modified: text)
-            } catch {
-                notice = "Couldn’t read /\(document.path): \(Self.describe(error))"
-            }
-            return
-        }
-        do {
-            if document.pullRequestLink != nil {
-                contents[document] = try await pullRequestContents(document)
-                return
-            }
-
-            guard let changes else { return }
-
-            let loaded: ReviewContents
-            if let listed = listedFile(for: document), let compare = document.compare {
-                loaded = try await ReviewGit.contents(of: listed, compare: compare, in: changes)
-            } else {
-                guard document.compare?.isHistorical != true else { return }
-
-                let text = try ReviewGit.workingTreeText(document.path, in: changes.root)
-                loaded = ReviewContents(original: text, modified: text)
-            }
-            contents[document] = loaded
-            guard !isReadOnly(document) else { return }
-
-            syncBuffer(of: document.path, with: loaded.modified)
-            editors[document.path] = editors[document.path] ?? ReviewTextView(usingTextLayoutManager: true)
-            setWorkingTreeText(loaded.modified, of: document.path)
-        } catch {
-            notice = "Couldn’t read \(document.path): \(Self.describe(error))"
-        }
-    }
-
-    func workingText(_ path: String) -> String? {
-        if let editor = editors[path] { return editor.string }
-        guard let root = changes?.root, case let .text(text)? = try? ReviewGit.workingTreeText(path, in: root) else { return nil }
-
-        return text
-    }
-
-    func save(_ text: String, to path: String) {
-        guard selectedDocument?.compare?.isHistorical != true, let changes, changes.uncommitted.first(where: { $0.path == path })?.status != .deleted else {
-            notice = "\(path) is read only here"
-            return
-        }
-        guard isSafeToSave(text, to: path, in: changes.root) else { return }
-
-        do {
-            try ReviewGit.save(text, to: path, in: changes.root)
-        } catch {
-            notice = "Couldn’t save \(path): \(Self.describe(error))"
-            return
-        }
-        buffers[path] = ReviewEditBuffer(base: text)
-        drafts[path] = nil
-        if selectedDocument == ReviewDocument(path: path, compare: .committed) { savedFromCommitted.insert(path) }
-        setWorkingTreeText(.text(text), of: path)
-    }
-
-    private func setWorkingTreeText(_ text: ReviewText?, of path: String) {
-        for document in contents.keys where document.path == path && !isReadOnly(document) {
-            contents[document] = contents[document].map { ReviewContents(original: document.compare == nil ? text : $0.original, modified: text) }
-        }
-    }
-
-    static func describe(_ error: any Error) -> String {
-        guard case let ReviewGitError.git(_, message) = error else { return String(describing: error) }
-
-        return message
-    }
-}
-
-private extension Store {
+extension Store {
     func shownReviewPullRequest(for model: ReviewModel, sessionID: String, root: String?, branchOnly: Bool = false) -> (repository: String, pullRequest: PullRequest?)? {
         guard let changes = model.changes else { return nil }
 
@@ -735,12 +40,12 @@ struct ReviewPanel: View {
 struct ReviewFileList: View {
     let sessionID: String
     let model: ReviewModel
-    @Environment(Store.self) private var store
+    @Environment(Store.self) var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedReviewSections") private var collapsedSections = ""
     @AppStorage(ReviewModel.changesAsTreeKey) private var changesAsTree = false
     @FocusState private var focusedList: String?
-    @State private var threadSectionScroll: String?
+    @FocusState private var filterIsFocused: Bool
     @State private var keyboardNavigation: (row: ReviewDocument, selection: ReviewDocument?)?
 
     var body: some View {
@@ -830,8 +135,14 @@ struct ReviewFileList: View {
                 .focusable(!order.isEmpty)
                 .focused($focusedList, equals: name)
                 .focusEffectDisabled()
-                .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in step(1, in: order, proxy: proxy) }
-                .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in step(-1, in: order, proxy: proxy) }
+                .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in press.modifiers == .option ? jumpSection(1) : step(1, in: order, proxy: proxy) }
+                .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in press.modifiers == .option ? jumpSection(-1) : step(-1, in: order, proxy: proxy) }
+                .onKeyPress(.escape) {
+                    guard isFiltering else { return .ignored }
+
+                    model.fileFilter = ""
+                    return .handled
+                }
                 .onKeyPress(.return) {
                     let target = store.reviewModel ?? model
                     guard !order.isEmpty, let tab = target.selectedTabID else { return .ignored }
@@ -853,14 +164,14 @@ struct ReviewFileList: View {
                 .onChange(of: graphIsVisible ? model.selectedCommit : nil, initial: true) { _, sha in
                     if let sha { Task { proxy.scrollTo(sha) } }
                 }
-                .onChange(of: threadSectionScroll, initial: true) { _, section in
+                .onChange(of: model.sectionScroll, initial: true) { _, section in
                     guard let section else { return }
 
                     Task {
-                        guard threadSectionScroll == section else { return }
+                        guard model.sectionScroll == section else { return }
 
                         proxy.scrollTo(section, anchor: .top)
-                        threadSectionScroll = nil
+                        model.sectionScroll = nil
                     }
                 }
                 .onChange(of: [workingPath, model.filesReveal, filesAreExpanded ? "files" : nil], initial: true) {
@@ -880,7 +191,15 @@ struct ReviewFileList: View {
                 }
                 .onChange(of: selection) {
                     if keyboardNavigation?.selection != selection { keyboardNavigation = nil }
+                    if let root = selection?.root, extras.contains(where: { $0.repository.root == root }) { repositoryExpansion(root).wrappedValue = true }
                 }
+        }
+    }
+
+    @ViewBuilder private var jumpMenu: some View {
+        let jumps = jumps
+        if jumps.count > 4, !isFiltering {
+            ReviewJumpMenu(jumps: jumps, current: model.jumpedSection, jump: jump)
         }
     }
 
@@ -905,7 +224,7 @@ struct ReviewFileList: View {
         hasOwnRepository && expansion(of: "files", defaultExpanded: false).wrappedValue
     }
 
-    private var branchCommits: [ReviewCommit] {
+    var branchCommits: [ReviewCommit] {
         model.changes?.isDefaultBranch == true ? [] : model.status?.commits ?? []
     }
 
@@ -931,7 +250,7 @@ struct ReviewFileList: View {
         let pullRequestFiles = pullRequests.flatMap { entry, loaded, model in
             documents(loaded.files, compare: loaded.compare, in: model, root: entry.location.root, pullRequestLink: entry.id)
         }
-        return pullRequestFiles + repositoryOrder(changes) + sessionFileOrder
+        return isFiltering ? filteredOrder : pullRequestFiles + repositoryOrder(changes) + sessionFileOrder
     }
 
     private func repositoryOrder(_ changes: ReviewChanges?) -> [ReviewDocument] {
@@ -961,7 +280,7 @@ struct ReviewFileList: View {
         return own + graphFileOrder + filesOrder + others
     }
 
-    private func documents(_ files: [ReviewFile], compare: ReviewCompare, in model: ReviewModel, root: String?, pullRequestLink: PullRequestLink? = nil) -> [ReviewDocument] {
+    func documents(_ files: [ReviewFile], compare: ReviewCompare, in model: ReviewModel, root: String?, pullRequestLink: PullRequestLink? = nil) -> [ReviewDocument] {
         guard changesAsTree else { return files.map { ReviewDocument(path: $0.path, compare: compare, root: root, pullRequestLink: pullRequestLink) } }
 
         return ReviewFileTree.compactNodes(files.map(\.path)).flatMap { leaves(of: $0, compare: compare, root: root, in: model, pullRequestLink: pullRequestLink) }
@@ -1003,19 +322,19 @@ struct ReviewFileList: View {
                 .reviewRow(bottom: 6)
         }
         if !changes.uncommitted.isEmpty {
-            SidebarSection(title: "Uncommitted", help: "HEAD to the working tree", count: changes.uncommitted.count, files: changes.uncommitted, isExpanded: expansion(of: "uncommitted", root: shownRepo)) {
+            SidebarSection(title: "Uncommitted", help: "HEAD to the working tree", count: changes.uncommitted.count, files: changes.uncommitted, anchor: "jump:uncommitted", isExpanded: expansion(of: "uncommitted", root: shownRepo)) {
                 changeRows(changes.uncommitted, compare: .uncommitted, changes: changes, in: model, root: root)
             }
         }
         if !changes.committed.isEmpty {
-            SidebarSection(title: "Committed", help: "\(changes.base ?? "The base") to HEAD", count: changes.committed.count, files: changes.committed, isExpanded: expansion(of: "committed", root: shownRepo)) {
+            SidebarSection(title: "Committed", help: "\(changes.base ?? "The base") to HEAD", count: changes.committed.count, files: changes.committed, anchor: "jump:committed", isExpanded: expansion(of: "committed", root: shownRepo)) {
                 changeRows(changes.committed, compare: .committed, changes: changes, in: model, root: root)
             }
         }
     }
 
     @ViewBuilder
-    private func changeRows(_ files: [ReviewFile], compare: ReviewCompare, changes: ReviewChanges, in model: ReviewModel, root: String?) -> some View {
+    func changeRows(_ files: [ReviewFile], compare: ReviewCompare, changes: ReviewChanges, in model: ReviewModel, root: String?) -> some View {
         if changesAsTree {
             ForEach(ReviewFileTree.compactNodes(files.map(\.path))) { node in
                 ReviewFileNode(node: node, compare: compare, changes: changes, model: model, root: root)
@@ -1050,7 +369,7 @@ struct ReviewFileList: View {
         }
     }
 
-    private var extras: [(repository: ReviewRepository, model: ReviewModel)] {
+    var extras: [(repository: ReviewRepository, model: ReviewModel)] {
         allExtras.filter { extra in
             guard extra.repository.isEdited, let changes = extra.model.changes else { return true }
 
@@ -1058,18 +377,19 @@ struct ReviewFileList: View {
         }
     }
 
-    private var sessionFilesModel: ReviewModel? { store.reviewModels[Store.reviewKey(sessionID, root: Store.sessionFilesRoot)] }
+    var sessionFilesModel: ReviewModel? { store.reviewModels[Store.reviewKey(sessionID, root: Store.sessionFilesRoot)] }
 
-    private var sessionFiles: [String] {
+    var sessionFiles: [String] {
         guard sessionFilesModel != nil else { return [] }
 
         let listed = Set(owners.flatMap { owner in owner.model.changes.map { changes in (changes.uncommitted + changes.committed).map { URL(filePath: changes.root).resolvingSymlinksInPath().path + "/" + $0.path } } ?? [] })
         return (store.editedFiles[sessionID] ?? []).filter { !listed.contains($0) }
             .map { $0.hasPrefix(Store.resolvedHome + "/") ? "~" + $0.dropFirst(Store.resolvedHome.count) : String($0.dropFirst()) }
+            .filter { !isFiltering || $0.localizedStandardContains(filterQuery) }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    private var sessionFileOrder: [ReviewDocument] {
+    var sessionFileOrder: [ReviewDocument] {
         guard shownRepo == nil, let filesModel = sessionFilesModel, expansion(of: "sessionFiles").wrappedValue else { return [] }
 
         let files = sessionFiles
@@ -1087,7 +407,7 @@ struct ReviewFileList: View {
     @ViewBuilder private var sessionFilesSection: some View {
         let files = sessionFiles
         if shownRepo == nil, let filesModel = sessionFilesModel, !files.isEmpty {
-            SidebarSection(title: "Edited by Session", help: "Files this session wrote or edited that no changes list shows", count: files.count, isExpanded: expansion(of: "sessionFiles")) {
+            SidebarSection(title: "Edited by Session", help: "Files this session wrote or edited that no changes list shows", count: files.count, anchor: "jump:sessionFiles", isExpanded: expansion(of: "sessionFiles")) {
                 if changesAsTree {
                     ForEach(ReviewFileTree.compactNodes(files)) { SessionFileNode(node: $0, model: filesModel) }
                 } else {
@@ -1108,7 +428,7 @@ struct ReviewFileList: View {
 
     private var noticeOwner: ReviewModel? { owners.first { $0.model.notice != nil }?.model }
 
-    private var isStacked: Bool { store.task(containing: sessionID) != nil || !extras.isEmpty }
+    var isStacked: Bool { store.task(containing: sessionID) != nil || !extras.isEmpty }
 
     private var extraStates: [String] {
         extras.map { "\($0.repository.root)|\($0.model.changes?.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.changes?.branch).map { "\($0.number)\($0.baseRefName ?? "")" })" }
@@ -1129,12 +449,10 @@ struct ReviewFileList: View {
         await model.load()
     }
 
-    private func repositoryExpansion(_ key: String) -> Binding<Bool> {
+    func repositoryExpansion(_ key: String) -> Binding<Bool> {
         Binding {
-            !store.collapsedReviewRepositories.contains(key)
-        } set: { expanded in
-            if expanded { store.collapsedReviewRepositories.remove(key) } else { store.collapsedReviewRepositories.insert(key) }
-        }
+            store.reviewRepositoryExpansion[key] ?? (key == ownRoot)
+        } set: { store.reviewRepositoryExpansion[key] = $0 }
     }
 
     private func taskCard(_ task: StoredTask) -> some View {
@@ -1159,9 +477,9 @@ struct ReviewFileList: View {
         return ReviewBranchCard(changes: changes, status: extra.model.status ?? .unknown, pullRequest: found.map(\.pullRequest), repository: found?.repository, detail: detail, isClaudeLive: store.liveBySession[sessionID] != nil, createPullRequest: nil, showThreads: { showThreadSection(extra.repository.root, detail: detail) })
     }
 
-    private var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
+    var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
 
-    private var shownRepo: String? {
+    var shownRepo: String? {
         guard let task = store.task(containing: sessionID), !extras.isEmpty else { return nil }
 
         let picked = store.reviewRepoTabs[task.id] ?? ownRoot
@@ -1203,13 +521,13 @@ struct ReviewFileList: View {
     private func stackedSections(_ changes: ReviewChanges?) -> some View {
         if let changes {
             let title = URL(filePath: ownRoot).lastPathComponent
-            SidebarSection(isExpanded: repositoryExpansion(ownRoot)) {
+            SidebarSection(isExpanded: repositoryExpansion(ownRoot), anchor: "jump:repo:" + ownRoot) {
                 branchCard(changes, model.status ?? .unknown)
                     .reviewRow(bottom: 6)
                 stackedRows(changes, in: model, root: nil)
             } header: { expansion in
                 ReviewRepositoryHeader(title: title, help: ownRoot, isExpanded: expansion) {
-                    ReviewRepositoryAccessory(branch: nil, base: nil, pullRequests: store.pullRequests(inRoot: nil, of: sessionID, branch: changes.branch), hiding: expansion.wrappedValue ? shownPullRequest(root: nil, branch: changes.branch)?.pullRequest?.number : nil)
+                    ReviewRepositoryAccessory(branch: nil, base: nil, pullRequests: store.pullRequests(inRoot: nil, of: sessionID, branch: changes.branch), hiding: expansion.wrappedValue ? shownPullRequest(root: nil, branch: changes.branch)?.pullRequest?.number : nil, fileCount: changes.uncommitted.count + changes.committed.count)
                 }
             }
             commitsSection(changes)
@@ -1228,7 +546,7 @@ struct ReviewFileList: View {
                 }
             } header: { expansion in
                 ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, isExpanded: expansion) {
-                    ReviewRepositoryAccessory(branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { $0.isDefaultBranch ? nil : $0.base }, pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil)
+                    ReviewRepositoryAccessory(branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { $0.isDefaultBranch ? nil : $0.base }, pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil, fileCount: extra.model.changes.map { $0.uncommitted.count + $0.committed.count })
                 }
                 .contextMenu {
                     if store.addedReviewFolders[sessionID]?.contains(extra.repository.root) == true {
@@ -1265,6 +583,7 @@ struct ReviewFileList: View {
                 HStack {
                     Spacer(minLength: 0)
                     GlassCapsule {
+                        jumpMenu
                         treeToggle(changes)
                         refreshButton
                     }
@@ -1327,8 +646,30 @@ struct ReviewFileList: View {
                 .padding(.horizontal, ReviewInset.fill)
                 .padding(.bottom, 8)
             }
+            if jumps.count > 4 || isFiltering { filterField }
             changesList(changes)
         }
+    }
+
+    private var filterField: some View {
+        TextField("Filter files", text: Binding(get: { model.fileFilter }, set: { model.fileFilter = $0 }))
+            .textFieldStyle(.roundedBorder)
+            .controlSize(.small)
+            .focused($filterIsFocused)
+            .onKeyPress(.downArrow) {
+                focusedList = "review"
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                guard isFiltering else { return .ignored }
+
+                model.fileFilter = ""
+                filterIsFocused = false
+                return .handled
+            }
+            .onChange(of: model.filterRequests) { filterIsFocused = true }
+            .padding(.horizontal, ReviewInset.fill)
+            .padding(.bottom, 6)
     }
 
     private func changesList(_ changes: ReviewChanges?) -> some View {
@@ -1338,7 +679,9 @@ struct ReviewFileList: View {
         } + pullRequests.map { ReviewFileTree.compactNodes($0.loaded.files.map(\.path)).flatMap(\.folderPaths) }
             + [ReviewFileTree.compactNodes(sessionFiles).flatMap(\.folderPaths)] : nil
         return list(name: "review", order: changeOrder(changes, pullRequests: pullRequests)) {
-            if isStacked {
+            if isFiltering {
+                filteredSections
+            } else if isStacked {
                 pullRequestSection(changes)
                 if shownRepo != nil || !store.shownReviewPullRequests[sessionID, default: [:]].isEmpty {
                     sessionPullRequestSection(changes)
@@ -1369,6 +712,7 @@ struct ReviewFileList: View {
             sessionFilesSection
         }
         .id(changeFolders)
+        .id(filterQuery)
         .id(model.tree.flatMap(\.folderPaths))
         .id([shownRepo] + extras.map(\.repository.root))
         .onChange(of: (store.reviewModel ?? model).selectedDocument, initial: true) { _, document in
@@ -1428,7 +772,7 @@ struct ReviewFileList: View {
     private func commitsSection(_ changes: ReviewChanges) -> some View {
         let commits = branchCommits
         let history = expansion(of: "history", defaultExpanded: false)
-        return SidebarSection(title: "Commits", help: "Branch commits and repository history", count: commits.isEmpty ? nil : commits.count, isExpanded: expansion(of: "commits", defaultExpanded: false)) {
+        return SidebarSection(title: "Commits", help: "Branch commits and repository history", count: changes.isDefaultBranch ? nil : commits.count, anchor: "jump:commits", isExpanded: expansion(of: "commits", defaultExpanded: false)) {
             ForEach(commits, id: \.sha) { commit in
                 ReviewBranchCommitRow(commit: commit)
                     .font(.callout)
@@ -1444,12 +788,12 @@ struct ReviewFileList: View {
     }
 
     private func filesSection(_ changes: ReviewChanges) -> some View {
-        SidebarSection(title: "Files", help: "Browse the repository’s files", isExpanded: expansion(of: "files", defaultExpanded: false)) {
+        SidebarSection(title: "Files", help: "Browse the repository’s files", count: model.tree.isEmpty ? nil : fileCount(of: model.tree), anchor: "jump:files", isExpanded: expansion(of: "files", defaultExpanded: false)) {
             ForEach(model.tree) { ReviewFileNode(node: $0, compare: nil, changes: changes, model: model) }
         }
     }
 
-    private func sessionPullRequests(in changes: ReviewChanges?) -> [(root: String?, entries: [ReviewPullRequest], model: ReviewModel)] {
+    func sessionPullRequests(in changes: ReviewChanges?) -> [(root: String?, entries: [ReviewPullRequest], model: ReviewModel)] {
         let shown = changes.flatMap { shownPullRequest(root: nil, branch: $0.branch) }
         let entries = store.sessionReviewPullRequests(of: sessionID, changes: !isStacked || shownRepo == ownRoot ? changes : nil, excluding: shown?.pullRequest?.number)
         guard let root = shownRepo, let extra = extras.first(where: { $0.repository.root == root }), let changes = extra.model.changes,
@@ -1484,7 +828,7 @@ struct ReviewFileList: View {
     private func sessionPullRequestSection(_ changes: ReviewChanges?) -> some View {
         let groups = sessionPullRequests(in: changes)
         let count = groups.reduce(0) { $0 + $1.entries.count }
-        return SidebarSection(isExpanded: count == 0 ? .constant(false) : expansion(of: "otherPullRequests", defaultExpanded: false)) {
+        return SidebarSection(isExpanded: count == 0 ? .constant(false) : expansion(of: "otherPullRequests", defaultExpanded: false), anchor: "jump:pullRequests") {
             ForEach(groups, id: \.root) { group in
                 ReviewOtherPullRequests(entries: group.entries, model: group.model, changesAsTree: changesAsTree) { expansion(of: "pullRequests." + $0, defaultExpanded: $0 != RecentBucket.older.rawValue, root: group.root) }
             }
@@ -1502,10 +846,11 @@ struct ReviewFileList: View {
         model.changes != nil && (shownRepo == nil || shownRepo == ownRoot)
     }
 
-    private func expansion(of id: String, defaultExpanded: Bool = true, root: String? = nil) -> Binding<Bool> {
+    func expansion(of id: String, defaultExpanded: Bool = true, root: String? = nil) -> Binding<Bool> {
         let id = root.map { id + ":" + $0.replacing("%", with: "%25").replacing(",", with: "%2C") } ?? id
         return Binding {
             let sections = collapsedSections.split(separator: ",")
+            if isFiltering, id == "sessionFiles" { return true }
             if let expanded = model.expansionOverrides[id] { return expanded }
             if sections.contains(where: { $0 == "+" + id }) { return true }
             return defaultExpanded && !sections.contains { $0 == id }
@@ -1525,7 +870,8 @@ struct ReviewFileList: View {
 
     private func showThreadSection(_ root: String, detail: PullRequestDetail?) {
         expansion(of: "reviewThreads", defaultExpanded: isStacked || (detail?.unresolvedThreads ?? 0) > 0).wrappedValue = true
-        threadSectionScroll = "reviewThreads:" + root
+        if extras.contains(where: { $0.repository.root == root }) { repositoryExpansion(root).wrappedValue = true }
+        model.sectionScroll = "reviewThreads:" + root
     }
 
     @ViewBuilder
@@ -1682,6 +1028,7 @@ struct ReviewFileList: View {
             Spacer(minLength: 4)
             panelWarnings(changes)
             GlassCapsule {
+                jumpMenu
                 treeToggle(changes)
                 refreshButton
             }

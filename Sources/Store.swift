@@ -232,7 +232,7 @@ final class Store {
     private var openedWorktrees: [String: [String]] = [:]
     @ObservationIgnored var addedReviewFolders = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
 
-    var collapsedReviewRepositories: Set<String> = []
+    var reviewRepositoryExpansion = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
     var expandedReviewTasks: Set<String> = []
     var reviewRepoTabs: [String: String] = [:]
     var reviewModels: [String: ReviewModel] = [:] {
