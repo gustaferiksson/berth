@@ -7,7 +7,6 @@ import GhosttyTerminal
 @MainActor
 enum ConversationProbe {
     static var statusRowTop: CGFloat?
-    static var scrollToTurnBottom: ((String) -> Void)?
     static var loadEarlier: (() async -> Void)?
     static var scrollToTop: (() -> Void)?
     static var pausesAutoLoad = false
@@ -1004,11 +1003,6 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
         }
         save(".conversation.png")
-        if let turnsBack = UserDefaults.standard.string(forKey: "snapshotConversationScrolledUp").flatMap(Int.init), let id = store.conversationModels[tab.id]?.turns.dropLast(turnsBack).last?.id {
-            ConversationProbe.scrollToTurnBottom?(id)
-            try? await Task.sleep(for: .seconds(1))
-            save(".scrolled.png")
-        }
         if UserDefaults.standard.bool(forKey: "snapshotConversationSelect") {
             await testConversationSelection(store: store, tab: tab, window: window, save: save)
         }
