@@ -10,6 +10,7 @@ struct SessionView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition(edge: .bottom)
+    @ScaledMetric(relativeTo: .subheadline) private var scrollButtonHeight: CGFloat = 36
     @State private var isAtBottom = true
     @State private var hasNewMessages = false
     @State private var isKeyboardUp = false
@@ -128,17 +129,19 @@ struct SessionView: View {
                         Button(action: scrollToEnd) {
                             if hasNewMessages {
                                 Label("New Messages", systemImage: "arrow.down")
-                                    .font(.footnote.weight(.medium))
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 16)
+                                    .frame(minHeight: scrollButtonHeight)
+                                    .glassEffect(.regular.interactive(), in: .capsule)
                             } else {
                                 Image(systemName: "arrow.down")
-                                    .font(.caption.weight(.semibold))
-                                    .frame(width: 16, height: 16)
+                                    .font(.footnote.weight(.semibold))
+                                    .frame(width: scrollButtonHeight, height: scrollButtonHeight)
+                                    .glassEffect(.regular.interactive(), in: .circle)
                             }
                         }
                         .accessibilityLabel(hasNewMessages ? "New messages, scroll to end" : "Scroll to End")
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(hasNewMessages ? .capsule : .circle)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
                         .background {
                             Button(action: scrollToEnd) {
                                 Color.clear
