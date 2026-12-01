@@ -69,7 +69,7 @@ public enum TranscriptImages {
         return fullAttempts.lazy.compactMap { jpeg(source, maxPixel: $0.pixels, quality: $0.quality) }.first { $0.count <= RemoteImagesFeature.maxReplyBytes }
     }
 
-    static func jpeg(_ data: Data, maxPixel: Int, quality: Double) -> Data? {
+    public static func jpeg(_ data: Data, maxPixel: Int, quality: Double) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,

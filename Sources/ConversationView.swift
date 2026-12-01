@@ -174,7 +174,7 @@ struct ConversationView: View {
                         if let command = prompt.shellCommand {
                             ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: prompt.sentAt), isShellRunning: true)
                         } else {
-                            ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.text), expansionID: "pending:\(prompt.sentAt)")
+                            ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.text, images: prompt.images.isEmpty ? nil : prompt.images, imageNumbers: prompt.imageNumbers), expansionID: "pending:\(prompt.sentAt)")
                                 .opacity(0.6)
                         }
                     }
