@@ -41,8 +41,6 @@ struct SidebarSources {
     let active: SidebarSource?
     let groups: [SidebarSource]
     let attention: [SessionSummary]
-    let working: [SessionSummary]
-    let unread: [SessionSummary]
 }
 
 extension Store {
@@ -76,16 +74,7 @@ extension Store {
         let attention = standalone
             .filter { if case .needsInput = liveBySession[$0.id]?.activity { true } else { false } }
             .sorted { ($1.lastPrompt, $0.id) < ($0.lastPrompt, $1.id) }
-        guard showsTriage else { return SidebarSources(active: active, groups: groups, attention: attention, working: [], unread: []) }
-
-        let attentionIDs = Set(attention.map(\.id))
-        let rest = standalone.filter { !attentionIDs.contains($0.id) }
-        let triage = SessionTriage.sections(
-            rest,
-            working: Set(rest.filter { liveBySession[$0.id]?.activity == .working }.map(\.id)),
-            unread: Set(rest.filter(hasUnseenActivity).map(\.id))
-        )
-        return SidebarSources(active: active, groups: groups, attention: attention, working: triage.working, unread: triage.unread)
+        return SidebarSources(active: active, groups: groups, attention: attention)
     }
 
     var sidebarLayout: SidebarLayout { sidebarLayout(filter: sidebarFilter, status: sidebarStatus) }
@@ -103,9 +92,7 @@ extension Store {
         let sources = sidebarSources
         let source = (sources.active.map { [$0] } ?? []) + sources.groups
         let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
-        let workingIDs = sources.working.filter(matchesSession).map(\.id)
-        let unreadIDs = sources.unread.filter(matchesSession).map(\.id)
-        let attention = Set(attentionIDs + workingIDs + unreadIDs)
+        let attention = Set(attentionIDs)
         let selected = selectedSessionID
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
             let tabs = tabs.filter(matchesTab)
@@ -120,7 +107,12 @@ extension Store {
                     let members = task?.sessions.filter { matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id) ?? []
                     guard task?.sessions.count != 1 else { return members.first.map { .session($0) } }
 
-                    return members.isEmpty ? nil : .task(id: id, memberIDs: members)
+                    let isAutoExpanded = task?.sessions.contains { session in
+                        if session.id == selected { return true }
+                        if case .needsInput = liveBySession[session.id]?.activity { return true }
+                        return false
+                    } == true
+                    return members.isEmpty ? nil : .task(id: id, memberIDs: members, isAutoExpanded: isAutoExpanded)
                 }
             }
             guard !tabs.isEmpty || !entries.isEmpty || (group.custom != nil && !isFiltering) else { return nil }
@@ -150,23 +142,19 @@ extension Store {
         let archivedIDs = archivedSessions.filter(matchesSession).map(\.id)
         let snoozedIDs = snoozedSessions.filter(matchesSession).map(\.id)
         let hasHidden = !archivedSessions.isEmpty || !snoozedSessions.isEmpty
-        let isEmpty = hasScanned && groups.isEmpty && pinnedSessions.isEmpty && tabs.isEmpty && !(showsTriage && hasHidden)
+        let isEmpty = hasScanned && groups.isEmpty && pinnedSessions.isEmpty && tabs.isEmpty && !hasHidden
         return SidebarLayout(
             terminalIDs: terminalIDs,
             attentionIDs: attentionIDs,
-            workingIDs: workingIDs,
-            unreadIDs: unreadIDs,
             pinnedIDs: pinnedIDs,
             active: sidebarGroups.first { $0.source.kind == .active },
             groups: sidebarGroups.filter { $0.source.kind != .active },
             snoozedIDs: snoozedIDs,
             archivedIDs: archivedIDs,
             isEmpty: isEmpty,
-            isCaughtUp: showsTriage && hasScanned && !isEmpty && !isFiltering && attentionIDs.isEmpty && workingIDs.isEmpty && unreadIDs.isEmpty && pinnedIDs.isEmpty && sidebarGroups.isEmpty,
-            showsTriage: showsTriage,
             filter: filter,
             status: status,
-            hasNoMatches: isFiltering && terminalIDs.isEmpty && attentionIDs.isEmpty && workingIDs.isEmpty && unreadIDs.isEmpty && pinnedIDs.isEmpty && sidebarGroups.isEmpty && snoozedIDs.isEmpty && archivedIDs.isEmpty
+            hasNoMatches: isFiltering && terminalIDs.isEmpty && attentionIDs.isEmpty && pinnedIDs.isEmpty && sidebarGroups.isEmpty && snoozedIDs.isEmpty && archivedIDs.isEmpty
         )
     }
 }

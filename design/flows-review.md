@@ -46,29 +46,32 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
 ## Layout
 
 - The toolbar’s `plus.forwardslash.minus` icon toggles Review when enabled.
-- The panel header holds the branch, base menu, warnings, tree toggle and Refresh. In a
-  non-stacked session, the list starts with the linked issue, the branch PR or its empty state,
-  Stack when present, then Session pull requests. Review Threads, Uncommitted, Committed,
-  Commits, Files and Edited by Session follow. Counts show on collapsed sections. The comments
-  bar sits below the list.
-- Section jumps (`ReviewSectionJumps.swift`): once the list has more than four sections, a Jump to
-  Section menu joins the tree toggle and Refresh in the panel header, and ⌥↓ and ⌥↑ in the focused list
-  move to the next and previous section header. A jump expands a collapsed section and scrolls its
-  header to the top (`ReviewModel.sectionScroll`); ⌥ with the arrows never steps files, plain ↑ and
-  ↓ still do. In a single repository the sections are Session pull requests, Review Threads,
-  Uncommitted, Committed, Commits, Files and Edited by Session; with All repos selected they are the
-  repository headers (the own repository's Commits and Files follow its header) and Edited by Session.
-  A session with only its own changes has four sections, so it shows no menu and looks as before.
-- All repos: the session's own repository section is open and every other one is collapsed to its
-  header row (name, "N files", branch, pull request chips). The choice is remembered per repository
-  root (`reviewRepositoryExpansion`, behind `persistsTabs`). Opening a file, a thread jump or a
-  section jump in a collapsed repository expands it.
-- Filter (`ReviewModel.fileFilter`, shown with the menu, so not for a session with only its own
-  changes): ⌘F in the focused list focuses the field, ↓ returns to the list, Esc clears. While it has
-  text the list shows only matching files of Uncommitted, Committed and Edited by Session across all
-  repositories (cards, Commits and Files are hidden meanwhile, not changed), or "No matching files".
-- Section headers show a count (Commits and Files too) and have 8 pt above them so sections read as
-  groups. Headers stay plain list rows, not sticky. Stacked sessions keep their per-repository cards.
+- The panel header holds the branch, base menu, warnings, tree toggle and Refresh. Under it (and under
+  a task's card) the scope bar (`ReviewScope.swift`) switches what the list shows, one scope at a time at
+  full height: Changes (Uncommitted and Committed as two plain subheadings), Pull Requests (the linked
+  issue, the branch PR or its empty state, Stack, Review Threads, then Session pull requests), Commits,
+  Files and Edited by Session. Each segment is an icon with a count, and its tooltip and accessibility
+  label carry the name. There are no section accordions. Commits and Files need the session's own repository;
+  Edited by Session is hidden while a task's single repository tab is picked. The comments bar sits below the list.
+- Scope: `Store.reviewScopes` (session id to scope, behind `persistsTabs`, docs/SETTINGS.md) remembers the
+  pick. Unset, the list opens on Changes, else Edited by Session, else Pull Requests, whichever has items. ⌃1 to
+  ⌃5 in the focused list switch scopes (⌘1 to ⌘9 stay session tabs, ⌃⌘1 to ⌃⌘4 stay Group By); the list stays
+  focusable when a scope has no rows. Opening a file from Files (Reveal in Files), Show Pull Request in Review
+  and the PR card's thread count switch to the scope that shows them. An empty scope shows a centred
+  message. This replaced the Jump to Section menu and ⌥↓ and ⌥↑, which the bar makes redundant (⌥ with the
+  arrows now steps files like plain arrows).
+- All repos: Changes holds one plain repository header per repository (own repository open, every
+  other one collapsed to its header row with name, "N files", branch and pull request chips; remembered per
+  root in `reviewRepositoryExpansion`, behind `persistsTabs`), each with its branch card, threads and
+  change rows. Pull Requests lists only manually shown pull requests there; a repository's own pull request
+  card sits in its Changes section. A thread jump or opening a file in a collapsed repository expands it.
+- Filter (`ReviewModel.fileFilter`, always shown under the bar): ⌘F in the focused list focuses the field, ↓
+  returns to the list, Esc clears. It filters the current scope: changed files across repositories in Changes,
+  titles and numbers in Pull Requests, subjects in Commits (History hides), paths with their folders opened
+  in Files, and paths in Edited by Session, or shows "No matching" text.
+- Subheadings show a count and have 8 pt above them. Headers stay plain list rows, not sticky. A flat
+  change row shows the folder after the file name, so two files with the same name read apart; tree rows
+  rely on indentation.
 - Session pull requests keep open and draft ones on top. With more than five merged or closed
   ones, those group by the day they finished (Today, Yesterday, This Week, Older, collapse ids
   `pullRequests.<bucket>`, Older starts collapsed), five rows per group and a "N more" row. The
@@ -78,7 +81,7 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   a monospaced file name and nonzero line counts at the right edge. Click to open the compare.
   ⌘-click or use the hover Open File button to open the working-tree file. Deleted files only
   open the compare.
-- Edited by Session (collapse id `sessionFiles`, count, follows the Changes tree
+- Edited by Session (scope, count, follows the Changes tree
   or flat toggle, home-relative paths with `~`): the files the session wrote through Edit, Write,
   MultiEdit or NotebookEdit (`TranscriptEdits.existingFiles`, from the local transcript only,
   Claude sessions only, subagent lines skipped) that exist and that no loaded Uncommitted or
@@ -97,8 +100,8 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   construction (ignored, or equal to HEAD or the base). No comments or edits there; Remote is
   unchanged.
 - Files shows the repository tree with folders first. A row opens its Uncommitted compare when
-  available, otherwise the plain file. Reveal in Files expands the section and parent folders
-  and scrolls to the row. When expanded, Files follows the working path.
+  available, otherwise the plain file. Reveal in Files switches to Files, expands the parent folders
+  and scrolls to the row. While Files shows, it follows the working path.
 - Commits shows the branch’s commits and a History disclosure for the graph. On the default
   branch, the graph appears directly and starts with 10 rows. On a feature branch, it shows
   through the merge base when that commit is in the loaded page and starts with 10 rows otherwise.
@@ -280,7 +283,7 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 ## Pull request review threads
 
 - Review Threads groups the pull request's threads by file and puts unresolved threads first
-  within each group. The PR card's count opens and scrolls to the section. Picking a row opens
+  within each group. The PR card's count switches to the scope and scrolls to the section. Picking a row opens
   the file and scrolls to its review line when available. Outdated threads open the file.
 - Threads with a line also appear below that line in the diff. Original-side threads follow
   the removal rows, and resolved threads start collapsed. Reply opens an inline draft.

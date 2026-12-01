@@ -13,6 +13,12 @@ public struct ReviewFileTree: Sendable, Hashable, Identifiable {
         return [path] + children.flatMap(\.folderPaths)
     }
 
+    public var filePaths: [String] {
+        guard let children else { return [path] }
+
+        return children.flatMap(\.filePaths)
+    }
+
     public static func nodes(_ paths: [String]) -> [Self] {
         nodes(paths.map { $0.split(separator: "/").map(String.init) }, under: "")
     }

@@ -27,7 +27,7 @@ struct BerthApp: App {
         // The AutoFill heuristic controller loops in SwiftUI's key-view search and hangs the main thread; macOS 26 reads the first key, macOS 27 the second.
         UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicControllerEnabled": false, "NSAutoFillHeuristicsEnabled": false])
         UserDefaults.standard.register(defaults: [BrowserModel.developerToolsKey: true])
-        UserDefaults.standard.register(defaults: [SidebarSecondaryLine.key: (UserDefaults.standard.bool(forKey: "sidebarTwoLineRows") ? SidebarSecondaryLine.repository : .single).rawValue])
+        UserDefaults.standard.register(defaults: [SessionRowLayout.key: SessionRowLayout(legacySecondaryLine: UserDefaults.standard.string(forKey: "sidebarSecondaryLine") ?? (UserDefaults.standard.bool(forKey: "sidebarTwoLineRows") ? "repository" : "single")).json])
         // Restyling a SwiftUI List's scroll view afterwards re-tiles it inside a SwiftUI update, which crashes outline lists.
         var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         arguments["AppleShowScrollBars"] = "WhenScrolling"
@@ -147,7 +147,6 @@ struct BerthApp: App {
                 AppAction.filterSidebar.menuButton(appDelegate.store)
                 Divider()
                 Menu("Group By") { GroupingMenuItems(store: appDelegate.store) }
-                Toggle(AppAction.showTriage.title, isOn: Bindable(appDelegate.store).showsTriage)
                 AppAction.collapseAllGroups.menuButton(appDelegate.store)
                 AppAction.expandAllGroups.menuButton(appDelegate.store)
                 Divider()

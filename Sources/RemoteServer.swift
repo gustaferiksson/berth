@@ -608,25 +608,21 @@ final class RemoteServer {
             let entries = group.entries.map { entry in
                 switch entry {
                 case let .session(id): sessions([id])
-                case let .task(_, memberIDs): sessions(memberIDs)
+                case let .task(_, memberIDs, _): sessions(memberIDs)
                 }
             }
             let allSessions = starting + entries.flatMap(\.self)
             let visibleCount = starting.count + entries.prefix(group.visibleLimit).reduce(0) { $0 + $1.count }
-            return RemoteGroup(id: group.id, title: group.source.title, sessions: allSessions, isCollapsed: Sidebar.collapsedByDefault.contains(group.id), visibleCount: visibleCount < allSessions.count ? visibleCount : nil)
+            return RemoteGroup(id: group.id, title: group.source.title, sessions: allSessions, visibleCount: visibleCount < allSessions.count ? visibleCount : nil)
         }
-        let attention = RemoteGroup(id: Sidebar.attentionID, title: layout.showsTriage ? "Needs You" : "Needs Attention", sessions: sessions(layout.attentionIDs))
+        let attention = RemoteGroup(id: Sidebar.attentionID, title: "Needs Attention", sessions: sessions(layout.attentionIDs))
         let active = layout.active.map { [section($0)] } ?? []
-        let triage = [
-            RemoteGroup(id: Sidebar.workingID, title: "Working", sessions: sessions(layout.workingIDs)),
-            RemoteGroup(id: Sidebar.unreadID, title: "Unread", sessions: sessions(layout.unreadIDs)),
-            RemoteGroup(id: Sidebar.pinnedID, title: "Pinned", sessions: sessions(layout.pinnedIDs)),
-        ]
+        let pinnedGroup = RemoteGroup(id: Sidebar.pinnedID, title: "Pinned", sessions: sessions(layout.pinnedIDs))
         let hidden = [
             RemoteGroup(id: RemoteTriageFeature.snoozedGroupID, title: "Snoozed", sessions: sessions(layout.snoozedIDs), isCollapsed: true),
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
-        let groups = [attention] + active + triage + layout.groups.map(section) + hidden
+        let groups = [attention] + active + [pinnedGroup] + layout.groups.map(section) + hidden
         return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
     }
 
@@ -827,7 +823,7 @@ final class RemoteServer {
             store.snooze(sessionID, .until(.now.addingTimeInterval(3600)))
 
         case .snoozeTomorrow:
-            store.snooze(sessionID, .until(SessionTriage.tomorrowMorning(after: .now)))
+            store.snooze(sessionID, .until(SessionSnooze.tomorrowMorning(after: .now)))
 
         case .snoozeUntilNeedsYou:
             store.snooze(sessionID, .needsYou)

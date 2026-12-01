@@ -61,6 +61,24 @@ extension Snapshot {
         return tallest
     }
 
+    @MainActor
+    static func scrollSidebarToEnd(window: NSWindow) async {
+        guard UserDefaults.standard.bool(forKey: "snapshotSidebarScrollEnd") else { return }
+
+        try? await Task.sleep(for: .seconds(2))
+        guard let scroll = tallestScrollView(in: window) else { return }
+
+        for _ in 0..<3 {
+            let clip = scroll.contentView
+            let end = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: 1_000_000), size: clip.bounds.size))
+            clip.scroll(to: end.origin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        print("sidebar scroll end: bottom inset \(scroll.contentView.contentInsets.bottom), document height \(scroll.documentView?.frame.height ?? 0), clip height \(scroll.contentView.bounds.height)")
+        try? await Task.sleep(for: .milliseconds(500))
+    }
+
     static func scrollEndpoints(_ scroll: NSScrollView) -> (top: CGFloat, bottom: CGFloat)? {
         guard let document = scroll.documentView else { return nil }
 

@@ -21,12 +21,12 @@ extension ReviewFileList {
         filterSources.flatMap { source in
             documents(matching(source.changes.uncommitted), compare: .uncommitted, in: source.model, root: source.root)
                 + documents(matching(source.changes.committed), compare: .committed, in: source.model, root: source.root)
-        } + sessionFileOrder
+        }
     }
 
     @ViewBuilder var filteredSections: some View {
         let sources = filterSources
-        if sources.isEmpty, sessionFiles.isEmpty {
+        if sources.isEmpty {
             Text("No matching files")
                 .foregroundStyle(.secondary)
                 .reviewRow(top: 6, bottom: 6)
