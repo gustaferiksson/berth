@@ -57,6 +57,37 @@ struct TranscriptTailTests {
         #expect(AdvisorModel.name(settings: [Data("{}".utf8)], catalogs: [catalog]) == nil)
     }
 
+    @Test func readsEarlierChunksBackToTheStartWithoutGapsOrDuplicates() throws {
+        let padding = String(repeating: "x", count: 200)
+        let records = (0..<40).map { number in
+            number % 10 == 5
+                ? #"{"type":"system","subtype":"compact_boundary","uuid":"b\#(number)","timestamp":"2026-01-01T10:00:00.000Z"}"#
+                : #"{"type":"user","uuid":"p\#(number)","message":{"content":"Question \#(number) \#(padding)"}}"#
+        }
+        let data = Data((records.joined(separator: "\n") + "\n").utf8)
+        let url = FileManager.default.temporaryDirectory.appending(path: "earlier-\(UUID().uuidString).jsonl")
+        try data.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let whole = TranscriptTail.entries(in: data, dropFirst: false, queue: [], includesCompaction: true).entries.map(\.id)
+        let cut = data.count - 2500
+        let tail = TranscriptTail.entries(in: Data(data[cut...]), dropFirst: true, queue: [], baseOffset: cut, includesCompaction: true)
+        var ids = tail.entries.map(\.id)
+        var before = tail.start
+        var chunkStarts: [Int] = []
+        while before > 0 {
+            let chunk = try #require(TranscriptTail.readEarlier(url, before: before, maxBytes: 3000))
+            #expect(chunk.start < before)
+            ids = chunk.entries.map(\.id) + ids
+            chunkStarts.append(chunk.start)
+            before = chunk.start
+        }
+
+        #expect(ids == whole)
+        #expect(chunkStarts.count >= 4)
+        #expect(TranscriptTail.readEarlier(url, before: 0) == nil)
+    }
+
     @Test func marksAnApiErrorReply() {
         let data = Data("""
         {"type":"assistant","uuid":"a1","isApiErrorMessage":true,"error":"unknown","message":{"content":[{"type":"text","text":"API Error: The lantern server is unreachable (ENOTFOUND)"}]}}
