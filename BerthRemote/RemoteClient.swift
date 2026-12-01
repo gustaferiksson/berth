@@ -307,17 +307,95 @@ final class RemoteClient {
         if UserDefaults.standard.bool(forKey: "snapshotSearchJump") {
             searchJump = (session.id, RemoteSnippet(text: "…The feed rebuilds every row when a new entry arrives…", highlights: []))
         }
-        changes[session.id] = .loaded(RemoteChanges(branch: "main", base: "origin/main", uncommitted: [
-            RemoteChangedFile(path: "Sources/Feed/FeedRow.swift", oldPath: nil, status: "M", additions: 12, deletions: 4),
-            RemoteChangedFile(path: "Sources/Feed/EntryList.swift", oldPath: "Sources/Feed/ActivityList.swift", status: "R", additions: 3, deletions: 3),
-            RemoteChangedFile(path: "Sources/Timeline/EntryList.swift", oldPath: "Sources/Feed/EntryList.swift", status: "R", additions: 0, deletions: 0),
-        ], committed: [], isTruncated: false))
+        seedDemoChanges(for: session.id)
         if !Self.showsDemoList { openedSessionID = session.id }
         if let id = UserDefaults.standard.string(forKey: "snapshotContinueSession") {
             let activity = NSUserActivity(activityType: SessionHandoff.activityType)
             activity.userInfo = [SessionHandoff.sessionIDKey: id]
             continueHandoff(activity)
         }
+    }
+
+    private func seedDemoChanges(for sessionID: String) {
+        let demo = [
+            (RemoteChangedFile(path: "Sources/Feed/FeedRow.swift", oldPath: nil, status: "M", additions: 0, deletions: 0), false, """
+            @@ -8,9 +8,12 @@
+             struct FeedRow: View {
+                 let entry: Entry
+            -    @State private var isExpanded = false
+            +    @Binding var isExpanded: Bool
+            +    let anchor: Entry.ID?
+
+                 var body: some View {
+            -        Label(entry.title, systemImage: "doc")
+            +        Label(entry.title, systemImage: "doc").id(entry.id)
+            +            .accessibilityLabel("Entry \\(entry.title), posted \\(entry.posted.formatted(.relative(presentation: .named)))")
+                         .lineLimit(isExpanded ? nil : 2)
+                 }
+             }
+            @@ -40,6 +43,7 @@
+                 private func rebuild() {
+                     rows = entries.map { FeedRow(entry: $0) }
+            +        scrollTarget = anchor
+                 }
+            """),
+            (RemoteChangedFile(path: "Sources/Feed/EntryList.swift", oldPath: "Sources/Feed/ActivityList.swift", status: "R", additions: 0, deletions: 0), false, """
+            @@ -1,5 +1,5 @@
+            -struct ActivityList: View {
+            +struct EntryList: View {
+                 let entries: [Entry]
+             }
+            """),
+            (RemoteChangedFile(path: "Sources/Feed/Entry+Anchor.swift", oldPath: nil, status: "A", additions: 0, deletions: 0), false, """
+            @@ -0,0 +1,6 @@
+            +extension Entry {
+            +    func isAnchor(in list: [Entry]) -> Bool {
+            +        list.first?.id == id
+            +    }
+            +}
+            +
+            """),
+            (RemoteChangedFile(path: "Tests/FeedTests/AnchorTests.swift", oldPath: nil, status: "A", additions: 0, deletions: 0), true, """
+            @@ -0,0 +1,3 @@
+            +func testAnchorKeepsPosition() {
+            +    XCTAssertTrue(Entry.sample.isAnchor(in: [Entry.sample]))
+            +}
+            """),
+        ]
+        let files = demo.map { file, _, text -> (RemoteChangedFile, Bool, RemoteFileDiff) in
+            let diff = Self.demoDiff(text)
+            return (RemoteChangedFile(path: file.path, oldPath: file.oldPath, status: file.status, additions: diff.lines.count { $0.kind == .added }, deletions: diff.lines.count { $0.kind == .removed }), demo.first { $0.0.path == file.path }?.1 ?? false, diff)
+        }
+        changes[sessionID] = .loaded(RemoteChanges(branch: "fix/restore-feed-position", base: "origin/main", uncommitted: files.filter { !$0.1 }.map(\.0), committed: files.filter(\.1).map(\.0), isTruncated: false))
+        for (file, isCommitted, diff) in files {
+            diffs[ChangeKey(sessionID: sessionID, path: file.path, isCommitted: isCommitted)] = .loaded(diff)
+        }
+    }
+
+    private static func demoDiff(_ text: String) -> RemoteFileDiff {
+        var old = 0
+        var new = 0
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> RemoteDiffLine in
+            if line.hasPrefix("@@") {
+                let numbers = line.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+                old = max(numbers[0], 1) - (numbers[1] == 0 ? 1 : 0)
+                new = max(numbers[2], 1) - (numbers[3] == 0 ? 1 : 0)
+                return RemoteDiffLine(kind: .hunk, old: nil, new: nil, text: String(line))
+            }
+            let body = String(line.dropFirst())
+            if line.hasPrefix("+") {
+                new += 1
+                return RemoteDiffLine(kind: .added, old: nil, new: new, text: body)
+            }
+            if line.hasPrefix("-") {
+                old += 1
+                return RemoteDiffLine(kind: .removed, old: old, new: nil, text: body)
+            }
+            old += 1
+            new += 1
+            return RemoteDiffLine(kind: .context, old: old, new: new, text: body)
+        }
+        return RemoteFileDiff(lines: lines, isBinary: false, isTruncated: false)
     }
 
     private func demoListGroups(session: RemoteSession, now: Date) -> [RemoteGroup] {

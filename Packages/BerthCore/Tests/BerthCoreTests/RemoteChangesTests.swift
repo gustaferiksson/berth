@@ -26,6 +26,18 @@ struct RemoteChangesTests {
         #expect(decodedDiff == diff)
     }
 
+    @Test func macBuiltDiffSurvivesTheWireWithItsCounts() throws {
+        let old = (1...40).map { "line \($0)" }.joined(separator: "\n") + "\n"
+        let new = old.replacing("line 5\n", with: "five\nfive b\n").replacing("line 30\n", with: "")
+        let diff = RemoteFileDiff(ReviewContents(original: .text(old), modified: .text(new)))
+        let wire = try JSONEncoder().encode(RemoteServerMessage.changeDiff(sessionID: "s", path: "a.swift", isCommitted: true, diff: diff))
+        guard case let .changeDiff(_, _, isCommitted, decoded?) = try JSONDecoder().decode(RemoteServerMessage.self, from: wire) else { throw CancellationError() }
+
+        #expect(isCommitted && decoded == diff)
+        #expect(decoded.lines.count { $0.kind == .added } == 2 && decoded.lines.count { $0.kind == .removed } == 2)
+        #expect(decoded.lines.count { $0.kind == .hunk } == 2)
+    }
+
     @Test func unifiedDiffNumbersLinesAndKeepsThreeLinesOfContext() {
         let old = (1...12).map { "line \($0)" }.joined(separator: "\n") + "\n"
         let new = old.replacing("line 6\n", with: "six\nsix and a half\n")
