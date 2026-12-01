@@ -75,8 +75,22 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier identifier: String?, for context: WKWebExtensionContext, replyHandler: @escaping (Any?, (any Error)?) -> Void) {
-        guard let host = launchHost(named: identifier, for: context) else {
-            replyHandler(nil, BrowserExtensionError("No native messaging host named \(identifier ?? "default") is installed."))
+        if identifier == BrowserExtensionShims.notificationBridge {
+            BrowserExtensionShims.notify(message, from: context.webExtension.displayName)
+            replyHandler(nil, nil)
+            return
+        }
+
+        if let error = safariExtensionNativeMessagingError(for: context) {
+            replyHandler(nil, error)
+            return
+        }
+
+        let host: NativeMessagingHost
+        do {
+            host = try launchHost(named: identifier, for: context)
+        } catch {
+            replyHandler(nil, error)
             return
         }
 
@@ -86,9 +100,10 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
             DispatchQueue.main.async { MainActor.assumeIsolated { reply.send(Self.decode(data), nil) } }
         }
         let contextID = context.uniqueIdentifier
-        host.onExit = { [weak self] status in
+        host.onExit = { [weak self, weak host] status in
+            let stderr = host?.stderr ?? ""
             Task { @MainActor in
-                self?.nativeHostClosed(identifier, status: status, contextID: contextID)
+                self?.nativeHostClosed(identifier, status: status, stderr: stderr, contextID: contextID)
                 reply.send(nil, BrowserExtensionError("The native messaging host exited with status \(status)."))
             }
         }
@@ -101,26 +116,42 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        guard let host = launchHost(named: port.applicationIdentifier, for: context) else {
-            completionHandler(BrowserExtensionError("No native messaging host named \(port.applicationIdentifier ?? "default") is installed."))
+        if let error = safariExtensionNativeMessagingError(for: context) {
+            completionHandler(error)
+            return
+        }
+
+        let host: NativeMessagingHost
+        do {
+            host = try launchHost(named: port.applicationIdentifier, for: context)
+        } catch {
+            completionHandler(error)
             return
         }
 
         let key = ObjectIdentifier(port)
         ports[key] = (port, host)
         host.onMessage = { data in
+            #if DEBUG
+            print("extension native reply \(data.count) bytes \(String(decoding: data.prefix(240), as: UTF8.self))")
+            #endif
             Task { @MainActor in try? await port.sendMessage(Self.decode(data)) }
         }
         let contextID = context.uniqueIdentifier
-        host.onExit = { [weak self] status in
+        host.onExit = { [weak self, weak host] status in
+            let stderr = host?.stderr ?? ""
             Task { @MainActor in
-                self?.nativeHostClosed(port.applicationIdentifier, status: status, contextID: contextID)
+                self?.nativeHostClosed(port.applicationIdentifier, status: status, stderr: stderr, contextID: contextID)
                 self?.ports[key] = nil
                 port.disconnect(throwing: BrowserExtensionError("The native messaging host exited with status \(status)."))
             }
         }
         port.messageHandler = { message, _ in
             guard let message else { return }
+
+            #if DEBUG
+            print("extension native send \((message as? [String: Any])?.keys.sorted().joined(separator: ",") ?? "\(type(of: message))")")
+            #endif
 
             try? host.send(message)
         }
@@ -135,11 +166,22 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
         try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
     }
 
-    private func launchHost(named name: String?, for context: WKWebExtensionContext) -> NativeMessagingHost? {
-        guard let name, let found = NativeHostManifest.find(named: name, extraDirectories: nativeHostDirectories) else { return nil }
+    private func launchHost(named name: String?, for context: WKWebExtensionContext) throws -> NativeMessagingHost {
+        guard let name, let found = NativeHostManifest.find(named: name, extraDirectories: nativeHostDirectories) else {
+            throw BrowserExtensionError("No native messaging host named \(name ?? "default") is installed.")
+        }
 
-        let origin = "chrome-extension://\(context.uniqueIdentifier)/"
-        return try? NativeMessagingHost(executable: URL(filePath: found.manifest.path), origin: origin)
+        let chromeID = chromeID(for: context)
+        let origin = "chrome-extension://\(chromeID ?? context.uniqueIdentifier)/"
+        if chromeID != nil, found.manifest.allowedOrigins?.contains(origin) != true {
+            let message = "The native messaging host \(name) does not allow \(origin)."
+            setNativeError(message, contextID: context.uniqueIdentifier)
+            throw BrowserExtensionError(message)
+        }
+        #if DEBUG
+        print("extension native launch \(name) origin \(origin)")
+        #endif
+        return try NativeMessagingHost(executable: URL(filePath: found.manifest.path), origin: origin)
     }
 }
 

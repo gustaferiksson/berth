@@ -234,7 +234,7 @@ final class Store {
     var reviewRepoTabs: [String: String] = [:]
     var reviewModels: [String: ReviewModel] = [:] {
         didSet {
-            for (id, model) in oldValue where reviewModels[id] !== model { model.language?.stop() }
+            for (id, model) in oldValue where reviewModels[id] !== model { model.stopLanguages() }
         }
     }
 

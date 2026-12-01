@@ -224,7 +224,7 @@ struct ContentView: View {
         .onChange(of: areLanguageServersEnabled) {
             guard !areLanguageServersEnabled else { return }
 
-            for model in store.reviewModels.values { model.language?.stop() }
+            for model in store.reviewModels.values { model.stopLanguages() }
         }
         .onChange(of: store.isStatsRequested) {
             guard store.isStatsRequested else { return }

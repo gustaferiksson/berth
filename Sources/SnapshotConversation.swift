@@ -18,6 +18,7 @@ extension Snapshot {
     private static var showsEmptyConversation: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationEmpty") }
     private static var showsForegroundAgent: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationForegroundAgent") }
     private static var advisorFixture: String? { UserDefaults.standard.string(forKey: "snapshotConversationAdvisor") }
+    private static var showsWorktrees: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationWorktrees") }
     private static var showsApiError: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationApiError") }
     private static var showsLongCode: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationLongCode") }
     private static var showsCodexApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexApproval") }
@@ -130,6 +131,7 @@ extension Snapshot {
             let timestamp = Date.now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
             lines.append(#"{"type":"user","uuid":"ship-fixture","sessionId":"\#(conversationSession)","cwd":"\#(conversationFolder)","timestamp":"\#(timestamp)","message":{"role":"user","content":"<command-name>/ship</command-name>\n<command-args>https://github.com/acme/billing/pull/4821</command-args>"}}"#)
         }
+        if showsWorktrees { lines = seedWorktreeFixture(lines) }
         try? (lines.joined(separator: "\n") + "\n").write(to: transcript, atomically: true, encoding: .utf8)
         guard !showsEmptyConversation else { return }
 
@@ -143,6 +145,53 @@ extension Snapshot {
         ]
         try? (subagentLines.joined(separator: "\n") + "\n").write(to: subagents.appending(path: "agent-agent-docs.jsonl"), atomically: true, encoding: .utf8)
         try? #"{"agentType":"general-purpose","description":"Review the docs for the export column","toolUseId":"t8"}"#.write(to: subagents.appending(path: "agent-agent-docs.meta.json"), atomically: true, encoding: .utf8)
+    }
+
+    private static func seedWorktreeFixture(_ lines: [String]) -> [String] {
+        let git = { (arguments: [String], folder: String) in
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/git")
+            process.arguments = arguments
+            process.currentDirectoryURL = URL(filePath: folder)
+            try? process.run()
+            process.waitUntilExit()
+        }
+        let manager = FileManager.default
+        let worktrees = conversationFolder + ".worktrees"
+        try? manager.removeItem(atPath: worktrees)
+        try? manager.removeItem(atPath: conversationFolder + "/.git")
+        git(["init", "-q", "-b", "main"], conversationFolder)
+        let stops = [("main", conversationFolder, 213), ("fix/a", worktrees + "/fix-a", 312), ("main", conversationFolder, 181), ("feat/b", worktrees + "/feat-b", 178)]
+        for (branch, folder, _) in stops where folder != conversationFolder {
+            let name = URL(filePath: folder).lastPathComponent
+            let admin = conversationFolder + "/.git/worktrees/" + name
+            try? manager.createDirectory(atPath: admin, withIntermediateDirectories: true)
+            try? manager.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try? "ref: refs/heads/\(branch)\n".write(toFile: admin + "/HEAD", atomically: true, encoding: .utf8)
+            try? "../..\n".write(toFile: admin + "/commondir", atomically: true, encoding: .utf8)
+            try? folder.appending("/.git\n").write(toFile: admin + "/gitdir", atomically: true, encoding: .utf8)
+            try? "gitdir: \(admin)\n".write(toFile: folder + "/.git", atomically: true, encoding: .utf8)
+        }
+        let total = Double(stops.reduce(0) { $0 + $1.2 })
+        let withCwd = lines.indices.filter { lines[$0].contains(#""cwd":"#) }
+        let stopOf = { (position: Int) -> (String, String, Int) in
+            let share = Double(position) / Double(withCwd.count) * total
+            var passed = 0.0
+            return stops.first { stop in
+                passed += Double(stop.2)
+                return share < passed
+            } ?? stops[stops.count - 1]
+        }
+        var relabelled = lines
+        for (position, index) in withCwd.enumerated() {
+            guard var record = (try? JSONSerialization.jsonObject(with: Data(lines[index].utf8))) as? [String: Any] else { continue }
+
+            let stop = stopOf(position)
+            record["cwd"] = stop.1
+            record["gitBranch"] = stop.0
+            relabelled[index] = String(decoding: (try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
+        }
+        return relabelled
     }
 
     static func conversationRecord(id: String, type: String, date: Date, blocks: [[String: Any]]) throws -> Data {
@@ -847,6 +896,11 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
         }
         surface("in conversation")
+        if showsWorktrees {
+            let folder = store.tabs.first { $0.id == tab.id }?.folder ?? "-"
+            let branch = await ReviewGit.branchSummary(in: folder)?.branch ?? "-"
+            print("worktree follow: tab folder \(folder), branch chip \(branch), summary cwd \(store.sessionsByID[conversationSession]?.cwd ?? "-"), summary branch \(store.sessionsByID[conversationSession]?.branch ?? "-")")
+        }
         if let command = UserDefaults.standard.string(forKey: "snapshotConversationQueuedShell") {
             store.conversationModels[tab.id]?.show(pending: "!\(command)", sentAt: .now)
             try? await Task.sleep(for: .seconds(1))

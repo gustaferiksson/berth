@@ -68,6 +68,15 @@ nonisolated enum PullRequestStatus {
         return PullRequestCheckout.parseHead(output)
     }
 
+    static func trust(of link: PullRequestLink) -> PullRequestTrust? {
+        guard let gh,
+              let pullRequest = run(gh, arguments: PullRequestTrust.arguments(repository: link.repository, number: link.number), requireSuccess: true),
+              let viewer = run(gh, arguments: ["api", "user", "--jq", ".login"], requireSuccess: true)
+        else { return nil }
+
+        return PullRequestTrust(pullRequest: pullRequest, viewer: viewer)
+    }
+
     private struct Response: Decodable {
         struct Payload: Decodable {
             let info: Info?
