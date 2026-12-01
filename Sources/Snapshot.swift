@@ -1017,6 +1017,7 @@ enum Snapshot {
         window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
         window.orderFrontRegardless()
         if probesBrowserFocus { await captureBrowserFocus(store: store, window: window) }
+        if probesShortcutsBrowser { await captureShortcutsBrowser(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotControlBrowser") { await captureControlBrowser(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulatorLifecycle") { await captureControlSimulatorLifecycle(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulator") { await captureControlSimulator(store: store) }

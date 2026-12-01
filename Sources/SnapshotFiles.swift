@@ -21,6 +21,7 @@ extension Snapshot {
         if let filter = defaults.string(forKey: "snapshotFilesFilter") { files.filter = filter }
         try? await Task.sleep(for: .seconds(1))
         print("files pane \(store.shownPane.map(\.rawValue) ?? "-"), rows \(files.rows.map { String(repeating: "  ", count: $0.depth) + $0.entry.name + ($0.entry.isFolder ? "/" : "") }), matches \(files.matches), selected \(files.selected ?? "-")")
+        if probesShortcutsFiles { await captureShortcutsFiles(store: store) }
     }
 }
 #endif
