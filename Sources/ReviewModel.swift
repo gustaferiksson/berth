@@ -119,7 +119,6 @@ final class ReviewModel {
     @ObservationIgnored var pullRequestBase: (branch: String, base: String)?
     @ObservationIgnored var onOpen: () -> Void = {}
     var filesReveal: String?
-    var jumpedSection: String?
     var fileFilter = ""
     var filterRequests = 0
     var sectionScroll: String?
