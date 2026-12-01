@@ -7,8 +7,14 @@ struct ChangesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("changesWrapsLines") private var wraps = false
     @State private var showsCommitted: Bool?
+    @State private var scope = Scope.allCases.first { String(describing: $0) == UserDefaults.standard.string(forKey: "snapshotChangesScope") }
     @State private var expanded: Set<RemoteClient.ChangeKey> = []
-    @State private var seeded = false
+
+    private enum Scope: String, CaseIterable {
+        case changes = "Changes"
+        case pullRequests = "Pull Requests"
+        case edited = "Edited"
+    }
 
     var body: some View {
         NavigationStack {
@@ -50,31 +56,69 @@ struct ChangesSheet: View {
     @ViewBuilder
     private func content(_ changes: RemoteChanges) -> some View {
         let isCommitted = showsCommitted ?? changes.uncommitted.isEmpty
-        let files = isCommitted ? changes.committed : changes.uncommitted
+        let changed = isCommitted ? changes.committed : changes.uncommitted
+        let edited = changes.edited ?? []
+        let pullRequests = changes.pullRequests ?? []
+        let counts: [Scope: Int] = [.changes: Set((changes.uncommitted + changes.committed).map(\.path)).count, .pullRequests: pullRequests.count, .edited: edited.count]
+        let hasScopes = changes.edited != nil || changes.pullRequests != nil
+        let selected = hasScopes ? scope ?? [Scope.changes, .edited, .pullRequests].first { counts[$0, default: 0] > 0 } ?? .changes : .changes
+        let files = selected == .edited ? edited : selected == .changes ? changed : []
+        let source: RemoteClient.ChangeKey.Source = selected == .edited ? .edited : isCommitted ? .committed : .uncommitted
         let additions = files.reduce(0) { $0 + ($1.additions ?? 0) }
         let deletions = files.reduce(0) { $0 + ($1.deletions ?? 0) }
-        let keys = files.map { RemoteClient.ChangeKey(sessionID: sessionID, path: $0.path, isCommitted: isCommitted) }
+        let keys = selected == .pullRequests ? [] : files.map { RemoteClient.ChangeKey(sessionID: sessionID, path: $0.path, source: source) }
 
         ScrollView {
             LazyVStack(spacing: 12) {
-                if !changes.uncommitted.isEmpty, !changes.committed.isEmpty {
-                    Picker("Changes", selection: Binding { isCommitted } set: { showsCommitted = $0 }) {
-                        Text("Uncommitted").tag(false)
-                        Text("Committed").tag(true)
+                if hasScopes {
+                    Picker("Scope", selection: Binding { selected } set: { scope = $0 }) {
+                        ForEach(Scope.allCases, id: \.self) { Text("\($0.rawValue) \(counts[$0, default: 0].formatted())").tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
-                if files.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Changes", systemImage: "checkmark.circle")
-                    } description: {
-                        Text("Nothing differs from the base on \(Text(changes.branch).monospaced()).")
+                switch selected {
+                case .changes:
+                    if !changes.uncommitted.isEmpty, !changes.committed.isEmpty {
+                        Picker("Changes", selection: Binding { isCommitted } set: { showsCommitted = $0 }) {
+                            Text("Uncommitted").tag(false)
+                            Text("Committed").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    if files.isEmpty {
+                        ContentUnavailableView {
+                            Label("No Changes", systemImage: "checkmark.circle")
+                        } description: {
+                            Text("Nothing differs from the base on \(Text(changes.branch).monospaced()).")
+                        }
+                    }
+
+                case .edited:
+                    if files.isEmpty {
+                        ContentUnavailableView {
+                            Label("No Edited Files", systemImage: "pencil")
+                        } description: {
+                            Text("Files this session wrote that no change list shows.")
+                        }
+                    }
+
+                case .pullRequests:
+                    if pullRequests.isEmpty {
+                        ContentUnavailableView {
+                            Label("No Pull Requests", systemImage: "arrow.triangle.pull")
+                        } description: {
+                            Text("This session has no pull request yet.")
+                        }
+                    }
+                    ForEach(pullRequests) { pullRequest in
+                        NavigationLink(value: pullRequest) { SessionPullRequestRow(pullRequest: pullRequest) }
+                            .buttonStyle(.plain)
                     }
                 }
                 ForEach(Array(zip(files, keys)), id: \.1) { file, key in
                     FileCard(file: file, key: key, wraps: wraps, isExpanded: Binding { expanded.contains(key) } set: { if $0 { expanded.insert(key) } else { expanded.remove(key) } })
                 }
-                if changes.isTruncated {
+                if changes.isTruncated, selected == .changes {
                     Text("Showing the first \(RemoteChangesFeature.maxFiles) files of each list.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -84,28 +128,70 @@ struct ChangesSheet: View {
             .padding(.bottom)
         }
         .navigationTitle(isCommitted ? changes.base.map { "Against \($0)" } ?? changes.branch : changes.branch)
-        .navigationSubtitle("+\(additions.formatted()) −\(deletions.formatted())")
+        .navigationSubtitle(selected == .changes ? "+\(additions.formatted()) −\(deletions.formatted())" : "")
+        .navigationDestination(for: RemoteSessionPullRequest.self) { PullRequestScreen(key: RemoteClient.PullRequestKey(sessionID: sessionID, number: $0.number)) }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Menu("Options", systemImage: "ellipsis") {
-                    Toggle("Wrap Lines", systemImage: "text.alignleft", isOn: $wraps)
-                    Section {
-                        Button("Expand All", systemImage: "chevron.down") { expanded.formUnion(keys.prefix(30)) }
-                        Button("Collapse All", systemImage: "chevron.right") { expanded.subtract(keys) }
-                    }
-                }
+                DiffOptionsMenu(wraps: $wraps, expanded: $expanded, keys: keys)
             }
         }
-        .task(id: changes.branch) {
-            guard !seeded else { return }
-
-            seeded = true
+        .task(id: selected) {
             expanded.formUnion(keys.prefix(1))
         }
     }
 }
 
-private struct FileCard: View {
+struct DiffOptionsMenu: View {
+    @Binding var wraps: Bool
+    @Binding var expanded: Set<RemoteClient.ChangeKey>
+    let keys: [RemoteClient.ChangeKey]
+
+    var body: some View {
+        Menu("Options", systemImage: "ellipsis") {
+            Toggle("Wrap Lines", systemImage: "text.alignleft", isOn: $wraps)
+            Section {
+                Button("Expand All", systemImage: "chevron.down") { expanded.formUnion(keys.prefix(30)) }
+                Button("Collapse All", systemImage: "chevron.right") { expanded.subtract(keys) }
+            }
+        }
+    }
+}
+
+private struct SessionPullRequestRow: View {
+    let pullRequest: RemoteSessionPullRequest
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(pullRequest.title)
+                .font(.headline)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3)
+            HStack(spacing: 8) {
+                PullRequestStatePill(state: pullRequest.state)
+                Text("\(pullRequest.repository) #\(String(pullRequest.number))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let checks = pullRequest.checks {
+                    Image(systemName: ChecksStyle.symbol(checks))
+                        .foregroundStyle(ChecksStyle.color(checks))
+                        .accessibilityLabel(ChecksStyle.title(checks))
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
+        .contentShape(.rect(cornerRadius: 12))
+    }
+}
+
+struct FileCard: View {
     let file: RemoteChangedFile
     let key: RemoteClient.ChangeKey
     let wraps: Bool
@@ -123,7 +209,7 @@ private struct FileCard: View {
                     Image(systemName: ChangeStatus.symbol(file.status))
                         .foregroundStyle(ChangeStatus.color(file.status))
                         .accessibilityLabel(ChangeStatus.title(file.status))
-                    Text(file.path)
+                    Text(key.source == .edited ? file.path.replacing(/^\/Users\/[^\/]+\//, with: "~/") : file.path)
                         .font(.footnote.weight(.medium))
                         .monospaced()
                         .lineLimit(1)
@@ -143,7 +229,7 @@ private struct FileCard: View {
             .accessibilityHint(isExpanded ? "Collapses the diff" : "Shows the diff")
             if isExpanded {
                 Divider()
-                FileDiffBody(key: key, wraps: wraps)
+                FileDiffBody(key: key, status: file.status, wraps: wraps)
             }
         }
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
@@ -153,6 +239,7 @@ private struct FileCard: View {
 
 private struct FileDiffBody: View {
     let key: RemoteClient.ChangeKey
+    let status: String
     let wraps: Bool
 
     @Environment(RemoteClient.self) private var client
@@ -165,7 +252,7 @@ private struct FileDiffBody: View {
                     .note()
 
             case let .loaded(diff) where diff.lines.isEmpty:
-                Text(diff.isTruncated ? "This file is too large to show here." : "The file’s contents are the same.")
+                Text(diff.isTruncated ? "This file is too large to show here." : status == "A" || key.source == .edited ? "Empty file" : "The file’s contents are the same.")
                     .note()
 
             case let .loaded(diff):
