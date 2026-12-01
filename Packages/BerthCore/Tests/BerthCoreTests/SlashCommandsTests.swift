@@ -63,11 +63,11 @@ struct SlashCommandsTests {
         defer { try? FileManager.default.removeItem(at: home) }
 
         let cache = home.appending(path: ".claude/plugins/cache")
-        let installs = ["on", "off", "promoted", "demoted", "unlisted"].map { name in
+        let installs = ["on", "off", "promoted", "demoted", "unlisted", "versioned-list"].map { name in
             "\"\(name)-kit@fixture\":[{\"scope\":\"user\",\"installPath\":\"\(cache.path)/\(name)-kit/1\"}]"
         } + [#""versioned-kit@fixture":[{"scope":"user","installPath":"\#(cache.path)/versioned-kit/1"},{"scope":"project","projectPath":"\#(home.path)/ledger","installPath":"\#(cache.path)/versioned-kit/2"}]"#]
         var fixture = [
-            ".claude/settings.json": #"{"enabledPlugins":{"on-kit@fixture":true,"off-kit@fixture":false,"promoted-kit@fixture":false,"demoted-kit@fixture":true,"versioned-kit@fixture":true},"skillOverrides":{"on-kit:hidden":"off","on-kit:listed":"user-invocable-only","mine":"off"}}"#,
+            ".claude/settings.json": #"{"enabledPlugins":{"on-kit@fixture":true,"off-kit@fixture":false,"promoted-kit@fixture":false,"demoted-kit@fixture":true,"versioned-kit@fixture":true,"versioned-list-kit@fixture":["1.0"]},"skillOverrides":{"on-kit:hidden":"off","on-kit:listed":"user-invocable-only","mine":"off"}}"#,
             ".claude/plugins/installed_plugins.json": "{\"version\":2,\"plugins\":{\(installs.joined(separator: ","))}}",
             "ledger/.claude/settings.json": #"{"enabledPlugins":{"promoted-kit@fixture":true},"skillOverrides":{"on-kit:project-hidden":"off"}}"#,
             "ledger/.claude/settings.local.json": #"{"enabledPlugins":{"demoted-kit@fixture":false}}"#,
@@ -84,7 +84,7 @@ struct SlashCommandsTests {
             }
             fixture[".claude/plugins/cache/on-kit/1/skills/\(name)/SKILL.md"] = frontmatter + name
         }
-        for name in ["off", "promoted", "demoted", "unlisted"] {
+        for name in ["off", "promoted", "demoted", "unlisted", "versioned-list"] {
             fixture[".claude/plugins/cache/\(name)-kit/1/skills/\(name)-skill/SKILL.md"] = name
         }
         for (relativePath, contents) in fixture {
@@ -99,6 +99,13 @@ struct SlashCommandsTests {
         #expect(names == [
             "/kept", "/on-kit:listed", "/on-kit:model-off",
             "/promoted-kit:promoted-skill", "/versioned-kit:new",
+        ])
+
+        let subfolder = home.appending(path: "ledger/tools")
+        let fromSubfolder = SlashCommand.load(home: home, folder: subfolder, harness: .claude).map(\.name).filter { !builtIns.contains($0) }
+        #expect(fromSubfolder == [
+            "/kept", "/demoted-kit:demoted-skill", "/on-kit:listed", "/on-kit:model-off", "/on-kit:project-hidden",
+            "/versioned-kit:new",
         ])
 
         let elsewhere = SlashCommand.load(home: home, folder: nil, harness: .claude).map(\.name).filter { !builtIns.contains($0) }
