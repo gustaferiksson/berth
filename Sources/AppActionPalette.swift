@@ -134,7 +134,7 @@ extension AppAction {
             let snooze: SessionSnooze = if self == .snoozeHour {
                 .until(.now.addingTimeInterval(3600))
             } else if self == .snoozeTomorrow {
-                .until(SessionTriage.tomorrowMorning(after: .now))
+                .until(SessionSnooze.tomorrowMorning(after: .now))
             } else {
                 .needsYou
             }
@@ -185,7 +185,7 @@ extension AppAction {
 
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions,
              .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession,
-             .groupBy, .showTriage, .hideTriage, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor,
+             .groupBy, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor,
              .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .simulatorScale,
              .homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance,
              .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage,

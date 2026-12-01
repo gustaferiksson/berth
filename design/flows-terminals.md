@@ -35,10 +35,9 @@ the terminal area exactly like Claude tabs.
   name. Line 2: the folder, abbreviated with `~`. Working dots while a command runs, else a terminal symbol in the same leading slot as session status dots, so titles align with session titles; the close button sits at the same trailing inset as a session's age.
   Same selection and hover chrome as session rows. Context menu: Close Terminal.
 - Only unowned terminals appear in Terminals. Owned terminals have no sidebar rows: the
-  session row shows a terminal glyph and their count before the age, and clicking it opens the
-  session's Terminal mode. Selecting an owned terminal highlights its session row.
+  session row shows nothing about them. Selecting an owned terminal highlights its session row.
 - Sidebar order for ↑/↓, ⌘1 to ⌘9 and ⌃⇥ / ⇧⌘] lists top-level tabs only. Owned terminals are
-  reached from the Terminal list, ⌘J, the Tasks pane, the count glyph or `berth ls`.
+  reached from the Terminal list, ⌘J, the Tasks pane or `berth ls`.
 
 ## Why owned terminals left the sidebar
 
@@ -49,7 +48,7 @@ Sources: VS Code terminal docs, Zed Terminal Threads docs, Conductor run script 
 - Agent-started shells that get their own list rows pile up: Cursor users report stale agent terminal rows that outlive the command and block new ones.
 - Xcode, iTerm2 and Ghostty have no session owner; their terminals are global tabs or windows, which is Berth's standalone shell.
 
-Decision: a terminal that a session owns lives with that session (Terminal mode list, count glyph on its row, Tasks pane), and only standalone shells keep sidebar rows in the Terminals group, which already hides when empty. Rejected: one collapsed "Terminals" row per session (an extra row per session for what a glyph says) and hiding the count (an agent's dev server would be invisible from the sidebar).
+Decision: a terminal that a session owns lives with that session (Terminal mode list, Tasks pane), and only standalone shells keep sidebar rows in the Terminals group, which already hides when empty. Rejected: one collapsed "Terminals" row per session, and a terminal count on the session row (clutter next to the age, PR and status glyphs; the Terminal pane mode shows them).
 
 ## Keys
 
@@ -103,7 +102,7 @@ Moved from CLAUDE.md.
 
 ### Terminals and tabs
 
-Terminals (`design/flows-terminals.md`): plain shells and Claude tabs share `Store.tabs` (kind `shell` / `claude`) and `selectedTabID`. Unowned shells sit in a "Terminals" group at the very top (id `terminals`, hidden when empty, + is New Terminal, row menu Close Terminal); Claude tabs sit in their session's group (row menu New Terminal and Unload Session). Owned shells carry `Tab.parentTabID`, have no sidebar rows (the owner's row shows a count), show in the owner's Terminal pane (`PaneHost`, `PaneTerminals`; docs/adr/0010) and close with it. `SavedTab.parentID` restores the link across resumed or reattached tabs, falling back to plain when the parent is absent. `recentTabIDs` is the selection history, pushed only by `activate` and `openClaude`; closing the selected tab falls back to its first entry. ⌘J (View ▸ Toggle Terminal) toggles the session's Terminal pane from a Claude tab or its owned terminal; from an unowned terminal, Harbor or nothing it activates the most recent tab of the other kind, else the last one of that kind, and from a terminal with no Claude tab it does nothing.
+Terminals (`design/flows-terminals.md`): plain shells and Claude tabs share `Store.tabs` (kind `shell` / `claude`) and `selectedTabID`. Unowned shells sit in a "Terminals" group at the very top (id `terminals`, hidden when empty, + is New Terminal, row menu Close Terminal); Claude tabs sit in their session's group (row menu New Terminal and Unload Session). Owned shells carry `Tab.parentTabID`, have no sidebar rows, show in the owner's Terminal pane (`PaneHost`, `PaneTerminals`; docs/adr/0010) and close with it. `SavedTab.parentID` restores the link across resumed or reattached tabs, falling back to plain when the parent is absent. `recentTabIDs` is the selection history, pushed only by `activate` and `openClaude`; closing the selected tab falls back to its first entry. ⌘J (View ▸ Toggle Terminal) toggles the session's Terminal pane from a Claude tab or its owned terminal; from an unowned terminal, Harbor or nothing it activates the most recent tab of the other kind, else the last one of that kind, and from a terminal with no Claude tab it does nothing.
 
 ⌘T (File menu, the group's +) opens a terminal in `Store.currentCwd`: the selected tab's folder (a terminal's OSC 7 directory, `TerminalViewState .workingDirectory`, else the folder it opened in; a Claude tab's session folder), else home. libghostty injects its zsh integration via `ZDOTDIR` for plain shells (verified). Terminal rows show Ghostty's title and working dots while a command runs (the integration's OSC 2), else the folder's name; line 2 is the folder. Relaunch reopens terminals in their last folder and Claude tabs (skipping locked sessions and a missing resume folder) and reselects the saved `isSelected` tab.
 
