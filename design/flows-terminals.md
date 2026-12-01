@@ -106,6 +106,29 @@ The generated Ghostty config unbinds Ghostty's defaults for app and tab shortcut
 
 Edit ▸ Find… (⌘F, `AppAction.findInTerminal`, Ghostty's `super+f` unbound) sends `start_search`; `TerminalFindBar` (top-right glass capsule) is driven by `Store.terminalSearch`, fed by `extension TerminalViewState: @retroactive TerminalSurfaceSearchDelegate` through `Store.shared` (the package's state never conformed, so counts went nowhere). Typing sends `search:<needle>`, ↩/⇧↩ and ⌘G/⇧⌘G navigate, Esc sends `end_search`; switching tabs and Harbor end it. ⌘F in a `ReviewTextView` opens its own find bar instead (the key monitor checks it first).
 
+
+#### Context routing
+
+The context is the pane the session shows (`Store.shownPane`), not the first responder, so a shortcut does the same thing whether focus sits in the Claude terminal, the composer, the sidebar or the pane (the menu cannot see first responder, so it would lie otherwise). The monitor in `BerthApp` resolves it in one place; a shortcut with no meaning in the pane falls through to the global row. Only ⌘F stays focus-driven (terminal find follows the focused surface, Review's find bar needs focus in the pane). Probes: `-snapshotShortcutsBrowser YES`, `-snapshotShortcutsFiles YES` (docs/SNAPSHOTS.md).
+
+| Key | Browser pane | Review or Files pane | Simulator pane | Terminal, Conversation, no pane |
+| --- | --- | --- | --- | --- |
+| ⌘T | New Browser Tab (File menu title follows; New Terminal stays in the menu without a key) | New Terminal | New Terminal | New Terminal |
+| ⌘W | Close Browser Tab; closing the last one hides the pane, never the session | Close the open file or diff tab (preview first) | Ghostty or window | Ghostty closes the surface |
+| ⇧⌘T | Reopen Closed Tab | none | none | none |
+| ⌘L | Open Location (focus the address) | none | Lock | none |
+| ⌘R | Reload Page | none | none | none |
+| ⌘[ ⌘] | Back, Forward | none | none | none |
+| ⇧⌘[ ⇧⌘] | previous, next browser tab | previous, next session tab | previous, next session tab | previous, next session tab |
+| ⌃⇥ ⌃⇧⇥ | next, previous browser tab | next, previous session tab | next, previous session tab | next, previous session tab |
+| ⌘1–⌘8, ⌘9 | browser tab 1–8, last browser tab | session tab 1–8, last | ⌘1–⌘4 set the scale, others session tab | session tab 1–8, last |
+| ⌘Y, ⌥⌘I | History, Web Inspector | none | none | none |
+| ⌘F | none (no find in page yet, so terminal find if focused) | Review's find bar (focus in the pane) | terminal find if focused | terminal find |
+| ⌘S | none | Save the draft | Save Screenshot | none |
+| ⇧⌘H | none | none | Home | none |
+
+Window menu titles follow the pane ("Show Next Browser Tab", "Select Browser Tab 1"), and File's Close item reads Close Browser Tab in the Browser pane.
+
 ### Session host (see docs/adr/0006)
 
 Session host (opt-in, Settings > General `keepsSessionsRunning`, off by default; #224): new tabs then run `berth-host new <hosts dir> <tab id> '<command>'` in the surface, which only holds a client. `berth-host` (target in `Packages/BerthCore/Sources/berth-host`, logic in BerthCore `SessionHost*`, embedded in `Contents/MacOS`) is one detached host per tab (double fork + `setsid`, owned by launchd) running `/bin/sh -c <command>` on a `forkpty` pty behind `~/Library/Application Support/<bundle id>/hosts/<first 12 hex of tab id>.sock` (0600, dir 0700; `sun_path` holds 104 bytes, a too-long path falls back to a plain tab).
