@@ -86,6 +86,9 @@ struct SessionRow: View {
                 StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
                 RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
                     .layoutPriority(1)
+                if isPinned {
+                    RowGlyph(symbol: "pin.fill", title: "Pinned")
+                }
                 if let suggestion {
                     RowGlyph(symbol: "sparkle", title: suggestion)
                 }
@@ -123,7 +126,7 @@ struct SessionRow: View {
         case .lastActivity: lastActivity != nil
         case .statusText: statusText != nil
         case .pullRequest: pullRequest != nil || (watch != nil && live == nil)
-        case .flag: isFlagged || isLocked || isPinned
+        case .flag: isFlagged || isLocked
         case .contextRing: ringWindow != nil
         }
     }
@@ -159,7 +162,6 @@ struct SessionRow: View {
             pullRequestOrWatch(state: state)
 
         case .flag:
-            if isPinned { RowGlyph(symbol: "pin.fill", title: "Pinned") }
             if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
             if isLocked {
                 RowGlyph(symbol: "lock.fill", title: "Running in another terminal")

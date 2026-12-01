@@ -19,7 +19,7 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
 - There is no Active section: live sessions stay in their group by recency and show their status dot. Reorders
   wait for the pointer to leave the sidebar.
 - Headers exist only where a group needs a name or an action: custom groups and Repository's repositories. They
-  are plain titles (no chevron, no count) that keep + on hover, the context menu and drag. Activity's list has none.
+  are plain titles (no chevron, no count) that keep + on hover, the context menu and drag. Activity's list has none until a custom group exists, then it gets a Recent title so its rows don't read as the group above.
 - Snoozed and Done are summary rows at the bottom ("Snoozed 3", "Done 43" and a chevron) that open the list in place
   (`snoozedExpanded`, `archivedExpanded`). Tasks stay the one expandable row.
 - The extra row line shows the repository on every row (Settings > Sidebar, Extra row lines).

@@ -430,7 +430,7 @@ private struct SidebarList: View, Equatable {
 
     @ViewBuilder
     private func section(_ group: Group, at index: Int, in groups: [Group]) -> some View {
-        if group.layout.source.kind == .flat {
+        if group.layout.source.kind == .flat, !groups.contains(where: { $0.layout.source.custom != nil }) {
             rowViews(of: group)
         } else {
             SidebarSection(isExpanded: .constant(true)) {
@@ -673,7 +673,7 @@ private struct SessionItem: View {
                         hasBackgroundShell: store.backgroundShellIDs.contains(id),
                         isUnread: store.isUnread(session),
                         isFlagged: store.flaggedIDs.contains(id),
-                        isPinned: place == .pinned,
+                        isPinned: isPinned,
                         context: tab != nil || live != nil ? session.context : nil,
                         pullRequest: pullRequests.first.map { link in
                             var pullRequest = link.pullRequest
@@ -723,6 +723,8 @@ private struct SessionItem: View {
         }
     }
 
+    private var isPinned: Bool { store.pinnedSessions.contains { $0.id == id } }
+
     private func projectName(for session: SessionSummary) -> String? {
         guard place == .attention || place == .pinned else { return nil }
 
@@ -748,7 +750,7 @@ private struct SessionItem: View {
             Button("New Terminal") { store.newTerminal(for: tab.id) }
             Button("Unload Session") { store.close(tab.id) }
         }
-        if place == .pinned {
+        if isPinned {
             Button("Unpin") { store.unpin(id) }
         } else {
             Button("Pin") { store.pin(id) }

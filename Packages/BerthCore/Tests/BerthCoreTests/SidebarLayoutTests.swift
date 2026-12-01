@@ -48,7 +48,7 @@ struct SidebarLayoutTests {
         let groups = all.map { ($0.0, $0.1.filter { !attention.contains($0) }) }
         return Sidebar(
             attention: attention,
-            pinned: pins.pinned.map(\.id),
+            pinned: pins.pinned.map(\.id).filter { id in !attention.contains(.session(id)) },
             groups: groups.filter { !$0.1.isEmpty || $0.0.hasPrefix("custom:") },
             snoozed: snooze.snoozed.map(\.id),
             done: archive.archived.map(\.id)
@@ -75,7 +75,7 @@ struct SidebarLayoutTests {
         for mode in GroupingMode.allCases {
             let layout = sidebar(mode: mode, waiting: ["solo", "web", "pinned"])
             #expect(layout.attention == [.task("task:one"), .session("pinned"), .session("solo")])
-            #expect(layout.pinned == ["pinned"])
+            #expect(layout.pinned.isEmpty)
             #expect(layout.groups.flatMap(\.entries).isEmpty)
         }
     }
@@ -83,6 +83,7 @@ struct SidebarLayoutTests {
     @Test func busySessionsStayInTheirGroupsWithoutAnActiveSection() {
         let layout = sidebar(mode: .flat, waiting: ["solo"])
         #expect(layout.attention == [.session("solo")])
+        #expect(layout.pinned == ["pinned"])
         #expect(layout.groups[0].entries == [.task("task:one")])
     }
 
