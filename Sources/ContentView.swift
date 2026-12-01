@@ -625,13 +625,15 @@ private struct TerminalArea: View {
                 let isSelected = tab.id == store.mainTabID && !store.isHarborShown
                 let model = isSelected && isConversationEnabled ? store.conversationModels[tab.id] : nil
                 let showsSurface = isSelected && model == nil
-                TerminalSurfaceView(context: tab.terminal)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .opacity(showsSurface ? 1 : 0)
-                    .allowsHitTesting(showsSurface)
-                    .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
-                    .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
+                FrozenWhenHidden(isShown: showsSurface) {
+                    TerminalSurfaceView(context: tab.terminal)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                }
+                .opacity(showsSurface ? 1 : 0)
+                .allowsHitTesting(showsSurface)
+                .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
+                .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
                 if let model {
                     ConversationView(model: model, tab: tab)
                         .conversationTypography()
@@ -655,6 +657,29 @@ private struct TerminalArea: View {
         .environment(store)
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)
+    }
+}
+
+private final class LatestSize {
+    var value = CGSize.zero
+}
+
+private struct FrozenWhenHidden<Content: View>: View {
+    let isShown: Bool
+    @ViewBuilder let content: Content
+    @State private var latest = LatestSize()
+    @State private var frozen: CGSize?
+
+    var body: some View {
+        Color.clear
+            .onGeometryChange(for: CGSize.self, of: \.size) { size in
+                latest.value = size
+                if !isShown, frozen == nil { frozen = size }
+            }
+            .onChange(of: isShown) { frozen = isShown ? nil : latest.value }
+            .overlay(alignment: .topLeading) {
+                content.frame(width: isShown ? nil : frozen?.width, height: isShown ? nil : frozen?.height)
+            }
     }
 }
 
