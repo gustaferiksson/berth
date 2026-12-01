@@ -101,6 +101,18 @@ extension Snapshot {
     }
 }
 
+struct SnapshotRowHeightProbe: ViewModifier {
+    let hoverID: String
+
+    func body(content: Content) -> some View {
+        if UserDefaults.standard.bool(forKey: "snapshotRowHeights") {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { print("row height \(hoverID) \($0)") }
+        } else {
+            content
+        }
+    }
+}
+
 struct SnapshotRowHoverProbe: ViewModifier {
     let hoverID: String
     let isHighlighted: Bool

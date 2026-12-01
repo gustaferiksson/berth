@@ -54,6 +54,8 @@ public struct SessionRowLayout: Codable, Equatable, Sendable {
         return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
+    public var extraLineCount: Int { [above, below].count { !$0.isEmpty } }
+
     public var unplaced: [SessionRowElement] { SessionRowElement.allCases.filter { slot(of: $0) == nil } }
 
     public func contains(_ element: SessionRowElement) -> Bool { slot(of: element) != nil }

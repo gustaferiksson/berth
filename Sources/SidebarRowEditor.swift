@@ -80,7 +80,7 @@ struct SidebarRowEditor: View {
                 palette
             }
             HStack {
-                Text("Drag elements between lines, or use their context menu. A branch shows on the selected session only.")
+                Text("Drag elements between lines, or use their context menu. Every row is as tall as the layout, so a line with nothing to show stays blank.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -172,7 +172,6 @@ private struct RowPreview: View {
             issue: nil,
             isArchived: false,
             isSnoozed: false,
-            isSelected: isSelected,
             showsLockedNotice: .constant(false)
         )
         .padding(.horizontal, 8)
