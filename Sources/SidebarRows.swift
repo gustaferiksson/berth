@@ -128,15 +128,6 @@ struct SessionRow: View {
                 RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
                     .accessibilityHidden(true)
             }
-            if let tab = store.tab(forSession: session.id) {
-                let count = store.tabs.count { $0.parentTabID == tab.id }
-                if count > 0 {
-                    OwnedTerminalCount(count: count) {
-                        store.activate(.tab(tab.id))
-                        store.showTerminalPane()
-                    }
-                }
-            }
             if let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 {
                 ContextRing(context: context, window: window)
             }
@@ -315,30 +306,6 @@ private struct RowGlyph: View {
             .fixedSize()
             .help(title)
             .accessibilityLabel(title)
-    }
-}
-
-private struct OwnedTerminalCount: View {
-    let count: Int
-    let action: () -> Void
-
-    var body: some View {
-        let title = count == 1 ? "1 terminal" : "\(count) terminals"
-        Button(action: action) {
-            HStack(spacing: 2) {
-                Image(systemName: "apple.terminal")
-                    .font(.system(size: 9))
-                Text(verbatim: String(count))
-                    .font(.caption2)
-                    .monospacedDigit()
-            }
-            .foregroundStyle(.secondary)
-            .fixedSize()
-            .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        .help("Show \(title)")
-        .accessibilityLabel("Show \(title)")
     }
 }
 
