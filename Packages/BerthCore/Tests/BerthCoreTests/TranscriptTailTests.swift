@@ -160,6 +160,23 @@ struct TranscriptTailTests {
         #expect(Turn.turns(from: [output]).isEmpty)
     }
 
+    @Test func showsSlashCommandsRecordedAsSystemLocalCommands() throws {
+        let lines = [
+            #"{"type":"system","subtype":"local_command","uuid":"call","isMeta":false,"content":"<command-name>/rename</command-name>\n            <command-message>rename</command-message>\n            <command-args>Ledger step C</command-args>"}"#,
+            #"{"type":"system","subtype":"local_command","uuid":"out","isMeta":false,"content":"<local-command-stdout>Session renamed to: Ledger step C</local-command-stdout>","commandRun":{"command":"rename","args":"Ledger step C"}}"#,
+        ]
+        let url = FileManager.default.temporaryDirectory.appending(path: "tail-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+
+        let entries = try #require(TranscriptTail.read(url, after: nil)).entries
+        #expect(entries.map(\.text) == ["/rename Ledger step C", "Session renamed to: Ledger step C"])
+        #expect(Turn.turns(from: entries).first?.prompt?.shellOutput == "Session renamed to: Ledger step C")
+
+        let pending = PendingPrompt(text: "/rename Ledger step C", sentAt: .distantPast)
+        #expect(PendingPrompts.reconcile([pending], entries: entries, queued: [], now: .distantPast).isEmpty)
+    }
+
     @Test func showsSlashCommandsAndFoldsLateLocalOutput() throws {
         let reload = #"{"type":"user","uuid":"reload","rowSource":"local","message":{"role":"user","content":"<command-name>/reload-skills</command-name>\n            <command-message>reload-skills</command-message>\n            <command-args></command-args>"}}"#
         let config = #"{"type":"user","uuid":"config","rowSource":"local","message":{"role":"user","content":[{"type":"text","text":"<command-name>/update-config</command-name>"},{"type":"text","text":"<command-message>update-config</command-message>\n<command-args>enable lantern previews</command-args>"}]}}"#

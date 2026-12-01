@@ -104,7 +104,7 @@ public enum TranscriptTail {
             let line = TranscriptImages.redactingImageData(rawLine)
             guard !line.starts(with: Data(#"{"type":"api-request"#.utf8)),
                   line.range(of: Data(#""type":"user""#.utf8)) != nil || line.range(of: Data(#""type":"assistant""#.utf8)) != nil || line.range(of: Data(#""type":"queued_command""#.utf8)) != nil
-                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
+                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil || line.range(of: Data("<command-name>".utf8)) != nil || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
                   let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   let type = object["type"] as? String,
                   includeSidechain || object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true,
@@ -115,6 +115,11 @@ public enum TranscriptTail {
 
             if includesCompaction, type == "system", object["subtype"] as? String == "compact_boundary" {
                 return [RemoteEntry(id: uuid, kind: .toolResult, text: "", name: "compaction", date: date)]
+            }
+
+            if type == "system", object["subtype"] as? String == "local_command", let content = object["content"] as? String,
+               let slash = slashPrompt(text: content, id: uuid, date: date) {
+                return [slash]
             }
 
             if type == "system", object["subtype"] as? String == "local_command", let content = object["content"] as? String,
@@ -239,7 +244,10 @@ public enum TranscriptTail {
     private static func slashPrompt(_ record: Record, id: String, date: Date?) -> RemoteEntry? {
         guard record.isCompactSummary != true, record.origin == nil || record.origin?.kind == "human" else { return nil }
 
-        let text = record.message?.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n") ?? ""
+        return slashPrompt(text: record.message?.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n") ?? "", id: id, date: date)
+    }
+
+    private static func slashPrompt(text: String, id: String, date: Date?) -> RemoteEntry? {
         guard let match = text.wholeMatch(of: /(?s)\s*<command-name>\s*(\/[^\s<>]+)\s*<\/command-name>\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-args>(.*)<\/command-args>\s*)?/) else { return nil }
 
         let name = String(match.1.prefix(maxText))
