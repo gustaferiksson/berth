@@ -3,6 +3,7 @@ import OSLog
 import SwiftUI
 
 private let conversationLog = Logger(subsystem: "dev.gustaf.berth", category: "conversation")
+private let conversationBarFade: CGFloat = 16
 
 struct ConversationView: View {
     let model: ConversationModel
@@ -198,7 +199,7 @@ struct ConversationView: View {
             .frame(maxWidth: .infinity)
         }
         .contentMargins(.top, Self.topMargin, for: .scrollContent)
-        .contentMargins(.bottom, barHeight + (model.tasks.isEmpty ? 16 : 58), for: .scrollContent)
+        .contentMargins(.bottom, barHeight + (model.tasks.isEmpty ? conversationBarFade : 58), for: .scrollContent)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsStatus)
@@ -214,6 +215,9 @@ struct ConversationView: View {
         }
         #endif
         .onChange(of: ObjectIdentifier(model)) { selection = ConversationSelection(expansion: expansion) { [model] in model.turns } }
+        #if DEBUG
+        .onAppear { ConversationProbe.scrollToTurnBottom = { position.scrollTo(id: $0, anchor: .bottom) } }
+        #endif
         .onScrollGeometryChange(for: ConversationScrollState.self) { geometry in
             ConversationScrollState(
                 height: geometry.contentSize.height,
@@ -777,8 +781,9 @@ private struct ConversationBottomBar: View {
 
         bar(tasks: tasks, presentsTasks: presentsTasks)
             .background(alignment: .bottom) {
-                LinearGradient(colors: [.clear, theme.background ?? Color(nsColor: .textBackgroundColor)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: barHeight)
+                let backdrop = theme.background ?? Color(nsColor: .textBackgroundColor)
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: backdrop, location: conversationBarFade / (barHeight + conversationBarFade)), .init(color: backdrop, location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: barHeight + conversationBarFade)
                     .allowsHitTesting(false)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
