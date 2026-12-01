@@ -30,6 +30,8 @@ struct ConversationView: View {
         _selection = State(initialValue: ConversationSelection(expansion: expansion) { [model] in model.turns })
     }
 
+    private static let topMargin: CGFloat = 24
+
     var body: some View {
         let harness = tab.agent.harness
         let live = tab.sessionID.flatMap { store.liveBySession[$0] }
@@ -139,6 +141,10 @@ struct ConversationView: View {
         let placed = PendingPrompts.placingShells(PendingPrompts.unqueued(model.pending, queued: model.queued), among: model.turns)
 
         return ScrollView {
+            VStack(spacing: 0) {
+                if model.earlierStart != nil {
+                    ConversationEarlierRow(isLoading: model.isLoadingEarlier) { Task { await loadEarlier() } }
+                }
             LazyVStack(alignment: .leading, spacing: 28) {
                 ForEach(model.turns) { turn in
                     let isCurrent = turn.id == model.turns.last?.id
@@ -186,11 +192,13 @@ struct ConversationView: View {
                         #endif
                 }
             }
+            .scrollTargetLayout()
+            }
             .frame(maxWidth: theme.messageWidth, alignment: .leading)
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity)
         }
-        .contentMargins(.top, 24, for: .scrollContent)
+        .contentMargins(.top, Self.topMargin, for: .scrollContent)
         .contentMargins(.bottom, barHeight + (model.tasks.isEmpty ? 16 : 58), for: .scrollContent)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
@@ -208,10 +216,21 @@ struct ConversationView: View {
         #endif
         .onChange(of: ObjectIdentifier(model)) { selection = ConversationSelection(expansion: expansion) { [model] in model.turns } }
         .onScrollGeometryChange(for: ConversationScrollState.self) { geometry in
-            ConversationScrollState(height: geometry.contentSize.height, isAtBottom: geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 40)
+            ConversationScrollState(
+                height: geometry.contentSize.height,
+                isAtBottom: geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 40,
+                isAtTop: geometry.contentOffset.y <= 40 - geometry.contentInsets.top
+            )
         } action: { old, new in
             if new.height != old.height, isAtBottom { position.scrollTo(edge: .bottom) } else { isAtBottom = new.isAtBottom }
+            if new.isAtTop, !old.isAtTop, new.height == old.height, !pausesAutoLoad { Task { await loadEarlier() } }
         }
+        #if DEBUG
+        .onAppear {
+            ConversationProbe.loadEarlier = { await loadEarlier() }
+            ConversationProbe.scrollToTop = { position.scrollTo(edge: .top) }
+        }
+        #endif
     }
 
     private func keyboard(_ content: some View, approval: PendingApproval?, waiting: (waitingFor: String?, since: Double?)?) -> some View {
@@ -271,6 +290,21 @@ struct ConversationView: View {
         return .handled
     }
 
+    private var pausesAutoLoad: Bool {
+        #if DEBUG
+        ConversationProbe.pausesAutoLoad
+        #else
+        false
+        #endif
+    }
+
+    private func loadEarlier() async {
+        guard model.earlierStart != nil, !model.isLoadingEarlier, let anchor = model.turns.first?.id else { return }
+
+        await model.showEarlier()
+        position.scrollTo(id: anchor, anchor: .top)
+    }
+
     private func scrollToLatest() -> KeyPress.Result {
         withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(edge: .bottom) }
         isAtBottom = true
@@ -290,6 +324,25 @@ private struct QueuedPrompt: View {
 struct ConversationScrollState: Equatable {
     let height: Double
     let isAtBottom: Bool
+    var isAtTop = false
+}
+
+private struct ConversationEarlierRow: View {
+    let isLoading: Bool
+    let load: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(height: 0)
+            .overlay(alignment: .bottom) {
+                Button("Show Earlier", action: load)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .disabled(isLoading)
+                    .overlay { if isLoading { ProgressView().controlSize(.small) } }
+            }
+    }
 }
 
 struct ConversationTurnView: View {
@@ -310,6 +363,16 @@ struct ConversationTurnView: View {
         let openCall = isFinished ? nil : turn.openCall
 
         VStack(alignment: .leading, spacing: 14) {
+            if turn.isCompaction {
+                HStack(spacing: 12) {
+                    Rectangle().fill(.separator).frame(height: 1)
+                    Text("Conversation compacted")
+                        .font(.subheadline)
+                        .foregroundStyle(theme.secondary)
+                        .fixedSize()
+                    Rectangle().fill(.separator).frame(height: 1)
+                }
+            }
             if let prompt = turn.prompt {
                 ConversationPrompt(entry: prompt, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty)
             }

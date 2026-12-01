@@ -7,6 +7,9 @@ import GhosttyTerminal
 @MainActor
 enum ConversationProbe {
     static var statusRowTop: CGFloat?
+    static var loadEarlier: (() async -> Void)?
+    static var scrollToTop: (() -> Void)?
+    static var pausesAutoLoad = false
 }
 
 extension Snapshot {
@@ -732,6 +735,44 @@ extension Snapshot {
                 }
                 print("probe \(parts[0]) statusRowTop \(ConversationProbe.statusRowTop.map { String(Int($0)) } ?? "none")")
                 print("probe \(parts[0]) bubbleTop \(top.map(String.init) ?? "none")")
+
+            case "earlier":
+                func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+                let windowHeight = { NSApp.windows.first?.contentView?.bounds.height ?? 0 }
+                let texts = { NSApp.windows.lazy.compactMap(\.contentView).flatMap(descendants).compactMap { $0 as? NSTextView }.filter { view in ["Prompt ", "Reply ", "Done "].contains { view.string.hasPrefix($0) } } }
+                let top = { (view: NSTextView) in Int(windowHeight() - view.convert(view.bounds, to: nil).maxY) }
+                let firstVisible = {
+                    let shown = texts().filter { !$0.visibleRect.isEmpty }
+                    guard let first = shown.min(by: { top($0) < top($1) }) else { return (key: "", text: "none") }
+
+                    return (key: String(first.string.prefix(28)), text: "\(first.string.prefix(28).debugDescription) top \(top(first))")
+                }
+                let position = { (key: String) in texts().first { $0.string.hasPrefix(key) }.map { "\(key.debugDescription) top \(top($0))" } ?? "\(key.debugDescription) not mounted" }
+                let model = store.conversationModels[tab.id]
+                ConversationProbe.pausesAutoLoad = true
+                for round in 1...(Int(argument) ?? 1) {
+                    ConversationProbe.scrollToTop?()
+                    try? await Task.sleep(for: .milliseconds(800))
+                    let before = firstVisible()
+                    let turnsBefore = model?.turns.count ?? 0
+                    let started = ContinuousClock.now
+                    await ConversationProbe.loadEarlier?()
+                    let took = ContinuousClock.now - started
+                    try? await Task.sleep(for: .milliseconds(800))
+                    print("earlier \(round): first visible before \(before.text), after \(position(before.key)), turns \(turnsBefore) to \(model?.turns.count ?? 0), more before offset \(model?.earlierStart.map(String.init) ?? "none"), load took \(took)")
+                    save(".earlier-\(round).png")
+                }
+                ConversationProbe.pausesAutoLoad = false
+
+            case "turns":
+                let model = store.conversationModels[tab.id]
+                print("turns \(model?.turns.count ?? 0), dividers \(model?.turns.count(where: \.isCompaction) ?? 0), last \(model?.turns.last?.parts.count ?? 0) parts, more before offset \(model?.earlierStart.map(String.init) ?? "none")")
+
+            case "autoearlier":
+                ConversationProbe.scrollToTop?()
+                try? await Task.sleep(for: .milliseconds(1500))
+                print("autoearlier: turns \(store.conversationModels[tab.id]?.turns.count ?? 0), more before offset \(store.conversationModels[tab.id]?.earlierStart.map(String.init) ?? "none")")
+                save(".autoearlier.png")
 
             case "caret":
                 guard let textView = conversationComposer, let offset = Int(argument) else { break }
