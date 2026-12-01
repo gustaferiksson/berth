@@ -74,8 +74,9 @@ public struct SessionSummary: Sendable, Hashable, Identifiable {
     public let modelSettings: SessionModelSettings?
     public let agent: Agent
     public let startedAt: Date?
+    public let recap: String?
 
-    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil) {
+    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil) {
         self.id = id
         self.cwd = cwd
         checkout = cwd
@@ -93,6 +94,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable {
         self.modelSettings = modelSettings
         self.agent = agent
         self.startedAt = startedAt
+        self.recap = recap
     }
 }
 
@@ -185,7 +187,8 @@ public enum Transcript {
             },
             continuedIn: continuedIn,
             originalCwd: entered?.originalCwd,
-            context: context
+            context: context,
+            recap: SessionRecap.line(in: tail)
         )
     }
 

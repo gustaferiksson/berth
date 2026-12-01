@@ -28,7 +28,7 @@ struct SessionRow: View {
     let isArchived: Bool
     let isSnoozed: Bool
     @Binding var showsLockedNotice: Bool
-    @AppStorage("sidebarTwoLineRows") private var showsTwoLines = false
+    @AppStorage(SidebarSecondaryLine.key) private var secondaryLine = SidebarSecondaryLine.single
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.showsRowActions) private var showsActions
@@ -47,18 +47,31 @@ struct SessionRow: View {
     }
 
     @ViewBuilder private var content: some View {
-        if showsTwoLines {
+        if secondaryLine.showsRepository || lastActivity != nil {
             let state = RowState(live: live)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Self.columnSpacing) {
-                    RepoAndBranch(checkout: session.checkout, branch: session.branch)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    trailing(projectName: nil)
+                if secondaryLine.showsRepository {
+                    HStack(spacing: Self.columnSpacing) {
+                        RepoAndBranch(checkout: session.checkout, branch: session.branch)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        trailing(projectName: nil)
+                    }
+                    .padding(.leading, StatusSlot.width + Self.columnSpacing)
                 }
-                .padding(.leading, StatusSlot.width + Self.columnSpacing)
                 HStack(spacing: Self.columnSpacing) {
                     titleGroup(state: state)
                     pullRequestOrWatch(state: state)
+                    if !secondaryLine.showsRepository {
+                        trailing(projectName: nil)
+                    }
+                }
+                if let lastActivity {
+                    Text(lastActivity)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, StatusSlot.width + Self.columnSpacing)
                 }
             }
             .padding(.vertical, 6)
@@ -70,6 +83,13 @@ struct SessionRow: View {
         } else {
             line(projectName: nil)
         }
+    }
+
+    private var lastActivity: String? {
+        guard secondaryLine.showsActivity else { return nil }
+
+        if case let .needsInput(reason?) = live?.activity { return reason }
+        return session.recap
     }
 
     private func line(projectName: String?) -> some View {

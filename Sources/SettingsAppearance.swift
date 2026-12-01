@@ -18,7 +18,7 @@ enum AppearanceMode: String, CaseIterable {
 struct AppearanceSettings: View {
     @AppStorage(AppearanceMode.key) private var appearanceMode = AppearanceMode.system
     @AppStorage("sidebarPosition") private var sidebarPosition = SidebarPosition.left
-    @AppStorage("sidebarTwoLineRows") private var showsTwoLines = false
+    @AppStorage(SidebarSecondaryLine.key) private var secondaryLine = SidebarSecondaryLine.single
     @AppStorage(WindowBackdrop.transparencyKey) private var windowTransparency = 0.0
     @AppStorage(WindowBackdrop.backgroundKey) private var windowBackground = WindowBackground.theme
     @AppStorage(WindowBackdrop.matchesSidebarKey) private var matchesSidebarBackground = false
@@ -42,12 +42,14 @@ struct AppearanceSettings: View {
                     Text("Right").tag(SidebarPosition.right)
                 }
                 .pickerStyle(.segmented)
-                Toggle("Two-line rows", isOn: $showsTwoLines)
+                Picker("Extra row lines", selection: $secondaryLine) {
+                    ForEach(SidebarSecondaryLine.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
                 Toggle("Match sidebar and window background", isOn: $matchesSidebarBackground)
             } header: {
                 Text("Sidebar")
             } footer: {
-                Text("Session rows show status, pull request and age on one line. Turn on Two-line rows to show the repository and branch above the title. Matching fills the sidebar and Review panel with the terminal theme’s background instead of the system material, so the window reads as one surface. With the Glass window background, both stay glass.")
+                Text("Session rows show status, pull request and age on one line. Extra row lines add the repository and branch above the title, the last thing that happened in the session below it (Claude Code’s own recap when it wrote one, otherwise the start of the latest reply, or what a waiting session asks), or both. Matching fills the sidebar and Review panel with the terminal theme’s background instead of the system material, so the window reads as one surface. With the Glass window background, both stay glass.")
             }
             Section {
                 Picker(selection: $windowBackground) {

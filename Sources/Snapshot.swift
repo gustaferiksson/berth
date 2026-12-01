@@ -468,7 +468,7 @@ enum Snapshot {
             }
             let issueRefs = ["export-api", "export-tests", "retry-export"].contains(row.id) ? [BusySidebarFixture.exportIssue] : []
             let context = row.id == "rounding" ? SessionContext(model: "fixture", tokens: 162_000, window: 200_000) : nil
-            return SessionSummary(id: "busy-\(row.id)", cwd: folder, title: row.title, lastActivity: now - Double(2 + index * index * index) * 60, branch: branch, issueRefs: issueRefs, context: context)
+            return SessionSummary(id: "busy-\(row.id)", cwd: folder, title: row.title, lastActivity: now - Double(2 + index * index * index) * 60, branch: branch, issueRefs: issueRefs, context: context, recap: Self.busyRecaps[row.id])
         }
         let scaled = (0..<UserDefaults.standard.integer(forKey: "snapshotBusySessions")).map { index in
             let project = "scale/repo-\(index % 30)"
