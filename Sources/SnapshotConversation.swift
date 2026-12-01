@@ -7,6 +7,9 @@ import GhosttyTerminal
 @MainActor
 enum ConversationProbe {
     static var statusRowTop: CGFloat?
+    static var loadEarlier: (() async -> Void)?
+    static var scrollToTop: (() -> Void)?
+    static var pausesAutoLoad = false
 }
 
 extension Snapshot {
@@ -801,6 +804,45 @@ extension Snapshot {
         log()
     }
 
+    private static func driveEarlier(_ argument: String, store: Store, tab: Tab, save: (String) -> Void) async {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let model = store.conversationModels[tab.id]
+        let windowHeight = { NSApp.windows.first?.contentView?.bounds.height ?? 0 }
+        let texts = { NSApp.windows.lazy.compactMap(\.contentView).flatMap(descendants).compactMap { $0 as? NSTextView }.filter { view in ["Prompt ", "Reply ", "Done "].contains { view.string.hasPrefix($0) } } }
+        let top = { (view: NSTextView) in Int(windowHeight() - view.convert(view.bounds, to: nil).maxY) }
+        let firstVisible = {
+            guard let first = texts().filter({ !$0.visibleRect.isEmpty }).min(by: { top($0) < top($1) }) else { return (key: "", text: "none") }
+
+            return (key: String(first.string.prefix(28)), text: "\(first.string.prefix(28).debugDescription) top \(top(first))")
+        }
+        let position = { (key: String) in texts().first { $0.string.hasPrefix(key) }.map { "\(key.debugDescription) top \(top($0))" } ?? "\(key.debugDescription) not mounted" }
+        let summary = { "turns \(model?.turns.count ?? 0), dividers \(model?.turns.count(where: \.isCompaction) ?? 0), more before offset \(model?.earlierStart.map(String.init) ?? "none")" }
+        if argument == "turns" { return print(summary()) }
+
+        if argument == "auto" {
+            ConversationProbe.scrollToTop?()
+            try? await Task.sleep(for: .milliseconds(6000))
+            print("autoearlier \(summary())")
+            return save(".autoearlier.png")
+        }
+
+        ConversationProbe.pausesAutoLoad = true
+        for round in 1...(Int(argument) ?? 1) {
+            ConversationProbe.scrollToTop?()
+            try? await Task.sleep(for: .milliseconds(800))
+            let before = firstVisible()
+            let turnsBefore = model?.turns.count ?? 0
+            save(".earlier-\(round)-top.png")
+            let started = ContinuousClock.now
+            await ConversationProbe.loadEarlier?()
+            let took = ContinuousClock.now - started
+            try? await Task.sleep(for: .milliseconds(800))
+            print("earlier \(round): first visible before \(before.text), after \(position(before.key)), turns \(turnsBefore) to \(model?.turns.count ?? 0), more before offset \(model?.earlierStart.map(String.init) ?? "none"), load took \(took)")
+            save(".earlier-\(round).png")
+        }
+        ConversationProbe.pausesAutoLoad = false
+    }
+
     private static func press(_ characters: String, keyCode: UInt16, in window: NSWindow) {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) else { return }
 
@@ -964,8 +1006,12 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotConversationSelect") {
             await testConversationSelection(store: store, tab: tab, window: window, save: save)
         }
+        if let steps = UserDefaults.standard.string(forKey: "snapshotConversationEarlier") {
+            await driveEarlier(steps, store: store, tab: tab, save: save)
+        }
         if let script = UserDefaults.standard.string(forKey: "snapshotConversationDrive") {
             await driveConversation(script, store: store, tab: tab, rawLog: rawLog, save: save)
+            if UserDefaults.standard.string(forKey: "snapshotConversationEarlier") != nil { await driveEarlier("turns", store: store, tab: tab, save: save) }
             ProcessAncestry.hangUpDescendants()
             exit(0)
         }

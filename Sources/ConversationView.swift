@@ -30,6 +30,8 @@ struct ConversationView: View {
         _selection = State(initialValue: ConversationSelection(expansion: expansion) { [model] in model.turns })
     }
 
+    private static let topMargin: CGFloat = 24
+
     var body: some View {
         let harness = tab.agent.harness
         let live = tab.sessionID.flatMap { store.liveBySession[$0] }
@@ -139,58 +141,63 @@ struct ConversationView: View {
         let placed = PendingPrompts.placingShells(PendingPrompts.unqueued(model.pending, queued: model.queued), among: model.turns)
 
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
-                ForEach(model.turns) { turn in
-                    let isCurrent = turn.id == model.turns.last?.id
-                    ForEach(placed.above[turn.id] ?? [], id: \.sentAt) { prompt in
-                        ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.shellCommand ?? "", name: "bash", command: prompt.shellCommand, date: prompt.sentAt), isShellRunning: true)
-                    }
-                    ConversationTurnView(
-                        turn: turn,
-                        isFinished: !(isCurrent && (isWorking || waitingFor != nil)),
-                        isWorking: false,
-                        agent: tab.agent,
-                        waitingFor: isCurrent ? waitingFor : nil,
-                        since: since,
-                        tasks: model.tasks,
-                        details: model.details,
-                        reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil
-                    )
+            VStack(spacing: 0) {
+                if model.earlierStart != nil {
+                    ConversationEarlierRow(isLoading: model.isLoadingEarlier) { Task { await loadEarlier() } }
                 }
-                ForEach(model.queued.enumerated(), id: \.offset) { _, prompt in
-                    if let command = PendingPrompts.queuedShellCommand(prompt, pending: model.pending) {
-                        ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: PendingPrompts.shellStart(of: command, recorded: nil, pending: model.pending, queued: model.queued)), isShellRunning: true, isShellQueued: true)
-                    } else {
-                        QueuedPrompt(text: prompt)
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    ForEach(model.turns) { turn in
+                        let isCurrent = turn.id == model.turns.last?.id
+                        ForEach(placed.above[turn.id] ?? [], id: \.sentAt) { prompt in
+                            ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.shellCommand ?? "", name: "bash", command: prompt.shellCommand, date: prompt.sentAt), isShellRunning: true)
+                        }
+                        ConversationTurnView(
+                            turn: turn,
+                            isFinished: !(isCurrent && (isWorking || waitingFor != nil)),
+                            isWorking: false,
+                            agent: tab.agent,
+                            waitingFor: isCurrent ? waitingFor : nil,
+                            since: since,
+                            tasks: model.tasks,
+                            details: model.details,
+                            reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil
+                        )
                     }
-                }
-                ForEach(placed.rest, id: \.sentAt) { prompt in
-                    if let command = prompt.shellCommand {
-                        ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: prompt.sentAt), isShellRunning: true)
-                    } else {
-                        ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.text), expansionID: "pending:\(prompt.sentAt)")
-                            .opacity(0.6)
+                    ForEach(model.queued.enumerated(), id: \.offset) { _, prompt in
+                        if let command = PendingPrompts.queuedShellCommand(prompt, pending: model.pending) {
+                            ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: PendingPrompts.shellStart(of: command, recorded: nil, pending: model.pending, queued: model.queued)), isShellRunning: true, isShellQueued: true)
+                        } else {
+                            QueuedPrompt(text: prompt)
+                        }
                     }
-                }
-                if showsStatus {
-                    ConversationWorking(agent: tab.agent, since: since)
-                        .font(.subheadline)
-                        .foregroundStyle(theme.secondary)
-                        .padding(.leading, 2)
-                        // swiftlint:disable:next negative_padding - no controls, halves the stack spacing above the row
-                        .padding(.top, -14)
-                        .transition(.opacity)
-                        #if DEBUG
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { ConversationProbe.statusRowTop = $0 }
-                        .onDisappear { ConversationProbe.statusRowTop = nil }
-                        #endif
+                    ForEach(placed.rest, id: \.sentAt) { prompt in
+                        if let command = prompt.shellCommand {
+                            ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: prompt.sentAt), isShellRunning: true)
+                        } else {
+                            ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.text), expansionID: "pending:\(prompt.sentAt)")
+                                .opacity(0.6)
+                        }
+                    }
+                    if showsStatus {
+                        ConversationWorking(agent: tab.agent, since: since)
+                            .font(.subheadline)
+                            .foregroundStyle(theme.secondary)
+                            .padding(.leading, 2)
+                            // swiftlint:disable:next negative_padding - no controls, halves the stack spacing above the row
+                            .padding(.top, -14)
+                            .transition(.opacity)
+                            #if DEBUG
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { ConversationProbe.statusRowTop = $0 }
+                            .onDisappear { ConversationProbe.statusRowTop = nil }
+                            #endif
+                    }
                 }
             }
             .frame(maxWidth: theme.messageWidth, alignment: .leading)
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity)
         }
-        .contentMargins(.top, 24, for: .scrollContent)
+        .contentMargins(.top, Self.topMargin, for: .scrollContent)
         .contentMargins(.bottom, barHeight + (model.tasks.isEmpty ? 16 : 58), for: .scrollContent)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
@@ -208,10 +215,21 @@ struct ConversationView: View {
         #endif
         .onChange(of: ObjectIdentifier(model)) { selection = ConversationSelection(expansion: expansion) { [model] in model.turns } }
         .onScrollGeometryChange(for: ConversationScrollState.self) { geometry in
-            ConversationScrollState(height: geometry.contentSize.height, isAtBottom: geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 40)
+            ConversationScrollState(
+                height: geometry.contentSize.height,
+                isAtBottom: geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 40,
+                isAtTop: geometry.contentOffset.y <= 40 - geometry.contentInsets.top
+            )
         } action: { old, new in
             if new.height != old.height, isAtBottom { position.scrollTo(edge: .bottom) } else { isAtBottom = new.isAtBottom }
+            if new.isAtTop, !old.isAtTop, !new.isAtBottom, !pausesAutoLoad { Task { await loadEarlier() } }
         }
+        #if DEBUG
+        .onAppear {
+            ConversationProbe.loadEarlier = { await loadEarlier() }
+            ConversationProbe.scrollToTop = { position.scrollTo(edge: .top) }
+        }
+        #endif
     }
 
     private func keyboard(_ content: some View, approval: PendingApproval?, waiting: (waitingFor: String?, since: Double?)?) -> some View {
@@ -271,6 +289,21 @@ struct ConversationView: View {
         return .handled
     }
 
+    private var pausesAutoLoad: Bool {
+        #if DEBUG
+        ConversationProbe.pausesAutoLoad
+        #else
+        false
+        #endif
+    }
+
+    private func loadEarlier() async {
+        guard model.earlierStart != nil, !model.isLoadingEarlier, let anchor = model.turns.first?.id else { return }
+
+        await model.showEarlier()
+        position.scrollTo(id: anchor, anchor: .top)
+    }
+
     private func scrollToLatest() -> KeyPress.Result {
         withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(edge: .bottom) }
         isAtBottom = true
@@ -290,6 +323,25 @@ private struct QueuedPrompt: View {
 struct ConversationScrollState: Equatable {
     let height: Double
     let isAtBottom: Bool
+    var isAtTop = false
+}
+
+private struct ConversationEarlierRow: View {
+    let isLoading: Bool
+    let load: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(height: 0)
+            .overlay(alignment: .bottom) {
+                Button("Show Earlier", action: load)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .disabled(isLoading)
+                    .overlay { if isLoading { ProgressView().controlSize(.small) } }
+            }
+    }
 }
 
 struct ConversationTurnView: View {
@@ -310,6 +362,16 @@ struct ConversationTurnView: View {
         let openCall = isFinished ? nil : turn.openCall
 
         VStack(alignment: .leading, spacing: 14) {
+            if turn.isCompaction {
+                HStack(spacing: 12) {
+                    Rectangle().fill(.separator).frame(height: 1)
+                    Text("Conversation compacted")
+                        .font(.subheadline)
+                        .foregroundStyle(theme.secondary)
+                        .fixedSize()
+                    Rectangle().fill(.separator).frame(height: 1)
+                }
+            }
             if let prompt = turn.prompt {
                 ConversationPrompt(entry: prompt, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty)
             }

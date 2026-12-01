@@ -8,12 +8,14 @@ public enum TranscriptTail {
         public let queue: [String]
         public let imageLines: [String: Range<Int>]
         public var isTurnOpen: Bool?
+        public var start = 0
 
         public var queuedPrompts: [String] {
             queue.filter { !$0.isEmpty && !$0.hasPrefix("<") }
         }
     }
 
+    public static let earlierBytes = 8 * 1024 * 1024
     static let tailBytes = 256 * 1024
     static let maxTailBytes = 32 * 1024 * 1024
     static let maxText = 4000
@@ -32,11 +34,33 @@ public enum TranscriptTail {
         return text.prefix(maxProse) + "\n\n[Message truncated, \(count - maxProse) more characters not shown]"
     }
 
-    public static func read(_ url: URL, after offset: Int?, queue: [String] = [], includeSidechain: Bool = false) -> Chunk? {
+    public static func read(_ url: URL, after offset: Int?, queue: [String] = [], includeSidechain: Bool = false, includesCompaction: Bool = false) -> Chunk? {
         readWindow(url, after: offset) { data, dropFirst, start, continuation in
-            let parsed = entries(in: data, dropFirst: dropFirst, queue: continuation ? queue : [], baseOffset: start, includeSidechain: includeSidechain)
-            return Chunk(entries: parsed.entries, end: start + parsed.consumed, isContinuation: continuation, queue: parsed.queue, imageLines: parsed.imageLines)
+            let parsed = entries(in: data, dropFirst: dropFirst, queue: continuation ? queue : [], baseOffset: start, includeSidechain: includeSidechain, includesCompaction: includesCompaction)
+            return Chunk(entries: parsed.entries, end: start + parsed.consumed, isContinuation: continuation, queue: parsed.queue, imageLines: parsed.imageLines, start: parsed.start)
         }
+    }
+
+    // Reads the lines before `before` back to the previous compact boundary (whose record opens the chunk), or at most `maxBytes`, without touching the rest of the file
+    public static func readEarlier(_ url: URL, before: Int, maxBytes: Int = earlierBytes) -> Chunk? {
+        guard before > 0, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+
+        defer { try? handle.close() }
+        let windowStart = max(0, before - maxBytes)
+        guard (try? handle.seek(toOffset: UInt64(windowStart))) != nil, let window = try? handle.read(upToCount: before - windowStart), window.count == before - windowStart else { return nil }
+
+        let lower = earlierLowerBound(in: window, windowStart: windowStart)
+        let start = lower == window.endIndex ? windowStart : windowStart + lower
+        let parsed = entries(in: window[lower...], dropFirst: false, queue: [], baseOffset: start, includesCompaction: true, maxLineBytes: TranscriptActivity.maxLineBytes)
+        return Chunk(entries: parsed.entries, end: before, isContinuation: false, queue: [], imageLines: parsed.imageLines, start: start)
+    }
+
+    private static func earlierLowerBound(in window: Data, windowStart: Int) -> Int {
+        if let hit = window.range(of: TranscriptActivity.compactionMarker, options: .backwards), let newline = window[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")) { return newline + 1 }
+
+        guard windowStart > 0 else { return 0 }
+
+        return window.firstIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? window.endIndex
     }
 
     static func readWindow(_ url: URL, after offset: Int?, parse: (Data, Bool, Int, Bool) -> Chunk) -> Chunk? {
@@ -70,15 +94,17 @@ public enum TranscriptTail {
         return Data(base64Encoded: String(padded)).map { $0.range(of: Data("narration".utf8)) != nil } ?? false
     }
 
-    static func entries(in data: Data, dropFirst: Bool, queue: [String], baseOffset: Int = 0, includeSidechain: Bool = false) -> (entries: [RemoteEntry], consumed: Int, queue: [String], imageLines: [String: Range<Int>]) {
+    static func entries(in data: Data, dropFirst: Bool, queue: [String], baseOffset: Int = 0, includeSidechain: Bool = false, includesCompaction: Bool = false, maxLineBytes: Int = .max) -> (entries: [RemoteEntry], consumed: Int, queue: [String], imageLines: [String: Range<Int>], start: Int) {
         let consumed = data.lastIndex(of: UInt8(ascii: "\n")).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
-        let lines = data.prefix(consumed).split(separator: UInt8(ascii: "\n")).dropFirst(dropFirst ? 1 : 0)
+        let allLines = data.prefix(consumed).split(separator: UInt8(ascii: "\n"))
+        let lines = allLines.dropFirst(dropFirst ? 1 : 0)
+        let loadedStart = baseOffset + (dropFirst ? allLines.first.map { $0.endIndex + 1 - data.startIndex } ?? consumed : 0)
         let decoder = JSONDecoder()
         let entriesOf = { (rawLine: Data) -> [RemoteEntry] in
             let line = TranscriptImages.redactingImageData(rawLine)
             guard !line.starts(with: Data(#"{"type":"api-request"#.utf8)),
                   line.range(of: Data(#""type":"user""#.utf8)) != nil || line.range(of: Data(#""type":"assistant""#.utf8)) != nil || line.range(of: Data(#""type":"queued_command""#.utf8)) != nil
-                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil,
+                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
                   let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   let type = object["type"] as? String,
                   includeSidechain || object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true,
@@ -86,6 +112,10 @@ public enum TranscriptTail {
             else { return [] }
 
             let date = (object["timestamp"] as? String).flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }
+
+            if includesCompaction, type == "system", object["subtype"] as? String == "compact_boundary" {
+                return [RemoteEntry(id: uuid, kind: .toolResult, text: "", name: "compaction", date: date)]
+            }
 
             if type == "system", object["subtype"] as? String == "local_command", let content = object["content"] as? String,
                let stdout = content.wholeMatch(of: /(?s)\s*<local-command-stdout>(.*)<\/local-command-stdout>\s*/) {
@@ -170,7 +200,7 @@ public enum TranscriptTail {
         }
         let parsed = lines.map { line in
             let start = baseOffset + line.startIndex - data.startIndex
-            return (entries: entriesOf(line), range: start..<start + line.count)
+            return (entries: line.count > maxLineBytes ? [] : entriesOf(line), range: start..<start + line.count)
         }
         let entries = parsed.flatMap(\.entries)
         let readImages = Set(entries.lazy.filter { $0.kind == .toolUse && $0.name == "Read" && TranscriptImages.isImagePath($0.filePath) }.compactMap(\.toolID))
@@ -203,7 +233,7 @@ public enum TranscriptTail {
         let resultLines = resolved.flatMap { entry in (entry.imageRefs ?? []).compactMap { ref in rangeByEntry[entry.id].map { (ref.id, $0) } } }
         let promptLines = resolved.flatMap { entry in (entry.images ?? []).indices.compactMap { index in rangeByEntry[entry.id].map { (TranscriptImages.promptImageID(entryID: entry.id, index: index), $0) } } }
         let imageLines = Dictionary(resultLines + promptLines) { $1 }
-        return (resolved, consumed, queue, imageLines)
+        return (resolved, consumed, queue, imageLines, loadedStart)
     }
 
     private static func slashPrompt(_ record: Record, id: String, date: Date?) -> RemoteEntry? {
