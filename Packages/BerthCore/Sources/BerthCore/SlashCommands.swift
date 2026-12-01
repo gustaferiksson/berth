@@ -108,9 +108,9 @@ public extension SlashCommand {
             let user = home.appending(path: ".claude")
             let project = [cwd, root == cwd ? nil : root].compactMap(\.self)
                 .flatMap { claudeCommands(in: $0.appending(path: ".claude"), source: "project") }
-            groups.append(project)
-            groups.append(claudeCommands(in: user, source: "user"))
-            groups.append(pluginCommands(in: user, folder: cwd))
+            let settings = claudeSettings(home: home, folder: cwd)
+            let custom = [project, claudeCommands(in: user, source: "user"), pluginCommands(in: user, folder: cwd, enabled: settings.enabledPlugins)]
+            groups += custom.map { $0.filter { !settings.hiddenSkills.contains(String($0.name.dropFirst())) } }
         }
 
         var seen: Set<String> = []
@@ -128,13 +128,28 @@ public extension SlashCommand {
         let plugins: [String: [Install]]
     }
 
-    private static func pluginCommands(in directory: URL, folder: URL?) -> [Self] {
+    private static func claudeSettings(home: URL, folder: URL?) -> (enabledPlugins: [String: Bool], hiddenSkills: Set<String>) {
+        let project = folder?.appending(path: ".claude")
+        let files = [home.appending(path: ".claude/settings.json"), project?.appending(path: "settings.json"), project?.appending(path: "settings.local.json")].compactMap(\.self)
+        var plugins: [String: Bool] = [:]
+        var overrides: [String: String] = [:]
+        for file in files {
+            guard let data = try? Data(contentsOf: file),
+                  let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+
+            plugins.merge((settings["enabledPlugins"] as? [String: Any] ?? [:]).compactMapValues { $0 as? Bool }) { $1 }
+            overrides.merge((settings["skillOverrides"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }) { $1 }
+        }
+        return (plugins, Set(overrides.filter { $0.value == "off" }.keys))
+    }
+
+    private static func pluginCommands(in directory: URL, folder: URL?, enabled: [String: Bool]) -> [Self] {
         guard let data = try? Data(contentsOf: directory.appending(path: "plugins/installed_plugins.json")),
               let manifest = try? JSONDecoder().decode(InstalledPlugins.self, from: data) else { return [] }
 
         var commands: [Self] = []
         for (id, installs) in manifest.plugins.sorted(by: { $0.key < $1.key }) {
-            guard let name = id.split(separator: "@").first else { continue }
+            guard enabled[id] == true, let name = id.split(separator: "@").first else { continue }
 
             let applicable = installs.filter { install in
                 guard let project = install.projectPath else { return true }
@@ -143,7 +158,7 @@ public extension SlashCommand {
                 let root = URL(filePath: project, directoryHint: .isDirectory).standardizedFileURL.path
                 return folder.path == root || folder.path.hasPrefix(root + "/")
             }
-            for install in applicable.sorted(by: { ($0.projectPath?.count ?? 0) > ($1.projectPath?.count ?? 0) }) where install.installPath.hasPrefix("/") {
+            if let install = applicable.sorted(by: { ($0.projectPath?.count ?? 0) > ($1.projectPath?.count ?? 0) }).first(where: { $0.installPath.hasPrefix("/") }) {
                 let path = URL(filePath: install.installPath, directoryHint: .isDirectory)
                 commands += claudeCommands(in: path, source: String(name), namespace: String(name))
             }
