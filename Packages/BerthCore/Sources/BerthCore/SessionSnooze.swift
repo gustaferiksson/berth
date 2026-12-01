@@ -21,13 +21,13 @@ public enum SessionSnooze: Equatable, Sendable {
     }
 }
 
-extension SessionSnooze {
-    public static func tomorrowMorning(after now: Date, calendar: Calendar = .current) -> Date {
+public extension SessionSnooze {
+    static func tomorrowMorning(after now: Date, calendar: Calendar = .current) -> Date {
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
     }
 
-    public static func split(
+    static func split(
         _ sessions: [SessionSummary],
         snoozes: [String: SessionSnooze],
         waiting: Set<String>,
