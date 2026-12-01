@@ -310,10 +310,11 @@ private struct Composer: View {
         let isExpanded = isFocused || !draft.isEmpty || !attachments.isEmpty
         let isShell = isShellDraft
         let placeholder = declining != nil ? "Decline with a message…" : isShell ? "Run a shell command" : isWorking ? "Queue for after this turn…" : "Message \(agent.name)"
+        let imageTags = draft.matches(of: PromptTextPart.imageToken).map { $0.output.0 + " " }.joined()
         let shownText = Binding {
-            isShell ? String(draft.dropFirst()) : draft
+            isShell ? String(draft.dropFirst()) : draft.replacing(/\[Image #\d+\] ?/, with: "")
         } set: { text in
-            setDraft(isShell ? "!" + text : text)
+            setDraft(isShell ? "!" + text : imageTags + text)
         }
         let shape = isKeyboardUp ? AnyShape(.rect(cornerRadius: ComposerLayout.keyboardCornerRadius, style: .continuous)) : AnyShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerLayout.cornerRadius)), isUniform: true))
 
@@ -656,7 +657,7 @@ private struct Composer: View {
             let pending = client.pendingAttachments[sessionID, default: [:]].values.joined().lazy.compactMap(\.number).max() ?? 0
             let number = max(attachments.lazy.compactMap(\.number).max() ?? 0, sent, pending) + 1
             attachment.number = number
-            await insertAtCaret("[Image #\(number)]")
+            draft = "[Image #\(number)] " + draft
         }
         attachments.append(attachment)
         await client.upload(prepared.data, id: prepared.attachment.id, name: prepared.attachment.name)
@@ -681,22 +682,6 @@ private struct Composer: View {
         send()
     }
     #endif
-
-    private func insertAtCaret(_ token: String) async {
-        var caret = draft.endIndex
-        if case let .selection(range)? = selection?.indices, draft.indices.contains(range.upperBound) || range.upperBound == draft.endIndex {
-            caret = range.upperBound
-        }
-        let before = draft[..<caret]
-        let leading = before.isEmpty || before.last?.isWhitespace == true ? "" : " "
-        let after = draft[caret...]
-        let trailing = after.first?.isWhitespace == true ? "" : " "
-        let inserted = leading + token + trailing
-        let offset = draft.distance(from: draft.startIndex, to: caret) + inserted.count
-        draft.insert(contentsOf: inserted, at: caret)
-        await Task.yield()
-        selection = TextSelection(insertionPoint: draft.index(draft.startIndex, offsetBy: offset))
-    }
 
     private func remove(_ attachment: Attachment) {
         attachments.removeAll { $0.id == attachment.id }

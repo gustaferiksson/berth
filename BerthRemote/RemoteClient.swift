@@ -259,6 +259,15 @@ final class RemoteClient {
             }
             entries[session.id]?.append(RemoteEntry(id: "prompt-image", kind: .prompt, text: "[Image #1]", images: [image], imageNumbers: [1]))
         }
+        if UserDefaults.standard.bool(forKey: "snapshotDemoImagePrompt") {
+            let image = { (color: UIColor) in
+                UIGraphicsImageRenderer(size: CGSize(width: 240, height: 160)).pngData { context in
+                    color.setFill()
+                    context.fill(CGRect(x: 0, y: 0, width: 240, height: 160))
+                }
+            }
+            entries[session.id]?.append(RemoteEntry(id: "prompt-images", kind: .prompt, text: "Please compare these screens and fix the spacing. [Image #12] [Image #13]", images: [image(.systemTeal), image(.systemIndigo)], imageNumbers: [12, 13]))
+        }
         let agentTasks = UserDefaults.standard.bool(forKey: "snapshotDemoSubagent") ? [RemoteTask(id: "demo-agent", kind: RemoteTask.agent, title: "Audit the feed rows", started: now.addingTimeInterval(-95), agentType: "Explore", toolCount: 3, tokens: 18_400)] : []
         if !agentTasks.isEmpty {
             taskDetails["demo-agent"] = RemoteTaskDetail(calls: [RemoteToolCall(name: "Grep", summary: "ForEach in Sources/Feed"), RemoteToolCall(name: "Read", summary: "Sources/Feed/FeedRow.swift")], reply: "Rows are keyed by position.")
