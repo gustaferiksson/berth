@@ -64,12 +64,13 @@ struct ConversationComposerField: NSViewRepresentable {
         textView.setAccessibilityLabel("Message")
         textView.registerForDraggedTypes([.fileURL])
 
-        let scrollView = NSScrollView()
+        let scrollView = ComposerScrollView()
         scrollView.documentView = textView
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.scrollerStyle = .overlay
         scrollView.autohidesScrollers = true
+        scrollView.observeScrolling()
         return scrollView
     }
 
@@ -180,6 +181,46 @@ struct ConversationComposerField: NSViewRepresentable {
 
             textView.refreshCompletions()
         }
+    }
+}
+
+final class ComposerScrollView: NSScrollView {
+    private static let fadeLength: CGFloat = 14
+
+    private let fade = CAGradientLayer()
+
+    func observeScrolling() {
+        wantsLayer = true
+        fade.startPoint = CGPoint(x: 0.5, y: 0)
+        fade.endPoint = CGPoint(x: 0.5, y: 1)
+        layer?.mask = fade
+        contentView.postsBoundsChangedNotifications = true
+        documentView?.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(updateFade), name: NSView.boundsDidChangeNotification, object: contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateFade), name: NSView.frameDidChangeNotification, object: documentView)
+    }
+
+    override func layout() {
+        super.layout()
+        updateFade()
+    }
+
+    @objc private func updateFade() {
+        guard let documentView, bounds.height > 0 else { return }
+
+        let clip = contentView.bounds
+        let hiddenAbove = max(0, clip.minY)
+        let hiddenBelow = max(0, documentView.frame.height - clip.maxY)
+        let length = min(Self.fadeLength, bounds.height / 2)
+        let top = 1 - min(1, hiddenAbove / length)
+        let bottom = 1 - min(1, hiddenBelow / length)
+        let share = length / bounds.height
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        fade.colors = [top, 1, 1, bottom].map { NSColor.black.withAlphaComponent($0).cgColor }
+        fade.locations = [0, share, 1 - share, 1].map { NSNumber(value: $0) }
+        CATransaction.commit()
     }
 }
 
