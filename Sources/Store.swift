@@ -229,6 +229,8 @@ final class Store {
     var activeReviewRoots: [String: String] = [:]
     var reviewMarks: [String: [ControlReviewMark]] = [:]
     private var openedWorktrees: [String: [String]] = [:]
+    @ObservationIgnored var addedReviewFolders = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
+
     var collapsedReviewRepositories: Set<String> = []
     var expandedReviewTasks: Set<String> = []
     var reviewRepoTabs: [String: String] = [:]
@@ -1734,6 +1736,7 @@ final class Store {
     }
 
     private func prepareRepositoryModels(of sessionID: String, folder: String) {
+        dropMissingReviewFolders(of: sessionID)
         let wanted = reviewRepositories(of: sessionID, folder: folder)
         let kept = (reviewRepositories[sessionID] ?? []).filter { repository in
             guard let model = reviewModels[Self.reviewKey(sessionID, root: repository.root)] else { return false }
@@ -1779,9 +1782,10 @@ final class Store {
         }
         let linked = linkedReviewRepositories(of: sessionID, members: members, excluding: repositories[own] ?? nil)
         let edited = (editedRepositories[sessionID] ?? [:]).sorted { $0.key < $1.key }.map { ReviewRepository(root: $0.key, folder: $0.value, isEdited: true) }
-        var seen: Set<String> = [own]
+        let added = (addedReviewFolders[sessionID] ?? []).map { ReviewRepository(root: $0, folder: $0, isEdited: false) }
+        var seen = Set(added.map(\.root)).union([own])
         let opened = (openedWorktrees[sessionID] ?? []).map { ReviewRepository(root: $0, folder: $0, isEdited: true) }
-        return (tasked + linked + edited).filter { seen.insert($0.root).inserted } + opened
+        return (tasked + linked + edited).filter { seen.insert($0.root).inserted } + opened + added
     }
 
     func openWorktreeFile(_ path: String, in worktree: CheckedOutWorktree, origin: ReviewPullRequestOrigin, from source: ReviewModel) async -> Bool {

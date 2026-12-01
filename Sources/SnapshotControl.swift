@@ -98,6 +98,54 @@ extension Snapshot {
             }
         }
 
+        if let sessionClone = UserDefaults.standard.string(forKey: "snapshotControlSessionClone"),
+           let worktree = UserDefaults.standard.string(forKey: "snapshotControlReviewFolder") {
+            let sessionTab = UUID()
+            let sessionID = "snapshot-control-review-folder"
+            store.openShell(cwd: sessionClone, command: "exec cat", id: sessionTab)
+            store.tabs = store.tabs.map { $0.id == sessionTab ? Tab(id: $0.id, kind: .claude, cwd: sessionClone, sessionID: sessionID, terminal: $0.terminal) : $0 }
+            store.activate(.tab(sessionTab))
+            store.showsReviewPanel = true
+            let owned = UUID()
+            store.openShell(cwd: sessionClone, command: "exec cat", id: owned, parent: sessionTab)
+            let ownedEnvironment = store.control.environment(for: owned)
+            let own = await berth("review", "add", sessionClone, environment: ownedEnvironment)
+            let missing = await berth("review", "add", folder.appending(path: UUID().uuidString).path, environment: ownedEnvironment)
+            let plain = await berth("review", "add", folder.path, environment: ownedEnvironment)
+            let added = await berth("review", "add", worktree, environment: ownedEnvironment)
+            let repeated = await berth("review", "add", worktree, "--json", environment: ownedEnvironment)
+            let listed = await berth("review", "folders", environment: ownedEnvironment)
+            for model in store.sessionReviewModels { await model.load() }
+            let changes = store.sessionReviewModels.compactMap(\.changes).first { $0.root.hasSuffix("/" + URL(filePath: worktree).lastPathComponent) }
+            let committed = changes?.committed.map(\.path).sorted() ?? []
+            let uncommitted = changes?.uncommitted.map(\.path).sorted() ?? []
+            print("review add own folder \(own)")
+            print("review add missing folder \(missing)")
+            print("review add non-repository \(plain)")
+            print("review add \(added)")
+            print("review add again \(repeated)")
+            print("review folders \(listed)")
+            print("review group \(changes?.branch ?? "-"), committed \(committed), uncommitted \(uncommitted)")
+            guard own.hasPrefix("[1]"), own.contains("own folder"), missing.hasPrefix("[1]"), plain.hasPrefix("[1]"), plain.contains("not inside a Git work tree"),
+                  added.hasPrefix("[0]"), repeated.hasPrefix("[0]"), repeated.contains("already in Review"), listed.hasPrefix("[0]"), listed.contains(URL(filePath: worktree).lastPathComponent),
+                  store.reviewRepositories[sessionID]?.count == 1, committed.count + uncommitted.count == 3
+            else {
+                FileHandle.standardError.write(Data("review add control snapshot failed\n".utf8))
+                exit(1)
+            }
+
+            try? await Task.sleep(for: .seconds(1))
+            guard let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+
+            try? png.write(to: output)
+            let removed = await berth("review", "remove", worktree, environment: ownedEnvironment)
+            let after = await berth("review", "folders", environment: ownedEnvironment)
+            print("review remove \(removed), folders after \(after), groups \(store.reviewRepositories[sessionID]?.count ?? 0)")
+            store.isTerminating = true
+            ProcessAncestry.hangUpDescendants()
+            exit(removed.hasPrefix("[0]") && after == "[0]" && store.reviewRepositories[sessionID] == nil ? 0 : 1)
+        }
+
         guard let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
 
         try? png.write(to: output)

@@ -72,6 +72,8 @@ final class ControlService {
         }
         guard let caller = UUID(uuidString: request.caller), store.tabs.contains(where: { $0.id == caller }) else { return .failure("Unknown calling tab") }
 
+        if request.operation == .reviewAddFolder || request.operation == .reviewRemoveFolder || request.operation == .reviewFolders { return await store.updateReviewFolders(request, in: caller) }
+
         if let reviewMarks { return await store.updateReviewMarks(reviewMarks, base: request.base, in: caller) }
 
         if request.operation == .list { return list(for: caller) }
