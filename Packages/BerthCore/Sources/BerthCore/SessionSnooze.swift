@@ -21,7 +21,7 @@ public enum SessionSnooze: Equatable, Sendable {
     }
 }
 
-public enum SessionTriage {
+extension SessionSnooze {
     public static func tomorrowMorning(after now: Date, calendar: Calendar = .current) -> Date {
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
@@ -54,18 +54,6 @@ public enum SessionTriage {
             snoozed.sorted { order($0).0 != order($1).0 ? order($0).0 < order($1).0 : order($0).1 > order($1).1 },
             kept,
             woken.sorted()
-        )
-    }
-
-    public static func sections(
-        _ sessions: [SessionSummary],
-        working: Set<String>,
-        unread: Set<String>
-    ) -> (working: [SessionSummary], unread: [SessionSummary]) {
-        let newestFirst = { (lhs: SessionSummary, rhs: SessionSummary) in lhs.lastActivity > rhs.lastActivity }
-        return (
-            sessions.filter { working.contains($0.id) }.sorted(by: newestFirst),
-            sessions.filter { !working.contains($0.id) && unread.contains($0.id) }.sorted(by: newestFirst)
         )
     }
 }
