@@ -400,12 +400,14 @@ enum Snapshot {
 
         static let exportTask = "task:busy-export"
         static let releaseTask = "task:busy-release"
+        static let webhookTask = "task:busy-webhooks"
         static let exportIssue = IssueRef(repository: "acme/billing", number: 57)
 
         var tasks: TaskState {
             TaskState(tasks: [
-                StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-export-api", "busy-export-tests"]),
+                StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-export-api", "busy-export-tests", "busy-draft", "busy-docs-unread"]),
                 StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-release-signing", "busy-release-notes"]),
+                StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-web-needs", "busy-infra-working"]),
             ])
         }
     }
