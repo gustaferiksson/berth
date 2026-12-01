@@ -214,6 +214,9 @@ struct ConversationView: View {
         }
         #endif
         .onChange(of: ObjectIdentifier(model)) { selection = ConversationSelection(expansion: expansion) { [model] in model.turns } }
+        #if DEBUG
+        .onAppear { ConversationProbe.scrollToTurnBottom = { position.scrollTo(id: $0, anchor: .bottom) } }
+        #endif
         .onScrollGeometryChange(for: ConversationScrollState.self) { geometry in
             ConversationScrollState(
                 height: geometry.contentSize.height,
