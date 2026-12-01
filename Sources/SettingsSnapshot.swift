@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import BerthCore
 
 @MainActor
 enum SettingsSnapshot {
@@ -29,11 +30,29 @@ enum SettingsSnapshot {
             }
             try? await Task.sleep(for: .seconds(0.5))
         }
+        if UserDefaults.standard.bool(forKey: "snapshotRowLayoutProbe") { probeRowLayout() }
         print("terminal overrides: issue \(GhosttyConfig.overrideIssue ?? "none"), font-size \(GhosttyConfig.appliedValues["font-size"] ?? "unset"), theme \(GhosttyConfig.themeName ?? "unset")")
         guard let image = image(of: window) else { exit(1) }
 
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: output)
         exit(0)
+    }
+
+    private static func probeRowLayout() {
+        var layout = SessionRowLayout.standard
+        print("row layout start \(layout.json)")
+        let drops: [(String, SessionRowSlot?, SessionRowElement?)] = [
+            ("repository", .above, nil), ("age", .above, nil), ("branch", .below, nil), ("lastActivity", .below, .branch),
+            ("statusText", .title, .pullRequest), ("flag", .below, nil), ("contextRing", nil, nil), ("harness", .above, .repository),
+            ("age", .above, .repository), ("bogus", .title, nil),
+        ]
+        for (payload, slot, before) in drops {
+            let accepted = layout.drop(payload, to: slot, before: before)
+            print("row layout drop \(payload) to \(slot?.rawValue ?? "palette") before \(before?.rawValue ?? "end") accepted \(accepted) -> \(layout.json) unplaced \(layout.unplaced.map(\.rawValue))")
+        }
+        print("row layout lenient \(SessionRowLayout(json: #"{"above":["repository","bogus","repository"],"title":["age","repository"]}"#).json)")
+        print("row layout corrupt \(SessionRowLayout(json: "{").json == SessionRowLayout.standard.json)")
+        for legacy in ["single", "repository", "activity", "both"] { print("row layout legacy \(legacy) \(SessionRowLayout(legacySecondaryLine: legacy).json)") }
     }
 
     static func keepWindowsOffScreen() {
