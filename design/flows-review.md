@@ -336,7 +336,8 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 - ⌘-click: while ⌘ is held the identifier under the pointer gets a link underline and the
   pointing hand. A click goes to the definition: in the same file it scrolls there (both sides
   follow) and selects it; another file opens in the preview tab, its Uncommitted compare when it
-  has one, else the plain file, then scrolls and selects once loaded;
+  has one, its Committed compare when the jump came from a Committed diff and the file is only in that
+  one, a PR copy's file as its PR diff when the PR changes it, else the plain file, then scrolls and selects once loaded;
   outside the repository (SDK headers) nothing happens.
 - Definition and hover ask the file's servers that do more than diagnostics, in entry order, and
   take the first answer.

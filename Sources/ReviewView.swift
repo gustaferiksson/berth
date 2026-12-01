@@ -588,7 +588,7 @@ final class ReviewModel {
         return await task.value
     }
 
-    private func listedFile(for document: ReviewDocument) -> ReviewFile? {
+    func listedFile(for document: ReviewDocument) -> ReviewFile? {
         let files: [ReviewFile]
         switch document.compare {
         case .uncommitted: files = changes?.uncommitted ?? []
