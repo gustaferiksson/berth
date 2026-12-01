@@ -117,6 +117,25 @@ extension Snapshot {
         report("cmd-shift-] in Browser", selectedIndex() >= 0 && selectedIndex() != before && store.selectedTabID == session, "selected tab \(before) to \(selectedIndex())")
 
         reset()
+        let findPage = URL(string: "data:text/html;base64," + Data("<!doctype html><title>Find Fixture</title><p>berth anchor berth tide berth</p>".utf8).base64EncodedString())!
+        let findTab = store.browser.open(findPage, in: key)
+        try? await Task.sleep(for: .seconds(2))
+        if let webView = findTab.loadedWebView { window.makeFirstResponder(webView) }
+        await press("f", keyCode: 3, in: window, store: store)
+        report("cmd-f in Browser opens the find bar", findTab.find != nil, "find bar \(findTab.find != nil ? "open" : "absent")")
+        await findTab.setFindQuery("berth")
+        report("typing a word counts matches", findTab.find?.total == 3 && findTab.find?.selected == 0, "total \(findTab.find?.total.map(String.init) ?? "-"), selected \(findTab.find?.selected.map(String.init) ?? "-")")
+        if let output = UserDefaults.standard.string(forKey: "snapshotShortcutsImage"), let image = image(of: window) {
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output))
+        }
+        await press("g", keyCode: 5, in: window, store: store)
+        report("cmd-g advances", findTab.find?.selected == 1, "selected \(findTab.find?.selected.map(String.init) ?? "-")")
+        await press("g", keyCode: 5, flags: [.command, .shift], in: window, store: store)
+        report("shift-cmd-g goes back", findTab.find?.selected == 0, "selected \(findTab.find?.selected.map(String.init) ?? "-")")
+        await press("\u{1B}", keyCode: 53, flags: [], in: window, store: store)
+        report("esc closes the find bar", findTab.find == nil, "find bar \(findTab.find != nil ? "open" : "closed")")
+
+        reset()
         await press("b", keyCode: 11, flags: [.command, .shift], in: window, store: store)
         window.makeFirstResponder(terminal)
         report("cmd-shift-b hides Browser", store.shownPane != .browser, "pane \(store.shownPane?.rawValue ?? "-")")

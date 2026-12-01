@@ -91,6 +91,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     var progress = 0.0
     var canGoBack = false
+    var find: BrowserFind?
     var canGoForward = false
     var isDrivenByAgent = false {
         didSet { loadedWebView?.setAgentDriven(isDrivenByAgent) }
@@ -929,6 +930,12 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         }
         if action == .reopenBrowserTab { return reopenClosedTab(in: key) }
         guard let tab = shownTab else { return }
+
+        if action == .findInPage { return tab.openFind() }
+        if action == .findNextInPage || action == .findPreviousInPage {
+            Task { await tab.stepFind(backwards: action == .findPreviousInPage) }
+            return
+        }
 
         if action == .closeBrowserTab {
             close(tab, in: key)

@@ -71,7 +71,14 @@ struct BerthApp: App {
                 }
             }
             CommandGroup(after: .pasteboard) {
-                AppAction.findInTerminal.menuButton(appDelegate.store)
+                if AppAction.findInPage.isAvailable(in: appDelegate.store) {
+                    ForEach([AppAction.findInPage, .findNextInPage, .findPreviousInPage], id: \.self) { action in
+                        action.menuButton(appDelegate.store)
+                            .disabled(!action.isAvailable(in: appDelegate.store))
+                    }
+                } else {
+                    AppAction.findInTerminal.menuButton(appDelegate.store)
+                }
                 AppAction.clearTerminal.menuButton(appDelegate.store)
                 if isReviewEnabled {
                     SelectionMenu(store: appDelegate.store)
@@ -286,6 +293,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return nil
             }
             if store.shownPane == .browser {
+                if event.keyCode == 53, flags.isEmpty, let tab = store.browser.shownTab, tab.find != nil {
+                    tab.closeFind()
+                    return nil
+                }
                 if isTabCycle {
                     store.browser.selectTab(offset: flags.contains(.shift) ? -1 : 1)
                     return nil
