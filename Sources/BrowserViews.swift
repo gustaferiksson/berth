@@ -590,6 +590,7 @@ private struct BrowserHeaderTab: View {
     @State private var isHovering = false
     @State private var width: CGFloat = 0
     @State private var dropEdge: HorizontalEdge?
+    @State private var dropUpdates = 0
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -617,7 +618,14 @@ private struct BrowserHeaderTab: View {
             Snapshot.recordTabFrame(frame, for: tab.displayTitle)
         }
         .draggable(tab.id.uuidString)
-        .onDrop(of: [.plainText], delegate: BrowserTabDrop(browser: browser, target: tab, width: width, edge: $dropEdge))
+        .onDrop(of: [.plainText], delegate: BrowserTabDrop(browser: browser, target: tab, width: width, edge: $dropEdge, updates: $dropUpdates))
+        .task(id: dropUpdates) {
+            guard dropEdge != nil else { return }
+
+            // AppKit keeps sending draggingUpdated while a drag hovers; a cancelled drag never sends draggingExited.
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { dropEdge = nil }
+        }
         .overlay(alignment: indicatorEdge == .trailing ? .trailing : .leading) {
             if indicatorEdge != nil { BrowserDropIndicator().offset(x: isPinned ? (indicatorEdge == .trailing ? 5 : -5) : 0) }
         }
@@ -679,13 +687,14 @@ private struct BrowserHeaderTab: View {
         Button(action: select) {
             HStack(spacing: 5) {
                 BrowserFavicon(tab: tab, fallback: nil)
+                    .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { Snapshot.recordFaviconFrame($0, for: tab.displayTitle) }
                 if showsTitle {
                     Text(tab.displayTitle)
                         .lineLimit(1)
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, showsTitle ? 28 : 0)
+            .padding(.horizontal, showsTitle ? BrowserAddressField.contentInset(for: tab) : 0)
             .padding(.trailing, !showsTitle && tab.isDrivenByAgent ? BrowserAgentBadge.width + 4 : 0)
             .frame(maxWidth: .infinity)
             .frame(height: BrowserHeader.controlSize - 2)
@@ -733,6 +742,7 @@ private struct BrowserTabDrop: DropDelegate {
     let target: BrowserTab
     let width: CGFloat
     @Binding var edge: HorizontalEdge?
+    @Binding var updates: Int
 
     func validateDrop(info: DropInfo) -> Bool {
         info.hasItemsConforming(to: [.plainText])
@@ -743,6 +753,7 @@ private struct BrowserTabDrop: DropDelegate {
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
+        updates += 1
         edge = info.location.x < width / 2 ? .leading : .trailing
         return DropProposal(operation: .move)
     }
@@ -776,6 +787,10 @@ private struct BrowserAddressField: View {
     private struct AddressEdit: Equatable {
         let text: String
         let selection: TextSelection?
+    }
+
+    static func contentInset(for tab: BrowserTab?) -> CGFloat {
+        (tab?.url != nil ? 38 : 24) + (tab?.isDrivenByAgent == true ? BrowserAgentBadge.width + 3 : 0)
     }
 
     let browser: BrowserModel
@@ -844,11 +859,12 @@ private struct BrowserAddressField: View {
                 Button { beginEditing("click") } label: {
                     HStack(spacing: 5) {
                         addressIcon
+                            .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { if let tab { Snapshot.recordFaviconFrame($0, for: tab.displayTitle) } }
                         Text(displayAddress)
                             .lineLimit(1)
                     }
-                    .padding(.leading, isMerged ? 30 : accessoryWidth)
-                    .padding(.trailing, accessoryWidth)
+                    .padding(.leading, isMerged ? Self.contentInset(for: tab) : accessoryWidth)
+                    .padding(.trailing, isMerged ? Self.contentInset(for: tab) : accessoryWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
                 }
