@@ -470,6 +470,15 @@ enum Snapshot {
             let context = row.id == "rounding" ? SessionContext(model: "fixture", tokens: 162_000, window: 200_000) : nil
             return SessionSummary(id: "busy-\(row.id)", cwd: folder, title: row.title, lastActivity: now - Double(2 + index * index * index) * 60, branch: branch, issueRefs: issueRefs, context: context)
         }
+        let worktrees: [SessionSummary] = UserDefaults.standard.bool(forKey: "snapshotBusyWorktrees") ? ["\(root)/acme/api.worktrees/fix-retry", "\(root)/acme/api/.claude/worktrees/trim-logs"].enumerated().map { index, folder in
+            let name = (folder as NSString).lastPathComponent
+            let gitDirectory = "\(root)/acme/api/.git/worktrees/\(name)"
+            try? FileManager.default.createDirectory(atPath: gitDirectory, withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try? "../..".write(toFile: gitDirectory + "/commondir", atomically: true, encoding: .utf8)
+            try? "gitdir: \(gitDirectory)".write(toFile: folder + "/.git", atomically: true, encoding: .utf8)
+            return SessionSummary(id: "busy-worktree-\(index)", cwd: folder, title: "Session in the \(name) worktree", lastActivity: now - 90 * Double(index + 1), branch: name)
+        } : []
         let scaled = (0..<UserDefaults.standard.integer(forKey: "snapshotBusySessions")).map { index in
             let project = "scale/repo-\(index % 30)"
             let folder = "\(root)/\(project)"
@@ -483,7 +492,7 @@ enum Snapshot {
             }
             return SessionSummary(id: "scale-\(index)", cwd: folder, title: "Scale fixture session \(index)", lastActivity: now - Double(60 * (index + 30)), branch: branch)
         }
-        return BusySidebarFixture(sessions: sessions + scaled, repositories: repositories, pullRequests: pullRequests)
+        return BusySidebarFixture(sessions: worktrees.isEmpty ? sessions + scaled : worktrees, repositories: repositories, pullRequests: pullRequests)
     }()
 
     static let fixtureTasks = busySidebar?.tasks ?? taskFixtures?.tasks
@@ -606,7 +615,8 @@ enum Snapshot {
             }
         }
         store.refreshLive()
-        for id in ["busy-web-unread", "busy-docs-unread", "busy-desktop-unread"] { store.markUnread(id) }
+        let unread = ["busy-web-unread", "busy-docs-unread", "busy-desktop-unread"] + fixture.sessions.map(\.id).filter { $0.hasPrefix("busy-worktree-") }
+        for id in unread { store.markUnread(id) }
         for id in ["busy-rounding", "busy-ledger-index"] { store.flag(id) }
         for id in ["busy-api-pin", "busy-mobile-pin"] { store.pin(id) }
         store.snooze("busy-docs-snoozed", .until(.now.addingTimeInterval(3600)))
