@@ -379,7 +379,7 @@ struct ConversationTurnView: View {
                 ConversationPrompt(entry: prompt, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty)
             }
             ForEach(turn.parts) { part in
-                if case let .work(calls) = part, !turn.isInterrupted {
+                if case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true {
                     let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
                     ConversationFold(label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running) {
                         ConversationPartView(part: part, tasks: tasks, details: details, openCall: openCall, isWaiting: waitingFor != nil)
