@@ -278,18 +278,36 @@ struct RepoAndBranch: View {
 struct TaskRow: View {
     let task: SessionTask
     let isExpanded: Bool
+    let repositories: [String]
     let state: RowState?
     let isUnread: Bool
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(repositoryLimit: 3, showsIssue: true)
+            row(repositoryLimit: 1, showsIssue: true)
+            row(repositoryLimit: 0, showsIssue: false)
+        }
+        .frame(minHeight: 28)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+    }
+
+    private func row(repositoryLimit: Int, showsIssue: Bool) -> some View {
         HStack(spacing: 6) {
             StatusSlot(state: nil, isUnread: false, chevron: isExpanded ? "chevron.down" : "chevron.right")
             RowTitle(title: task.title, isUnread: !isExpanded && isUnread)
                 .help(task.issue.map { "\(task.title) · Issue \($0.repository)#\(String($0.number))" } ?? task.title)
-            if !isExpanded, state != nil || isUnread {
-                MemberDot(state: state)
-                    .scaleEffect(state == .working ? 0.875 : 1)
-                    .fixedSize()
+            if showsIssue, let issue = task.issue {
+                chip("#\(issue.number)")
+                    .help("Issue \(issue.repository)#\(String(issue.number))")
+            }
+            ForEach(repositories.prefix(repositoryLimit), id: \.self) { repository in
+                chip(repository)
+            }
+            if repositoryLimit > 0, repositories.count > repositoryLimit {
+                chip("+\(repositories.count - repositoryLimit)")
+                    .help(repositories.dropFirst(repositoryLimit).joined(separator: ", "))
             }
             Text(task.sessions.count, format: .number)
                 .font(.caption.monospacedDigit())
@@ -297,10 +315,29 @@ struct TaskRow: View {
                 .fixedSize()
                 .help("^[\(task.sessions.count) session](inflect: true)")
                 .accessibilityLabel("^[\(task.sessions.count) session](inflect: true)")
+            if let newest = task.sessions.first {
+                Text(age(since: newest.lastPrompt))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            if state != nil || isUnread {
+                MemberDot(state: state)
+                    .scaleEffect(state == .working ? 0.875 : 1)
+                    .fixedSize()
+            }
         }
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+    }
+
+    private func chip(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.caption.monospaced())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Color.primary.opacity(0.08), in: .capsule)
+            .fixedSize()
     }
 }
 
