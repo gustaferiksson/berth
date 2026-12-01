@@ -11,7 +11,7 @@ enum SidebarSecondaryLine: String, CaseIterable {
     var title: String {
         switch self {
         case .single: "None"
-        case .repository: "Repository and branch"
+        case .repository: "Repository"
         case .activity: "Last activity"
         case .both: "Repository, branch and last activity"
         }

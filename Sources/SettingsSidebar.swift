@@ -21,7 +21,7 @@ struct SidebarSettings: View {
                     ForEach(SidebarSecondaryLine.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     Text("Extra row lines")
-                    Text("Add the repository and branch above the title, the latest activity below it, or both.")
+                    Text("Add the repository above the title, the latest activity below it, or both.")
                 }
             } header: {
                 Text("Layout")

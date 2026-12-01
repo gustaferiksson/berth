@@ -49,10 +49,14 @@ struct SessionRow: View {
     @ViewBuilder private var content: some View {
         if secondaryLine.showsRepository || lastActivity != nil {
             let state = RowState(live: live)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: secondaryLine.showsRepository ? 0 : 2) {
                 if secondaryLine.showsRepository {
                     HStack(spacing: Self.columnSpacing) {
-                        RepoAndBranch(checkout: session.checkout, branch: session.branch)
+                        Text(verbatim: URL(filePath: session.checkout).lastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         trailing(projectName: nil)
                     }
@@ -71,6 +75,14 @@ struct SessionRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .padding(.leading, StatusSlot.width + Self.columnSpacing)
+                }
+                if secondaryLine.showsRepository, let branch = session.branch, (store.sidebarCursor ?? store.selection) == .session(session.id) {
+                    Text(verbatim: branch)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .padding(.leading, StatusSlot.width + Self.columnSpacing)
                 }
             }
@@ -115,15 +127,6 @@ struct SessionRow: View {
             if isLocked {
                 RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
                     .accessibilityHidden(true)
-            }
-            if let tab = store.tab(forSession: session.id) {
-                let count = store.tabs.count { $0.parentTabID == tab.id }
-                if count > 0 {
-                    OwnedTerminalCount(count: count) {
-                        store.activate(.tab(tab.id))
-                        store.showTerminalPane()
-                    }
-                }
             }
             if let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 {
                 ContextRing(context: context, window: window)
@@ -303,30 +306,6 @@ private struct RowGlyph: View {
             .fixedSize()
             .help(title)
             .accessibilityLabel(title)
-    }
-}
-
-private struct OwnedTerminalCount: View {
-    let count: Int
-    let action: () -> Void
-
-    var body: some View {
-        let title = count == 1 ? "1 terminal" : "\(count) terminals"
-        Button(action: action) {
-            HStack(spacing: 2) {
-                Image(systemName: "apple.terminal")
-                    .font(.system(size: 9))
-                Text(verbatim: String(count))
-                    .font(.caption2)
-                    .monospacedDigit()
-            }
-            .foregroundStyle(.secondary)
-            .fixedSize()
-            .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        .help("Show \(title)")
-        .accessibilityLabel("Show \(title)")
     }
 }
 
