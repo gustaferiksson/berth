@@ -1191,7 +1191,7 @@ final class Store {
     }
 
     var selection: SidebarItem? {
-        guard let tab = tabs.first(where: { $0.id == selectedTabID }) else { return nil }
+        guard let tab = tabs.first(where: { $0.id == mainTabID }) else { return nil }
 
         if let sessionID = tab.sessionID, activeSessions.contains(where: { $0.id == sessionID }) {
             return .session(sessionID)
@@ -2004,7 +2004,7 @@ final class Store {
             + triageIDs.compactMap { tab(forSession: $0) }
             + pinnedSessions.filter { !liveIDs.contains($0.id) && !attention.contains($0.id) }.compactMap { tab(forSession: $0.id) }
             + sources.groups.flatMap { $0.tabs + tabs($0.entries) }
-        return ordered.flatMap { owner in [owner] + self.tabs.filter { $0.parentTabID == owner.id } }
+        return ordered
     }
 
     func selectTab(number: Int) {
@@ -2021,7 +2021,7 @@ final class Store {
         let candidates = sidebarOrderedTabs
         guard !candidates.isEmpty else { return }
 
-        let current = candidates.firstIndex { $0.id == selectedTabID } ?? 0
+        let current = candidates.firstIndex { $0.id == mainTabID } ?? 0
         activate(.tab(candidates[(current + offset + candidates.count) % candidates.count].id))
     }
 

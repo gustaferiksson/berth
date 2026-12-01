@@ -492,7 +492,10 @@ enum Snapshot {
 
         let folder = NSTemporaryDirectory() + "berth-session-terminals"
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        return [SessionSummary(id: "fixture-session-terminals", cwd: folder, title: "Work on session terminals", lastActivity: .now)]
+        return [
+            SessionSummary(id: "fixture-session-terminals", cwd: folder, title: "Work on session terminals", lastActivity: .now),
+            SessionSummary(id: "fixture-session-plain", cwd: folder, title: "Tidy the settings copy", lastActivity: .now.addingTimeInterval(-600)),
+        ]
     }()
 
     static let fixtureSessions: [SessionSummary]? = {
@@ -634,6 +637,7 @@ enum Snapshot {
         let (window, hosting, showsStats) = await prepareWindow(to: output, store: store, reviewFolder: reviewFolder)
         if let target = terminalCloseClickTarget { await captureTerminalCloseClicks(target: target, store: store, window: window, output: output) }
         if let target = sidebarHoverTarget { await captureSidebarHover(target: target, store: store, window: window) }
+        if UserDefaults.standard.bool(forKey: "snapshotTerminalReach") { await captureTerminalReach(store: store) }
         await captureReview(to: output, store: store, window: window, reviewFolder: reviewFolder, shownPullRequestClone: shownPullRequestClone, options: reviewOptions)
         await captureWindowProbes(to: output, store: store, window: window, topSessions: topSessions, showsStats: showsStats)
         await captureTerminalProbes(to: output, store: store, window: window, hosting: hosting)
@@ -724,6 +728,11 @@ enum Snapshot {
             store.openShell(cwd: session.cwd, parent: parent)
             store.openShell(cwd: session.cwd, parent: parent)
             store.openShell(cwd: session.cwd)
+            if let plain = Self.fixtureSessions?.dropFirst().first {
+                let plainID = UUID()
+                store.openShell(cwd: plain.cwd, id: plainID)
+                store.tabs = store.tabs.map { $0.id == plainID ? Tab(id: plainID, kind: .claude, cwd: plain.cwd, sessionID: plain.id, terminal: $0.terminal) : $0 }
+            }
             store.activate(.tab(parent))
             if UserDefaults.standard.bool(forKey: "snapshotSelectNestedTerminal"), let nested = store.tabs.first(where: { $0.parentTabID == parent }) { store.activate(.tab(nested.id)) }
         }
