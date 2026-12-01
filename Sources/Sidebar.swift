@@ -54,6 +54,7 @@ struct SidebarLayout: Equatable {
 
 struct Sidebar: View, Equatable {
     @Environment(Store.self) private var store
+    @AppStorage(SessionRowLayout.key) private var rowLayout = SessionRowLayout.standard.json
 
     static let collapsedByDefault: Set = ["recent:older"]
     static let terminalsID = "terminals"
@@ -69,6 +70,7 @@ struct Sidebar: View, Equatable {
         ScrollViewReader { proxy in
             SidebarList(layout: store.sidebarLayout)
                 .equatable()
+                .environment(\.sessionRowLayout, SessionRowLayout(json: rowLayout))
                 .onChange(of: store.selection, initial: true) { previous, selection in
                     if previous != selection, store.sidebarCursor != nil { store.sidebarCursor = nil }
                     guard let selection else { return }
@@ -735,6 +737,7 @@ private struct SessionItem: View {
     let place: Place
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
+    @Environment(\.sessionRowLayout) private var rowLayout
 
     private let taskIndent = 14.0
 
@@ -770,6 +773,7 @@ private struct SessionItem: View {
                         issue: place == .task ? nil : store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
                         isArchived: place == .archived,
                         isSnoozed: place == .snoozed,
+                        isSelected: rowLayout.contains(.branch) && (store.sidebarCursor ?? store.selection) == .session(id),
                         showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
                     )
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
