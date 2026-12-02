@@ -27,32 +27,10 @@ struct Attachment: Identifiable, Equatable {
     }
 }
 
-struct PastedImage: Transferable {
-    let data: Data
-
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(importedContentType: .image) { Self(data: $0) }
-    }
-}
-
-struct PasteImages: ViewModifier {
-    let action: ([PastedImage]) -> Void
-
-    func body(content: Content) -> some View {
-        if #available(iOS 27, *) {
-            content.pasteDestination(for: PastedImage.self, action: action)
-        } else {
-            content
-        }
-    }
-}
-
-struct AttachmentTile: View {
+struct AttachmentChip: View {
     let attachment: Attachment
     let state: RemoteClient.UploadState?
     let remove: () -> Void
-
-    @State private var isViewing = false
 
     var body: some View {
         let status = switch state {
@@ -60,77 +38,38 @@ struct AttachmentTile: View {
         case let .failed(message): message
         case .uploading, nil: String(localized: "Uploading")
         }
-        let isUploading = state == nil || state == .uploading
 
-        Group {
-            if let image = attachment.thumbnail.flatMap(UIImage.init(data:)) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                VStack(spacing: 3) {
-                    Image(systemName: "doc.fill")
-                        .font(.subheadline)
-                        .accessibilityHidden(true)
-                    Text(attachment.name)
-                        .font(.caption2)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(.secondary)
-                .background(.fill.quaternary)
-            }
-        }
-        .frame(width: 60, height: 60)
-        .clipShape(.rect(cornerRadius: ComposerLayout.tileRadius))
-        .overlay(alignment: .bottomLeading) {
-            if let number = attachment.number {
-                PromptImageTag(number: number)
-                    .padding(4)
-            }
-        }
-        .opacity(isUploading ? 0.45 : 1)
-        .overlay {
-            if isUploading {
-                ProgressView()
-            } else if case .failed = state {
+        HStack(spacing: 6) {
+            switch state {
+            case .done:
+                Image(systemName: attachment.number == nil ? "doc.fill" : "photo.fill")
+                    .foregroundStyle(.secondary)
+
+            case .failed:
                 Image(systemName: "exclamationmark.circle.fill")
-                    .font(.title3)
                     .foregroundStyle(.red)
+
+            case .uploading, nil:
+                ProgressView()
+                    .controlSize(.mini)
             }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(attachment.name)
-        .accessibilityValue(status)
-        .overlay {
-            if attachment.thumbnail != nil {
-                Button { isViewing = true } label: { Color.clear.contentShape(.rect) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open \(attachment.name)")
-            }
-        }
-        .fullScreenCover(isPresented: $isViewing) {
-            let item = ViewerImage(id: attachment.id, data: attachment.thumbnail)
-            ImageViewer(images: [item], start: item)
-        }
-        .overlay(alignment: .topTrailing) {
+            Text(attachment.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
             Button(action: remove) {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 22, height: 22)
-                    .background(Color(.systemBackground).opacity(0.7), in: .circle)
-                    .overlay(Circle().strokeBorder(.primary.opacity(0.6), lineWidth: 1))
-                    .frame(width: 44, height: 44)
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .environment(\.colorScheme, .dark)
             .accessibilityLabel("Remove \(attachment.name)")
-            .offset(x: 16, y: -16)
         }
+        .font(.caption)
+        .padding(.leading, 10)
+        .background(.fill.quaternary, in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(attachment.name)
+        .accessibilityValue(status)
     }
 }
