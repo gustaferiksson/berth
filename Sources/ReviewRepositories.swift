@@ -140,6 +140,7 @@ struct ReviewRepoRows<RowMenu: View, AddFolder: View>: View {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
                         .imageScale(.small)
+                        .accessibilityHidden(true)
                     Text("Add Folder…")
                 }
                 .font(.caption)
