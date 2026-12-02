@@ -39,7 +39,7 @@ enum ReviewScope: String, CaseIterable {
 }
 
 struct ReviewScopeBar: View {
-    let scopes: [(scope: ReviewScope, count: Int?)]
+    let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
     let selection: ReviewScope
     let select: (ReviewScope) -> Void
     @Environment(\.ghosttyTheme) private var theme
@@ -55,7 +55,7 @@ struct ReviewScopeBar: View {
                         Image(systemName: item.scope.symbol)
                             .accessibilityHidden(true)
                         if let count = item.count {
-                            Text(count, format: .number)
+                            Text(verbatim: "\(count.formatted())\(item.isCapped ? "+" : "")")
                                 .font(.caption.monospacedDigit())
                         }
                     }
@@ -67,7 +67,7 @@ struct ReviewScopeBar: View {
                 .buttonStyle(.plain)
                 .help("\(item.scope.title) (⌃\(item.scope.shortcutNumber))")
                 .accessibilityLabel(item.scope.title)
-                .accessibilityValue(item.count.map { "\($0)" } ?? "")
+                .accessibilityValue(item.count.map { "\($0)\(item.isCapped ? "+" : "")" } ?? "")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }

@@ -12,7 +12,7 @@ struct BackgroundWaitTests {
         #"{"type":"assistant","timestamp":"2026-11-01T10:01:05.000Z","message":{"content":[{"type":"text","text":"I'll report when the checks are done."}]}}"#,
     ]
 
-    private func wait(after records: [String], tasks: Bool = true) throws -> BackgroundWait? {
+    private func wait(after records: [String], tasks: Bool = true, onlyShells: Bool = false) throws -> BackgroundWait? {
         let folder = FileManager.default.temporaryDirectory.appending(path: "background-wait-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -24,7 +24,7 @@ struct BackgroundWaitTests {
         return BackgroundWait(entries: entries) {
             var activity = TranscriptActivity(keepsTaskHistory: true)
             activity.read(transcript)
-            return tasks ? activity.backgroundTasks(of: live, in: transcript) : []
+            return tasks ? activity.backgroundTasks(of: live, in: transcript).filter { !onlyShells || $0.kind == .shell } : []
         }
     }
 
@@ -36,6 +36,8 @@ struct BackgroundWaitTests {
         let waiting = try #require(try wait(after: [Self.call("Poll", "{}")]))
         #expect(waiting.title == "Waiting on 1 agent · 1 shell")
         #expect(try waiting.since == Date("2026-11-01T10:02:00Z", strategy: .iso8601))
+        #expect(waiting.waitsOnAgent)
+        #expect(try wait(after: [Self.call("Poll", "{}")], onlyShells: true)?.waitsOnAgent == false)
     }
 
     @Test func everyWaitCallCounts() throws {

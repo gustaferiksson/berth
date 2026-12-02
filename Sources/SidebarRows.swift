@@ -22,6 +22,7 @@ enum SidebarRowLayout {
     static let titleLineHeight = 16.0
     static let extraLineHeight = 14.0
     static let verticalPadding = 6.0
+    static let terminalHeight = 28.0
 
     static func height(for layout: SessionRowLayout) -> Double {
         titleLineHeight + extraLineHeight * Double(layout.extraLineCount) + verticalPadding * 2
@@ -40,6 +41,7 @@ struct SessionRow: View {
     let context: SessionContext?
     let pullRequest: PullRequest?
     let morePullRequests: Int
+    let isMorePullRequestsAtLeast: Bool
     let suggestion: String?
     let issue: IssueRef?
     let isArchived: Bool
@@ -255,8 +257,8 @@ struct SessionRow: View {
             RowGlyph(symbol: "eye", title: watch.title)
         } else if let pullRequest {
             let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
-            let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(morePullRequests > 0 ? ", \(morePullRequests) more on this session" : "")"
-            PullRequestTag(pullRequest: pullRequest, more: morePullRequests)
+            let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(morePullRequests > 0 ? (isMorePullRequestsAtLeast ? ", \(morePullRequests) or more other pull requests on this session" : ", \(morePullRequests) more on this session") : "")"
+            PullRequestTag(pullRequest: pullRequest, more: morePullRequests, isMoreAtLeast: isMorePullRequestsAtLeast)
                 .fixedSize()
                 .accessibilityLabel(label)
                 .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
@@ -323,6 +325,7 @@ struct RepoAndBranch: View {
 
 struct TaskRow: View {
     let task: SessionTask
+    @Binding var isExpanded: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -348,8 +351,19 @@ struct TaskRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
+            Button { isExpanded.toggle() } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 14, height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding * 2)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help(isExpanded ? "Collapse task" : "Expand task")
+            .accessibilityLabel(isExpanded ? "Collapse task" : "Expand task")
         }
-        .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding)
+        .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding * 2)
         .accessibilityElement(children: .combine)
     }
 }
@@ -373,7 +387,7 @@ struct TabRow: View {
                 RowGlyph(symbol: "eye", title: watch.title)
             }
         }
-        .frame(height: SidebarRowLayout.height(for: layout))
+        .frame(height: tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout))
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }
 }
