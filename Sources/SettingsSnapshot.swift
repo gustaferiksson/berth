@@ -41,14 +41,14 @@ enum SettingsSnapshot {
     private static func probeRowLayout() {
         var layout = SessionRowLayout.standard
         print("row layout start \(layout.json)")
-        let drops: [(String, SessionRowSlot?, SessionRowElement?)] = [
-            ("repository", .above, nil), ("age", .above, nil), ("branch", .below, nil), ("lastActivity", .below, .branch),
-            ("statusText", .title, .pullRequest), ("flag", .below, nil), ("contextRing", nil, nil), ("harness", .above, .repository),
-            ("age", .above, .repository), ("bogus", .title, nil),
+        let drops: [(String, SessionRowSlot?, Int)] = [
+            ("repository", .above, 0), ("age", .above, 1), ("branch", .below, 0), ("lastActivity", .below, 0),
+            ("space", .above, 1), ("space", .above, 1), ("status", .above, 0), ("above:0", .title, 3),
+            ("title:0", .above, 0), ("title", .below, 0), ("bogus", .title, 0),
         ]
-        for (payload, slot, before) in drops {
-            let accepted = layout.drop(payload, to: slot, before: before)
-            print("row layout drop \(payload) to \(slot?.rawValue ?? "palette") before \(before?.rawValue ?? "end") accepted \(accepted) -> \(layout.json) unplaced \(layout.unplaced.map(\.rawValue))")
+        for (payload, slot, index) in drops {
+            let accepted = layout.drop(payload, to: slot, at: index)
+            print("row layout drop \(payload) to \(slot?.rawValue ?? "palette") at \(index) accepted \(accepted) -> \(layout.json) unplaced \(layout.unplaced.map(\.rawValue))")
         }
         print("row layout lenient \(SessionRowLayout(json: #"{"above":["repository","bogus","repository"],"title":["age","repository"]}"#).json)")
         print("row layout corrupt \(SessionRowLayout(json: "{").json == SessionRowLayout.standard.json)")
