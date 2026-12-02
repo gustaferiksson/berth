@@ -21,12 +21,10 @@ struct TaskCardPosition: Equatable {
     let isFirst: Bool
     let isLast: Bool
 
-    var topInset: Double { isFirst ? Self.gap + 2 : 0 }
-    var bottomInset: Double { isLast ? Self.gap + 4 : 0 }
+    static let inner = 4.0
 
-    var insets: EdgeInsets {
-        EdgeInsets(top: topInset, leading: 8, bottom: bottomInset, trailing: 0)
-    }
+    var topInset: Double { isFirst ? Self.gap + Self.inner : 0 }
+    var bottomInset: Double { isLast ? Self.gap + Self.inner : 0 }
 }
 
 struct TaskCardBackground: View {

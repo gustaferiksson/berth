@@ -1040,7 +1040,7 @@ private struct RowChrome: ViewModifier {
         let isSelected = isSelected
         let isHighlighted = isHovering || Snapshot.forcedHover.contains(hoverID)
         let showsClose = close != nil && (isHighlighted || isSelected)
-        let fill = isSelected ? 0.18 : isHighlighted ? 0.06 : 0
+        let fill = isSelected ? 0.18 : isHighlighted ? (card == nil ? 0.06 : 0.09) : 0
         content
             .environment(\.showsRowActions, isHighlighted)
             .padding(.horizontal, SidebarRowLayout.horizontalInset)
@@ -1076,13 +1076,16 @@ private struct RowChrome: ViewModifier {
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
-            .listRowInsets(card?.insets ?? EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
+            .padding(.top, card?.topInset ?? 0)
+            .padding(.bottom, card?.bottomInset ?? 0)
+            .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
             .listRowBackground(
                 ZStack {
                     if let card { TaskCardBackground(position: card) }
                     RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1)
                         .padding(.top, card?.topInset ?? 0)
                         .padding(.bottom, card?.bottomInset ?? 0)
+                        .padding(.horizontal, card == nil ? 0 : TaskCardPosition.inner)
                 }
             )
             .listRowSeparator(.hidden)
@@ -1154,7 +1157,7 @@ private struct TaskItem: View {
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))
         .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id, card: card) {
-            store.activate(.task(id))
+            isExpanded.toggle()
         })
         .contextMenu {
             if let task {
