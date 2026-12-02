@@ -111,7 +111,7 @@ struct BackgroundTaskPane: View {
                 BackgroundTaskDetail(store: store, task: task)
                     .id(task.id)
             } else {
-                ContentUnavailableView("No Background Tasks", systemImage: AppAction.showTasksPane.symbol)
+                ContentUnavailableView("No Background Tasks", systemImage: AppAction.showTasksPane.symbol, description: Text("Shells, subagents and terminals running in the background of this session appear here."))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

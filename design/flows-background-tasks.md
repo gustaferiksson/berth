@@ -1,6 +1,6 @@
 # Background Tasks pane
 
-Tasks is a session pane mode alongside Changes, Files, Browser and Terminal. It appears when the session has background work and stays visible while selected. The toolbar segment, View menu and ⇧⌘A open it. The Conversation task capsule selects its first active task. Each session tab remembers its selected task in memory.
+Tasks is a session pane mode alongside Changes, Files, Browser and Terminal. It is always in the switcher while a session is selected, so the switcher keeps one width; with no tasks the pane shows a No Background Tasks empty state. The toolbar segment, View menu and ⇧⌘A open it. The Conversation task capsule selects its first active task. Each session tab remembers its selected task in memory.
 
 The trailing sidebar groups Claude background shells, subagents and owned terminals opened by `berth open-terminal` into Running and Finished accordions. Rows show the description, kind and elapsed time or completion status. The selected task’s card uses the terminal theme. It follows new output while scrolled to the bottom.
 
