@@ -12,7 +12,7 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   all groups, clamped to the end when there are fewer groups; the mode's groups fill the
   other slots by recency, then Done. A group saved without a slot sits right after
   the custom group before it, so new groups land under the last one.
-- Modes: Activity (the default; one newest-first group `flat`, 15 rows before Show More) and
+- Modes: Activity (the default; day groups Today, Yesterday, This Week and Older by `lastPrompt` (`RecentBucket`, ids `recent:<bucket>`), newest first, 15 rows each before Show More) and
   Repository (one group per git root; worktrees and subfolders merge into it, 5 rows before Show More).
 - Every mode has an Active section (id `active`) between Needs Attention and Pinned:
   every session with a live status (waiting, busy, shell, then idle, newest activity first) plus open Claude tabs
@@ -68,7 +68,7 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   only sessions this group would actually get.
 - Done sessions (archived internally): archived first, so no custom group or mode shows them; Done stays
   at the bottom in every mode.
-- Activity has the single group `flat`, titled Recent, without +.
+- Activity groups are the day buckets (empty ones are hidden), without +.
 - Not a git repo (Repository mode): the folder is its own root.
 - Without `gh`: no PR tags.
 
@@ -86,11 +86,11 @@ Pins: `pinnedSessions` (ordered ids) feeds a Pinned section (id `pinned`) above 
 
 ### Grouping
 
-Grouping (`design/flows-groups.md`): sidebar order in every mode is Terminals, Needs Attention, Active, Pinned, the groups, Snoozed, Done. Custom groups (name + folder rules, path and subfolders; first match wins) sit among the mode's groups (Activity, `GroupingMode.flat`, is one newest-first group `flat`; Repository by git root) at `CustomGroup.slot` (`SessionGrouping.place`, top when unset); dragging a header (UTType `dev.gustaf.berth.group`) or Move Up/Down writes every custom group's slot (`SessionGrouping.moving`).
+Grouping (`design/flows-groups.md`): sidebar order in every mode is Terminals, Needs Attention, Active, Pinned, the groups, Snoozed, Done. Custom groups (name + folder rules, path and subfolders; first match wins) sit among the mode's groups (Activity, `GroupingMode.flat`, is day groups by `lastPrompt`; Repository by git root) at `CustomGroup.slot` (`SessionGrouping.place`, top when unset); dragging a header (UTType `dev.gustaf.berth.group`) or Move Up/Down writes every custom group's slot (`SessionGrouping.moving`).
 
 Archive and pins run before grouping. Unread is the blue dot and bold title on the row, not a section. Mark as Done is `Store.archive` (row menu, E in the sidebar list, multi-selection, palette). Snooze (`Store.snooze`, `SessionSnooze`, `snoozedSessions` behind `persistsTabs`, pruned after the first scan) hides a session into a collapsed Snoozed section above Archived, keeps its tab, unpins it, and wakes it as unread when its time passes or it enters waiting.
 
-A group shows 5 sessions (15 for the flat group), then "Show N More" / "Show Less" (in-memory). Repository roots: walk up to `.git`; a `.git` file's `gitdir:` → `commondir` → its parent, resolved once per folder in the scan task and cached. Group ids: the git root path for Repository, `custom:<uuid>`, `flat`, `active`; every group starts expanded and `collapsedGroups` lists the collapsed ones. Open Claude tabs without a transcript yet show in Active.
+A group shows 5 sessions (15 for the day groups), then "Show N More" / "Show Less" (in-memory). Repository roots: walk up to `.git`; a `.git` file's `gitdir:` → `commondir` → its parent, resolved once per folder in the scan task and cached. Group ids: the git root path for Repository, `custom:<uuid>`, `recent:<bucket>`, `active`; every group starts expanded and `collapsedGroups` lists the collapsed ones. Open Claude tabs without a transcript yet show in Active.
 
 Every mode puts an Active section (`SessionGrouping.active`, `Store.sidebarActive`) between Needs Attention and Pinned: every session with a live status, ordered waiting, busy, shell, idle, then newest `lastActivity`, plus open Claude tabs without a transcript. They leave Pinned, custom groups and the main list; a task keeps only its non-live members. It counts in Collapse/Expand All and in the ⌘1–9 / ⌃⇥ order.
 

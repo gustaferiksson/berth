@@ -60,7 +60,7 @@ public struct SessionGroup: Identifiable, Sendable, Equatable {
     public enum Kind: Hashable, Sendable {
         case custom(CustomGroup)
         case folder(String)
-        case flat
+        case recent(RecentBucket)
         case active
     }
 
@@ -74,14 +74,14 @@ public struct SessionGroup: Identifiable, Sendable, Equatable {
 
     public var id: String {
         if case let .custom(group) = kind { return "custom:\(group.id.uuidString)" }
-        if kind == .flat { return "flat" }
+        if case let .recent(bucket) = kind { return "recent:\(bucket.rawValue)" }
         if kind == .active { return "active" }
         return folder ?? ""
     }
 
     public var title: String {
         if case let .custom(group) = kind { return group.name }
-        if kind == .flat { return "Recent" }
+        if case let .recent(bucket) = kind { return bucket.title }
         if kind == .active { return "Active" }
         return URL(filePath: folder ?? "/").lastPathComponent
     }
@@ -106,31 +106,39 @@ public struct SessionGrouping: Sendable {
     public let customGroups: [CustomGroup]
     public let repositoryRoots: [String: String]
     public let showsHeadless: Bool
+    public let now: Date
+    public let calendar: Calendar
 
-    public init(mode: GroupingMode, customGroups: [CustomGroup], repositoryRoots: [String: String], showsHeadless: Bool = false) {
+    public init(mode: GroupingMode, customGroups: [CustomGroup], repositoryRoots: [String: String], showsHeadless: Bool = false, now: Date = .now, calendar: Calendar = .current) {
         self.mode = mode
         self.customGroups = customGroups
         self.repositoryRoots = repositoryRoots
         self.showsHeadless = showsHeadless
+        self.now = now
+        self.calendar = calendar
     }
 
     public func visible(_ sessions: [SessionSummary]) -> [SessionSummary] {
         showsHeadless ? sessions : sessions.filter { !$0.isHeadless }
     }
 
-    public func kind(forFolder folder: String) -> SessionGroup.Kind {
+    public func kind(forFolder folder: String, lastPrompt: Date) -> SessionGroup.Kind {
         if let group = customGroups.first(where: { $0.matches(folder) }) { return .custom(group) }
-        if mode == .flat { return .flat }
+        if mode == .flat { return .recent(RecentBucket(date: lastPrompt, now: now, calendar: calendar)) }
         return .folder(repositoryRoots[folder] ?? folder)
     }
 
     public func groups(_ sessions: [SessionSummary]) -> [SessionGroup] {
-        let byKind = Dictionary(grouping: sessions) { kind(forFolder: $0.checkout) }
+        let byKind = Dictionary(grouping: sessions) { kind(forFolder: $0.checkout, lastPrompt: $0.lastPrompt) }
             .mapValues { $0.sorted { ($0.lastPrompt, $1.id) > ($1.lastPrompt, $0.id) } }
         let custom = customGroups.map { SessionGroup(kind: .custom($0), sessions: byKind[.custom($0)] ?? []) }
         let automatic = byKind.filter { if case .custom = $0.key { false } else { true } }
             .map { SessionGroup(kind: $0.key, sessions: $0.value) }
-            .sorted { $0.lastPrompt > $1.lastPrompt }
+            .sorted { lhs, rhs in
+                guard case let .recent(left) = lhs.kind, case let .recent(right) = rhs.kind else { return lhs.lastPrompt > rhs.lastPrompt }
+
+                return RecentBucket.allCases.firstIndex(of: left)! < RecentBucket.allCases.firstIndex(of: right)!
+            }
         return Self.place(custom, among: automatic)
     }
 
