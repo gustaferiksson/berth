@@ -10,6 +10,7 @@ enum SettingsSnapshot {
         NSApp.setActivationPolicy(.accessory)
         SnapshotThemes.applyAppearance()
         keepWindowsOffScreen()
+        if UserDefaults.standard.bool(forKey: "snapshotSettingsExtensions") { addExtensionFixtures() }
         guard let menu = NSApp.mainMenu?.items.first?.submenu,
               let index = menu.items.firstIndex(where: { $0.keyEquivalent == "," })
         else { exit(1) }
@@ -36,6 +37,16 @@ enum SettingsSnapshot {
 
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: output)
         exit(0)
+    }
+
+    private static func addExtensionFixtures() {
+        let extensions = Store.shared.browser.extensions
+        let rows = [("Page Notes", true), ("Reader Mode", true), ("Tab Groups", false)]
+        for (name, isEnabled) in rows {
+            let id = extensions.add(BrowserExtensionSource(url: URL(filePath: "/snapshot/\(name)")), name: name)
+            extensions.setEnabled(isEnabled, for: id)
+            extensions.setPinned(name == "Page Notes", for: id)
+        }
     }
 
     private static func probeRowLayout() {
