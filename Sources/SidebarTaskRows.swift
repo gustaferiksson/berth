@@ -22,7 +22,6 @@ struct TaskMemberLine: View {
     let live: LiveSession?
     let isOpen: Bool
     let isUnread: Bool
-    let hasBackgroundShell: Bool
     let pullRequest: PullRequest?
     let isDimmed: Bool
     @Binding var showsLockedNotice: Bool
@@ -32,7 +31,7 @@ struct TaskMemberLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            StatusSlot(state: store.rowState(of: live), isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
+            StatusSlot(state: store.rowState(of: live), isUnread: isUnread, isOpen: isOpen)
             Text(verbatim: repository)
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)

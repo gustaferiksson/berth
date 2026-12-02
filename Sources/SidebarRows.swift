@@ -35,7 +35,6 @@ struct SessionRow: View {
     let watch: PullRequestWatch?
     let isOpen: Bool
     let isLocked: Bool
-    let hasBackgroundShell: Bool
     let isUnread: Bool
     let isFlagged: Bool
     let context: SessionContext?
@@ -168,7 +167,7 @@ struct SessionRow: View {
     private func view(for element: SessionRowElement, state: RowState?, in slot: SessionRowSlot) -> some View {
         switch element {
         case .status:
-            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
+            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen)
 
         case .title:
             titleContent

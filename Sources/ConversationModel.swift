@@ -634,12 +634,13 @@ final class ConversationModel {
                 let result = harness.usesTranscriptActivity ? TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, isProcessGone: { output in claudePID.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false }) : nil
                 let tasks = harness.supports(.backgroundTasks) ? harness.readTasks?(root, url) : nil
                 let approval = live?.status == "waiting" ? harness.readApproval?(url) : nil
+                let hasRunningAgent = (result?.report.tasks ?? []).contains { $0.kind == RemoteTask.agent }
                 let shells: [RemoteTask]? = if !harness.usesTranscriptActivity {
                     nil
                 } else if live == nil {
                     []
-                } else if live?.status == "idle", let claudePID {
-                    ProcessShells.running(under: claudePID, session: sessionID, transcript: url)
+                } else if live?.status == "idle" || live?.status == "shell", let claudePID {
+                    ProcessShells.running(under: claudePID, session: sessionID, transcript: hasRunningAgent ? url : nil)
                 } else {
                     nil
                 }
