@@ -83,13 +83,22 @@ final class ConversationShellCompleter {
               let field, field.hiddenPrefix + field.string == rowsDraft else { return false }
 
         let item = row.item
+        let suffix = switch item.kind {
+        case .file where !item.text.hasSuffix(" ") && !item.text.hasSuffix("/"): " "
+        case .folder where !item.text.hasSuffix("/"): "/"
+        default: ""
+        }
         field.window?.makeFirstResponder(field)
         let shift = field.hiddenPrefix.utf16.count
         let before = field.selectedRange().location
-        field.insertText(item.text, replacementRange: NSRange(location: item.replacement.location - shift, length: item.replacement.length))
+        field.insertText(item.text + suffix, replacementRange: NSRange(location: item.replacement.location - shift, length: item.replacement.length))
         let afterInsert = field.selectedRange().location
-        field.setSelectedRange(NSRange(location: item.caret - shift, length: 0))
+        field.setSelectedRange(NSRange(location: item.caret - shift + suffix.utf16.count, length: 0))
         composerLog.info("shell accept insertText caret \(before, privacy: .public) to \(afterInsert, privacy: .public), setSelectedRange caret \(afterInsert, privacy: .public) to \(field.selectedRange().location, privacy: .public)")
+        guard item.kind == .file else { return true }
+
+        dismissedDraft = field.hiddenPrefix + field.string
+        reset()
         return true
     }
 
@@ -122,7 +131,9 @@ final class ConversationShellCompleter {
     }
 
     private func show(_ items: [TineCompletion.Item], for request: TineRequest) {
-        let next = items.enumerated().map { Row(id: $0.offset, item: $0.element) }
+        let draft = request.draft as NSString
+        let isCurrentToken = items.count == 1 && NSMaxRange(items[0].replacement) <= draft.length && draft.substring(with: items[0].replacement) == items[0].text
+        let next = (isCurrentToken ? [] : items).enumerated().map { Row(id: $0.offset, item: $0.element) }
         rowsDraft = request.draft
         guard next.map(\.item) != rows.map(\.item) else { return }
 
