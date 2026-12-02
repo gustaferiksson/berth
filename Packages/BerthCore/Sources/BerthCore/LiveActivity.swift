@@ -53,6 +53,7 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
     public static let maxTitle = 60
     public static let doneVisible: TimeInterval = 120
     public static let staleAfter = 8 * 3600
+    public static let staleAfterWithoutPush: TimeInterval = 10 * 60
     public static let dismissAfter = 120
 
     public let rows: [Row]
