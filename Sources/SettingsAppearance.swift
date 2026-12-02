@@ -20,6 +20,7 @@ struct AppearanceSettings: View {
     @AppStorage(WindowBackdrop.transparencyKey) private var windowTransparency = 0.0
     @AppStorage(WindowBackdrop.backgroundKey) private var windowBackground = WindowBackground.theme
     @AppStorage(WindowBackdrop.matchesSidebarKey) private var matchesSidebarBackground = false
+    @AppStorage(WindowBackdrop.continuousGlassKey) private var continuousGlass = false
 
     var body: some View {
         Form {
@@ -45,6 +46,11 @@ struct AppearanceSettings: View {
                     Text("Match Sidebar and Window")
                     Text("Fills the sidebar and Review panel with the terminal theme’s background. Glass keeps both glass.")
                 }
+                Toggle(isOn: $continuousGlass) {
+                    Text("Continuous Glass")
+                    Text("With Glass, one glass layer runs behind the sidebar, the cards and the Review panel instead of each column drawing its own.")
+                }
+                .disabled(windowBackground != .glass)
                 Slider(value: $windowTransparency, in: 0...WindowBackdrop.maxTransparency) {
                     Text("Window Transparency")
                     Text("Lets the desktop show through behind the sidebar and Review panel, and through the gaps around the cards with Theme or Darker.")

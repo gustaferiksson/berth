@@ -24,6 +24,7 @@ struct ContentView: View {
     @AppStorage(WindowBackdrop.transparencyKey) private var windowTransparency = 0.0
     @AppStorage(WindowBackdrop.backgroundKey) private var windowBackground = WindowBackground.theme
     @AppStorage(WindowBackdrop.matchesSidebarKey) private var matchesSidebarBackground = false
+    @AppStorage(WindowBackdrop.continuousGlassKey) private var continuousGlass = false
     @State private var sidebarYieldsToDiff = false
     @State private var keepsSidebarForDiff = false
     @State private var paneSidebarWidth = SessionPanel.idealWidth
@@ -37,6 +38,7 @@ struct ContentView: View {
         let taskSource = store.backgroundTaskSource
         let isTrailing = sidebarPosition == .right
         let matchesTheme = matchesSidebarBackground && windowBackground != .glass
+        let glass = GlassLayers(background: windowBackground, isContinuous: continuousGlass)
         let sidebarFill = matchesTheme ? store.theme.background?.opacity(1 - min(windowTransparency, WindowBackdrop.maxTransparency)) : nil
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
         let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root } : []
@@ -50,12 +52,12 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelSidebar ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
             if isTrailing {
                 measuredSessionPanel
-                    .glassSidebarTint(fill: sidebarFill)
+                    .glassSidebarTint(fill: sidebarFill, hidesColumnBackground: glass.hidesColumnBackgrounds)
                     .toolbar(removing: isReviewEnabled ? nil : .sidebarToggle)
                     .navigationSplitViewColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
             } else {
                 Sidebar()
-                    .glassSidebarTint(fill: sidebarFill)
+                    .glassSidebarTint(fill: sidebarFill, hidesColumnBackground: glass.hidesColumnBackgrounds)
                     .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
                         guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - leadingSidebarWidth) >= 0.5 else { return }
 
@@ -105,11 +107,8 @@ struct ContentView: View {
                 .background {
                     if windowBackground == .theme || matchesTheme, windowTransparency == 0 {
                         (windowChrome ?? .clear).ignoresSafeArea()
-                    } else if windowBackground == .glass {
-                        // The oversized glass rim is clipped offscreen.
-                        Color.clear.glassEffect(.regular, in: .rect)
-                            .scaleEffect(x: 4, y: 1.2)
-                            .ignoresSafeArea()
+                    } else if glass.drawsInDetail {
+                        WindowGlass()
                     } else if windowBackground == .darker || matchesTheme {
                         (store.theme.background ?? .clear)
                             .opacity(windowTransparency > 0 ? 1 - windowTransparency : 1)
@@ -157,7 +156,7 @@ struct ContentView: View {
             if isTrailing {
                 Sidebar()
                     .listStyle(.sidebar)
-                    .glassSidebarTint(fill: sidebarFill)
+                    .glassSidebarTint(fill: sidebarFill, hidesColumnBackground: glass.hidesColumnBackgrounds)
                     .background(ScrollPocketSeparatorRemover())
                     .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
                         guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - trailingSidebarWidth) >= 0.5 else { return }
@@ -170,7 +169,7 @@ struct ContentView: View {
                     }
             } else {
                 measuredSessionPanel
-                    .glassSidebarTint(fill: sidebarFill)
+                    .glassSidebarTint(fill: sidebarFill, hidesColumnBackground: glass.hidesColumnBackgrounds)
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
                     .toolbar {
@@ -178,7 +177,13 @@ struct ContentView: View {
                     }
             }
         }
+        .background {
+            if glass.drawsAcrossWindow { WindowGlass() }
+        }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
+        #if DEBUG
+        .onAppear { if UserDefaults.standard.bool(forKey: "snapshotGlassLayers") { print(glass.summary) } }
+        #endif
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)
         .preferredColorScheme(store.theme.isDark ? .dark : .light)
@@ -723,11 +728,57 @@ struct Hairline: View {
 }
 
 private extension View {
-    func glassSidebarTint(fill: Color?) -> some View {
+    func glassSidebarTint(fill: Color?, hidesColumnBackground: Bool) -> some View {
         scrollContentBackground(.hidden)
             .background {
                 if let fill { fill.ignoresSafeArea() }
             }
+            .background(ColumnBackgroundHider(isHidden: hidesColumnBackground))
+    }
+}
+
+struct GlassLayers: Equatable {
+    let drawsInDetail: Bool
+    let drawsAcrossWindow: Bool
+    let hidesColumnBackgrounds: Bool
+
+    init(background: WindowBackground, isContinuous: Bool) {
+        let continuous = isContinuous && background == .glass
+        drawsInDetail = background == .glass && !continuous
+        drawsAcrossWindow = continuous
+        hidesColumnBackgrounds = continuous
+    }
+
+    var summary: String {
+        "glass layers: detail \(drawsInDetail ? 1 : 0), window \(drawsAcrossWindow ? 1 : 0), column backgrounds \(hidesColumnBackgrounds ? "hidden" : "system")"
+    }
+}
+
+private struct WindowGlass: View {
+    var body: some View {
+        // The oversized glass rim is clipped offscreen.
+        Color.clear.glassEffect(.regular, in: .rect)
+            .scaleEffect(x: 4, y: 1.2)
+            .ignoresSafeArea()
+    }
+}
+
+// SwiftUI has no macOS API to clear a split view column's own material, so Continuous Glass hides the effect views that sit beside the column's content on its way up to the split view.
+private struct ColumnBackgroundHider: NSViewRepresentable {
+    let isHidden: Bool
+
+    func makeNSView(context _: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context _: Context) {
+        DispatchQueue.main.async {
+            var child = view
+            while let parent = child.superview, !(parent is NSSplitView) {
+                for sibling in parent.subviews where sibling !== child && String(describing: type(of: sibling)).hasSuffix("EffectView") {
+                    sibling.isHidden = isHidden
+                }
+                child = parent
+            }
+        }
     }
 }
 
@@ -754,6 +805,7 @@ struct WindowBackdrop: View {
     static let transparencyKey = "windowTransparency"
     static let backgroundKey = "windowBackground"
     static let matchesSidebarKey = "matchesSidebarBackground"
+    static let continuousGlassKey = "continuousGlass"
     static let maxTransparency = 0.8
 
     let chrome: Color?
