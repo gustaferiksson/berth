@@ -341,8 +341,8 @@ final class Store {
 
     private(set) var hasScanned = false
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
-    private(set) var pullRequests = Snapshot.fixturePullRequests
-    private(set) var linkedPullRequests = Snapshot.fixtureLinkedPullRequests
+    private(set) var pullRequests = Snapshot.fixturePullRequests { didSet { if oldValue != pullRequests { prepareReviewModel() } } }
+    private(set) var linkedPullRequests = Snapshot.fixtureLinkedPullRequests { didSet { if oldValue != linkedPullRequests { prepareReviewModel() } } }
     private(set) var inbox = Snapshot.fixtureInbox
     private(set) var isInboxLoading = Snapshot.launcherLoading
     private(set) var issueInbox = Snapshot.fixtureIssueInbox
@@ -387,7 +387,14 @@ final class Store {
     @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:]
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
-    private(set) var repositories = Snapshot.fixtureRepositories
+    private(set) var repositories = Snapshot.fixtureRepositories { didSet { if oldValue != repositories { prepareReviewModel() } } }
+
+    #if DEBUG
+    func injectLinkedPullRequests(_ injected: [PullRequestLink: PullRequest]) {
+        linkedPullRequests.merge(injected) { $1 }
+    }
+    #endif
+
     private var siblingClones: [String: [String: String]] = [:]
     @ObservationIgnored private var scannedCloneRoots: Set<String> = []
     @ObservationIgnored private var clonesScannedAt = Date.distantPast

@@ -185,6 +185,13 @@ extension Snapshot {
             print("repo rows \(label): \(rows)")
         }
         repositoryRows("at start")
+        if UserDefaults.standard.bool(forKey: "snapshotTasksReviewLatePullRequests") {
+            try? await Task.sleep(for: .seconds(1))
+            store.injectLinkedPullRequests(tasksReviewLinkedPullRequests)
+            try? await Task.sleep(for: .seconds(2))
+            repositoryRows("after the linked pull requests arrived")
+            save(".late.png")
+        }
         for (number, step) in (UserDefaults.standard.string(forKey: "snapshotTasksReviewRepoActions") ?? "").split(separator: "|").enumerated() {
             let parts = step.split(separator: ":").map(String.init)
             let root = { (name: String) in store.reviewRepositories[own]?.first { URL(filePath: $0.folder).lastPathComponent == name }?.root ?? RepositoryRoot.resolve(tasksReviewFolder + "/" + name) }
