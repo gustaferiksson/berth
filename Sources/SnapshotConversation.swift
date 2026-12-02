@@ -613,6 +613,9 @@ extension Snapshot {
 
         let text = "[Image #19] this has some issues, the legend overlaps the chart and the axis labels are cut off when there are many metrics selected.\n\nthe menubar has a stray divider and the icon is not aligned with the other items in the app\n\n[Image #21] switching to scatter moves the UI slightly\n\n[Image #23] when there aren't any metrics to choose from this shouldn't happen"
         let image: [String: Any] = ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": fixtureImage().base64EncodedString()]]
+        let pasted = "[Image #19]\n\n<pasted_content id=\"6a3f\">\n this has some issues, the legend overlaps the chart\n\nthe menubar has a stray divider in the app \n\n</pasted_content id=\"6a3f\">\n\n[Image #21]\n\n<pasted_content id=\"6a3f\">\n switching to scatter moves the UI slightly\n\n\n \n</pasted_content id=\"6a3f\">\n\n[Image #23] when there aren't any metrics to choose from this shouldn't happen"
+        if mode == "pasted" { return [base("user", 1, ["role": "user", "content": [["type": "text", "text": pasted], image, image, image]]).merging(["imagePasteIds": [19, 21, 23]]) { $1 }] }
+
         let segments = text.components(separatedBy: "\n\n[Image #").enumerated().map { $0.offset == 0 ? $0.element : "[Image #" + $0.element }
         let blocks: [[String: Any]] = mode == "single" ? [["type": "text", "text": text], image, image, image] : segments.flatMap { [["type": "text", "text": $0 + "\n\n"], image] }
         return [base("user", 1, ["role": "user", "content": blocks]).merging(["imagePasteIds": [19, 21, 23]]) { $1 }]
