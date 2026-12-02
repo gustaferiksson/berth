@@ -765,7 +765,7 @@ private struct SessionItem: View {
                             if pullRequest.checks == .passed { pullRequest.checks = nil }
                             return pullRequest
                         },
-                        morePullRequests: max(pullRequests.count - 1, 0),
+                        morePullRequests: max(store.currentPullRequests(of: session, in: store.task(containing: id)).count - 1, 0),
                         suggestion: suggestionLabel,
                         issue: store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
                         isArchived: place == .archived,
