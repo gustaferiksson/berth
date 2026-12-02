@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct Attachment: Identifiable, Equatable {
     let id = UUID().uuidString
@@ -23,6 +24,26 @@ struct Attachment: Identifiable, Equatable {
 
         let base = URL(filePath: name).deletingPathExtension().lastPathComponent
         return (Self(name: "\(base.isEmpty ? "Photo" : base).jpg", thumbnail: image.preparingThumbnail(of: fit(240))?.jpegData(compressionQuality: 0.7)), jpeg)
+    }
+}
+
+struct PastedImage: Transferable {
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .image) { Self(data: $0) }
+    }
+}
+
+struct PasteImages: ViewModifier {
+    let action: ([PastedImage]) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27, *) {
+            content.pasteDestination(for: PastedImage.self, action: action)
+        } else {
+            content
+        }
     }
 }
 
