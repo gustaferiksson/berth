@@ -777,6 +777,23 @@ extension Snapshot {
 
             case "slash": appendSlashRecords(argument)
 
+            case "dequeueOnly", "recordImages":
+                let split = argument.lastIndex(of: ":") ?? argument.endIndex
+                let text = String(argument[..<split])
+                let blocks = argument[split...].dropFirst().split(separator: ",").compactMap { try? Data(contentsOf: URL(fileURLWithPath: String($0))) }.map { data -> [String: Any] in
+                    ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": data.base64EncodedString()]]
+                }
+                let stamp = Date.now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+                let common: [String: Any] = ["sessionId": conversationSession, "cwd": conversationFolder, "timestamp": stamp]
+                let record: [String: Any] = name == "dequeueOnly"
+                    ? common.merging(["type": "queue-operation", "operation": "dequeue"]) { $1 }
+                    : common.merging(["type": "user", "uuid": UUID().uuidString, "message": ["role": "user", "content": [["type": "text", "text": text]] + blocks]]) { $1 }
+                if let line = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys, .withoutEscapingSlashes]), let handle = try? FileHandle(forWritingTo: conversationTranscript) {
+                    handle.seekToEndOfFile()
+                    handle.write(line + Data([10]))
+                    try? handle.close()
+                }
+
             case "enqueue", "dequeue", "reply":
                 let operation: [String: Any] = name == "reply"
                     ? ["type": "assistant", "uuid": UUID().uuidString, "message": ["role": "assistant", "id": "msg-\(UUID().uuidString)", "model": "claude-sonnet-4-5", "content": [["type": "text", "text": argument]]]]
