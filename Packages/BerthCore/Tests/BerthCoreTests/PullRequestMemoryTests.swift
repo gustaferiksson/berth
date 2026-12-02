@@ -25,6 +25,16 @@ struct PullRequestMemoryTests {
         #expect(memory.merged([], of: "a").count == 1)
     }
 
+    @Test func reportsWhenASessionHitTheLimit() {
+        var memory = PullRequestMemory(storage: nil)
+        _ = memory.merged((1..<PullRequestMemory.limit).map { link($0) }, of: "a")
+        #expect(!memory.isFull("a"))
+
+        _ = memory.merged([link(500)], of: "a")
+        #expect(memory.isFull("a"))
+        #expect(!memory.isFull("b"))
+    }
+
     @Test func boundsEachSessionAndPrunesGoneSessions() {
         var memory = PullRequestMemory(storage: nil)
         _ = memory.merged((1...150).map { link($0) }, of: "a")
