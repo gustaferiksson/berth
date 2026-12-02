@@ -7,6 +7,7 @@ struct ConversationWorking: View {
 
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.conversationWorkingLabel) private var workingLabel
+    @Environment(\.conversationBackgroundWait) private var wait
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let claudeFrames = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"]
@@ -14,9 +15,14 @@ struct ConversationWorking: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            glyph
-            label
-            if let since {
+            if wait == nil {
+                glyph
+                label
+            } else {
+                waitingGlyph
+                waitingLabel
+            }
+            if let since = wait?.since ?? since {
                 Text(verbatim: "·")
                 ConversationElapsed(since: since)
             }
@@ -38,6 +44,18 @@ struct ConversationWorking: View {
                 .frame(width: 14)
         }
         .accessibilityHidden(true)
+    }
+
+    private var waitingGlyph: some View {
+        Text(verbatim: "✻")
+            .foregroundStyle(theme.secondary)
+            .frame(width: 14)
+            .accessibilityHidden(true)
+    }
+
+    private var waitingLabel: some View {
+        Text(verbatim: wait?.title ?? "")
+            .foregroundStyle(theme.secondary)
     }
 
     private var label: some View {

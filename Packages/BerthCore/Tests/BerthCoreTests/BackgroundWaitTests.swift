@@ -35,11 +35,11 @@ struct BackgroundWaitTests {
     @Test func pollingWhileTasksRunIsWaiting() throws {
         let waiting = try #require(try wait(after: [Self.call("Poll", "{}")]))
         #expect(waiting.title == "Waiting on 1 agent · 1 shell")
-        #expect(waiting.since == (try Date("2026-11-01T10:02:00Z", strategy: .iso8601)))
+        #expect(try waiting.since == Date("2026-11-01T10:02:00Z", strategy: .iso8601))
     }
 
     @Test func everyWaitCallCounts() throws {
-        for (name, input) in [("Monitor", "{}"), ("TaskOutput", #"{"task_id":"build","block":true}"#), ("Bash", #"{"command":"sleep 30; wait"}"#), ("Bash", #"{"command":"until test -f done; do sleep 2; done"}"#), ("REPL", #"{"code":"await sleep(60000)"}"#)] {
+        for (name, input) in [("Monitor", "{}"), ("TaskOutput", #"{"task_id":"build","block":true}"#), ("Bash", #"{"command":"sleep 30; wait"}"#), ("Bash", #"{"command":"until test -f done; do sleep 2; done"}"#), ("REPL", #"{"code":"await $`sleep 60`"}"#)] {
             #expect(try wait(after: [Self.call(name, input)]) != nil, "\(name) \(input)")
         }
     }

@@ -439,6 +439,12 @@ final class ConversationModel {
         notice = message
     }
 
+    func backgroundWait(with live: LiveSession?) -> BackgroundWait? {
+        guard let sessionID, isWorking(with: live), let wait = store.backgroundWaits[sessionID], !tasks.isEmpty else { return nil }
+
+        return BackgroundWait(tasks: RemoteTask.summary(of: tasks), since: wait.since)
+    }
+
     func isWorking(with live: LiveSession?) -> Bool {
         live?.activity == .working || isTurnOpen && !(live?.reportsWaiting ?? false)
     }

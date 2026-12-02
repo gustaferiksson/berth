@@ -1126,6 +1126,10 @@ extension Snapshot {
                 print("  turn \(turn.prompt?.text.prefix(30) ?? "no prompt") | duration \(turn.duration.map { $0.formatted() } ?? "-") | changes \(turn.fileChanges.map { "\($0.files) files +\($0.added ?? 0) -\($0.removed ?? 0)" } ?? "none") | \(parts.joined(separator: ", "))")
             }
             for task in model.tasks { print("  running \(task.kind) \(task.title) \(task.agentType ?? "")") }
+            if UserDefaults.standard.bool(forKey: "snapshotConversationWaiting") {
+                let wait = model.backgroundWait(with: store.liveBySession[conversationSession])
+                print("status line \(wait?.title ?? "Working") probe \(wait?.tasks == "1 agent · 2 shells" ? "PASS" : "FAIL")")
+            }
             if UserDefaults.standard.bool(forKey: "snapshotConversationStopProcessShell"), let shell = processShell, let id = model.processShellIDs.first {
                 let before = model.tasks.count
                 print("stop process shell \(id): rows \(before), running \(shell.isRunning)")
