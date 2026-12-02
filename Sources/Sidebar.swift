@@ -196,6 +196,18 @@ private struct SidebarList: View, Equatable {
         case member(String)
         case finished(String)
 
+        var isTask: Bool {
+            if case .task = self { return true }
+            return false
+        }
+
+        var isCardMember: Bool {
+            switch self {
+            case .member, .finished: true
+            case .session, .task: false
+            }
+        }
+
         var item: SidebarItem? {
             switch self {
             case let .session(id), let .member(id): .session(id)
@@ -238,6 +250,14 @@ private struct SidebarList: View, Equatable {
                 return [.task(id)] + active + (expandedFinished.contains(id) ? rest : []) + [.finished(id)]
             }
         }
+    }
+
+    private func cardPosition(at index: Int, in rows: [Row]) -> TaskCardPosition? {
+        let row = rows[index]
+        guard row.isTask || row.isCardMember else { return nil }
+
+        let followedByMember = rows.indices.contains(index + 1) && rows[index + 1].isCardMember
+        return TaskCardPosition(isFirst: row.isTask, isLast: !followedByMember)
     }
 
     private var activeItems: [SidebarItem] {
@@ -507,18 +527,20 @@ private struct SidebarList: View, Equatable {
                 TabItem(id: id, select: select)
                     .id(SidebarItem.tab(id))
             }
-            ForEach(rows(of: group.entries), id: \.self) { row in
+            let sectionRows = rows(of: group.entries)
+            ForEach(Array(sectionRows.enumerated()), id: \.element) { index, row in
+                let card = cardPosition(at: index, in: sectionRows)
                 switch row {
                 case let .session(id):
                     SessionItem(id: id, place: .group, select: select)
                         .id(SidebarItem.session(id))
 
                 case let .task(id):
-                    TaskItem(id: id, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                    TaskItem(id: id, card: card, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
                         .id(SidebarItem.task(id))
 
                 case let .member(id):
-                    SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, select: select)
+                    SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, card: card, select: select)
                         .id(SidebarItem.session(id))
 
                 case let .finished(id):
@@ -713,6 +735,7 @@ private struct SessionItem: View {
     let id: String
     let place: Place
     var isDimmed = false
+    var card: TaskCardPosition?
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
@@ -754,7 +777,7 @@ private struct SessionItem: View {
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, card: card) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")
@@ -1007,6 +1030,7 @@ private struct RowChrome: ViewModifier {
     let item: SidebarItem
     let hoverID: String
     var close: (() -> Void)?
+    var card: TaskCardPosition?
     let select: () -> Void
     @State private var isHovering = false
     @Environment(Store.self) private var store
@@ -1058,8 +1082,15 @@ private struct RowChrome: ViewModifier {
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
-            .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
-            .listRowBackground(RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1))
+            .listRowInsets(card?.insets ?? EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
+            .listRowBackground(
+                ZStack {
+                    if let card { TaskCardBackground(position: card) }
+                    RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1)
+                        .padding(.top, card?.isFirst == true ? TaskCardPosition.gap : 0)
+                        .padding(.bottom, card?.isLast == true ? TaskCardPosition.gap : 0)
+                }
+            )
             .listRowSeparator(.hidden)
     }
 }
@@ -1112,6 +1143,7 @@ private struct SidebarStopWatchingButton: View {
 
 private struct TaskItem: View {
     let id: String
+    let card: TaskCardPosition?
     let rename: (SessionTask) -> Void
     let markDone: (SessionTask) -> Void
     let delete: (SessionTask) -> Void
@@ -1126,7 +1158,7 @@ private struct TaskItem: View {
             }
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))
-        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id) {
+        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id, card: card) {
             store.activate(.task(id))
         })
         .contextMenu {

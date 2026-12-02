@@ -326,23 +326,29 @@ struct TaskRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            Image(systemName: task.issue == nil ? "square.stack.3d.up" : "smallcircle.filled.circle")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(width: StatusSlot.width)
+                .accessibilityHidden(true)
+            Text(task.title)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
             if let issue = task.issue {
                 Text(verbatim: "#\(issue.number)")
                     .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
                     .fixedSize()
             }
-            Text(task.title)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
             Spacer(minLength: 0)
             Text("^[\(task.sessions.count) session](inflect: true)")
                 .font(.caption)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
         }
-        .foregroundStyle(.secondary)
-        .padding(.leading, SidebarRowLayout.horizontalInset)
         .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding)
         .accessibilityElement(children: .combine)
     }
