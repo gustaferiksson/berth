@@ -312,9 +312,11 @@ struct LauncherCommandFooter: View {
     let title: String?
     let primaryTitle: String?
     let primaryAction: (isEnabled: Bool, perform: () -> Void)?
-    let itemActions: (isShown: Bool, toggle: () -> Void)?
+    let itemActions: (anchor: NSView, show: () -> Void)?
 
-    init(scopeGlyph: LauncherGlyph, title: String?, primaryTitle: String?, primaryAction: (isEnabled: Bool, perform: () -> Void)? = nil, itemActions: (isShown: Bool, toggle: () -> Void)? = nil) {
+    @Environment(\.ghosttyTheme) private var theme
+
+    init(scopeGlyph: LauncherGlyph, title: String?, primaryTitle: String?, primaryAction: (isEnabled: Bool, perform: () -> Void)? = nil, itemActions: (anchor: NSView, show: () -> Void)? = nil) {
         self.scopeGlyph = scopeGlyph
         self.title = title
         self.primaryTitle = primaryTitle
@@ -335,28 +337,72 @@ struct LauncherCommandFooter: View {
                 }
             }
             Spacer(minLength: 0)
-            if let primaryTitle {
-                let hint = LauncherKeyHint("↩", primaryTitle)
-                if let primaryAction {
-                    Button(action: primaryAction.perform) { hint }
-                        .buttonStyle(.plain)
+            if primaryTitle != nil || itemActions != nil {
+                HStack(spacing: 14) {
+                    if let primaryTitle {
+                        let label = LauncherShortcutLabel(title: primaryTitle, keys: ["↩"])
+                        if let primaryAction {
+                            Button(action: primaryAction.perform) { label }
+                                .focusable(false)
+                                .disabled(!primaryAction.isEnabled)
+                        } else {
+                            label
+                        }
+                    }
+                    if let itemActions {
+                        Button(action: itemActions.show) {
+                            LauncherShortcutLabel(title: "Actions", keys: ["⌘", "K"])
+                        }
                         .focusable(false)
-                        .disabled(!primaryAction.isEnabled || itemActions?.isShown == true)
-                } else {
-                    hint
-                }
-            }
-            if let itemActions {
-                Button(action: itemActions.toggle) {
-                    LauncherKeyHint("⌘K", "Actions")
+                        .background(LauncherMenuAnchor(view: itemActions.anchor))
+                    }
                 }
                 .buttonStyle(.plain)
-                .focusable(false)
-                .accessibilityValue(itemActions.isShown ? "Shown" : "Hidden")
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(theme.foreground.opacity(0.09), in: .capsule)
+                .layoutPriority(1)
             }
         }
         .padding(.horizontal, Self.horizontalInset)
         .frame(height: 42)
+    }
+}
+
+private struct LauncherShortcutLabel: View {
+    private static let symbols = ["↩": "return", "⌘": "command", "⇧": "shift", "⌥": "option", "⌃": "control"]
+
+    let title: String
+    let keys: [String]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(verbatim: title)
+                .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            HStack(spacing: 4) {
+                ForEach(keys, id: \.self) { key in
+                    Group {
+                        if let symbol = Self.symbols[key] {
+                            Image(systemName: symbol)
+                        } else {
+                            Text(verbatim: key)
+                        }
+                    }
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .frame(minWidth: 16, minHeight: 16)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(.tertiary, lineWidth: 1)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .layoutPriority(1)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -409,83 +455,59 @@ struct LauncherAction {
     let perform: () -> Void
 }
 
-struct LauncherActionPanel<SearchField: View>: View {
-    let actions: [LauncherAction]
-    let highlighted: Int?
-    let select: (LauncherAction) -> Void
-    @ViewBuilder let searchField: SearchField
+private final class LauncherMenuHandler: NSObject {
+    let perform: () -> Void
 
-    @Environment(\.ghosttyTheme) private var theme
+    init(_ perform: @escaping () -> Void) { self.perform = perform }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if actions.isEmpty {
-                            Text("No matching actions")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                                .padding(.horizontal, 8)
-                        }
-                        ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
-                            row(action, isHighlighted: index == highlighted)
-                                .id(index)
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                }
-                .frame(height: CGFloat(min(max(actions.count, 1), 5) * 28 + 8))
-                .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: highlighted, initial: true) {
-                    if let highlighted { proxy.scrollTo(highlighted) }
-                }
-            }
-            Divider()
-            searchField
-                .padding(.horizontal, 14)
-                .frame(height: 26)
+    @objc func fire() { perform() }
+}
+
+extension LauncherAction {
+    static func menu(_ actions: [LauncherAction]) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for action in actions {
+            let symbols: [Character: NSEvent.ModifierFlags] = ["⌘": .command, "⌥": .option, "⇧": .shift, "⌃": .control]
+            let shortcut = action.key ?? ""
+            let modifiers = shortcut.reduce(into: NSEvent.ModifierFlags()) { $0.formUnion(symbols[$1] ?? []) }
+            let key = shortcut.last.map { symbols[$0] == nil ? ($0 == "↩" ? "\r" : $0.lowercased()) : "" } ?? ""
+            let handler = LauncherMenuHandler(action.perform)
+            let item = NSMenuItem(title: action.title, action: #selector(LauncherMenuHandler.fire), keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = handler
+            item.representedObject = handler
+            item.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil)
+            item.isEnabled = action.isEnabled
+            menu.addItem(item)
         }
-        .frame(idealWidth: 265, maxWidth: 265)
-        .background(theme.chrome ?? Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(theme.foreground.opacity(0.16), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Actions")
+        let close = NSMenuItem(title: "Close", action: nil, keyEquivalent: "k")
+        close.isHidden = true
+        close.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(close)
+        return menu
     }
+}
 
-    private func row(_ action: LauncherAction, isHighlighted: Bool) -> some View {
-        Button { select(action) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: action.symbol)
-                    .frame(width: 16)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(verbatim: action.title)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 0)
-                if let key = action.key ?? (isHighlighted ? "↩" : nil), action.isEnabled {
-                    LauncherKeycap(key: key)
-                }
-            }
-            .font(.callout)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(isHighlighted ? theme.foreground.opacity(0.10) : .clear, in: .rect(cornerRadius: 6))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .disabled(!action.isEnabled)
-        .opacity(action.isEnabled ? 1 : 0.55)
-        .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+#if DEBUG
+extension NSMenu {
+    var snapshotSummary: String {
+        let symbols: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        return items.filter { !$0.isHidden }.map { item in
+            let modifiers = symbols.filter { item.keyEquivalentModifierMask.contains($0.0) }.map(\.1).joined()
+            let key = item.keyEquivalent == "\r" ? "↩" : item.keyEquivalent.uppercased()
+            return "\(item.title)\(key.isEmpty ? "" : " \(modifiers)\(key)")\(item.isEnabled ? "" : " (disabled)")"
+        }.joined(separator: " | ")
     }
+}
+#endif
+
+struct LauncherMenuAnchor: NSViewRepresentable {
+    let view: NSView
+
+    func makeNSView(context _: Context) -> NSView { view }
+
+    func updateNSView(_: NSView, context _: Context) {}
 }
 
 struct LauncherMessage: View {

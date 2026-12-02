@@ -151,7 +151,6 @@ enum Snapshot {
     static let launcherKeys = UserDefaults.standard.string(forKey: "snapshotLauncherKeys")
     static var launcherScrollOffset = 0.0
     static var launcherSelection = 0
-    static var launcherActionSelection: Int?
     static let launcherSearchRoot: URL? = {
         guard output != nil, launcherKeys != nil, UserDefaults.standard.string(forKey: "snapshotSearch") != nil else { return nil }
 
@@ -2290,12 +2289,11 @@ enum Snapshot {
 
                         if spec.hasPrefix("ctrl-") || spec == "cmd-k" { NSApp.sendEvent(event) } else { window.sendEvent(event) }
                         try? await Task.sleep(for: .milliseconds(presses > 1 ? 100 : 300))
-                        if presses > 1 { print("  \(press > 0 ? "repeat" : "press") \(press + 1): selection \(launcherSelection), action selection \(launcherActionSelection.map(String.init) ?? "-")") }
+                        if presses > 1 { print("  \(press > 0 ? "repeat" : "press") \(press + 1): selection \(launcherSelection)") }
                     }
                 }
                 let isOpen = store.launcherMode != nil
-                let actionQuery = store.launcherActionsShown ? ", action query \(String(reflecting: store.probeLauncherActionQuery))" : ""
-                print("\(token): launcher \(String(describing: store.launcherMode)), actions \(store.launcherActionsShown), query \(String(reflecting: isOpen ? store.probeLauncherQuery : ""))\(actionQuery), issue \(isOpen ? store.probeLauncherIssue ?? "-" : "-")\(store.launcherMode == .projects ? ", column \(store.projects.launcherColumn ?? "All")" : "")")
+                print("\(token): launcher \(String(describing: store.launcherMode)), query \(String(reflecting: isOpen ? store.probeLauncherQuery : "")), issue \(isOpen ? store.probeLauncherIssue ?? "-" : "-")\(store.launcherMode == .projects ? ", column \(store.projects.launcherColumn ?? "All")" : "")")
                 print("  scroll offset: \(isOpen ? String(format: "%g", launcherScrollOffset) : "-")")
             }
             for harness in Harness.all {

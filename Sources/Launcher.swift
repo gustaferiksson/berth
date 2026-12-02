@@ -23,10 +23,6 @@ struct Launcher: View {
         let lastActivity: Date?
     }
 
-    private enum Field {
-        case query, actionSearch
-    }
-
     let mode: LauncherMode
 
     @Environment(Store.self) private var store
@@ -35,8 +31,7 @@ struct Launcher: View {
     @AppStorage(ProjectsModel.allowsEditingKey) private var allowsProjectEditing = false
     @State private var query: String
     @State private var highlighted = 0
-    @State private var actionQuery = ""
-    @State private var highlightedAction: Int?
+    @State private var actionsAnchor = NSView()
     @State private var folders: [Folder] = []
     @State private var hits: [SearchHit] = []
     @State private var searchedQuery = ""
@@ -48,7 +43,7 @@ struct Launcher: View {
     @State private var selectedIssue: InboxIssue?
     @State private var issueLookup: (reference: IssueReference, result: Result<[LinkedPullRequest], IssuePullRequests.LookupError>)?
     @State private var issueOpenFailures: Set<PullRequestLink> = []
-    @FocusState private var focusedField: Field?
+    @FocusState private var isQueryFocused: Bool
     @Binding private var previousScope: LauncherMode?
 
     init(mode: LauncherMode, query: String, previousScope: Binding<LauncherMode?>) {
@@ -180,24 +175,21 @@ struct Launcher: View {
         }
         LauncherPanel(searchGlyph: mode.hasItemActions ? nil : scopeGlyph) {
             TextField("Query", text: $query, prompt: Text([LauncherMode.newSession: "Search folders or type a path", .pullRequests: "Search pull requests or paste an issue", .showPullRequestInReview: "Search pull requests or paste a PR URL", .issues: "Search or paste an issue", .projects: "Search project items"][mode] ?? "Search all sessions"))
-                .focused($focusedField, equals: .query)
-                .disabled(store.launcherActionsShown)
+                .focused($isQueryFocused)
                 .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: count) }
                 .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, in: count) }
                 .modifier(LauncherItemPreview(url: pullRequest?.url ?? issueRow?.url, highlighted: highlighted, query: query, store: store))
                 .onKeyPress(.tab, action: cycleScope)
                 .onKeyPress(.return, phases: .down) { submitShortcut($0, pullRequest: pullRequest) }
-                .onSubmit(submitFromKeyboard)
+                .onSubmit(submit)
                 .onChange(of: store.projects.columnSteps) { old, new in
                     let columns = [nil] + projectSections.map { Optional($0.name) }
                     let index = columns.firstIndex(of: store.projects.launcherColumn) ?? 0
                     store.projects.launcherColumn = columns[((index + new - old) % columns.count + columns.count) % columns.count]
                     highlighted = 0
-                    highlightedAction = nil
                 }
                 .onChange(of: query) {
                     highlighted = 0
-                    highlightedAction = nil
                     selectedIssue = nil
                     #if DEBUG
                     store.probeLauncherQuery = query
@@ -250,7 +242,6 @@ struct Launcher: View {
                 ProjectColumnBar(columns: projectSections.map { ($0.name, $0.total) }, selection: projectColumn) { name in
                     store.projects.launcherColumn = name
                     highlighted = 0
-                    highlightedAction = nil
                 }
             }
             if !mode.hasItemActions { Divider() }
@@ -265,17 +256,6 @@ struct Launcher: View {
                     checkoutNotice(repository: pullRequest.repository, url: pullRequest.url)
                 }
                 if mode == .projects { projectNotices }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if mode.hasItemActions, store.launcherActionsShown {
-                    let actions = matchingActions(itemActions(primary: primary, folder: target, pullRequest: pullRequest, issue: issueRow))
-                    LauncherActionPanel(actions: actions, highlighted: selectedActionIndex(in: actions), select: perform) {
-                        actionSearchField(pullRequest: pullRequest)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.trailing, LauncherCommandFooter.horizontalInset)
-                    .padding(.bottom, 4)
-                }
             }
         } footer: {
             if mode.hasItemActions {
@@ -300,31 +280,24 @@ struct Launcher: View {
         }
         .onExitCommand(perform: exit)
         .onChange(of: store.launcherActionsShown) {
-            if !store.launcherActionsShown {
-                setActionQuery("")
-                highlightedAction = nil
-                focusedField = .query
-            }
+            guard store.launcherActionsShown else { return }
+
+            Task { showActionMenu() }
         }
         .onChange(of: highlighted) {
-            highlightedAction = nil
             #if DEBUG
             Snapshot.launcherSelection = highlighted
             #endif
         }
-        #if DEBUG
-        .onChange(of: highlightedAction) { Snapshot.launcherActionSelection = highlightedAction }
-        #endif
         .onDisappear { store.launcherActionsShown = false }
         .onAppear {
             store.launcherActionsShown = false
             #if DEBUG
             store.probeLauncherQuery = query
-            store.probeLauncherActionQuery = ""
             store.probeLauncherIssue = nil
             #endif
             store.launcherQuery = ""
-            focusedField = .query
+            isQueryFocused = true
             if mode == .search { store.updateSearchIndex() }
             if showsPullRequests { store.refreshInbox() }
             if mode == .issues { store.refreshIssueInbox() }
@@ -365,14 +338,11 @@ struct Launcher: View {
         .onChange(of: store.searchIndexVersion) { Task { await search() } }
         .onChange(of: store.launcherRole) {
             highlighted = 0
-            highlightedAction = nil
         }
         .onChange(of: mineOnly) {
             highlighted = 0
-            highlightedAction = nil
         }
         .onChange(of: selectedIssue?.id) {
-            highlightedAction = nil
             #if DEBUG
             store.probeLauncherIssue = selectedIssue?.id
             #endif
@@ -394,7 +364,7 @@ struct Launcher: View {
             title: title,
             primaryTitle: primary?.title,
             primaryAction: primary.map { ($0.isEnabled, $0.perform) },
-            itemActions: (store.launcherActionsShown, { store.launcherActionsShown.toggle() })
+            itemActions: (actionsAnchor, { store.launcherActionsShown = true })
         )
     }
 
@@ -436,31 +406,21 @@ struct Launcher: View {
         return nil
     }
 
-    private func actionSearchField(pullRequest: InboxPullRequest?) -> some View {
-        TextField("Search for actions", text: Binding(get: { actionQuery }, set: setActionQuery))
-            .textFieldStyle(.plain)
-            .font(.caption)
-            .focused($focusedField, equals: .actionSearch)
-            .onAppear { focusedField = .actionSearch }
-            .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in moveAction(by: 1) }
-            .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in moveAction(by: -1) }
-            .onKeyPress(.tab, action: cycleScope)
-            .onKeyPress(.return, phases: .down) { submitShortcut($0, pullRequest: pullRequest) }
-            .onSubmit(submitFromKeyboard)
-    }
-
-    private func setActionQuery(_ value: String) {
-        guard actionQuery != value else { return }
-
-        actionQuery = value
-        highlightedAction = nil
+    private func showActionMenu() {
+        defer {
+            store.launcherActionsShown = false
+            isQueryFocused = true
+        }
+        let menu = LauncherAction.menu(currentActions)
         #if DEBUG
-        store.probeLauncherActionQuery = value
+        if Snapshot.output != nil {
+            print("launcher actions menu: \(menu.snapshotSummary)")
+            return
+        }
         #endif
-    }
+        guard actionsAnchor.window != nil else { return }
 
-    private func matchingActions(_ actions: [LauncherAction]) -> [LauncherAction] {
-        actionQuery.isEmpty ? actions : actions.filter { $0.title.localizedCaseInsensitiveContains(actionQuery) }
+        menu.popUp(positioning: nil, at: NSPoint(x: actionsAnchor.bounds.width - menu.size.width, y: actionsAnchor.bounds.height + menu.size.height), in: actionsAnchor)
     }
 
     private var currentActions: [LauncherAction] {
@@ -471,7 +431,7 @@ struct Launcher: View {
         let linked = (try? issueResult?.get()) ?? []
         let openable = linked.count { store.opening(of: $0.link).isOpenable }
         let primary = primaryAction(folder: folder, pullRequest: pullRequest, issue: highlightedIssue, openable: openable)
-        return matchingActions(itemActions(primary: primary, folder: folder, pullRequest: pullRequest, issue: highlightedIssue))
+        return itemActions(primary: primary, folder: folder, pullRequest: pullRequest, issue: highlightedIssue)
     }
 
     private func itemActions(primary: LauncherAction?, folder: Folder?, pullRequest: InboxPullRequest?, issue: InboxIssue?) -> [LauncherAction] {
@@ -880,38 +840,6 @@ struct Launcher: View {
         return .handled
     }
 
-    private func moveAction(by offset: Int) -> KeyPress.Result {
-        let actions = currentActions
-        let enabled = actions.indices.filter { actions[$0].isEnabled }
-        if let index = selectedActionIndex(in: actions), let position = enabled.firstIndex(of: index) {
-            highlightedAction = enabled[min(max(position + offset, 0), enabled.count - 1)]
-        }
-        return .handled
-    }
-
-    private func selectedActionIndex(in actions: [LauncherAction]) -> Int? {
-        if let highlightedAction, actions.indices.contains(highlightedAction), actions[highlightedAction].isEnabled {
-            return highlightedAction
-        }
-        return actions.firstIndex(where: \.isEnabled)
-    }
-
-    private func perform(_ action: LauncherAction) {
-        guard action.isEnabled else { return }
-
-        store.launcherActionsShown = false
-        action.perform()
-    }
-
-    private func submitFromKeyboard() {
-        if store.launcherActionsShown {
-            let actions = currentActions
-            if let index = selectedActionIndex(in: actions) { perform(actions[index]) }
-        } else {
-            submit()
-        }
-    }
-
     private func submitShortcut(_ press: KeyPress, pullRequest: InboxPullRequest?) -> KeyPress.Result {
         guard press.modifiers.contains(.option) else { return .ignored }
 
@@ -943,8 +871,6 @@ struct Launcher: View {
     private func exit() {
         if !mode.hasItemActions {
             store.launcherMode = nil
-        } else if store.launcherActionsShown {
-            store.launcherActionsShown = false
         } else if selectedIssue != nil {
             selectedIssue = nil
         } else if !query.isEmpty {
