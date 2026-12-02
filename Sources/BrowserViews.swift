@@ -105,7 +105,7 @@ struct BrowserHeader: View {
     @State private var width: CGFloat = 0
     @State private var pinnedViewportWidth: CGFloat = 0
     @State private var editingTabID: UUID?
-    @State private var isTargetingPinZone = false
+    @State private var pinnedDrag: BrowserTabDrag?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -134,10 +134,7 @@ struct BrowserHeader: View {
                             }
                         }
                         if !sessionTabs.isEmpty {
-                            BrowserSessionTabs(browser: browser, tabs: sessionTabs, selection: selectedSession, showsCapsule: tab != nil, isCompact: isCompact, editingTabID: $editingTabID, select: select, dropAtEnd: dropIntoSession)
-                                .overlay(alignment: .leading) {
-                                    if pinned.isEmpty { pinZone }
-                                }
+                            BrowserSessionTabs(browser: browser, tabs: sessionTabs, selection: selectedSession, showsCapsule: tab != nil, isCompact: isCompact, editingTabID: $editingTabID, select: select)
                         }
                     }
                 }
@@ -163,27 +160,19 @@ struct BrowserHeader: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private var pinZone: some View {
-        Color.clear
-            .frame(width: 10)
-            .contentShape(.rect)
-            .overlay(alignment: .leading) {
-                if isTargetingPinZone { BrowserDropIndicator() }
-            }
-            .dropDestination(for: String.self, action: pinDropped, isTargeted: { isTargetingPinZone = $0 })
-    }
-
     private func expandedPinnedTabs(_ pinned: [BrowserTab], spacing: CGFloat, isCompact: Bool) -> some View {
         let circlesWidth = CGFloat(pinned.count - 1) * (Self.controlSize + spacing)
         let activeWidth = min(BrowserSessionTabs.maximumTabWidth, max(BrowserSessionTabs.minimumActiveWidth, pinnedViewportWidth - circlesWidth))
         let selection = pinned.first { $0 === tab }?.id
+        let reorder = BrowserTabReorder(browser: browser, tabs: pinned, widths: pinned.map { $0 === tab ? activeWidth : Self.controlSize }, spacing: spacing, animation: reduceMotion ? nil : .snappy(duration: 0.2), drag: $pinnedDrag)
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: spacing) {
-                    ForEach(pinned) { pinnedTab in
+                    ForEach(pinned.enumerated(), id: \.element.id) { index, pinnedTab in
                         let isSelected = pinnedTab === tab
-                        BrowserHeaderTab(browser: browser, tab: pinnedTab, isPinned: true, isSelected: isSelected, isCompact: isCompact, editingTabID: $editingTabID) { select(pinnedTab) }
+                        BrowserHeaderTab(browser: browser, tab: pinnedTab, isPinned: true, isSelected: isSelected, isCompact: isCompact, reorder: reorder.actions(for: pinnedTab, at: index), editingTabID: $editingTabID) { select(pinnedTab) }
                             .frame(width: isSelected ? activeWidth : Self.controlSize)
+                            .reordered(reorder, at: index)
                             .id(pinnedTab.id)
                     }
                 }
@@ -202,11 +191,13 @@ struct BrowserHeader: View {
 
     private func pinnedTabs(_ pinned: [BrowserTab], spacing: CGFloat) -> some View {
         let selection = pinned.first { $0 === tab }?.id
+        let reorder = BrowserTabReorder(browser: browser, tabs: pinned, widths: pinned.map { _ in Self.controlSize }, spacing: spacing, animation: reduceMotion ? nil : .snappy(duration: 0.2), drag: $pinnedDrag)
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: spacing) {
-                    ForEach(pinned) { pinnedTab in
-                        BrowserHeaderTab(browser: browser, tab: pinnedTab, isPinned: true, isSelected: pinnedTab === tab, editingTabID: $editingTabID) { select(pinnedTab) }
+                    ForEach(pinned.enumerated(), id: \.element.id) { index, pinnedTab in
+                        BrowserHeaderTab(browser: browser, tab: pinnedTab, isPinned: true, isSelected: pinnedTab === tab, reorder: reorder.actions(for: pinnedTab, at: index), editingTabID: $editingTabID) { select(pinnedTab) }
+                            .reordered(reorder, at: index)
                             .id(pinnedTab.id)
                     }
                 }
@@ -259,7 +250,6 @@ struct BrowserHeader: View {
             }
             .disabled(browser.sessionKey == nil)
             .help("New Tab (⌘T)")
-            .dropDestination(for: String.self, action: dropIntoSession)
             Self.actionDivider
             overviewMenu(tabs: tabs)
         }
@@ -344,20 +334,6 @@ struct BrowserHeader: View {
             browser.select(target, in: key)
         }
     }
-
-    private func pinDropped(_ ids: [String], at _: CGPoint) -> Bool {
-        let dropped = ids.compactMap(browser.tab)
-        dropped.forEach { browser.pin($0) }
-        return !dropped.isEmpty
-    }
-
-    private func dropIntoSession(_ ids: [String], at _: CGPoint) -> Bool {
-        guard let key = browser.sessionKey else { return false }
-
-        let dropped = ids.compactMap(browser.tab)
-        dropped.forEach { browser.unpin($0, into: key) }
-        return !dropped.isEmpty
-    }
 }
 
 private struct BrowserSessionTabs: View {
@@ -368,7 +344,6 @@ private struct BrowserSessionTabs: View {
     private static let editingChipWidth: CGFloat = 30
     private static let minimumEditingWidth: CGFloat = 280
     private static let capsuleInset: CGFloat = 3
-    private static let dropWidth: CGFloat = 6
     private static let fadeWidth: CGFloat = 16
 
     let browser: BrowserModel
@@ -378,12 +353,11 @@ private struct BrowserSessionTabs: View {
     let isCompact: Bool
     @Binding var editingTabID: UUID?
     let select: (BrowserTab) -> Void
-    let dropAtEnd: ([String], CGPoint) -> Bool
     @State private var stripWidth = 0.0
     @State private var frozenTabWidth: CGFloat?
     @State private var hasTrailingOverflow = false
     @State private var hoveredTabID: UUID?
-    @State private var isTargetingEnd = false
+    @State private var drag: BrowserTabDrag?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ghosttyTheme) private var theme
 
@@ -404,15 +378,6 @@ private struct BrowserSessionTabs: View {
             .animation(frozenTabWidth == nil ? .easeInOut(duration: 0.16) : nil, value: tabs.count)
             .overlay {
                 tabStrip(width: max(0, stripWidth - 2 * Self.capsuleInset))
-            }
-            .overlay(alignment: .trailing) {
-                Color.clear
-                    .frame(width: Self.dropWidth)
-                    .contentShape(.rect)
-                    .overlay(alignment: .trailing) {
-                        if isTargetingEnd { BrowserDropIndicator() }
-                    }
-                    .dropDestination(for: String.self, action: dropAtEnd, isTargeted: { isTargetingEnd = $0 })
             }
             .clipShape(.capsule)
             .background {
@@ -455,14 +420,18 @@ private struct BrowserSessionTabs: View {
         let (activeWidth, inactiveWidth) = widths(width: width, count: tabs.count)
         let editingChips = isEditing ? editingChips(width: width) : []
         let isHovered = { (tab: BrowserTab) in hoveredTabID == tab.id || Snapshot.forcedHover.contains(tab.displayTitle) }
+        let slotWidths = tabs.enumerated().map { index, tab in
+            tab === selection ? activeWidth : isEditing && !editingChips.contains(index) ? 0 : inactiveWidth
+        }
+        let reorder = BrowserTabReorder(browser: browser, tabs: tabs, widths: slotWidths, spacing: 0, animation: reduceMotion ? nil : .snappy(duration: 0.2), drag: $drag)
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(tabs.enumerated(), id: \.element.id) { index, tab in
                         let isSelected = tab === selection
                         let isCollapsed = isEditing && !isSelected && !editingChips.contains(index)
-                        BrowserHeaderTab(browser: browser, tab: tab, isPinned: false, isSelected: isSelected, isCompact: isCompact, showsTitle: inactiveWidth >= Self.minimumTitleWidth, onHoverChange: { hovering in hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID) }, editingTabID: $editingTabID, select: { select(tab) })
-                            .frame(width: isSelected ? activeWidth : isCollapsed ? 0 : inactiveWidth)
+                        BrowserHeaderTab(browser: browser, tab: tab, isPinned: false, isSelected: isSelected, isCompact: isCompact, showsTitle: inactiveWidth >= Self.minimumTitleWidth, reorder: isEditing ? nil : reorder.actions(for: tab, at: index), onHoverChange: { hovering in hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID) }, editingTabID: $editingTabID, select: { select(tab) })
+                            .frame(width: slotWidths[index])
                             .clipped()
                             .overlay(alignment: .leading) {
                                 if !isCollapsed, index > 0 {
@@ -478,6 +447,7 @@ private struct BrowserSessionTabs: View {
                             .opacity(isCollapsed ? 0 : 1)
                             .allowsHitTesting(!isCollapsed)
                             .accessibilityHidden(isCollapsed)
+                            .reordered(reorder, at: index)
                             .id(tab.id)
                     }
                 }
@@ -588,17 +558,16 @@ private struct BrowserHeaderTab: View {
     let isSelected: Bool
     var isCompact = false
     var showsTitle = true
+    var reorder: BrowserTabReorderActions?
     var onHoverChange: (Bool) -> Void = { _ in }
     @Binding var editingTabID: UUID?
     let select: () -> Void
     @State private var isHovering = false
-    @State private var width: CGFloat = 0
-    @State private var dropEdge: HorizontalEdge?
-    @State private var dropUpdates = 0
+    @State private var frame = CGRect.zero
+    @State private var dragStartsOnControl: Bool?
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
-        let indicatorEdge = dropEdge ?? Snapshot.forcedDropEdge(for: tab.displayTitle)
         Group {
             if isPinned, !isSelected {
                 pinnedButton
@@ -617,21 +586,19 @@ private struct BrowserHeaderTab: View {
             }
         }
         .help(tab.displayTitle)
-        .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { frame in
-            width = frame.width
-            Snapshot.recordTabFrame(frame, for: tab.displayTitle)
+        .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { newFrame in
+            frame = newFrame
+            Snapshot.recordTabFrame(newFrame, for: tab.displayTitle)
         }
-        .draggable(tab.id.uuidString)
-        .onDrop(of: [.plainText], delegate: BrowserTabDrop(browser: browser, target: tab, width: width, edge: $dropEdge, updates: $dropUpdates))
-        .task(id: dropUpdates) {
-            guard dropEdge != nil else { return }
-
-            // AppKit keeps sending draggingUpdated while a drag hovers; a cancelled drag never sends draggingExited.
-            try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled { dropEdge = nil }
-        }
-        .overlay(alignment: indicatorEdge == .trailing ? .trailing : .leading) {
-            if indicatorEdge != nil { BrowserDropIndicator().offset(x: isPinned ? (indicatorEdge == .trailing ? 5 : -5) : 0) }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .onChanged(dragChanged)
+                .onEnded(dragEnded),
+            including: reorder == nil || editingTabID == tab.id ? .none : .all
+        )
+        .accessibilityActions {
+            if reorder?.canMoveLeft == true { Button("Move Left") { reorder?.move(-1) } }
+            if reorder?.canMoveRight == true { Button("Move Right") { reorder?.move(1) } }
         }
         .contextMenu {
             if let key = browser.sessionKey {
@@ -648,6 +615,13 @@ private struct BrowserHeaderTab: View {
                 }
                 if let url = tab.url { BrowserLinkActions(browser: browser, url: url) }
                 BrowserAgentAccessButton(browser: browser, key: key)
+                if let reorder {
+                    Divider()
+                    Button("Move Left") { reorder.move(-1) }
+                        .disabled(!reorder.canMoveLeft)
+                    Button("Move Right") { reorder.move(1) }
+                        .disabled(!reorder.canMoveRight)
+                }
                 Divider()
                 Button("Close Tab") { browser.close(tab, in: key) }
             }
@@ -720,6 +694,25 @@ private struct BrowserHeaderTab: View {
         }
     }
 
+    private func dragChanged(_ value: DragGesture.Value) {
+        let startsOnControl = dragStartsOnControl ?? {
+            let start = value.startLocation.x - frame.minX
+            let hasClose = !isPinned && (isSelected || showsTitle)
+            return (hasClose && start < 30) || (isSelected && start > frame.width - 64)
+        }()
+        dragStartsOnControl = startsOnControl
+        guard !startsOnControl else { return }
+
+        reorder?.drag(tab, value.translation.width)
+    }
+
+    private func dragEnded(_ value: DragGesture.Value) {
+        defer { dragStartsOnControl = nil }
+        guard dragStartsOnControl == false else { return }
+
+        reorder?.end(tab, value.translation.width)
+    }
+
     private func reportEditing(_ isEditing: Bool) {
         if isEditing {
             editingTabID = tab.id
@@ -729,59 +722,95 @@ private struct BrowserHeaderTab: View {
     }
 }
 
-private struct BrowserDropIndicator: View {
-    @Environment(\.ghosttyTheme) private var theme
+private struct BrowserTabDrag: Equatable {
+    let id: UUID
+    var translation: CGFloat
+}
 
-    var body: some View {
-        Capsule()
-            .fill(theme.foreground.opacity(0.85))
-            .frame(width: 3, height: 20)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+private struct BrowserTabReorderActions {
+    let drag: (BrowserTab, CGFloat) -> Void
+    let end: (BrowserTab, CGFloat) -> Void
+    let move: (Int) -> Void
+    let canMoveLeft: Bool
+    let canMoveRight: Bool
+}
+
+private struct BrowserTabReorder {
+    let browser: BrowserModel
+    let tabs: [BrowserTab]
+    let widths: [CGFloat]
+    let spacing: CGFloat
+    let animation: Animation?
+    @Binding var drag: BrowserTabDrag?
+
+    private func origin(of index: Int) -> CGFloat {
+        widths[..<index].reduce(0) { $0 + $1 + spacing }
+    }
+
+    private func maximumTranslation(at index: Int) -> CGFloat {
+        widths.reduce(0) { $0 + $1 + spacing } - spacing - origin(of: index) - widths[index]
+    }
+
+    private func clamped(_ translation: CGFloat, at index: Int) -> CGFloat {
+        min(max(translation, -origin(of: index)), maximumTranslation(at: index))
+    }
+
+    private func destination(of index: Int, translation: CGFloat) -> Int {
+        if translation <= -origin(of: index) { return 0 }
+        if translation >= maximumTranslation(at: index) { return tabs.count - 1 }
+
+        let center = origin(of: index) + widths[index] / 2 + translation
+        return tabs.indices.count { $0 != index && origin(of: $0) + widths[$0] / 2 < center }
+    }
+
+    func offset(at index: Int) -> CGFloat {
+        guard let drag, let from = tabs.firstIndex(where: { $0.id == drag.id }) else { return 0 }
+
+        let translation = clamped(drag.translation, at: from)
+        if index == from { return translation }
+
+        let to = destination(of: from, translation: translation)
+        let slot = widths[from] + spacing
+        if index > from, index <= to { return -slot }
+        if index < from, index >= to { return slot }
+
+        return 0
+    }
+
+    func isDragged(at index: Int) -> Bool {
+        drag?.id == tabs[index].id
+    }
+
+    func actions(for tab: BrowserTab, at index: Int) -> BrowserTabReorderActions {
+        BrowserTabReorderActions(
+            drag: { dragged, translation in drag = BrowserTabDrag(id: dragged.id, translation: translation) },
+            end: { dropped, translation in
+                let target = destination(of: index, translation: clamped(translation, at: index))
+                withAnimation(animation) {
+                    if target != index { move(dropped, to: target) }
+                    drag = nil
+                }
+            },
+            move: { move(tab, to: index + $0) },
+            canMoveLeft: index > 0,
+            canMoveRight: index < tabs.count - 1
+        )
+    }
+
+    private func move(_ tab: BrowserTab, to target: Int) {
+        guard let key = browser.sessionKey, let index = tabs.firstIndex(where: { $0 === tab }), tabs.indices.contains(target) else { return }
+
+        browser.move(tab, beside: tabs[target], edge: target > index ? .trailing : .leading, in: key)
     }
 }
 
-private struct BrowserTabDrop: DropDelegate {
-    let browser: BrowserModel
-    let target: BrowserTab
-    let width: CGFloat
-    @Binding var edge: HorizontalEdge?
-    @Binding var updates: Int
-
-    func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [.plainText])
-    }
-
-    func dropEntered(info: DropInfo) {
-        edge = info.location.x < width / 2 ? .leading : .trailing
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        updates += 1
-        edge = info.location.x < width / 2 ? .leading : .trailing
-        return DropProposal(operation: .move)
-    }
-
-    func dropExited(info _: DropInfo) {
-        edge = nil
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        let side = edge ?? .trailing
-        edge = nil
-        guard let key = browser.sessionKey else { return false }
-
-        let providers = info.itemProviders(for: [.plainText])
-        for provider in providers {
-            _ = provider.loadObject(ofClass: String.self) { id, _ in
-                Task { @MainActor in
-                    guard let id, let dropped = browser.tab(withID: id) else { return }
-
-                    browser.move(dropped, beside: target, edge: side, in: key)
-                }
-            }
-        }
-        return !providers.isEmpty
+private extension View {
+    func reordered(_ reorder: BrowserTabReorder, at index: Int) -> some View {
+        let offset = reorder.offset(at: index)
+        return self
+            .offset(x: offset)
+            .zIndex(reorder.isDragged(at: index) ? 1 : 0)
+            .animation(reorder.isDragged(at: index) ? nil : reorder.animation, value: offset)
     }
 }
 
