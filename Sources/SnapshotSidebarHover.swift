@@ -4,6 +4,13 @@ import BerthCore
 import SwiftUI
 
 extension Snapshot {
+    private static func setRowLayoutInMemory(_ json: String) {
+        let defaults = UserDefaults.standard
+        defaults.willChangeValue(forKey: SessionRowLayout.key)
+        defaults.setVolatileDomain(defaults.volatileDomain(forName: UserDefaults.argumentDomain).merging([SessionRowLayout.key: json]) { $1 }, forName: UserDefaults.argumentDomain)
+        defaults.didChangeValue(forKey: SessionRowLayout.key)
+    }
+
     static func captureRowLayoutChange(window: NSWindow, output: URL) async {
         guard let json = UserDefaults.standard.string(forKey: "snapshotRowLayoutChange") else { return }
 
@@ -14,7 +21,7 @@ extension Snapshot {
         }
         print("row layout before \(UserDefaults.standard.string(forKey: SessionRowLayout.key) ?? "unset")")
         save(".before.png")
-        UserDefaults.standard.set(json, forKey: SessionRowLayout.key)
+        setRowLayoutInMemory(json)
         print("row layout after \(json)")
         try? await Task.sleep(for: .seconds(1.5))
         save(".after.png")
