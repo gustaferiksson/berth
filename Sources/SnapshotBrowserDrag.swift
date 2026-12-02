@@ -40,114 +40,103 @@ extension Snapshot {
         return parts[1] == "leading" ? .leading : .trailing
     }
 
-    private struct DragStep {
-        let name: String
-        let moved: String
-        let target: String
-        let edge: HorizontalEdge
-        let pinned: [String]
-        let session: [String]
-    }
-
-    private static func drop(_ tab: BrowserTab, at point: NSPoint, in window: NSWindow, abandoning: Bool = false) -> Bool {
-        guard let frameView = window.contentView?.superview else { return false }
-
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("berth-tab-drag-\(UUID().uuidString)"))
-        defer { pasteboard.releaseGlobally() }
-        pasteboard.clearContents()
-        let plainText = NSPasteboard.PasteboardType("public.plain-text")
-        let data = NSPasteboard.PasteboardType("public.data")
-        pasteboard.declareTypes([.string, plainText, data], owner: nil)
-        pasteboard.setData(Data(tab.id.uuidString.utf8), forType: data)
-        pasteboard.setString(tab.id.uuidString, forType: .string)
-        pasteboard.setString(tab.id.uuidString, forType: plainText)
-        var location = point
-        let info = FakeDrag(pasteboard: pasteboard, location: point, window: window)
-        // NSWindow's own draggingEntered: rejects a synthesized NSDraggingInfo, so this calls the destination lookup it uses.
-        typealias DragHitTest = @convention(c) (NSView, Selector, UnsafeMutablePointer<NSPoint>, NSSet) -> NSView?
-        let dragHitTest = Selector(("_hitTest:dragTypes:"))
-        let lookup = unsafeBitCast(frameView.method(for: dragHitTest), to: DragHitTest.self)
-        let destination = lookup(frameView, dragHitTest, &location, NSSet(array: (pasteboard.types ?? []).map(\.rawValue)))
-        guard let destination, !destination.draggingEntered(info).isEmpty else { return false }
-
-        _ = destination.draggingUpdated(info)
-        if abandoning { return true }
-
-        return destination.performDragOperation(info)
-    }
-
     private static func write(_ window: NSWindow, to url: URL) {
         guard let image = image(of: window) else { return }
 
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
     }
 
-    private static func probeIndicatorClears(store: Store, window: NSWindow, key: String, directory: URL) async {
-        let order = { (store.browser.pinned + store.browser.tabs(in: key)).map(\.displayTitle) }
-        let before = order()
-        guard let height = window.contentView?.bounds.height, let tab = store.browser.tabs(in: key).first, let frame = tabFrames[tab.displayTitle] else { return }
+    private static func mouse(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat, in window: NSWindow) {
+        guard let height = window.contentView?.bounds.height else { return }
 
-        let point = NSPoint(x: frame.maxX - 3, y: height - frame.midY)
-        let strip = { () -> [UInt8]? in
-            guard let image = image(of: window), let width = window.contentView?.bounds.width else { return nil }
+        let location = NSPoint(x: x, y: height - y)
+        let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+        event.map(window.sendEvent)
+    }
 
-            let scale = CGFloat(image.width) / width
-            let region = CGRect(x: (frame.maxX - 12) * scale, y: (frame.midY - 14) * scale, width: 24 * scale, height: 28 * scale)
-            guard let data = image.cropping(to: region)?.dataProvider?.data else { return nil }
+    private static func dragTab(_ title: String, from startX: CGFloat? = nil, by dx: CGFloat, in window: NSWindow, shot: URL? = nil) async -> [String: CGRect] {
+        guard let frame = tabFrames[title] else { return [:] }
 
-            return Array(UnsafeBufferPointer(start: CFDataGetBytePtr(data), count: CFDataGetLength(data)))
+        let x = startX ?? frame.midX
+        let steps = 12
+        var mid: [String: CGRect] = [:]
+        mouse(.leftMouseDown, x: x, y: frame.midY, in: window)
+        try? await Task.sleep(for: .milliseconds(60))
+        for step in 1...steps {
+            mouse(.leftMouseDragged, x: x + dx * CGFloat(step) / CGFloat(steps), y: frame.midY, in: window)
+            try? await Task.sleep(for: .milliseconds(50))
+            guard step == 8 else { continue }
+
+            try? await Task.sleep(for: .milliseconds(350))
+            mid = tabFrames
+            if let shot { write(window, to: shot) }
         }
-        let resting = strip()
-        for (name, abandoning) in [("dropped on its own slot", false), ("abandoned over a tab", true)] {
-            let performed = drop(tab, at: point, in: window, abandoning: abandoning)
-            if abandoning { write(window, to: directory.appending(path: "indicator-during.png")) }
-            try? await Task.sleep(for: .seconds(2))
-            write(window, to: directory.appending(path: "indicator-\(name.replacing(" ", with: "-")).png"))
-            let after = strip()
-            let changed = zip(resting ?? [], after ?? []).count { abs(Int($0) - Int($1)) > 8 }
-            let passes = performed && order() == before && resting?.count == after?.count && changed == 0
-            print("browser tab drag indicator \(name) \(passes ? "PASS" : "FAIL"): performed \(performed), order unchanged \(order() == before), \(changed) indicator-area bytes differ from resting")
-        }
+        mouse(.leftMouseUp, x: x + dx, y: frame.midY, in: window)
+        try? await Task.sleep(for: .milliseconds(800))
+        return mid
     }
 
     static func probeTabDrag(store: Store, window: NSWindow, directory: URL) async {
         guard let key = store.browser.sessionKey else { return }
 
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let tabs = Dictionary(uniqueKeysWithValues: (store.browser.pinned + store.browser.tabs(in: key)).map { ($0.displayTitle, $0) })
-        let selectedID = store.browser.shownTab?.id
-        let initialPinned = store.browser.pinned.map(\.displayTitle)
-        let initialSession = store.browser.tabs(in: key).map(\.displayTitle)
+        let session = { store.browser.tabs(in: key).map(\.displayTitle) }
+        let pinned = { store.browser.pinned.map(\.displayTitle) }
+        let selected = { store.browser.shownTab?.displayTitle ?? "none" }
+        let png = { (name: String) in directory.appending(path: "\(name).png") }
+        let report = { (name: String, passes: Bool, detail: String) in print("browser tab drag \(name) \(passes ? "PASS" : "FAIL"): \(detail)") }
+        let initialSession = session()
+        let initialPinned = pinned()
         guard initialPinned.count == 2, initialSession.count == 4 else {
             print("browser tab drag FAIL: needs the default fixture, got pinned \(initialPinned), session \(initialSession)")
             return
         }
 
-        let steps = [
-            DragStep(name: "regular reorder", moved: initialSession[3], target: initialSession[1], edge: .leading, pinned: initialPinned, session: [initialSession[0], initialSession[3], initialSession[1], initialSession[2]]),
-            DragStep(name: "pinned reorder", moved: initialPinned[0], target: initialPinned[1], edge: .trailing, pinned: [initialPinned[1], initialPinned[0]], session: [initialSession[0], initialSession[3], initialSession[1], initialSession[2]]),
-            DragStep(name: "regular to pinned", moved: initialSession[2], target: initialPinned[1], edge: .leading, pinned: [initialSession[2], initialPinned[1], initialPinned[0]], session: [initialSession[0], initialSession[3], initialSession[1]]),
-            DragStep(name: "pinned to regular", moved: initialPinned[0], target: initialSession[3], edge: .trailing, pinned: [initialSession[2], initialPinned[1]], session: [initialSession[0], initialSession[3], initialPinned[0], initialSession[1]]),
-        ]
         try? await Task.sleep(for: .milliseconds(500))
-        write(window, to: directory.appending(path: "0-before.png"))
-        for (index, step) in steps.enumerated() {
-            guard let moved = tabs[step.moved], let frame = tabFrames[step.target], let height = window.contentView?.bounds.height else {
-                print("browser tab drag \(step.name) FAIL: no frame for \(step.target)")
-                continue
-            }
-
-            let point = NSPoint(x: step.edge == .leading ? frame.minX + 3 : frame.maxX - 3, y: height - frame.midY)
-            let performed = drop(moved, at: point, in: window)
-            try? await Task.sleep(for: .milliseconds(600))
-            let pinned = store.browser.pinned.map(\.displayTitle)
-            let session = store.browser.tabs(in: key).map(\.displayTitle)
-            let keepsSelection = store.browser.shownTab?.id == selectedID
-            let passes = performed && pinned == step.pinned && session == step.session && keepsSelection
-            print("browser tab drag \(step.name) \(passes ? "PASS" : "FAIL"): performed \(performed), pinned \(pinned), session \(session), selection kept \(keepsSelection)")
-            write(window, to: directory.appending(path: "\(index + 1)-\(step.name.replacing(" ", with: "-")).png"))
+        write(window, to: png("0-before"))
+        let initialSelected = selected()
+        let others = initialSession.filter { $0 != initialSelected }
+        guard let moved = others.last, let target = others.first, let movedFrame = tabFrames[moved], let targetFrame = tabFrames[target] else {
+            print("browser tab drag FAIL: no unselected session tabs")
+            return
         }
-        await probeIndicatorClears(store: store, window: window, key: key, directory: directory)
+
+        let movedWidth = movedFrame.width
+        let dx = targetFrame.midX - movedFrame.midX - 3
+        let expected = initialSession.filter { $0 != moved }.enumerated().reduce(into: [String]()) { order, item in
+            if item.element == target { order.append(moved) }
+            order.append(item.element)
+        }
+        let mid = await dragTab(moved, by: dx, in: window, shot: png("1-mid-drag"))
+        let dragged = mid[moved]
+        let slid = initialSession.filter { $0 != moved && (mid[$0]?.minX ?? 0) != tabFrames[$0]?.minX }
+        report("mid-drag follows pointer", abs((dragged?.midX ?? -1000) - (movedFrame.midX + dx)) < 2, "tab centre \(dragged?.midX ?? -1) vs pointer \(movedFrame.midX + dx)")
+        let neighbour = mid[target]
+        report("mid-drag neighbours slide", abs((neighbour?.minX ?? 0) - (targetFrame.minX + movedWidth)) < 2, "\(target) at \(neighbour?.minX ?? -1), expected \(targetFrame.minX + movedWidth), slid after release \(slid)")
+        write(window, to: png("2-released"))
+        report("reorder commits", session() == expected && selected() == initialSelected, "order \(session()), selection \(selected()) (was \(initialSelected)), drag never selects")
+
+        let wiggled = session()
+        guard let wiggleTab = wiggled.first(where: { $0 != selected() }) else { return }
+
+        _ = await dragTab(wiggleTab, by: 2, in: window)
+        report("click with 2 pt wiggle selects", session() == wiggled && selected() == wiggleTab, "order \(session()), selected \(selected())")
+
+        guard let first = session().first, let firstFrame = tabFrames[first] else { return }
+
+        let clampedMid = await dragTab(first, by: -400, in: window, shot: png("3-clamped"))
+        report("clamped to the strip", (clampedMid[first]?.minX ?? -1000) >= firstFrame.minX - 0.5, "minX \(clampedMid[first]?.minX ?? -1), strip starts at \(firstFrame.minX)")
+
+        guard let pinnedFirst = pinned().first, let pinnedSecond = pinned().last, let pinnedFrame = tabFrames[pinnedFirst], let secondFrame = tabFrames[pinnedSecond] else { return }
+
+        _ = await dragTab(pinnedFirst, by: secondFrame.midX - pinnedFrame.midX + 3, in: window, shot: png("4-pinned"))
+        report("pinned reorder", pinned() == [pinnedSecond, pinnedFirst], "pinned \(pinned())")
+
+        let current = selected()
+        if let selectedFrame = tabFrames[current], let before = Optional(session()) {
+            _ = await dragTab(current, from: selectedFrame.minX + 15, by: 120, in: window)
+            report("close button never drags", session() == before && pinned().count == 2, "order \(session())")
+        }
     }
 }
 #else
