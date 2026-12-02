@@ -11,17 +11,14 @@ struct OverviewLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.state.summary)
-                        .font(.footnote)
-                        .foregroundStyle(context.state.attention > 0 ? Color.orange : .secondary)
-                        .lineLimit(1)
+                    OverviewSummary(state: context.state, isStale: context.isStale)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    OverviewRows(state: context.state)
+                    OverviewRows(state: context.state, isStale: context.isStale)
                 }
             } compactLeading: {
                 Image(systemName: "terminal.fill")
-                    .foregroundStyle(context.state.attention > 0 ? .orange : .green)
+                    .foregroundStyle(context.isStale ? Color.secondary : context.state.attention > 0 ? .orange : .green)
                     .accessibilityHidden(true)
             } compactTrailing: {
                 OverviewCompactTrailing(state: context.state)

@@ -30,6 +30,8 @@ private struct WidgetPreviewHost: View {
                     activity(.fixture("all"))
                     activity(.fixture("working"))
                     activity(.fixture("done"))
+                    activity(.fixture("all"), isStale: true)
+                    activity(.fixture("working"), isStale: true)
                     island(.fixture("all"))
                     island(.fixture("working"))
                 } else {
@@ -50,8 +52,8 @@ private struct WidgetPreviewHost: View {
         }
     }
 
-    private func activity(_ state: LiveActivityState) -> some View {
-        OverviewLockScreenView(state: state, isStale: false)
+    private func activity(_ state: LiveActivityState, isStale: Bool = false) -> some View {
+        OverviewLockScreenView(state: state, isStale: isStale)
             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 22))
     }
 
