@@ -323,6 +323,7 @@ struct RepoAndBranch: View {
 
 struct TaskRow: View {
     let task: SessionTask
+    @Binding var isExpanded: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -348,8 +349,19 @@ struct TaskRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
+            Button { isExpanded.toggle() } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 14, height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding * 2)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help(isExpanded ? "Collapse task" : "Expand task")
+            .accessibilityLabel(isExpanded ? "Collapse task" : "Expand task")
         }
-        .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding)
+        .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding * 2)
         .accessibilityElement(children: .combine)
     }
 }
