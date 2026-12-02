@@ -47,12 +47,18 @@ struct ReviewFileList: View {
     @FocusState private var focusedList: String?
     @FocusState private var filterIsFocused: Bool
     @State private var keyboardNavigation: (row: ReviewDocument, selection: ReviewDocument?)?
+    @State private var folderError: String?
 
     var body: some View {
         let shown = model.changes.flatMap { shownPullRequest(root: nil, branch: $0.branch) }
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .task { await model.load() }
+            .alert("Can’t Add Folder", isPresented: Binding(get: { folderError != nil }, set: { if !$0 { folderError = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(folderError ?? "")
+            }
             .task { movePersistedPanelTab() }
             .task(id: [model.changes?.branch, pullRequest?.pullRequest?.baseRefName]) {
                 let base = model.changes.flatMap { changes in pullRequest?.pullRequest?.baseRefName.map { (branch: changes.branch, base: $0) } }
@@ -442,7 +448,7 @@ struct ReviewFileList: View {
             currentID: sessionID,
             pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.changes?.branch).count },
             repositoryCount: Set(members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).count,
-            showsRepositories: extras.isEmpty,
+            showsRepositories: !showsRepositoryList,
             isExpanded: Binding(get: { store.expandedReviewTasks.contains(task.id) }, set: { if $0 { store.expandedReviewTasks.insert(task.id) } else { store.expandedReviewTasks.remove(task.id) } }),
             activate: { store.activate(.session($0)) }
         )
@@ -455,6 +461,61 @@ struct ReviewFileList: View {
     }
 
     var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
+
+    private var showsRepositoryList: Bool { !extras.isEmpty || store.hiddenReviewRepositories[sessionID] != nil }
+
+    private func worktreeTitle(_ entry: WorktreeEntry) -> String {
+        let name = URL(filePath: entry.path).lastPathComponent
+        return entry.branch.map { "\(name) (\($0))" } ?? name
+    }
+
+    private func addFolder(_ path: String, replacing root: String? = nil) {
+        Task {
+            folderError = if let root { await store.showReviewWorktree(path, replacing: root, in: sessionID) } else { await store.addReviewFolder(path, to: sessionID) }
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        addFolder(url.path)
+    }
+
+    @ViewBuilder private var addFolderItems: some View {
+        let suggestions = store.reviewFolderSuggestions(for: sessionID)
+        ForEach(suggestions, id: \.path) { suggestion in
+            Button(worktreeTitle(suggestion)) { addFolder(suggestion.path) }
+        }
+        if !suggestions.isEmpty { Divider() }
+        Button("Choose Folder…", systemImage: "folder", action: chooseFolder)
+    }
+
+    @ViewBuilder
+    private func repositoryMenu(_ root: String) -> some View {
+        if root != ownRoot, root != "all" {
+            Button("Remove from Review", systemImage: "minus.circle") { store.removeReviewFolder(root, from: sessionID) }
+            let choices = store.reviewWorktreeChoices(replacing: root, in: sessionID)
+            if !choices.isEmpty {
+                Menu("Show Worktree", systemImage: "arrow.triangle.branch") {
+                    ForEach(choices, id: \.path) { choice in
+                        Button(worktreeTitle(choice)) { addFolder(choice.path, replacing: root) }
+                    }
+                }
+            }
+            ForEach(store.reviewCheckoutChoices(replacing: root, in: sessionID), id: \.number) { pullRequest in
+                Button("Check Out PR #\(String(pullRequest.number))", systemImage: "arrow.down.circle") {
+                    Task { folderError = await store.checkOutReviewPullRequest(pullRequest, replacing: root, in: sessionID) }
+                }
+            }
+            Divider()
+        }
+        Menu("Add Folder", systemImage: "plus") { addFolderItems }
+    }
 
     var shownRepo: String? {
         guard let task = store.task(containing: sessionID), !extras.isEmpty else { return nil }
@@ -472,7 +533,11 @@ struct ReviewFileList: View {
         let others = extras.map { extra in
             ReviewRepoRow(id: extra.repository.root, name: extra.repository.name, branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) }, pullRequest: extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch)?.pullRequest })
         }
-        return ReviewRepoRows(rows: [own] + others + [ReviewRepoRow(id: "all", name: "All repos", branch: nil, base: nil, pullRequest: nil)], selection: Binding(get: { shownRepo ?? "all" }, set: { store.reviewRepoTabs[task.id] = $0 }))
+        return ReviewRepoRows(rows: [own] + others + [ReviewRepoRow(id: "all", name: "All repos", branch: nil, base: nil, pullRequest: nil)], selection: Binding(get: { shownRepo ?? "all" }, set: { store.reviewRepoTabs[task.id] = $0 })) { root in
+            repositoryMenu(root)
+        } addFolder: {
+            addFolderItems
+        }
     }
 
     private func pullRequestBase(_ changes: ReviewChanges, root: String?) -> String? {
@@ -505,6 +570,7 @@ struct ReviewFileList: View {
                 ReviewRepositoryHeader(title: title, help: ownRoot, isExpanded: expansion) {
                     ReviewRepositoryAccessory(branch: nil, base: nil, pullRequests: store.pullRequests(inRoot: nil, of: sessionID, branch: changes.branch), hiding: expansion.wrappedValue ? shownPullRequest(root: nil, branch: changes.branch)?.pullRequest?.number : nil, fileCount: changes.uncommitted.count + changes.committed.count)
                 }
+                .contextMenu { repositoryMenu(ownRoot) }
             }
         }
         ForEach(extras, id: \.repository.root) { extra in
@@ -523,11 +589,7 @@ struct ReviewFileList: View {
                 ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, isExpanded: expansion) {
                     ReviewRepositoryAccessory(branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { $0.isDefaultBranch ? nil : $0.base }, pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil, fileCount: extra.model.changes.map { $0.uncommitted.count + $0.committed.count })
                 }
-                .contextMenu {
-                    if store.addedReviewFolders[sessionID]?.contains(extra.repository.root) == true {
-                        Button("Remove from Review", systemImage: "minus.circle") { store.removeReviewFolder(extra.repository.root, from: sessionID) }
-                    }
-                }
+                .contextMenu { repositoryMenu(extra.repository.root) }
             }
         }
     }
@@ -613,7 +675,7 @@ struct ReviewFileList: View {
             if let task = store.task(containing: sessionID) {
                 VStack(spacing: 0) {
                     taskCard(task)
-                    if !extras.isEmpty { repoTabs(task) }
+                    if showsRepositoryList { repoTabs(task) }
                 }
                 .background(theme.foreground.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.foreground.opacity(0.1)))

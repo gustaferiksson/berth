@@ -3,6 +3,7 @@ import Foundation
 
 extension Store {
     static let addedReviewFoldersKey = "reviewAddedFolders"
+    static let hiddenReviewRepositoriesKey = "reviewHiddenRepositories"
 
     func dropMissingReviewFolders(of sessionID: String) {
         let present = (addedReviewFolders[sessionID] ?? []).filter { FileManager.default.fileExists(atPath: $0) }
@@ -10,9 +11,111 @@ extension Store {
     }
 
     func removeReviewFolder(_ root: String, from sessionID: String) {
+        guard root != repositoryRoot(ofSession: sessionID) else { return }
+
         let kept = (addedReviewFolders[sessionID] ?? []).filter { $0 != root }
         addedReviewFolders[sessionID] = kept.isEmpty ? nil : kept
+        let hidden = hiddenReviewRepositories[sessionID] ?? []
+        hiddenReviewRepositories[sessionID] = hidden + [root, RepositoryRoot.resolve(root)].filter { !hidden.contains($0) }
         if selectedSessionID == sessionID { prepareReviewModel() }
+    }
+
+    func includeReviewFolder(_ root: String, in sessionID: String) {
+        let identity = RepositoryRoot.resolve(root)
+        let hidden = (hiddenReviewRepositories[sessionID] ?? []).filter { $0 != root && $0 != identity }
+        hiddenReviewRepositories[sessionID] = hidden.isEmpty ? nil : hidden
+        addedReviewFolders[sessionID] = (addedReviewFolders[sessionID] ?? []).filter { RepositoryRoot.resolve($0) != identity } + [root]
+        if selectedSessionID == sessionID { prepareReviewModel() }
+    }
+
+    func addReviewFolder(_ path: String, to sessionID: String) async -> String? {
+        guard let folder = tab(forSession: sessionID)?.cwd else { return "Select the session first" }
+
+        do {
+            let changes = try await checkedReviewFolder(path, base: nil, sessionFolder: folder)
+            includeReviewFolder(changes.root, in: sessionID)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func showReviewWorktree(_ path: String, replacing root: String, in sessionID: String) async -> String? {
+        if let failure = await addReviewFolder(path, to: sessionID) { return failure }
+
+        removeReviewFolder(root, from: sessionID)
+        return nil
+    }
+
+    func reviewWorktreeChoices(replacing root: String, in sessionID: String) -> [WorktreeEntry] {
+        let shown = Set((reviewRepositories[sessionID] ?? []).map(\.root) + [repositoryRoot(ofSession: sessionID)].compactMap(\.self))
+        return (reviewWorktrees[root] ?? []).filter { !shown.contains($0.path) }
+    }
+
+    func reviewFolderSuggestions(for sessionID: String) -> [WorktreeEntry] {
+        let own = repositoryRoot(ofSession: sessionID)
+        let shown = Set((reviewRepositories[sessionID] ?? []).map(\.root) + [own].compactMap(\.self))
+        let roots = [own].compactMap(\.self) + shown.sorted() + (hiddenReviewRepositories[sessionID] ?? [])
+        let worktrees = roots.flatMap { reviewWorktrees[$0] ?? [] }
+        let known = knownFolders.prefix(8).filter { repositoryRoots[$0.path] != nil }.map { WorktreeEntry(path: $0.path, branch: nil) }
+        var seen = shown
+        return (worktrees + known).filter { seen.insert($0.path).inserted }
+    }
+
+    func loadReviewWorktrees(_ roots: [String], for sessionID: String) {
+        for root in Set(roots) where reviewWorktrees[root] == nil {
+            reviewWorktrees[root] = []
+            Task {
+                reviewWorktrees[root] = await PullRequestCheckout.worktrees(in: root)
+                if selectedSessionID == sessionID { prepareReviewModel() }
+            }
+        }
+    }
+
+    func worktreeOnPullRequestBranch(_ repository: ReviewRepository, of sessionID: String) -> ReviewRepository {
+        let branches = pullRequests(inRoot: repository.root, of: sessionID, branch: nil).compactMap(\.headRefName)
+        guard let held = (reviewWorktrees[repository.root] ?? []).first(where: { $0.branch.map(branches.contains) ?? false }), held.path != repository.root else { return repository }
+
+        return ReviewRepository(root: held.path, folder: held.path, isEdited: repository.isEdited)
+    }
+
+    func reviewCheckoutChoices(replacing root: String, in sessionID: String) -> [PullRequest] {
+        let held = Set((reviewWorktrees[root] ?? []).compactMap(\.branch))
+        return pullRequests(inRoot: root, of: sessionID, branch: nil).filter { [.open, .draft].contains($0.state) && $0.headRefName.map { !held.contains($0) } ?? false }
+    }
+
+    func checkOutReviewPullRequest(_ pullRequest: PullRequest, replacing root: String, in sessionID: String) async -> String? {
+        guard let repository = repositories[RepositoryRoot.resolve(root)] ?? nil else { return "Couldn’t find the GitHub repository of \(URL(filePath: root).lastPathComponent)" }
+
+        do {
+            let path = try await pullRequestWorktree(PullRequestLink(repository: repository.lowercased(), number: pullRequest.number), in: RepositoryRoot.resolve(root))
+            return await showReviewWorktree(path, replacing: root, in: sessionID)
+        } catch {
+            return (error as? PullRequestCheckout.Failure)?.message ?? error.localizedDescription
+        }
+    }
+
+    private func checkedReviewFolder(_ path: String, base: String?, sessionFolder: String) async throws -> ReviewChanges {
+        if let base, !ControlReviewMarks.isValidBase(base) { throw ReviewFolderFailure(message: ControlReviewMarks.baseMessage) }
+
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else { throw ReviewFolderFailure(message: "No folder \(path)") }
+
+        let changes: ReviewChanges
+        do {
+            changes = try await ReviewGit.changes(in: path, preferredBase: { _, _ in (base, nil) })
+        } catch ReviewGitError.notARepository {
+            throw ReviewFolderFailure(message: "\(path) is not inside a Git work tree")
+        } catch {
+            throw ReviewFolderFailure(message: "Couldn’t read Git changes in \(path)")
+        }
+        if let base, changes.base != base { throw ReviewFolderFailure(message: "Couldn’t compare \(changes.branch) with \(base). It needs a common ancestor, and the default branch has nothing to compare with") }
+
+        let session = try? await ReviewGit.gitDirectories(in: sessionFolder).directory
+        let folder = try? await ReviewGit.gitDirectories(in: changes.root).directory
+        guard session == nil || session != folder else { throw ReviewFolderFailure(message: "\(changes.root) is this session’s own folder, which Review already shows") }
+
+        return changes
     }
 
     func updateReviewFolders(_ request: ControlRequest, in tabID: Tab.ID) async -> ControlResponse {
@@ -35,24 +138,12 @@ extension Store {
             removeReviewFolder(root, from: sessionID)
             return ControlResponse(text: "Removed \(URL(filePath: root).lastPathComponent) from Review")
         }
-        if let base = request.base, !ControlReviewMarks.isValidBase(base) { return .failure(ControlReviewMarks.baseMessage) }
-
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else { return .failure("No folder \(path)") }
-
         let changes: ReviewChanges
         do {
-            changes = try await ReviewGit.changes(in: path, preferredBase: { _, _ in (request.base, nil) })
-        } catch ReviewGitError.notARepository {
-            return .failure("\(path) is not inside a Git work tree")
+            changes = try await checkedReviewFolder(path, base: request.base, sessionFolder: target.folder)
         } catch {
-            return .failure("Couldn’t read Git changes in \(path)")
+            return .failure(error.localizedDescription)
         }
-        if let base = request.base, changes.base != base { return .failure("Couldn’t compare \(changes.branch) with \(base). It needs a common ancestor, and the default branch has nothing to compare with") }
-
-        let session = try? await ReviewGit.gitDirectories(in: target.folder).directory
-        let folder = try? await ReviewGit.gitDirectories(in: changes.root).directory
-        guard session == nil || session != folder else { return .failure("\(changes.root) is this session’s own folder, which Review already shows") }
 
         if let base = request.base {
             var picks = UserDefaults.standard.dictionary(forKey: ReviewModel.baseBranchesKey) as? [String: [String: String]] ?? [:]
@@ -62,12 +153,17 @@ extension Store {
         let summary = "\(URL(filePath: changes.root).lastPathComponent) (\(changes.branch))"
         guard !added.contains(changes.root) else { return ControlResponse(text: "\(summary) is already in Review") }
 
-        addedReviewFolders[sessionID] = added + [changes.root]
         if selectedSessionID == sessionID {
             showsReviewPanel = true
             isHarborShown = false
-            prepareReviewModel()
         }
+        includeReviewFolder(changes.root, in: sessionID)
         return ControlResponse(text: "Added \(summary) to Review")
     }
+}
+
+struct ReviewFolderFailure: LocalizedError {
+    let message: String
+
+    var errorDescription: String? { message }
 }

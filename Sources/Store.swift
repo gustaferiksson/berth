@@ -78,7 +78,7 @@ struct ReviewRepository: Hashable {
     let folder: String
     let isEdited: Bool
 
-    var name: String { URL(filePath: root).lastPathComponent }
+    var name: String { URL(filePath: RepositoryRoot.resolve(root)).lastPathComponent }
 }
 
 @Observable
@@ -230,6 +230,8 @@ final class Store {
     var activeReviewRoots: [String: String] = [:]
     var reviewMarks: [String: [ControlReviewMark]] = [:]
     private var openedWorktrees: [String: [String]] = [:]
+    var reviewWorktrees: [String: [WorktreeEntry]] = [:]
+    @ObservationIgnored var hiddenReviewRepositories = UserDefaults.standard.dictionary(forKey: Store.hiddenReviewRepositoriesKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(hiddenReviewRepositories, forKey: Self.hiddenReviewRepositoriesKey) } } }
     @ObservationIgnored var addedReviewFolders = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
 
     var reviewRepositoryExpansion = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
@@ -339,8 +341,8 @@ final class Store {
 
     private(set) var hasScanned = false
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
-    private(set) var pullRequests = Snapshot.fixturePullRequests
-    private(set) var linkedPullRequests = Snapshot.fixtureLinkedPullRequests
+    private(set) var pullRequests = Snapshot.fixturePullRequests { didSet { if oldValue != pullRequests { prepareReviewModel() } } }
+    private(set) var linkedPullRequests = Snapshot.fixtureLinkedPullRequests { didSet { if oldValue != linkedPullRequests { prepareReviewModel() } } }
     private(set) var inbox = Snapshot.fixtureInbox
     private(set) var isInboxLoading = Snapshot.launcherLoading
     private(set) var issueInbox = Snapshot.fixtureIssueInbox
@@ -385,7 +387,14 @@ final class Store {
     @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:]
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
-    private var repositories = Snapshot.fixtureRepositories
+    private(set) var repositories = Snapshot.fixtureRepositories { didSet { if oldValue != repositories { prepareReviewModel() } } }
+
+    #if DEBUG
+    func injectLinkedPullRequests(_ injected: [PullRequestLink: PullRequest]) {
+        linkedPullRequests.merge(injected) { $1 }
+    }
+    #endif
+
     private var siblingClones: [String: [String: String]] = [:]
     @ObservationIgnored private var scannedCloneRoots: Set<String> = []
     @ObservationIgnored private var clonesScannedAt = Date.distantPast
@@ -863,26 +872,24 @@ final class Store {
                 defer { preparingPullRequests.removeAll { $0 == key } }
 
                 do {
-                    let path: String
-                    if let worktrunk = PullRequestStatus.worktrunk {
-                        path = try await PullRequestCheckout.prepare(root: root, number: key.number, worktrunk: worktrunk)
-                    } else {
-                        let head = await Task.detached { PullRequestStatus.head(of: key) }.value
-                        guard let head else {
-                            pullRequestFailure = "Couldn’t read the head branch of PR #\(key.number). Check that the GitHub CLI (gh) is signed in."
-                            return
-                        }
-
-                        path = try await PullRequestCheckout.prepare(root: root, number: key.number, head: head)
-                    }
-                    startPullRequestSession(key, in: path, url: url, selectsTab: selectsTab)
+                    try await startPullRequestSession(key, in: pullRequestWorktree(key, in: root), url: url, selectsTab: selectsTab)
                 } catch {
-                    pullRequestFailure = (error as? PullRequestCheckout.Failure)?.message ?? "Couldn’t prepare a worktree for PR #\(key.number)."
+                    pullRequestFailure = (error as? PullRequestCheckout.Failure)?.message ?? (error as? ReviewFolderFailure)?.message ?? "Couldn’t prepare a worktree for PR #\(key.number)."
                 }
             }
             return true
         }
         return activate(existing, selectsTab: selectsTab)
+    }
+
+    func pullRequestWorktree(_ key: PullRequestLink, in root: String) async throws -> String {
+        if let worktrunk = PullRequestStatus.worktrunk { return try await PullRequestCheckout.prepare(root: root, number: key.number, worktrunk: worktrunk) }
+
+        guard let head = await Task.detached(operation: { PullRequestStatus.head(of: key) }).value else {
+            throw ReviewFolderFailure(message: "Couldn’t read the head branch of PR #\(key.number). Check that the GitHub CLI (gh) is signed in.")
+        }
+
+        return try await PullRequestCheckout.prepare(root: root, number: key.number, head: head)
     }
 
     private var opensAreProbed: Bool {
@@ -1794,9 +1801,12 @@ final class Store {
         let linked = linkedReviewRepositories(of: sessionID, members: members, excluding: repositories[own] ?? nil)
         let edited = (editedRepositories[sessionID] ?? [:]).sorted { $0.key < $1.key }.map { ReviewRepository(root: $0.key, folder: $0.value, isEdited: true) }
         let added = (addedReviewFolders[sessionID] ?? []).map { ReviewRepository(root: $0, folder: $0, isEdited: false) }
-        var seen = Set(added.map(\.root)).union([own])
+        let hidden = hiddenReviewRepositories[sessionID] ?? []
         let opened = (openedWorktrees[sessionID] ?? []).map { ReviewRepository(root: $0, folder: $0, isEdited: true) }
-        return (tasked + linked + edited).filter { seen.insert($0.root).inserted } + opened + added
+        let detected = tasked + linked + edited + opened
+        loadReviewWorktrees(detected.map(\.root) + added.map(\.root) + hidden + [own], for: sessionID)
+        var seen = Set(added.map { RepositoryRoot.resolve($0.root) }).union([own]).union(hidden)
+        return detected.map { worktreeOnPullRequestBranch($0, of: sessionID) }.filter { seen.insert(RepositoryRoot.resolve($0.root)).inserted } + added
     }
 
     func openWorktreeFile(_ path: String, in worktree: CheckedOutWorktree, origin: ReviewPullRequestOrigin, from source: ReviewModel) async -> Bool {
@@ -1825,12 +1835,13 @@ final class Store {
     func refreshReview() async {
         refresh()
         await waitForScan()
+        reviewWorktrees = [:]
         prepareReviewModel()
         for model in sessionReviewModels { await model.load() }
     }
 
     func pullRequests(inRoot root: String?, of sessionID: String, branch: String?) -> [PullRequest] {
-        let own = root ?? sessionsByID[sessionID].flatMap { repositoryRoots[$0.checkout] }
+        let own = root.map(RepositoryRoot.resolve) ?? sessionsByID[sessionID].flatMap { repositoryRoots[$0.checkout] }
         let repository = own.flatMap { repositories[$0] ?? nil }
         let task = task(containing: sessionID)
         let sessions = (task?.sessionIDs ?? [sessionID]).compactMap { sessionsByID[$0] }.filter { $0.id == sessionID || repositoryRoots[$0.checkout] == own }
