@@ -75,8 +75,11 @@ public struct SessionSummary: Sendable, Hashable, Identifiable {
     public let agent: Agent
     public let startedAt: Date?
     public let recap: String?
+    public let entrypoint: String?
 
-    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil) {
+    public var isHeadless: Bool { entrypoint == "sdk-cli" }
+
+    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil) {
         self.id = id
         self.cwd = cwd
         checkout = cwd
@@ -95,6 +98,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable {
         self.agent = agent
         self.startedAt = startedAt
         self.recap = recap
+        self.entrypoint = entrypoint
     }
 }
 
@@ -188,7 +192,8 @@ public enum Transcript {
             continuedIn: continuedIn,
             originalCwd: entered?.originalCwd,
             context: context,
-            recap: SessionRecap.line(in: tail)
+            recap: SessionRecap.line(in: tail),
+            entrypoint: head.lazy.compactMap(\.entrypoint).first
         )
     }
 
@@ -304,6 +309,7 @@ struct Record: Decodable {
     let type: String?
     let subtype: String?
     let cwd: String?
+    let entrypoint: String?
     let relocatedCwd: String?
     let worktreeSession: WorktreeSession?
     let continuedInSessionId: String?

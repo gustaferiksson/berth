@@ -25,6 +25,22 @@ struct TranscriptTests {
         #expect(summary("first-prompt")?.cwd == "/Users/example/Repos/gamma")
     }
 
+    @Test func headlessSessionsStayOutOfGroupsAndTasksUnlessShown() throws {
+        let headless = try #require(summary("entrypoint-sdk-cli"))
+        let interactive = try #require(summary("entrypoint-cli"))
+        #expect(headless.isHeadless)
+        #expect(!interactive.isHeadless)
+
+        let hiding = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:])
+        let sessions = hiding.visible([headless, interactive])
+        #expect(hiding.groups(sessions).flatMap(\.sessions).map(\.id) == ["entrypoint-cli"])
+        let taskSessions = sessions.map { TaskSession(id: $0.id, lastPrompt: $0.lastPrompt, repository: "acme/alpha", repositories: ["acme/alpha"]) }
+        #expect(TaskFormation.form(TaskState(), sessions: taskSessions).shown.flatMap(\.sessionIDs).allSatisfy { $0 == "entrypoint-cli" })
+
+        let showing = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:], showsHeadless: true)
+        #expect(showing.visible([headless, interactive]).count == 2)
+    }
+
     @Test func movedSessionLivesInItsRelocatedFolder() {
         #expect(summary("-Users-example-Repos-delta/moved")?.cwd == "/Users/example/Repos/delta")
     }
