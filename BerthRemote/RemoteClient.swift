@@ -568,6 +568,7 @@ final class RemoteClient {
         retry?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
+        liveActivities.pause()
         state = .reconnecting
     }
 
@@ -867,6 +868,7 @@ final class RemoteClient {
                 return
             }
 
+            liveActivities.pause()
             state = .reconnecting
             let delay = [1, 2, 5, 10][min(failures, 3)]
             failures += 1
@@ -889,7 +891,7 @@ final class RemoteClient {
             self.folders = folders
             self.features = features ?? []
             if self.features.contains(RemoteLiveActivityFeature.name) {
-                liveActivities.sync(groups: groups)
+                liveActivities.sync(groups: groups, hasPush: self.features.contains(RemotePushFeature.name))
                 if !previousFeatures.contains(RemoteLiveActivityFeature.name) { liveActivities.resendTokens() }
             }
             if !self.features.contains(RemoteUsageFeature.name) { usage = nil }

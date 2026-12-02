@@ -42,6 +42,7 @@ extension LiveActivityState {
 
 struct OverviewRowView: View {
     let row: LiveActivityState.Row
+    var isStale = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -56,7 +57,7 @@ struct OverviewRowView: View {
             Spacer(minLength: 4)
             Text(row.phase.label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(row.phase.color)
+                .foregroundStyle(isStale ? Color.secondary : row.phase.color)
         }
         .accessibilityElement(children: .combine)
     }
@@ -64,12 +65,13 @@ struct OverviewRowView: View {
 
 struct OverviewRows: View {
     let state: LiveActivityState
+    var isStale = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(state.rows) { row in
                 Link(destination: RemoteSessionLink.url(for: row.id)) {
-                    OverviewRowView(row: row)
+                    OverviewRowView(row: row, isStale: isStale)
                 }
             }
         }
@@ -86,15 +88,30 @@ struct OverviewLockScreenView: View {
                 Text("Berth")
                     .font(.footnote.weight(.bold))
                 Spacer(minLength: 8)
-                Text(state.summary)
-                    .font(.footnote)
-                    .foregroundStyle(state.attention > 0 ? Color.orange : .secondary)
-                    .lineLimit(1)
+                OverviewSummary(state: state, isStale: isStale)
             }
-            OverviewRows(state: state)
+            OverviewRows(state: state, isStale: isStale)
         }
         .padding()
         .opacity(isStale ? 0.6 : 1)
+    }
+}
+
+struct OverviewSummary: View {
+    let state: LiveActivityState
+    let isStale: Bool
+
+    var body: some View {
+        Group {
+            if isStale {
+                Text("Not updating, open Berth Remote")
+            } else {
+                Text(state.summary)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(!isStale && state.attention > 0 ? Color.orange : .secondary)
+        .lineLimit(1)
     }
 }
 
