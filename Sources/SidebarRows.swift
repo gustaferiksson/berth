@@ -351,19 +351,16 @@ struct TaskRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
-            Button { isExpanded.toggle() } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 14, height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding * 2)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help(isExpanded ? "Collapse task" : "Expand task")
-            .accessibilityLabel(isExpanded ? "Collapse task" : "Expand task")
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .foregroundStyle(.tertiary)
+                .frame(width: 14)
+                .accessibilityHidden(true)
         }
         .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding * 2)
+        .help(isExpanded ? "Collapse task" : "Expand task")
+        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
         .accessibilityElement(children: .combine)
     }
 }
