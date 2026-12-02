@@ -31,12 +31,12 @@ private struct WidgetPreviewHost: View {
                     activity(.fixture("attention"))
                     activity(.fixture("working"))
                     activity(.fixture("done"))
-                    activity(.fixture("all"), isStale: true)
-                    activity(.fixture("working"), isStale: true)
+                    activity(.fixture("all").updated(at: .now.addingTimeInterval(-900)), isStale: true)
+                    activity(.fixture("working").updated(at: .now.addingTimeInterval(-900)), isStale: true)
                     island(.fixture("all"))
                     island(.fixture("working"))
                     island(.fixture("done"))
-                    island(.fixture("all"), isStale: true)
+                    island(.fixture("all").updated(at: .now.addingTimeInterval(-900)), isStale: true)
                 } else {
                     HStack(alignment: .top, spacing: 16) {
                         tile(.systemSmall, full, size: CGSize(width: 158, height: 158))
@@ -64,24 +64,24 @@ private struct WidgetPreviewHost: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 HStack {
-                    OverviewCompactLeading(state: state, isStale: isStale)
+                    OverviewCompactLeading(state: state)
                     Spacer(minLength: 48)
-                    OverviewCompactTrailing(state: state, isStale: isStale)
+                    OverviewCompactTrailing(state: state)
                 }
                 .padding(.horizontal, 14)
                 .frame(width: 190, height: 37)
                 .background(.black, in: Capsule())
-                OverviewMinimal(state: state, isStale: isStale)
+                OverviewMinimal(state: state)
                     .frame(width: 37, height: 37)
                     .background(.black, in: Circle())
             }
             VStack(spacing: 10) {
                 HStack {
-                    OverviewExpandedLeading(state: state, isStale: isStale)
+                    OverviewExpandedLeading(state: state)
                     Spacer(minLength: 96)
-                    OverviewExpandedTrailing(state: state, isStale: isStale)
+                    OverviewExpandedTrailing(state: state)
                 }
-                OverviewRows(state: state, isStale: isStale)
+                OverviewExpandedBottom(state: state, isStale: isStale)
             }
             .padding(20)
             .frame(width: 370, alignment: .leading)

@@ -11,20 +11,20 @@ struct OverviewLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    OverviewExpandedLeading(state: context.state, isStale: context.isStale)
+                    OverviewExpandedLeading(state: context.state)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    OverviewExpandedTrailing(state: context.state, isStale: context.isStale)
+                    OverviewExpandedTrailing(state: context.state)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    OverviewRows(state: context.state, isStale: context.isStale)
+                    OverviewExpandedBottom(state: context.state, isStale: context.isStale)
                 }
             } compactLeading: {
-                OverviewCompactLeading(state: context.state, isStale: context.isStale)
+                OverviewCompactLeading(state: context.state)
             } compactTrailing: {
-                OverviewCompactTrailing(state: context.state, isStale: context.isStale)
+                OverviewCompactTrailing(state: context.state)
             } minimal: {
-                OverviewMinimal(state: context.state, isStale: context.isStale)
+                OverviewMinimal(state: context.state)
             }
             .widgetURL(context.state.firstLink)
         }

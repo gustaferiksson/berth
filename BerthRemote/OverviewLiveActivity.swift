@@ -14,6 +14,7 @@ final class OverviewLiveActivity {
     private var heartbeat: Task<Void, Never>?
     private var followed: Set<String> = []
     private var observers: [Task<Void, Never>] = []
+    private static let refreshAfter: TimeInterval = 60
     private let send: (RemoteClientMessage) -> Void
 
     init(send: @escaping (RemoteClientMessage) -> Void) {
@@ -33,7 +34,7 @@ final class OverviewLiveActivity {
         staleAfter = hasPush ? TimeInterval(LiveActivityState.staleAfter) : LiveActivityState.staleAfterWithoutPush
         let sessions = Dictionary(groups.flatMap(\.sessions).map { ($0.id, $0) }) { first, _ in first }
         let sources = sessions.values.map { LiveActivityState.Source(id: $0.id, title: $0.title, folder: $0.folder, status: $0.status, waitingFor: $0.waitingFor) }
-        let state = tracker.state(from: sources, now: .now)
+        let state = tracker.state(from: sources, now: .now)?.updated(at: .now)
         let live = Activity<OverviewActivityAttributes>.activities.first { $0.activityState == .active }
         guard let state, state.active > 0 else {
             isDismissed = false
@@ -52,7 +53,7 @@ final class OverviewLiveActivity {
         guard let live else { return start(state) }
 
         startHeartbeat()
-        guard live.content.state != state || (live.content.staleDate?.timeIntervalSinceNow ?? 0) < staleAfter / 2 else { return }
+        guard !live.content.state.hasSameContent(as: state) || (live.content.staleDate?.timeIntervalSinceNow ?? 0) < staleAfter - Self.refreshAfter else { return }
 
         let id = live.id
         let staleAfter = staleAfter
@@ -75,7 +76,7 @@ final class OverviewLiveActivity {
                 guard !Task.isCancelled, let self else { return }
                 guard let state = lastState, let id = Activity<OverviewActivityAttributes>.activities.first(where: { $0.activityState == .active })?.id else { return pause() }
 
-                await Self.update(id: id, to: state, staleAfter: staleAfter)
+                await Self.update(id: id, to: state.updated(at: .now), staleAfter: staleAfter)
             }
         }
     }
