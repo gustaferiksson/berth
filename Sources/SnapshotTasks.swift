@@ -14,7 +14,8 @@ extension Snapshot {
         let finishedOutput = folder.appending(path: "shell-done.output")
         let now = Date.now
         let stamp = { (offset: Double) in (now + offset).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
-        let rows = [
+        let isEmpty = UserDefaults.standard.string(forKey: "snapshotBackgroundTask") == "none"
+        let rows = isEmpty ? [] : [
             #"{"type":"user","timestamp":"\#(stamp(-900))","message":{"content":[{"type":"tool_result","tool_use_id":"repl_1","content":""}]},"toolUseResult":{"backgroundTaskId":"shell-stopped"}}"#,
             #"{"type":"user","timestamp":"\#(stamp(-700))","message":{"content":[{"type":"tool_result","tool_use_id":"repl_2","content":""}]},"toolUseResult":{"message":"Successfully stopped task: shell-stopped (npm run dev)","task_id":"shell-stopped","task_type":"local_bash","command":"npm run dev"}}"#,
             #"{"type":"assistant","timestamp":"\#(stamp(-520))","message":{"content":[{"type":"tool_use","id":"tool-test","name":"Bash","input":{"command":"swift test --filter ExportTests","description":"Run export tests","run_in_background":true}}]}}"#,
@@ -61,7 +62,9 @@ extension Snapshot {
         let cwd = "/private/tmp"
         store.openShell(cwd: cwd, command: "/bin/sh -c 'printf \"\\033]0;Export worker\\007Review retries for the export worker.\\n\\nBuild and tests are running.\\n\"; exec /bin/sleep 120'", id: parent)
         store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: cwd, sessionID: session, terminal: $0.terminal) : $0 }
-        store.openShell(cwd: cwd, command: "/bin/sh -c 'printf \"\\033]0;Export preview\\007\"; exec /bin/sleep 120'", id: terminal, parent: parent, taskTitle: "Run local export preview")
+        if !isEmpty {
+            store.openShell(cwd: cwd, command: "/bin/sh -c 'printf \"\\033]0;Export preview\\007\"; exec /bin/sleep 120'", id: terminal, parent: parent, taskTitle: "Run local export preview")
+        }
         store.activate(.tab(parent))
         store.backgroundTaskFixture = BackgroundTaskSource(tabID: parent, sessionID: session, root: folder, transcript: transcript, agent: .claude)
         store.fakeLiveSessions = [LiveSession(pid: 0, sessionId: session, cwd: cwd, status: UserDefaults.standard.string(forKey: "snapshotBackgroundTaskStatus") ?? "idle", startedAt: (now - 600).timeIntervalSince1970 * 1000, version: UserDefaults.standard.string(forKey: "snapshotBackgroundTaskVersion") ?? "2.1.332")]
@@ -73,17 +76,46 @@ extension Snapshot {
         case "terminal": terminal.uuidString
         default: "shell-live"
         }
-        store.showTasksPane(selecting: id)
+        if !isEmpty { store.showTasksPane(selecting: id) }
         return folder
     }
 
     static func captureBackgroundTasks(in folder: URL, store: Store, window: NSWindow, output: URL) async {
         defer { try? FileManager.default.removeItem(at: folder) }
 
+        let isEmpty = UserDefaults.standard.string(forKey: "snapshotBackgroundTask") == "none"
         let deadline = Date.now + 8
-        while store.backgroundTaskModel.tasks.count < 3, Date.now < deadline {
+        while !isEmpty, store.backgroundTaskModel.tasks.count < 3, Date.now < deadline {
             try? await Task.sleep(for: .milliseconds(100))
         }
+        if isEmpty {
+            try? await Task.sleep(for: .seconds(2))
+            guard store.backgroundTasks.isEmpty, let control = (window.contentView?.superview ?? window.contentView).flatMap(segmentedControl) else { fail("no tasks fixture or no mode switcher") }
+
+            let tooltips = (0..<control.segmentCount).map { control.toolTip(forSegment: $0) ?? "" }
+            print("no tasks, pane \(store.shownPane?.rawValue ?? "none"), switcher segments \(control.segmentCount), width \(control.frame.width), tooltips \(tooltips)")
+            guard tooltips.contains(where: { $0.hasPrefix("Tasks") }) else { fail("the Tasks mode is missing from the switcher while the session has no tasks") }
+
+            store.showTasksPane()
+            try? await Task.sleep(for: .milliseconds(500))
+            guard store.shownPane == .tasks else { fail("the empty Tasks pane did not open") }
+            guard !NSScreen.screens.contains(where: { $0.frame.intersects(window.frame) }),
+                  let image = image(of: window),
+                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                  (try? png.write(to: output)) != nil
+            else { fail("could not capture the empty Tasks pane offscreen") }
+
+            return
+        }
+        let loadedCount = store.backgroundTasks.count
+        var counts: [Int] = []
+        for _ in 0..<50 {
+            counts.append(store.backgroundTasks.count)
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        print("background task count over 5 s of refreshes: loaded \(loadedCount), min \(counts.min() ?? 0), max \(counts.max() ?? 0)")
+        guard counts.min() == loadedCount else { fail("background tasks flickered, counts \(counts)") }
+
         let groups = BackgroundTaskGroups(store.backgroundTasks)
         guard groups.running.count == 3, groups.finished.map(\.status) == [.exit(0), .stopped], groups.finished.last?.title == "npm run dev" else {
             fail("background tasks did not load, running \(groups.running.map(\.id)), finished \(groups.finished.map(\.id))")

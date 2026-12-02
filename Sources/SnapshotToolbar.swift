@@ -41,7 +41,6 @@ extension Snapshot {
 
         let modes = SessionPane.allCases.filter { mode in
             switch mode {
-            case .tasks: store.canShowTasksPane
             case .simulator: store.isSimulatorAvailable
             default: true
             }
@@ -130,7 +129,7 @@ private func toolbarGap(in window: NSWindow) -> NSToolbarItem? {
     window.toolbar?.items.first { $0.itemIdentifier.rawValue.contains("session-mode-gap") }
 }
 
-private func segmentedControl(in view: NSView) -> NSSegmentedControl? {
+func segmentedControl(in view: NSView) -> NSSegmentedControl? {
     if let control = view as? NSSegmentedControl { return control }
     return view.subviews.lazy.compactMap(segmentedControl).first
 }
