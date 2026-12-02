@@ -1,9 +1,13 @@
 import BerthCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension SessionRowElement {
     var title: String {
         switch self {
+        case .status: "Status"
+        case .title: "Title"
+        case .space: "Flexible Space"
         case .repository: "Repository"
         case .branch: "Branch"
         case .age: "Age"
@@ -18,6 +22,9 @@ extension SessionRowElement {
 
     var symbol: String {
         switch self {
+        case .status: "circle.dotted"
+        case .title: "textformat"
+        case .space: "arrow.left.and.right"
         case .repository: "folder"
         case .branch: "arrow.triangle.branch"
         case .age: "clock"
@@ -51,15 +58,33 @@ extension SessionRowSlot {
 
 struct SidebarRowEditor: View {
     @AppStorage(SessionRowLayout.key) private var stored = SessionRowLayout.standard.json
-    @State private var target: SessionRowSlot?
-    @State private var isTargetingPalette = false
+    @State private var hover = DropHover.snapshot
+    @State private var dragged: String?
+
+    struct DropHover: Equatable {
+        let slot: SessionRowSlot?
+        let index: Int
+
+        static var snapshot: Self? {
+            #if DEBUG
+            guard let spec = UserDefaults.standard.string(forKey: "snapshotRowEditorDrag") else { return nil }
+
+            let parts = spec.split(separator: ":")
+            guard parts.count == 2, let index = Int(parts[1]) else { return nil }
+
+            return Self(slot: SessionRowSlot(rawValue: String(parts[0])), index: index)
+            #else
+            nil
+            #endif
+        }
+    }
 
     static let presets: [(name: String, layout: SessionRowLayout)] = [
         ("Compact", .standard),
-        ("Repository above", SessionRowLayout(above: [.repository, .age], title: [.flag, .contextRing, .pullRequest])),
-        ("Repository and branch", SessionRowLayout(above: [.repository, .age], title: [.flag, .contextRing, .pullRequest], below: [.branch])),
+        ("Repository above", SessionRowLayout(above: [.repository, .space, .age], title: [.status, .title, .space, .flag, .contextRing, .pullRequest])),
+        ("Repository and branch", SessionRowLayout(above: [.repository, .space, .age], title: [.status, .title, .space, .flag, .contextRing, .pullRequest], below: [.branch])),
         ("Activity", SessionRowLayout(title: SessionRowLayout.standard.title, below: [.lastActivity])),
-        ("Detailed", SessionRowLayout(above: [.repository, .branch], title: [.statusText, .flag, .contextRing, .pullRequest, .age], below: [.lastActivity])),
+        ("Detailed", SessionRowLayout(above: [.repository, .branch], title: [.status, .title, .space, .statusText, .flag, .contextRing, .pullRequest, .age], below: [.lastActivity])),
     ]
 
     private var layout: SessionRowLayout { SessionRowLayout(json: stored) }
@@ -74,13 +99,13 @@ struct SidebarRowEditor: View {
             .padding(.vertical, 4)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                well(.above)
-                well(.title, leading: "Status dot and title")
-                well(.below)
-                palette
+                ForEach(SessionRowSlot.allCases, id: \.self) { slot in
+                    ElementWell(title: slot.title, slot: slot, elements: layout.elements(in: slot), hoverIndex: hoverIndex(in: slot), model: wellModel(for: slot))
+                }
+                ElementWell(title: "Available elements", slot: nil, elements: [.space] + layout.unplaced, hoverIndex: hoverIndex(in: nil), model: wellModel(for: nil))
             }
             HStack {
-                Text("Drag elements between lines, or use their context menu. Every row is as tall as the layout, so a line with nothing to show stays blank.")
+                Text("Drag elements between lines, or use their context menu. Flexible Space pushes what follows to the trailing edge. Every row is as tall as the layout, so a line with nothing to show stays blank.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -108,43 +133,32 @@ struct SidebarRowEditor: View {
         }
     }
 
-    private func well(_ slot: SessionRowSlot, leading: String? = nil) -> some View {
-        ElementWell(title: slot.title, elements: layout.elements(in: slot), leading: leading, isTargeted: target == slot) { payload, element in
-            move(payload, to: slot, before: element)
-        } onTarget: { isTargeted in
-            if isTargeted { target = slot } else if target == slot { target = nil }
-        } menu: { element in
-            menu(for: element)
-        }
+    private func hoverIndex(in slot: SessionRowSlot?) -> Int? {
+        hover.flatMap { $0.slot == slot ? $0.index : nil }
     }
 
-    private var palette: some View {
-        ElementWell(title: "Available elements", elements: layout.unplaced, leading: nil, isTargeted: isTargetingPalette) { payload, element in
-            move(payload, to: nil, before: element)
-        } onTarget: { isTargeted in
-            isTargetingPalette = isTargeted
-        } menu: { element in
-            menu(for: element)
-        }
-    }
+    private func wellModel(for slot: SessionRowSlot?) -> ElementWell.Model {
+        ElementWell.Model(
+            payload: { index, element in slot.map { SessionRowLayout.payload($0, index) } ?? element.rawValue },
+            dragStarted: { dragged = $0 },
+            hovered: { index in
+                if let index { hover = DropHover(slot: slot, index: index) } else if hover?.slot == slot { hover = nil }
+            },
+            drop: { index in
+                defer { dragged = nil }
+                guard let dragged else { return false }
 
-    @ViewBuilder
-    private func menu(for element: SessionRowElement) -> some View {
-        let current = layout.slot(of: element)
-        ForEach(SessionRowSlot.allCases, id: \.self) { slot in
-            Button(slot.moveTitle) { move(element.rawValue, to: slot, before: nil) }
-                .disabled(current == slot)
-        }
-        if current != nil {
-            Divider()
-            Button("Remove") { move(element.rawValue, to: nil, before: nil) }
-        }
+                return move(dragged, to: slot, at: index)
+            },
+            move: { payload, target in move(payload, to: target, at: .max) },
+            current: slot
+        )
     }
 
     @discardableResult
-    private func move(_ payload: String, to slot: SessionRowSlot?, before element: SessionRowElement?) -> Bool {
+    private func move(_ payload: String, to slot: SessionRowSlot?, at index: Int) -> Bool {
         var updated = layout
-        guard updated.drop(payload, to: slot, before: element) else { return false }
+        guard updated.drop(payload, to: slot, at: index) else { return false }
 
         stored = updated.json
         return true
@@ -233,14 +247,31 @@ private struct PresetCard: View {
     }
 }
 
-private struct ElementWell<Menu: View>: View {
+struct ElementWell: View {
+    struct Model {
+        let payload: (Int, SessionRowElement) -> String
+        let dragStarted: (String) -> Void
+        let hovered: (Int?) -> Void
+        let drop: (Int) -> Bool
+        let move: (String, SessionRowSlot?) -> Void
+        let current: SessionRowSlot?
+    }
+
     let title: String
+    let slot: SessionRowSlot?
     let elements: [SessionRowElement]
-    let leading: String?
-    let isTargeted: Bool
-    let drop: (String, SessionRowElement?) -> Bool
-    let onTarget: (Bool) -> Void
-    @ViewBuilder let menu: (SessionRowElement) -> Menu
+    let hoverIndex: Int?
+    let model: Model
+    @State private var frames: [Int: CGRect] = [:]
+
+    private static let caret = -1
+
+    private var ids: [Int] {
+        let ids = Array(elements.indices)
+        guard slot != nil, let hoverIndex else { return ids }
+
+        return Array(ids[..<min(hoverIndex, ids.count)]) + [Self.caret] + Array(ids[min(hoverIndex, ids.count)...])
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -248,28 +279,17 @@ private struct ElementWell<Menu: View>: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             FlowLayout(spacing: 6) {
-                if let leading {
-                    Text(leading)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .overlay(Capsule().strokeBorder(.quaternary))
+                ForEach(ids, id: \.self) { id in
+                    if id == Self.caret {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(width: 3, height: 18)
+                            .transition(.opacity)
+                    } else {
+                        chip(id)
+                    }
                 }
-                ForEach(elements, id: \.self) { element in
-                    Label(element.title, systemImage: element.symbol)
-                        .font(.caption)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.quaternary, in: .capsule)
-                        .draggable(element.rawValue)
-                        .dropDestination(for: String.self, action: { items, _ in
-                            items.first.map { drop($0, element) } ?? false
-                        }, isTargeted: { _ in })
-                        .contextMenu { menu(element) }
-                        .accessibilityElement(children: .combine)
-                }
-                if elements.isEmpty, leading == nil {
+                if elements.isEmpty, hoverIndex == nil {
                     Text("Drop elements here")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
@@ -281,13 +301,94 @@ private struct ElementWell<Menu: View>: View {
             .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isTargeted ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), lineWidth: isTargeted ? 2 : 1)
+                    .strokeBorder(hoverIndex != nil ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), lineWidth: hoverIndex != nil ? 2 : 1)
             }
-            .dropDestination(for: String.self) { items, _ in
-                items.first.map { drop($0, nil) } ?? false
-            } isTargeted: { onTarget($0) }
+            .coordinateSpace(.named(title))
+            .onDrop(of: [.plainText], delegate: ChipDropDelegate(index: index(at:), hovered: model.hovered, drop: model.drop))
+            .animation(.snappy(duration: 0.18), value: hoverIndex)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+
+    @ViewBuilder
+    private func chip(_ index: Int) -> some View {
+        let element = elements[index]
+        let payload = model.payload(index, element)
+        let label = ElementChip(element: element)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(title)) } action: { frame in
+                if hoverIndex == nil { frames[index] = frame }
+            }
+            .accessibilityElement(children: .combine)
+        if element.isMovable {
+            label
+                .onDrag {
+                    model.dragStarted(payload)
+                    return NSItemProvider(object: payload as NSString)
+                }
+                .contextMenu {
+                    ForEach(SessionRowSlot.allCases, id: \.self) { target in
+                        Button(target.moveTitle) { model.move(payload, target) }
+                            .disabled(model.current == target)
+                    }
+                    if model.current != nil {
+                        Divider()
+                        Button("Remove") { model.move(payload, nil) }
+                    }
+                }
+        } else {
+            label
+        }
+    }
+
+    private func index(at point: CGPoint) -> Int {
+        elements.indices.count { index in
+            guard let frame = frames[index] else { return false }
+
+            return point.y > frame.maxY || (point.y >= frame.minY && point.x > frame.midX)
+        }
+    }
+}
+
+private struct ElementChip: View {
+    let element: SessionRowElement
+
+    var body: some View {
+        Label(element.title, systemImage: element.symbol)
+            .font(.caption)
+            .foregroundStyle(element == .title ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(element == .space || element == .title ? AnyShapeStyle(.clear) : AnyShapeStyle(.quaternary), in: .capsule)
+            .overlay {
+                if element == .space {
+                    Capsule().strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                } else if element == .title {
+                    Capsule().strokeBorder(.quaternary)
+                }
+            }
+    }
+}
+
+private struct ChipDropDelegate: DropDelegate {
+    let index: (CGPoint) -> Int
+    let hovered: (Int?) -> Void
+    let drop: (Int) -> Bool
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.plainText]) }
+
+    func dropEntered(info: DropInfo) { hovered(index(info.location)) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        hovered(index(info.location))
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info _: DropInfo) { hovered(nil) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let target = index(info.location)
+        hovered(nil)
+        return drop(target)
     }
 }

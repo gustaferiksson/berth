@@ -56,7 +56,6 @@ struct SidebarLayout: Equatable {
 
 struct Sidebar: View, Equatable {
     @Environment(Store.self) private var store
-    @AppStorage(SessionRowLayout.key) private var rowLayout = SessionRowLayout.standard.json
     @State private var footerHeight = 0.0
 
     static let terminalsID = "terminals"
@@ -70,7 +69,6 @@ struct Sidebar: View, Equatable {
         ScrollViewReader { proxy in
             SidebarList(layout: store.sidebarLayout)
                 .equatable()
-                .environment(\.sessionRowLayout, SessionRowLayout(json: rowLayout))
                 .onChange(of: store.selection, initial: true) { previous, selection in
                     if previous != selection, store.sidebarCursor != nil { store.sidebarCursor = nil }
                     guard let selection else { return }
@@ -167,6 +165,7 @@ private struct SidebarFilterField: View {
 
 private struct SidebarList: View, Equatable {
     let layout: SidebarLayout
+    @AppStorage(SessionRowLayout.key) private var rowLayout = SessionRowLayout.standard.json
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
@@ -312,6 +311,7 @@ private struct SidebarList: View, Equatable {
             }
         }
         .environment(\.sidebarRowSize, .small)
+        .environment(\.sessionRowLayout, SessionRowLayout(json: rowLayout))
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
