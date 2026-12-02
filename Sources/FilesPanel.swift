@@ -54,6 +54,12 @@ private struct FilesList: View {
             .onKeyPress(.rightArrow) { fold(expanding: true, rows: rows) }
             .onKeyPress(.leftArrow) { fold(expanding: false, rows: rows) }
             .onKeyPress(.return) { activate(rows: rows) }
+            .onKeyPress(keys: [.delete], phases: .down) { press in
+                guard press.modifiers == .command, let cursor = files.cursor else { return .ignored }
+
+                store.trashFile(cursor, root: review.changes?.root ?? review.folder, in: review)
+                return .handled
+            }
         }
         .task(id: root) {
             files.attach(root: root)
@@ -219,7 +225,7 @@ private struct FilesRow: View {
             Button("Copy Path") { copy(absolute) }
             Button("Copy Relative Path") { copy(entry.path) }
             Divider()
-            Button("Move to Trash", role: .destructive) { Task { await store.trashFile(entry.path, root: root, in: review) } }
+            Button("Delete", role: .destructive) { store.trashFile(entry.path, root: root, in: review) }
         }
     }
 
