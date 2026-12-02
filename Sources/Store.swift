@@ -640,7 +640,7 @@ final class Store {
         Set(members.flatMap { currentPullRequests(of: $0, in: task) }.map { "\($0.repository.lowercased())#\($0.number)" }).count
     }
 
-    private func currentPullRequests(of session: SessionSummary, in task: StoredTask?) -> [SessionPullRequest] {
+    func currentPullRequests(of session: SessionSummary, in task: StoredTask?) -> [SessionPullRequest] {
         PullRequestSelection.current(pullRequests(of: session), branch: session.branches.first) { candidate in
             task?.issue.map { issue in candidate.pullRequest.closingIssues.contains { $0.ref == issue } } ?? false
         }
