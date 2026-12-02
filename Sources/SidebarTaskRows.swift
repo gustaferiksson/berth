@@ -16,52 +16,6 @@ enum FinishedMembers: String, CaseIterable {
     }
 }
 
-struct TaskMemberLine: View {
-    let session: SessionSummary
-    let repository: String
-    let live: LiveSession?
-    let isOpen: Bool
-    let isUnread: Bool
-    let pullRequest: PullRequest?
-    let isDimmed: Bool
-    @Binding var showsLockedNotice: Bool
-    @Environment(Store.self) private var store
-
-    static let height = 22.0
-
-    var body: some View {
-        HStack(spacing: 6) {
-            StatusSlot(state: store.rowState(of: live), isUnread: isUnread, isOpen: isOpen)
-            Text(verbatim: repository)
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(width: 62, alignment: .leading)
-            Text(session.title)
-                .font(.callout.weight(isUnread ? .semibold : .regular))
-                .foregroundStyle(Color.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let pullRequest {
-                PullRequestTag(pullRequest: pullRequest)
-                    .fixedSize()
-                    .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
-            }
-        }
-        .opacity(isDimmed ? 0.5 : 1)
-        .frame(height: Self.height)
-        .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
-            Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
-                .font(.callout)
-                .frame(width: 280)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(16)
-        }
-    }
-}
-
 struct TaskFinishedRow: View {
     let count: Int
     let isExpanded: Bool
@@ -74,11 +28,11 @@ struct TaskFinishedRow: View {
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: TaskMemberLine.height)
+                .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .padding(.leading, SidebarRowLayout.horizontalInset + StatusSlot.width + 6 + 10)
+        .padding(.leading, SidebarRowLayout.horizontalInset + StatusSlot.width + 6)
         .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
         .listRowSeparator(.hidden)
     }
