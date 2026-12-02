@@ -518,7 +518,7 @@ private struct SidebarList: View, Equatable {
                         .id(SidebarItem.task(id))
 
                 case let .member(id):
-                    SessionItem(id: id, place: .task, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, select: select)
+                    SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, select: select)
                         .id(SidebarItem.session(id))
 
                 case let .finished(id):
@@ -706,7 +706,6 @@ private struct SessionItem: View {
         case attention
         case pinned
         case group
-        case task
         case snoozed
         case archived
     }
@@ -716,8 +715,6 @@ private struct SessionItem: View {
     var isDimmed = false
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
-
-    private let taskIndent = 10.0
 
     var body: some View {
         let session = store.sessionsByID[id]
@@ -729,24 +726,7 @@ private struct SessionItem: View {
         let watch = store.pullRequestWatch(for: id)
         Group {
             VStack(alignment: .leading, spacing: 0) {
-                if let session, place == .task {
-                    TaskMemberLine(
-                        session: session,
-                        repository: URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent,
-                        live: live,
-                        isOpen: tab != nil,
-                        isUnread: store.isUnread(session),
-                        pullRequest: pullRequests.first.map { link in
-                            var pullRequest = link.pullRequest
-                            if pullRequest.checks == .passed { pullRequest.checks = nil }
-                            return pullRequest
-                        },
-                        isDimmed: isDimmed,
-                        showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
-                    )
-                    .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
-                    .padding(.leading, taskIndent)
-                } else if let session {
+                if let session {
                     SessionRow(
                         session: session,
                         projectName: projectName(for: session),
@@ -771,9 +751,10 @@ private struct SessionItem: View {
                         showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
                     )
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
+                    .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, indent: place == .task ? taskIndent : 0) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")
@@ -1025,7 +1006,6 @@ private struct HeaderButtonStyle: ButtonStyle {
 private struct RowChrome: ViewModifier {
     let item: SidebarItem
     let hoverID: String
-    var indent = 0.0
     var close: (() -> Void)?
     let select: () -> Void
     @State private var isHovering = false
@@ -1079,14 +1059,13 @@ private struct RowChrome: ViewModifier {
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
             .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
-            .listRowBackground(RowFill(opacity: fill, indent: indent, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1))
+            .listRowBackground(RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1))
             .listRowSeparator(.hidden)
     }
 }
 
 struct RowFill: View {
     let opacity: Double
-    var indent = 0.0
     var color = Color.primary
     var cornerRadius = 10.0
     var verticalInset = 2.0
@@ -1094,7 +1073,7 @@ struct RowFill: View {
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(color.opacity(opacity))
-            .padding(.leading, 8 + indent)
+            .padding(.leading, 8)
             .padding(.trailing, 8)
             .padding(.vertical, verticalInset)
     }
@@ -1143,12 +1122,7 @@ private struct TaskItem: View {
         // A layout container makes the row one static view, so List builds only the visible rows.
         HStack(spacing: 0) {
             if let task {
-                TaskRow(
-                    task: task,
-                    state: states(of: task),
-                    isUnread: task.sessions.contains(where: store.isUnread),
-                    isOpen: task.sessions.contains { store.tab(forSession: $0.id) != nil }
-                )
+                TaskRow(task: task)
             }
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))
@@ -1166,11 +1140,6 @@ private struct TaskItem: View {
                 Button("Delete Task…", role: .destructive) { delete(task) }
             }
         }
-    }
-
-    private func states(of task: SessionTask) -> RowState? {
-        let states = task.sessions.compactMap { store.rowState(of: store.liveBySession[$0.id]) }
-        return states.first { if case .needsYou = $0 { true } else { false } } ?? states.first
     }
 }
 

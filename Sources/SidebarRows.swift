@@ -323,92 +323,28 @@ struct RepoAndBranch: View {
 
 struct TaskRow: View {
     let task: SessionTask
-    let state: RowState?
-    let isUnread: Bool
-    let isOpen: Bool
-    @Environment(\.sessionRowLayout) private var layout
-    private static let columnSpacing = 6.0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !layout.above.isEmpty {
-                line(in: .above)
-                    .frame(height: SidebarRowLayout.extraLineHeight)
-            }
-            line(in: .title)
-                .frame(height: SidebarRowLayout.titleLineHeight)
-            if !layout.below.isEmpty {
-                line(in: .below)
-                    .frame(height: SidebarRowLayout.extraLineHeight)
-            }
-        }
-        .frame(height: SidebarRowLayout.height(for: layout))
-        .accessibilityElement(children: .combine)
-    }
-
-    private func line(in slot: SessionRowSlot) -> some View {
-        let elements = layout.elements(in: slot).filter { $0 != .title || slot == .title }
-        return HStack(spacing: 0) {
-            ForEach(Array(elements.enumerated()), id: \.offset) { index, element in
-                view(for: element)
-                    .padding(.leading, index > 0 && element != .space ? Self.columnSpacing : 0)
-                    .layoutPriority(element.rowPriority)
-            }
-        }
-        .padding(.leading, layout.reservesStatusColumn && elements.first != .status ? StatusSlot.width + Self.columnSpacing : 0)
-    }
-
-    @ViewBuilder
-    private func view(for element: SessionRowElement) -> some View {
-        switch element {
-        case .status:
-            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen)
-
-        case .title:
-            HStack(spacing: Self.columnSpacing) {
-                RowTitle(title: task.title, isUnread: isUnread)
-                if !layout.contains(.repository) { details }
-            }
-
-        case .space:
-            Spacer(minLength: 0)
-
-        case .repository:
-            details
-
-        case .age:
-            if let newest = task.sessions.first {
-                Text(age(since: newest.lastPrompt))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-
-        case .branch, .lastActivity, .statusText, .pullRequest, .flag, .contextRing, .harness:
-            EmptyView()
-        }
-    }
-
-    private var details: some View {
-        HStack(spacing: Self.columnSpacing) {
+        HStack(spacing: 6) {
             if let issue = task.issue {
                 Text(verbatim: "#\(issue.number)")
                     .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Color.primary.opacity(0.08), in: .capsule)
                     .fixedSize()
             }
-            Text("\(task.issue == nil ? "" : "· ")^[\(task.sessions.count) session](inflect: true)")
+            Text(task.title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 0)
+            Text("^[\(task.sessions.count) session](inflect: true)")
                 .font(.caption)
-                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize()
         }
+        .foregroundStyle(.secondary)
+        .padding(.leading, SidebarRowLayout.horizontalInset)
+        .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding)
+        .accessibilityElement(children: .combine)
     }
 }
 
