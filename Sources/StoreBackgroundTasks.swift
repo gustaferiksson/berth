@@ -176,10 +176,6 @@ extension Store {
         subagentStopFailure = message
     }
 
-    var canShowTasksPane: Bool {
-        sessionPane == .tasks || !backgroundTasks.isEmpty
-    }
-
     func selectedBackgroundTask(in tasks: [SessionBackgroundTask]) -> SessionBackgroundTask? {
         let selected = sessionTab.flatMap { selectedBackgroundTaskIDs[$0.id] }
         if let selected, let task = tasks.first(where: { selected == $0.id || selected == $0.toolUseID }) { return task }
@@ -189,7 +185,7 @@ extension Store {
     }
 
     func showTasksPane(selecting taskID: String? = nil) {
-        guard let session = sessionTab, taskID != nil || canShowTasksPane else { return }
+        guard let session = sessionTab else { return }
 
         let selected = taskID ?? selectedBackgroundTask(in: backgroundTasks)?.id
         launcherMode = nil

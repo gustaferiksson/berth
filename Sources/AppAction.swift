@@ -466,9 +466,7 @@ enum AppAction: Hashable {
 
         case .showChangesPane, .showFilesPane: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && store.sessionTab != nil
 
-        case .showTasksPane: store.canShowTasksPane
-
-        case .showBrowser: store.sessionTab != nil
+        case .showBrowser, .showTasksPane: store.sessionTab != nil
 
         case .showSimulator: store.sessionTab != nil && store.isSimulatorAvailable
 

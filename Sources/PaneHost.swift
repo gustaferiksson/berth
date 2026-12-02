@@ -104,8 +104,7 @@ struct ModeSwitcher: View {
         modes = SessionPane.allCases.filter { mode in
             switch mode {
             case .changes, .files: isReviewEnabled
-            case .browser, .terminal: true
-            case .tasks: store.canShowTasksPane
+            case .browser, .terminal, .tasks: true
             case .simulator: isSimulatorEnabled && store.simulator.hasSimctl
             }
         }
