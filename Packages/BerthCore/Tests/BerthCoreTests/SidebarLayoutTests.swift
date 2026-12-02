@@ -4,6 +4,7 @@ import Testing
 
 struct SidebarLayoutTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let calendar = { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .gmt; return calendar }()
 
     private func session(_ id: String, _ cwd: String, minutesAgo: Double) -> SessionSummary {
         SessionSummary(id: id, cwd: cwd, title: id, lastActivity: now.addingTimeInterval(-minutesAgo * 60))
@@ -38,7 +39,7 @@ struct SidebarLayoutTests {
         let archive = SessionArchive.split(sessions, archivedAt: ["done": now])
         let snooze = SessionSnooze.split(archive.active, snoozes: ["snoozed": .until(now.addingTimeInterval(3600))], waiting: [], now: now)
         let pins = SessionPins.split(snooze.awake, pinned: ["pinned"])
-        let grouping = SessionGrouping(mode: mode, customGroups: customGroups, repositoryRoots: roots)
+        let grouping = SessionGrouping(mode: mode, customGroups: customGroups, repositoryRoots: roots, now: now, calendar: calendar)
         let liveSessions = Dictionary(uniqueKeysWithValues: live.map { ($0, LiveSession(pid: 1, sessionId: $0, cwd: "/", status: waiting.contains($0) ? "waiting" : "busy")) })
         let active = grouping.active(pins.rest, live: liveSessions)
         let liveIDs = Set(active.map(\.id))
@@ -54,9 +55,9 @@ struct SidebarLayoutTests {
         )
     }
 
-    @Test func activityIsOneNewestFirstListWithTheTaskAtItsNewestMember() {
+    @Test func activityIsDayGroupsNewestFirstWithTheTaskAtItsNewestMember() {
         let layout = sidebar(mode: .flat)
-        #expect(layout.groups.map(\.id) == ["flat"])
+        #expect(layout.groups.map(\.id) == ["recent:today"])
         #expect(layout.groups[0].entries == [.task("task:one"), .session("solo")])
         #expect(layout.active.isEmpty)
         #expect(layout.pinned == ["pinned"])
@@ -84,7 +85,7 @@ struct SidebarLayoutTests {
         let docs = CustomGroup(name: "Docs", rules: [FolderRule(path: "/r/docs", includesSubfolders: false)], slot: 1)
         let empty = CustomGroup(name: "Empty", rules: [], slot: 0)
         let activity = sidebar(mode: .flat, customGroups: [empty, docs])
-        #expect(activity.groups.map(\.id) == ["custom:\(empty.id.uuidString)", "custom:\(docs.id.uuidString)", "flat"])
+        #expect(activity.groups.map(\.id) == ["custom:\(empty.id.uuidString)", "custom:\(docs.id.uuidString)", "recent:today"])
         let repository = sidebar(mode: .repository, customGroups: [empty, docs])
         #expect(repository.groups.map(\.id) == ["custom:\(empty.id.uuidString)", "custom:\(docs.id.uuidString)", "/r/acme", "/r/infra"])
     }

@@ -123,7 +123,7 @@ extension Store {
                 return selected == id || (liveBySession[id]?.activity ?? .idle) != .idle
             }
             let visibleLimit = switch group.kind {
-            case .flat: 15
+            case .recent: 15
             case .active: max(5, (lastInUse ?? -1) + 1)
             default: 5
             }

@@ -573,14 +573,13 @@ struct GroupingTests {
         #expect(groups.map(\.title) == ["acme-web", "First", "Second", "acme-api"])
     }
 
-    @Test func flatModeIsOneNewestFirstGroupWithTasksKeptTogether() {
+    @Test func flatModeGroupsByDayNewestFirst() {
         let day: TimeInterval = 86_400
-        let sessions = [session("old", "/a", ago: 30 * day), session("api", "/b", ago: 3 * day), session("new", "/c"), session("web", "/d", ago: 60)]
-        let groups = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:]).groups(sessions)
-        #expect(groups.map(\.id) == ["flat"])
-        #expect(groups[0].sessions.map(\.id) == ["new", "web", "api", "old"])
-        let task = SessionTask(id: "t", title: "T", issue: nil, sessions: [sessions[3], sessions[1]])
-        #expect(SessionTask.entries(of: groups[0].sessions, tasks: [task]) == [.session("new"), .task("t"), .session("old")])
+        let sessions = [session("old", "/a", ago: 30 * day), session("api", "/b", ago: 3 * day), session("new", "/c"), session("web", "/d", ago: 60), session("yesterday", "/e", ago: 0.5 * day)]
+        let groups = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar).groups(sessions)
+        #expect(groups.map(\.id) == ["recent:today", "recent:yesterday", "recent:thisWeek", "recent:older"])
+        #expect(groups.map(\.title) == ["Today", "Yesterday", "This Week", "Older"])
+        #expect(groups[0].sessions.map(\.id) == ["new", "web"])
     }
 
     @Test func movingAGroupStoresEveryCustomSlotInDisplayOrder() {
