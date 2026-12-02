@@ -1346,7 +1346,7 @@ private struct ReviewChangeRow: View {
                 }
                 if let root = model.changes?.root, file.status != .deleted, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
                     Divider()
-                    Button("Move to Trash", systemImage: "trash", role: .destructive) { Task { await store.trashFile(file.path, root: root, in: model) } }
+                    Button("Delete", systemImage: "trash", role: .destructive) { store.trashFile(file.path, root: root, in: model) }
                 }
             }
             .help(file.oldPath.map { "\($0) → \(file.path)" } ?? file.path)

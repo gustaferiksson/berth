@@ -3,12 +3,23 @@ import BerthCore
 import Foundation
 
 extension Store {
-    func trashFile(_ path: String, root: String, in model: ReviewModel) async {
+    var windowUndoManager: UndoManager? { (NSApp.keyWindow ?? NSApp.windows.first)?.undoManager }
+
+    func trashFile(_ path: String, root: String, in model: ReviewModel) {
+        let original = URL(filePath: root).appending(path: path)
+        var trashed: NSURL?
         do {
-            try FileManager.default.trashItem(at: URL(filePath: root).appending(path: path), resultingItemURL: nil)
+            try FileManager.default.trashItem(at: original, resultingItemURL: &trashed)
         } catch {
             NSAlert(error: error).runModal()
             return
+        }
+
+        if let trashed = trashed as URL? {
+            windowUndoManager?.registerUndo(withTarget: self) { store in
+                MainActor.assumeIsolated { store.restoreFile(from: trashed, path: path, root: root, in: model) }
+            }
+            windowUndoManager?.setActionName("Delete \(original.lastPathComponent)")
         }
 
         let removed = model.tabs.filter { tab in
@@ -19,7 +30,26 @@ extension Store {
             clearReviewMarks(path: tab.document.path)
             model.close(tab.id)
         }
+        refreshFiles()
+    }
+
+    private func restoreFile(from trashed: URL, path: String, root: String, in model: ReviewModel) {
+        do {
+            try FileManager.default.moveItem(at: trashed, to: URL(filePath: root).appending(path: path))
+        } catch {
+            NSAlert(error: error).runModal()
+            return
+        }
+
+        windowUndoManager?.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated { store.trashFile(path, root: root, in: model) }
+        }
+        windowUndoManager?.setActionName("Delete \((path as NSString).lastPathComponent)")
+        refreshFiles()
+    }
+
+    private func refreshFiles() {
         for files in filesModels.values { files.reload() }
-        await refreshReview()
+        Task { await refreshReview() }
     }
 }
