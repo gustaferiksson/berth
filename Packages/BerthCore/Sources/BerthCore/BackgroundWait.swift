@@ -3,12 +3,14 @@ import Foundation
 public struct BackgroundWait: Equatable, Sendable {
     public let tasks: String
     public let since: Date?
+    public let waitsOnAgent: Bool
 
     public var title: String { "Waiting on \(tasks)" }
 
-    public init(tasks: String, since: Date?) {
+    public init(tasks: String, since: Date?, waitsOnAgent: Bool = false) {
         self.tasks = tasks
         self.since = since
+        self.waitsOnAgent = waitsOnAgent
     }
 
     // Claude stays busy while its last call is a wait, so the status alone can't tell waiting from working.
@@ -26,7 +28,7 @@ public struct BackgroundWait: Equatable, Sendable {
             let count = running.count { $0.kind == kind }
             return count == 0 ? nil : "\(count) \(count == 1 ? one : many)"
         }
-        self.init(tasks: counts.isEmpty ? "background tasks" : counts.joined(separator: " · "), since: streak.compactMap(\.date).min())
+        self.init(tasks: counts.isEmpty ? "background tasks" : counts.joined(separator: " · "), since: streak.compactMap(\.date).min(), waitsOnAgent: running.contains { $0.kind == .agent })
     }
 
     static func isWait(_ use: RemoteEntry) -> Bool {
