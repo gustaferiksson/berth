@@ -11,7 +11,7 @@ struct WaitScanState {
 
 extension Store {
     func rowState(of live: LiveSession?) -> RowState? {
-        RowState(live: live, isWaitingOnTasks: live.map { backgroundWaits[$0.sessionId] != nil } ?? false)
+        RowState(live: live, isWaitingOnTasks: live.flatMap { backgroundWaits[$0.sessionId] }.map { !$0.waitsOnAgent } ?? false)
     }
 
     func refreshBackgroundWaits() {

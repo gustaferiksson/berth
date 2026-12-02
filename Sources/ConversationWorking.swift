@@ -16,10 +16,10 @@ struct ConversationWorking: View {
     var body: some View {
         HStack(spacing: 8) {
             if wait == nil {
-                glyph
+                glyph(color: agent == .claude ? Color.orange.mix(with: .brown, by: theme.isDark ? 0.4 : 0.55) : theme.secondary)
                 label
             } else {
-                waitingGlyph
+                glyph(color: .primary)
                 waitingLabel
             }
             if let since = wait?.since ?? since {
@@ -30,11 +30,10 @@ struct ConversationWorking: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var glyph: some View {
+    private func glyph(color: Color) -> some View {
         let isClaude = agent == .claude
         let frames = isClaude ? Self.claudeFrames : Self.codexFrames
         let interval = isClaude ? 0.12 : 0.08
-        let color = isClaude ? Color.orange.mix(with: .brown, by: theme.isDark ? 0.4 : 0.55) : theme.secondary
 
         return TimelineView(.animation(minimumInterval: interval, paused: reduceMotion)) { timeline in
             let frame = reduceMotion ? (isClaude ? 4 : 0) : Int(timeline.date.timeIntervalSinceReferenceDate / interval) % frames.count
@@ -44,13 +43,6 @@ struct ConversationWorking: View {
                 .frame(width: 14)
         }
         .accessibilityHidden(true)
-    }
-
-    private var waitingGlyph: some View {
-        Text(verbatim: "✻")
-            .foregroundStyle(theme.secondary)
-            .frame(width: 14)
-            .accessibilityHidden(true)
     }
 
     private var waitingLabel: some View {
