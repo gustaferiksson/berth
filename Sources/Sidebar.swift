@@ -736,7 +736,6 @@ private struct SessionItem: View {
                         live: live,
                         isOpen: tab != nil,
                         isUnread: store.isUnread(session),
-                        hasBackgroundShell: store.backgroundShellIDs.contains(id),
                         pullRequest: pullRequests.first.map { link in
                             var pullRequest = link.pullRequest
                             if pullRequest.checks == .passed { pullRequest.checks = nil }
@@ -755,7 +754,6 @@ private struct SessionItem: View {
                         watch: watch,
                         isOpen: tab != nil,
                         isLocked: isLocked,
-                        hasBackgroundShell: store.backgroundShellIDs.contains(id),
                         isUnread: store.isUnread(session),
                         isFlagged: store.flaggedIDs.contains(id),
                         context: tab != nil || live != nil ? session.context : nil,
@@ -1113,7 +1111,8 @@ enum RowState: Equatable {
         switch live.activity {
         case .working: self = isWaitingOnTasks ? .waitingOnTasks : .working
         case let .needsInput(reason): self = .needsYou(reason)
-        case .idle, .shell: return nil
+        case .shell: self = .waitingOnTasks
+        case .idle: return nil
         }
     }
 }
@@ -1256,7 +1255,6 @@ struct StatusSlot: View {
     let state: RowState?
     let isUnread: Bool
     var isOpen = false
-    var hasBackgroundShell = false
     var isTerminal = false
     @Environment(\.ghosttyTheme) private var theme
 
@@ -1278,12 +1276,6 @@ struct StatusSlot: View {
                     .scaleEffect(0.875)
             } else if state == .waitingOnTasks {
                 WaitingDot()
-            } else if hasBackgroundShell, !isUnread {
-                Circle()
-                    .fill(theme.shellAttached)
-                    .frame(width: 6, height: 6)
-                    .help("Background shell running")
-                    .accessibilityLabel("Background shell running")
             } else if isUnread {
                 Circle()
                     .fill(theme.unread)

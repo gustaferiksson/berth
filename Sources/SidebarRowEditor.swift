@@ -176,7 +176,6 @@ private struct RowPreview: View {
             watch: nil,
             isOpen: true,
             isLocked: false,
-            hasBackgroundShell: false,
             isUnread: false,
             isFlagged: true,
             context: Self.session.context,
