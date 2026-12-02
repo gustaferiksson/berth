@@ -2298,6 +2298,19 @@ enum Snapshot {
         }
     }
 
+    private static func captureToolbar(of window: NSWindow, to path: String) {
+        guard let frameView = window.contentView?.superview else { return print("toolbar image FAIL no frame view") }
+
+        let strip = NSRect(x: 0, y: frameView.bounds.height - 56, width: frameView.bounds.width, height: 56)
+        guard let rep = frameView.bitmapImageRepForCachingDisplay(in: strip) else { return print("toolbar image FAIL no bitmap") }
+
+        frameView.cacheDisplay(in: strip, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        for item in window.toolbar?.items ?? [] {
+            print("toolbar item \(item.itemIdentifier.rawValue) size \(item.view.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "-")")
+        }
+    }
+
     private static func finishCapture(to output: URL, store: Store, window: NSWindow, showsStats: Bool) async {
         await captureLauncher(store: store, window: window)
         let tab = store.tabs.first { $0.id == store.selectedTabID }
@@ -2305,6 +2318,7 @@ enum Snapshot {
         try? await Task.sleep(for: .milliseconds(500))
         let items = window.toolbar?.items.map { "\($0.itemIdentifier.rawValue) label=\($0.label) tip=\($0.toolTip ?? "")" } ?? []
         print("window title: \(window.title) | subtitle: \(window.subtitle)")
+        if let path = UserDefaults.standard.string(forKey: "snapshotToolbarImage") { captureToolbar(of: window, to: path) }
         print("toolbar items (\(items.count)):\n" + items.joined(separator: "\n"))
         let menus = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu) + (window.toolbar?.items ?? []).compactMap { ($0 as? NSMenuToolbarItem)?.menu }
         for menu in menus where menu.items.contains(where: { $0.title.hasPrefix("Group By") || $0.title.hasPrefix("New ") }) {
