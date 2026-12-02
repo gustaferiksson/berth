@@ -1104,13 +1104,14 @@ struct RowFill: View {
 
 enum RowState: Equatable {
     case working
+    case waitingOnTasks
     case needsYou(String?)
 
-    init?(live: LiveSession?) {
+    init?(live: LiveSession?, isWaitingOnTasks: Bool = false) {
         guard let live else { return nil }
 
         switch live.activity {
-        case .working: self = .working
+        case .working: self = isWaitingOnTasks ? .waitingOnTasks : .working
         case let .needsInput(reason): self = .needsYou(reason)
         case .idle, .shell: return nil
         }
@@ -1169,7 +1170,7 @@ private struct TaskItem: View {
     }
 
     private func states(of task: SessionTask) -> RowState? {
-        let states = task.sessions.compactMap { RowState(live: store.liveBySession[$0.id]) }
+        let states = task.sessions.compactMap { store.rowState(of: store.liveBySession[$0.id]) }
         return states.first { if case .needsYou = $0 { true } else { false } } ?? states.first
     }
 }
@@ -1231,6 +1232,8 @@ struct MemberDot: View {
     var body: some View {
         if state == .working {
             WorkingDots(label: "Working")
+        } else if state == .waitingOnTasks {
+            WaitingDot()
         } else if case let .needsYou(reason) = state {
             Circle()
                 .fill(theme.needsYou)
@@ -1273,6 +1276,8 @@ struct StatusSlot: View {
             } else if state == .working {
                 WorkingDots(label: "Working")
                     .scaleEffect(0.875)
+            } else if state == .waitingOnTasks {
+                WaitingDot()
             } else if hasBackgroundShell, !isUnread {
                 Circle()
                     .fill(theme.shellAttached)
