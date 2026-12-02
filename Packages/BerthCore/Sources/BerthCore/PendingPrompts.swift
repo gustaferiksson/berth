@@ -150,6 +150,10 @@ public enum PendingPrompts {
         pending.filter { $0.isFailed || !isQueued($0, queued: queued) }
     }
 
+    public static func sent(queued: String, in pending: [PendingPrompt]) -> PendingPrompt? {
+        pending.first { !$0.isFailed && $0.shellCommand == nil && isQueued($0, queued: [queued]) }
+    }
+
     public static func shown(_ pending: [PendingPrompt], queued: [String]) -> [String] {
         queued + unqueued(pending, queued: queued).map(\.text)
     }

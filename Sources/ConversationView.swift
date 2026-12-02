@@ -166,19 +166,23 @@ struct ConversationView: View {
                             reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil
                         )
                     }
+                    ForEach(placed.rest.filter(\.wasDequeued), id: \.sentAt) { prompt in
+                        PendingPromptBubble(prompt: prompt)
+                    }
                     ForEach(model.queued.enumerated(), id: \.offset) { _, prompt in
                         if let command = PendingPrompts.queuedShellCommand(prompt, pending: model.pending) {
                             ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: PendingPrompts.shellStart(of: command, recorded: nil, pending: model.pending, queued: model.queued)), isShellRunning: true, isShellQueued: true)
+                        } else if let sent = PendingPrompts.sent(queued: prompt, in: model.pending) {
+                            PendingPromptBubble(prompt: sent)
                         } else {
                             QueuedPrompt(text: prompt)
                         }
                     }
-                    ForEach(placed.rest, id: \.sentAt) { prompt in
+                    ForEach(placed.rest.filter { !$0.wasDequeued }, id: \.sentAt) { prompt in
                         if let command = prompt.shellCommand {
                             ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: prompt.sentAt), isShellRunning: true)
                         } else {
-                            ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.text, images: prompt.images.isEmpty ? nil : prompt.images, imageNumbers: prompt.imageNumbers), expansionID: "pending:\(prompt.sentAt)")
-                                .opacity(0.6)
+                            PendingPromptBubble(prompt: prompt)
                         }
                     }
                     if showsStatus {
@@ -314,6 +318,16 @@ struct ConversationView: View {
         withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(edge: .bottom) }
         isAtBottom = true
         return .handled
+    }
+}
+
+private struct PendingPromptBubble: View {
+    let prompt: PendingPrompt
+
+    var body: some View {
+        let id = "pending:\(prompt.sentAt.timeIntervalSince1970)"
+        ConversationPrompt(entry: RemoteEntry(id: id, kind: .prompt, text: prompt.text, images: prompt.images.isEmpty ? nil : prompt.images, imageNumbers: prompt.imageNumbers), expansionID: id)
+            .opacity(0.5)
     }
 }
 

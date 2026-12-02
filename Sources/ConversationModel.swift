@@ -332,8 +332,8 @@ final class ConversationModel {
         }
     }
 
-    private func reconcilePending() {
-        let kept = PendingPrompts.reconcile(pending, entries: entries, queued: queued, now: .now)
+    private func reconcilePending(dequeued: [String] = []) {
+        let kept = PendingPrompts.reconcile(pending, entries: entries, queued: queued, dequeued: dequeued, now: .now)
         #if DEBUG
         for prompt in pending where !kept.contains(where: { $0.sentAt == prompt.sentAt }) {
             print("pending prompt \"\(prompt.text.prefix(20))\" dropped \(Int(Date.now.timeIntervalSince(prompt.sentAt) * 1000)) ms after send")
@@ -708,7 +708,8 @@ final class ConversationModel {
             }
         }
         if entries.count > previousCount || isTurnOpen != wasTurnOpen { lastChange = .now }
-        reconcilePending()
+        reconcilePending(dequeued: chunk.dequeuedPrompts)
+        if !chunk.dequeuedPrompts.isEmpty { expirePending() }
         if !chunk.isContinuation, earlierStart != nil, !chunk.entries.contains(where: { $0.kind == .prompt }) { Task { await showEarlierUntilPrompt() } }
     }
 

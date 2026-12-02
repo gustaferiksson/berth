@@ -59,6 +59,14 @@ struct PendingPromptsTests {
         #expect(neverRecorded.isEmpty)
     }
 
+    @Test func findsTheSentPromptBehindAQueuedOne() {
+        let first = PendingPrompt(text: "[Image #14] first", sentAt: sent, images: [Data([1])], imageNumbers: [14])
+        let second = PendingPrompt(text: "[Image #15] second", sentAt: sent.addingTimeInterval(1), images: [Data([2])], imageNumbers: [15])
+
+        #expect(PendingPrompts.sent(queued: "[Image #15] second", in: [first, second])?.images == [Data([2])])
+        #expect(PendingPrompts.sent(queued: "unrelated", in: [first, second]) == nil)
+    }
+
     @Test func handsOverToTheRealPromptRecord() {
         let pending = [PendingPrompt(text: "second", sentAt: sent)]
         let recorded = RemoteEntry(id: "u1", kind: .prompt, text: "second", date: sent.addingTimeInterval(2))
