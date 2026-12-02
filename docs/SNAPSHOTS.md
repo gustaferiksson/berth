@@ -210,26 +210,24 @@ The run restores the pasteboard's string afterwards. Consecutive edits in one ru
 
 ## Launcher keys, waiting and menus
 
-`-snapshotLauncherKeys "hub down enter"` starts in the requested scope or Folders by default. The two folder fixtures are `x-hub-ui` (a git repo) and `x-hub`. Tokens include `down`, `up`, `enter`, `alt-enter`, `alt-shift-enter`, `tab`, `ctrl-tab`, `ctrl-shift-tab`, `cmd-k`, `esc`, and text made of `hubxi-rond#pat`. Text goes to the focused field. After each token it prints the launcher mode, whether Actions is open, the launcher query, the action query while Actions is open, and any issue drill-down or project column. It records session opens, URLs, and copied strings. Add `-startsInWorktree YES` for a worktree launch.
+`-snapshotLauncherKeys "hub down enter"` starts in the requested scope or Folders by default. The two folder fixtures are `x-hub-ui` (a git repo) and `x-hub`. Tokens include `down`, `up`, `enter`, `alt-enter`, `alt-shift-enter`, `tab`, `ctrl-tab`, `ctrl-shift-tab`, `cmd-k`, `esc`, and text made of `hubxi-rond#pat`. Text goes to the focused field. After each token it prints the launcher mode, the launcher query, and any issue drill-down or project column. It records session opens, URLs, and copied strings. Add `-startsInWorktree YES` for a worktree launch.
 
 Append `*N` to a token (`down*5`) to send one press followed by N-1 key repeats (`isARepeat`) and print the highlighted row (and the Actions row) after each.
 
 The `scroll offset: <y>` line after each token reports the results list’s vertical offset in points. `0` is the top and `-` means the launcher is closed. To check the return from a scrolled position, send enough `down` tokens to get a positive offset, then send the same number of `up` tokens.
 
-Add `-snapshotLauncherActions YES` to open Actions in the requested scope. Use these recipes with `-snapshot /abs/out.png`.
+Add `-snapshotLauncherActions YES` to build the Actions menu in the requested scope. A real NSMenu cannot pop up offscreen, so it prints `launcher actions menu:` with each item title and key equivalent instead (also for the `cmd-k` key token). Use these recipes with `-snapshot /abs/out.png`.
 
 - **Empty folder query** `-snapshotLauncher ""`
 - **Matching folders** `-snapshotLauncher "hub"`
 - **Session search scroll** `-snapshotSearch "fixture" -snapshotLauncherKeys "down up"` indexes 17 synthetic transcripts in a temporary directory. The offset after `up` should be `0`.
 - **Command palette scroll** `-snapshotPalette "" -snapshotLauncherKeys "down up"` should also report `0` after `up`.
 - **Folder actions** `-snapshotLauncher "hub" -snapshotLauncherActions YES`
-- **Filter and run a folder action** `-snapshotLauncher "hub" -snapshotLauncherKeys "cmd-k path enter"` filters to Copy Path, records the copied path, and returns to the folder query.
-- **No matching actions** `-snapshotLauncher "hub" -snapshotLauncherKeys "cmd-k xx"` shows the empty action result while keeping the folder query. Append `esc x` to send the last `x` to the folder query.
 - **Pull request actions** `-snapshotPullRequests "" -snapshotLauncherActions YES`
 - **Issue actions** `-snapshotIssues "" -snapshotLauncherActions YES`
 - **Project actions and status moves** `-snapshotProjects YES -snapshotProjectsLauncher YES -projectsAllowsEditing YES -snapshotLauncherActions YES`
 - **Show in Review actions** Add `-snapshotLauncherActions YES` to the `-snapshotReviewShowPullRequestLauncher YES` recipe above.
-- **Shortcut precedence and Escape** `-snapshotLauncher "hub" -snapshotLauncherKeys "cmd-k esc esc esc cmd-k cmd-k"` opens Actions, closes Actions, clears the query, closes Folders, opens the Command Palette, and then closes it. With `-snapshotIssues "bucket" -snapshotLauncherKeys "enter cmd-k esc esc esc esc"`, the second Escape backs out of the issue drill-down.
+- **Shortcut precedence and Escape** `-snapshotLauncher "hub" -snapshotLauncherKeys "cmd-k esc esc esc cmd-k"` prints the Actions menu, clears the query, closes Folders, and then opens the Command Palette. With `-snapshotIssues "bucket" -snapshotLauncherKeys "enter esc esc esc"`, the first Escape backs out of the issue drill-down.
 
 `-snapshotFakeWaiting YES` steps the top project's first session through busy, waiting, waiting, busy, waiting (in a Berth tab from the third step) and prints the Dock badge and each notification it would post (snapshot mode never posts or requests notification authorization).
 
