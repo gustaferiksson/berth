@@ -137,15 +137,20 @@ struct ReviewRepoRows<RowMenu: View, AddFolder: View>: View {
             Menu {
                 addFolder()
             } label: {
-                Label("Add Folder…", systemImage: "plus")
-                    .foregroundStyle(theme.secondary)
+                HStack(spacing: 4) {
+                    Image(systemName: "plus")
+                        .imageScale(.small)
+                    Text("Add Folder…")
+                }
+                .font(.caption)
+                .foregroundStyle(theme.secondary)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .font(.callout)
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 4)
