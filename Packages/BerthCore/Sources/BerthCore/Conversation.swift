@@ -11,9 +11,17 @@ public enum PromptTextPart: Sendable {
     public static func join(_ blocks: [String]) -> String {
         let isTag = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: imageToken) != nil }
         return blocks.enumerated().reduce(into: "") { result, entry in
-            if entry.offset > 0, !isTag(entry.element), !isTag(blocks[entry.offset - 1]) { result += "\n" }
+            let breaksLine = result.hasSuffix("\n") || entry.element.hasPrefix("\n")
+            if entry.offset > 0, !breaksLine, !isTag(entry.element), !isTag(blocks[entry.offset - 1]) { result += "\n" }
             result += entry.element
         }
+    }
+
+    public static func tidied(_ text: String) -> String {
+        text
+            .replacing(pastedBlock) { $0.output.1.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .replacing(/(?m)^((?:[ \t]*\[Image #\d+\])+)[ \t]*\n\s*(?=\S)/) { "\($0.output.1) " }
+            .replacing(/\n[ \t]*(?:\n[ \t]*){2,}/, with: "\n\n")
     }
 
     public static func removingImageTags(_ numbers: [Int], from text: String) -> String {
