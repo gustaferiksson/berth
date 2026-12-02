@@ -383,7 +383,14 @@ enum Snapshot {
         static let exportIssue = IssueRef(repository: "acme/billing", number: 57)
 
         var tasks: TaskState {
-            TaskState(tasks: [
+            if UserDefaults.standard.bool(forKey: "snapshotInlineTasks") {
+                return TaskState(tasks: [
+                    StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-infra-working"]),
+                    StoredTask(id: Self.exportTask, name: "Usage export", issue: IssueRef(repository: "acme/billing", number: 1417), origin: .local, sessionIDs: ["busy-web-needs", "busy-docs-unread", "busy-credits"]),
+                    StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-rounding", "busy-mobile-working", "busy-desktop-unread", "busy-release-signing", "busy-release-notes", "busy-ledger-index"]),
+                ])
+            }
+            return TaskState(tasks: [
                 StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-export-api", "busy-export-tests", "busy-draft", "busy-docs-unread"]),
                 StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-release-signing", "busy-release-notes"]),
                 StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-web-needs", "busy-infra-working"]),
@@ -546,6 +553,8 @@ enum Snapshot {
 
     static func forcedSelection(in groups: [SessionGroup]) -> SidebarItem? {
         #if DEBUG
+        if let id = UserDefaults.standard.string(forKey: "snapshotSelectSession") { return .session(id) }
+
         let index = UserDefaults.standard.integer(forKey: "snapshotSelectRow")
         guard index > 0, let sessions = groups.first(where: { !$0.sessions.isEmpty })?.sessions, index <= sessions.count else { return nil }
 
@@ -962,7 +971,8 @@ enum Snapshot {
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         let contentSize = editedGroup != nil || editedServer != nil ? hosting.view.fittingSize : showsStats ? NSSize(width: 960, height: 800) : reviewFolder != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") ? NSSize(width: UserDefaults.standard.object(forKey: "snapshotReviewWidth") == nil ? 1600 : UserDefaults.standard.double(forKey: "snapshotReviewWidth"), height: 900) : NSSize(width: 1200, height: 760)
         let windowWidth = UserDefaults.standard.double(forKey: "snapshotWindowWidth")
-        window.setContentSize(NSSize(width: windowWidth > 0 ? windowWidth : contentSize.width, height: contentSize.height))
+        let windowHeight = UserDefaults.standard.double(forKey: "snapshotWindowHeight")
+        window.setContentSize(NSSize(width: windowWidth > 0 ? windowWidth : contentSize.width, height: windowHeight > 0 ? windowHeight : contentSize.height))
         window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
         window.orderFrontRegardless()
         if probesBrowserFocus { await captureBrowserFocus(store: store, window: window) } else if probesShortcutsBrowser { await captureShortcutsBrowser(store: store, window: window) }

@@ -9,6 +9,7 @@ struct SidebarSettings: View {
     @AppStorage("showsSessionUsageDivisions") private var showsSessionUsageDivisions = false
     @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyUsageDivisions = false
     @AppStorage(ItemPreviewSetting.key) private var richPreviews = false
+    @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.count
     @AppStorage(Self.showsHeadlessKey) private var showsHeadless = false
 
     var body: some View {
@@ -23,6 +24,15 @@ struct SidebarSettings: View {
                 Text("Layout")
             }
             SidebarRowEditor()
+            Section {
+                Picker("Finished members", selection: $finishedMembers) {
+                    ForEach(FinishedMembers.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+            } header: {
+                Text("Tasks")
+            } footer: {
+                Text("A task lists the sessions that are working, need you, are unread or open. The others are idle or finished.")
+            }
             Section {
                 Toggle("Show plan usage", isOn: $showsPlanUsage)
                 Toggle("Divide session bar into hours", isOn: $showsSessionUsageDivisions)

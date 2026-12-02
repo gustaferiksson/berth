@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 struct SidebarLayout: Equatable {
     enum Entry: Equatable, Identifiable {
         case session(String)
-        case task(id: String, memberIDs: [String], isAutoExpanded: Bool)
+        case task(id: String, memberIDs: [String], activeIDs: [String])
 
         var id: String {
             switch self {
@@ -19,10 +19,10 @@ struct SidebarLayout: Equatable {
             return memberIDs
         }
 
-        var isAutoExpanded: Bool {
-            guard case let .task(_, _, isAutoExpanded) = self else { return false }
+        var activeIDs: [String] {
+            guard case let .task(_, _, activeIDs) = self else { return [] }
 
-            return isAutoExpanded
+            return activeIDs
         }
 
         var sessionCount: Int {
@@ -169,10 +169,11 @@ private struct SidebarList: View, Equatable {
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
-    @AppStorage("expandedTasks") private var expandedTasks = ""
+    @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.count
     @AppStorage("archivedExpanded") private var isArchiveExpanded = false
     @AppStorage("snoozedExpanded") private var isSnoozedExpanded = false
     @State private var expandedGroups = Snapshot.expandedGroups
+    @State private var expandedFinished = Set<String>()
     @State private var renaming: CustomGroup?
     @State private var renamingTask: SessionTask?
     @State private var taskName = ""
@@ -193,11 +194,13 @@ private struct SidebarList: View, Equatable {
         case session(String)
         case task(String)
         case member(String)
+        case finished(String)
 
-        var item: SidebarItem {
+        var item: SidebarItem? {
             switch self {
             case let .session(id), let .member(id): .session(id)
             case let .task(id): .task(id)
+            case .finished: nil
             }
         }
     }
@@ -219,16 +222,28 @@ private struct SidebarList: View, Equatable {
 
     private func rows(of entries: [SidebarLayout.Entry]) -> [Row] {
         entries.flatMap { entry -> [Row] in
-            guard case let .task(id, memberIDs, _) = entry else { return [.session(entry.id)] }
+            guard case let .task(id, memberIDs, activeIDs) = entry else { return [.session(entry.id)] }
 
-            return [.task(id)] + (isTaskExpanded(id) ? memberIDs.map(Row.member) : [])
+            let isFiltering = !layout.filter.isEmpty || layout.status != .all
+            let active = memberIDs.filter(activeIDs.contains).map(Row.member)
+            let rest = memberIDs.filter { !activeIDs.contains($0) }.map(Row.member)
+            if isFiltering { return [.task(id)] + active + rest }
+
+            switch finishedMembers {
+            case .show, .dim: return [.task(id)] + active + rest
+            case .hide: return [.task(id)] + active
+            case .count:
+                guard !rest.isEmpty else { return [.task(id)] + active }
+
+                return [.task(id)] + active + (expandedFinished.contains(id) ? rest : []) + [.finished(id)]
+            }
         }
     }
 
     private var activeItems: [SidebarItem] {
         guard let active, !isCollapsed(active.id) else { return [] }
 
-        return active.layout.tabIDs.map(SidebarItem.tab) + rows(of: active.entries).map(\.item)
+        return active.layout.tabIDs.map(SidebarItem.tab) + rows(of: active.entries).compactMap(\.item)
     }
 
     private var items: [SidebarItem] {
@@ -236,7 +251,7 @@ private struct SidebarList: View, Equatable {
             + (isCollapsed(Sidebar.attentionID) ? [] : layout.attentionIDs).map(SidebarItem.session)
             + activeItems
             + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
-            + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries).map(\.item) }
+            + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries).compactMap(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
             + (isArchiveExpanded ? layout.archivedIDs : []).map(SidebarItem.session)
     }
@@ -427,18 +442,13 @@ private struct SidebarList: View, Equatable {
             expansion(of: Sidebar.pinnedID).wrappedValue = expanded
             return .handled
         }
-        if case let .task(id) = item {
-            taskExpansion(of: id).wrappedValue = expanded
-            return .handled
-        }
-        if !expanded, case let .session(sessionID) = item, let task = groups.flatMap(\.layout.entries).first(where: { $0.memberIDs.contains(sessionID) }) {
-            taskExpansion(of: task.id).wrappedValue = false
-            store.sidebarCursor = .task(task.id)
-            return .handled
-        }
         guard let item, let group = groups.first(where: { group in
             group.layout.tabIDs.contains { .tab($0) == item } || group.layout.entries.contains { entry in
-                if case let .session(id) = item { entry.id == id || entry.memberIDs.contains(id) } else { false }
+                switch item {
+                case let .session(id): entry.id == id || entry.memberIDs.contains(id)
+                case let .task(id): entry.id == id
+                case .tab: false
+                }
             }
         }) else { return .ignored }
 
@@ -504,12 +514,19 @@ private struct SidebarList: View, Equatable {
                         .id(SidebarItem.session(id))
 
                 case let .task(id):
-                    TaskItem(id: id, isExpanded: taskExpansion(of: id), select: select, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                    TaskItem(id: id, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
                         .id(SidebarItem.task(id))
 
                 case let .member(id):
-                    SessionItem(id: id, place: .task, select: select)
+                    SessionItem(id: id, place: .task, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, select: select)
                         .id(SidebarItem.session(id))
+
+                case let .finished(id):
+                    let hidden = group.layout.entries.first { $0.id == id }.map { $0.memberIDs.count - $0.activeIDs.count } ?? 0
+                    let isExpanded = expandedFinished.contains(id)
+                    TaskFinishedRow(count: hidden, isExpanded: isExpanded) {
+                        if isExpanded { expandedFinished.remove(id) } else { expandedFinished.insert(id) }
+                    }
                 }
             }
             if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
@@ -642,24 +659,6 @@ private struct SidebarList: View, Equatable {
             collapsedGroups = (expanded ? others : others + [id]).joined(separator: "\n")
         }
     }
-
-    private func isTaskExpanded(_ id: String) -> Bool {
-        if !layout.filter.isEmpty { return true }
-
-        let entries = (layout.active?.entries ?? []) + layout.groups.flatMap(\.entries)
-        if entries.contains(where: { $0.id == id && $0.isAutoExpanded }) { return true }
-
-        return expandedTasks.split(separator: "\n").contains { $0 == id }
-    }
-
-    private func taskExpansion(of id: String) -> Binding<Bool> {
-        Binding {
-            isTaskExpanded(id)
-        } set: { expanded in
-            let others = expandedTasks.split(separator: "\n").filter { $0 != id }.map(String.init)
-            expandedTasks = (expanded ? others + [id] : others).joined(separator: "\n")
-        }
-    }
 }
 
 private struct TabItem: View {
@@ -714,6 +713,7 @@ private struct SessionItem: View {
 
     let id: String
     let place: Place
+    var isDimmed = false
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
@@ -729,7 +729,25 @@ private struct SessionItem: View {
         let watch = store.pullRequestWatch(for: id)
         Group {
             VStack(alignment: .leading, spacing: 0) {
-                if let session {
+                if let session, place == .task {
+                    TaskMemberLine(
+                        session: session,
+                        repository: URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent,
+                        live: live,
+                        isOpen: tab != nil,
+                        isUnread: store.isUnread(session),
+                        hasBackgroundShell: store.backgroundShellIDs.contains(id),
+                        pullRequest: pullRequests.first.map { link in
+                            var pullRequest = link.pullRequest
+                            if pullRequest.checks == .passed { pullRequest.checks = nil }
+                            return pullRequest
+                        },
+                        isDimmed: isDimmed,
+                        showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
+                    )
+                    .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
+                    .padding(.leading, taskIndent)
+                } else if let session {
                     SessionRow(
                         session: session,
                         projectName: projectName(for: session),
@@ -748,14 +766,13 @@ private struct SessionItem: View {
                         },
                         morePullRequests: max(pullRequests.count - 1, 0),
                         suggestion: suggestionLabel,
-                        issue: place == .task ? nil : store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
+                        issue: store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
                         isArchived: place == .archived,
                         isSnoozed: place == .snoozed,
                         handoff: store.handoffLinks[id],
                         showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
                     )
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
-                    .padding(.leading, place == .task ? taskIndent : 0)
                 }
             }
             .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, indent: place == .task ? taskIndent : 0) {
@@ -1116,8 +1133,6 @@ private struct SidebarStopWatchingButton: View {
 
 private struct TaskItem: View {
     let id: String
-    @Binding var isExpanded: Bool
-    let select: (SidebarItem) -> Void
     let rename: (SessionTask) -> Void
     let markDone: (SessionTask) -> Void
     let delete: (SessionTask) -> Void
@@ -1130,17 +1145,15 @@ private struct TaskItem: View {
             if let task {
                 TaskRow(
                     task: task,
-                    isExpanded: isExpanded,
-                    repositories: repositories(of: task),
                     state: states(of: task),
-                    isUnread: task.sessions.contains(where: store.isUnread)
+                    isUnread: task.sessions.contains(where: store.isUnread),
+                    isOpen: task.sessions.contains { store.tab(forSession: $0.id) != nil }
                 )
             }
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))
         .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id) {
-            isExpanded.toggle()
-            if NSApp.currentEvent?.clickCount == 2 { store.activate(.task(id)) }
+            store.activate(.task(id))
         })
         .contextMenu {
             if let task {
@@ -1153,13 +1166,6 @@ private struct TaskItem: View {
                 Button("Delete Task…", role: .destructive) { delete(task) }
             }
         }
-    }
-
-    private func repositories(of task: SessionTask) -> [String] {
-        var seen = Set<String>()
-        return task.sessions
-            .map { URL(filePath: store.repositoryRoots[$0.checkout] ?? $0.checkout).lastPathComponent }
-            .filter { seen.insert($0).inserted }
     }
 
     private func states(of task: SessionTask) -> RowState? {
@@ -1249,17 +1255,11 @@ struct StatusSlot: View {
     var isOpen = false
     var hasBackgroundShell = false
     var isTerminal = false
-    var chevron: String?
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         ZStack {
-            if let chevron {
-                Image(systemName: chevron)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.secondary)
-                    .accessibilityHidden(true)
-            } else if isTerminal {
+            if isTerminal {
                 Image(systemName: "apple.terminal")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.secondary)
