@@ -33,13 +33,6 @@ extension Snapshot {
         }
     }
 
-    static func forcedDropEdge(for title: String) -> HorizontalEdge? {
-        let parts = (UserDefaults.standard.string(forKey: "snapshotBrowserDropEdge") ?? "").split(separator: "|")
-        guard parts.count == 2, parts[0] == title else { return nil }
-
-        return parts[1] == "leading" ? .leading : .trailing
-    }
-
     private static func write(_ window: NSWindow, to url: URL) {
         guard let image = image(of: window) else { return }
 
@@ -54,7 +47,7 @@ extension Snapshot {
         event.map(window.sendEvent)
     }
 
-    private static func dragTab(_ title: String, from startX: CGFloat? = nil, by dx: CGFloat, in window: NSWindow, shot: URL? = nil) async -> [String: CGRect] {
+    private static func dragTab(_ title: String, from startX: CGFloat? = nil, by distance: CGFloat, in window: NSWindow, shot: URL? = nil) async -> [String: CGRect] {
         guard let frame = tabFrames[title] else { return [:] }
 
         let x = startX ?? frame.midX
@@ -63,15 +56,15 @@ extension Snapshot {
         mouse(.leftMouseDown, x: x, y: frame.midY, in: window)
         try? await Task.sleep(for: .milliseconds(60))
         for step in 1...steps {
-            mouse(.leftMouseDragged, x: x + dx * CGFloat(step) / CGFloat(steps), y: frame.midY, in: window)
+            mouse(.leftMouseDragged, x: x + distance * CGFloat(step) / CGFloat(steps), y: frame.midY, in: window)
             try? await Task.sleep(for: .milliseconds(50))
-            guard step == 8 else { continue }
+            guard step == steps else { continue }
 
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(400))
             mid = tabFrames
             if let shot { write(window, to: shot) }
         }
-        mouse(.leftMouseUp, x: x + dx, y: frame.midY, in: window)
+        mouse(.leftMouseUp, x: x + distance, y: frame.midY, in: window)
         try? await Task.sleep(for: .milliseconds(800))
         return mid
     }
@@ -102,15 +95,15 @@ extension Snapshot {
         }
 
         let movedWidth = movedFrame.width
-        let dx = targetFrame.midX - movedFrame.midX - 3
+        let distance = targetFrame.midX - movedFrame.midX - 3
         let expected = initialSession.filter { $0 != moved }.enumerated().reduce(into: [String]()) { order, item in
             if item.element == target { order.append(moved) }
             order.append(item.element)
         }
-        let mid = await dragTab(moved, by: dx, in: window, shot: png("1-mid-drag"))
+        let mid = await dragTab(moved, by: distance, in: window, shot: png("1-mid-drag"))
         let dragged = mid[moved]
         let slid = initialSession.filter { $0 != moved && (mid[$0]?.minX ?? 0) != tabFrames[$0]?.minX }
-        report("mid-drag follows pointer", abs((dragged?.midX ?? -1000) - (movedFrame.midX + dx)) < 2, "tab centre \(dragged?.midX ?? -1) vs pointer \(movedFrame.midX + dx)")
+        report("mid-drag follows pointer", abs((dragged?.midX ?? -1000) - (movedFrame.midX + distance)) < 2, "tab centre \(dragged?.midX ?? -1) vs pointer \(movedFrame.midX + distance)")
         let neighbour = mid[target]
         report("mid-drag neighbours slide", abs((neighbour?.minX ?? 0) - (targetFrame.minX + movedWidth)) < 2, "\(target) at \(neighbour?.minX ?? -1), expected \(targetFrame.minX + movedWidth), slid after release \(slid)")
         write(window, to: png("2-released"))
@@ -129,8 +122,8 @@ extension Snapshot {
 
         guard let pinnedFirst = pinned().first, let pinnedSecond = pinned().last, let pinnedFrame = tabFrames[pinnedFirst], let secondFrame = tabFrames[pinnedSecond] else { return }
 
-        _ = await dragTab(pinnedFirst, by: secondFrame.midX - pinnedFrame.midX + 3, in: window, shot: png("4-pinned"))
-        report("pinned reorder", pinned() == [pinnedSecond, pinnedFirst], "pinned \(pinned())")
+        let pinnedMid = await dragTab(pinnedFirst, by: secondFrame.midX - pinnedFrame.midX + 3, in: window, shot: png("4-pinned"))
+        report("pinned reorder", pinned() == [pinnedSecond, pinnedFirst], "pinned \(pinned()), mid-drag frames \(pinnedMid[pinnedFirst] ?? .zero) from \(pinnedFrame)")
 
         let current = selected()
         if let selectedFrame = tabFrames[current], let before = Optional(session()) {
@@ -145,6 +138,5 @@ import SwiftUI
 extension Snapshot {
     static func recordTabFrame(_: CGRect, for _: String) {}
     static func recordFaviconFrame(_: CGRect, for _: String) {}
-    static func forcedDropEdge(for _: String) -> HorizontalEdge? { nil }
 }
 #endif
