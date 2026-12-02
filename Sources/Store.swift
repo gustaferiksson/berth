@@ -1271,7 +1271,8 @@ final class Store {
     }
 
     private func resumeFolder(of session: SessionSummary) -> String {
-        session.originalCwd ?? (FileManager.default.fileExists(atPath: session.cwd) ? session.cwd : session.checkout)
+        let candidates = (session.originalCwd.map { [$0] } ?? []) + [session.cwd, session.checkout]
+        return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
     }
 
     private func end(orphan live: LiveSession) async -> Bool {
