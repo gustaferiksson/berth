@@ -22,6 +22,7 @@ enum SidebarRowLayout {
     static let titleLineHeight = 16.0
     static let extraLineHeight = 14.0
     static let verticalPadding = 6.0
+    static let terminalHeight = 28.0
 
     static func height(for layout: SessionRowLayout) -> Double {
         titleLineHeight + extraLineHeight * Double(layout.extraLineCount) + verticalPadding * 2
@@ -385,7 +386,7 @@ struct TabRow: View {
                 RowGlyph(symbol: "eye", title: watch.title)
             }
         }
-        .frame(height: SidebarRowLayout.height(for: layout))
+        .frame(height: tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout))
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }
 }
