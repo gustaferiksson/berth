@@ -413,6 +413,9 @@ private struct Composer: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .sensoryFeedback(.error, trigger: client.uploads) { old, new in failures(in: new) > failures(in: old) }
+        .modifier(PasteImages { images in
+            Task { for image in images { await attach(image.data, name: "Pasted image", isImage: true) } }
+        })
         .photosPicker(isPresented: $isPickingPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $isImportingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             Task { await importFiles((try? result.get()) ?? []) }
@@ -423,6 +426,11 @@ private struct Composer: View {
             Task { await importPhotos(items) }
         }
         #if DEBUG
+        .task {
+            guard let path = UserDefaults.standard.string(forKey: "snapshotPasteboardImage") else { return }
+
+            UIPasteboard.general.image = UIImage(contentsOfFile: path)
+        }
         .task { await attachForSnapshot() }
         .task {
             guard let text = UserDefaults.standard.string(forKey: "snapshotDemoDraft") else { return }
