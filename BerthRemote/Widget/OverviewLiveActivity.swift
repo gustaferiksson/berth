@@ -10,30 +10,21 @@ struct OverviewLiveActivity: Widget {
                 .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.center) {
-                    Text(context.state.summary)
-                        .font(.footnote)
-                        .foregroundStyle(context.state.attention > 0 ? Color.orange : .secondary)
-                        .lineLimit(1)
+                DynamicIslandExpandedRegion(.leading) {
+                    OverviewExpandedLeading(state: context.state, isStale: context.isStale)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    OverviewExpandedTrailing(state: context.state, isStale: context.isStale)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    OverviewRows(state: context.state)
+                    OverviewRows(state: context.state, isStale: context.isStale)
                 }
             } compactLeading: {
-                Image(systemName: "terminal.fill")
-                    .foregroundStyle(context.state.attention > 0 ? .orange : .green)
-                    .accessibilityHidden(true)
+                OverviewCompactLeading(state: context.state, isStale: context.isStale)
             } compactTrailing: {
-                OverviewCompactTrailing(state: context.state)
+                OverviewCompactTrailing(state: context.state, isStale: context.isStale)
             } minimal: {
-                if context.state.attention > 0 {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel(context.state.summary)
-                } else {
-                    Text(String(context.state.active))
-                        .foregroundStyle(.green)
-                }
+                OverviewMinimal(state: context.state, isStale: context.isStale)
             }
             .widgetURL(context.state.firstLink)
         }
