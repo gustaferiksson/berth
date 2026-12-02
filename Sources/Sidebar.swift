@@ -1340,7 +1340,7 @@ struct PullRequestTag: View {
                 .buttonStyle(.plain)
                 .onHover { isHovering = $0 }
                 .pointerStyle(.link)
-                .help("Open pull request #\(String(pullRequest.number))\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? ", \(more)\(isMoreAtLeast ? " or more" : "") more on this session" : "")")
+                .help("Open pull request #\(String(pullRequest.number))\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? (isMoreAtLeast ? ", \(more) or more other pull requests on this session" : ", \(more) more on this session") : "")")
         } else {
             tag(checks: checks)
         }

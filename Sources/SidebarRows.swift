@@ -256,7 +256,7 @@ struct SessionRow: View {
             RowGlyph(symbol: "eye", title: watch.title)
         } else if let pullRequest {
             let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
-            let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(morePullRequests > 0 ? ", \(morePullRequests) more on this session" : "")"
+            let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(morePullRequests > 0 ? (isMorePullRequestsAtLeast ? ", \(morePullRequests) or more other pull requests on this session" : ", \(morePullRequests) more on this session") : "")"
             PullRequestTag(pullRequest: pullRequest, more: morePullRequests, isMoreAtLeast: isMorePullRequestsAtLeast)
                 .fixedSize()
                 .accessibilityLabel(label)
