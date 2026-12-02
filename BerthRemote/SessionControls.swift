@@ -258,10 +258,11 @@ private struct Composer: View {
     @AppStorage("showsQuickReplies") private var showsReplies = true
     @AppStorage("quickReplies") private var replies = QuickReply.defaults
     @State private var confirmedCommand: QuickSlashCommand?
-    @State private var selection: TextSelection?
+    @State private var selection: Range<Int>?
+    @State private var isFocused = false
+    @State private var viewedAttachment: Attachment?
     @State private var selectedSlashCommand: String?
     @State private var dismissedSlashQuery: String?
-    @FocusState private var isFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var plusGlyphSize = 18.0
 
@@ -277,9 +278,9 @@ private struct Composer: View {
 
     private var slashToken: (query: String, replacing: Range<String.Index>)? {
         guard isFocused, let selection else { return SlashToken.find(in: draft, caret: draft.endIndex) }
-        guard case let .selection(range) = selection.indices, range.isEmpty else { return nil }
+        guard selection.isEmpty else { return nil }
 
-        return SlashToken.find(in: draft, caret: range.lowerBound)
+        return SlashToken.find(in: draft, caret: draft.index(draft.startIndex, offsetBy: selection.lowerBound + shellOffset, limitedBy: draft.endIndex) ?? draft.endIndex)
     }
 
     var body: some View {
@@ -310,11 +311,10 @@ private struct Composer: View {
         let isExpanded = isFocused || !draft.isEmpty || !attachments.isEmpty
         let isShell = isShellDraft
         let placeholder = declining != nil ? "Decline with a message…" : isShell ? "Run a shell command" : isWorking ? "Queue for after this turn…" : "Message \(agent.name)"
-        let imageTags = draft.matches(of: PromptTextPart.imageToken).map { $0.output.0 + " " }.joined()
         let shownText = Binding {
-            isShell ? String(draft.dropFirst()) : draft.replacing(/\[Image #\d+\] ?/, with: "")
+            isShell ? String(draft.dropFirst()) : draft
         } set: { text in
-            setDraft(isShell ? "!" + text : imageTags + text)
+            setDraft(isShell ? "!" + text : text)
         }
         let shape = isKeyboardUp ? AnyShape(.rect(cornerRadius: ComposerLayout.keyboardCornerRadius, style: .continuous)) : AnyShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerLayout.cornerRadius)), isUniform: true))
 
@@ -326,30 +326,43 @@ private struct Composer: View {
                         .foregroundStyle(.pink)
                         .accessibilityHidden(true)
                 }
-                TextField(placeholder, text: shownText, selection: $selection, axis: .vertical)
-                    .font(isShell ? .body.monospaced() : .body)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...(isExpanded ? 6 : 1))
-                    .focused($isFocused)
-                    .onKeyPress(.delete) {
-                        guard isShell, case let .selection(range)? = selection?.indices, range.isEmpty, range.lowerBound == draft.dropFirst().startIndex else { return .ignored }
+                ComposerTextView(
+                    text: shownText,
+                    selection: $selection,
+                    isFocused: $isFocused,
+                    isMonospaced: isShell,
+                    maxLines: isExpanded ? 6 : 1,
+                    onKey: { key in
+                        guard let selected, let index = matches.firstIndex(of: selected) else { return false }
 
-                        draft = String(draft.dropFirst())
-                        return .handled
-                    }
-                    .onKeyPress(keys: [.upArrow, .downArrow, .tab, .return, .escape], phases: [.down, .repeat]) { press in
-                        guard press.modifiers.isEmpty, let selected, let index = matches.firstIndex(of: selected) else { return .ignored }
-
-                        if press.key == .escape {
+                        if key == .keyboardEscape {
                             dismissedSlashQuery = slashQuery
-                        } else if press.key == .return || press.key == .tab {
+                        } else if key == .keyboardReturnOrEnter || key == .keyboardTab {
                             complete(selected)
                         } else {
-                            let step = press.key == .upArrow ? -1 : 1
+                            let step = key == .keyboardUpArrow ? -1 : 1
                             selectedSlashCommand = matches[(index + step + matches.count) % matches.count].name
                         }
-                        return .handled
+                        return true
+                    },
+                    onDeleteAtStart: {
+                        guard isShell else { return false }
+
+                        draft = String(draft.dropFirst())
+                        return true
+                    },
+                    onPasteImages: { images in
+                        Task { for data in images { await attach(data, name: "Pasted image", isImage: true) } }
+                    },
+                    onOpenPill: { number in viewedAttachment = attachments.first { $0.number == number } }
+                )
+                .overlay(alignment: .topLeading) {
+                    if shownText.wrappedValue.isEmpty {
+                        Text(placeholder)
+                            .foregroundStyle(.placeholder)
+                            .allowsHitTesting(false)
                     }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
@@ -372,11 +385,11 @@ private struct Composer: View {
                 }
             }
             trailingControls(isExpanded: isExpanded)
-            if !attachments.isEmpty {
+            if !chipAttachments.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
-                        ForEach(attachments) { attachment in
-                            AttachmentTile(attachment: attachment, state: client.uploads[attachment.id]) { remove(attachment) }
+                        ForEach(chipAttachments) { attachment in
+                            AttachmentChip(attachment: attachment, state: client.uploads[attachment.id]) { remove(attachment) }
                         }
                     }
                     .padding(.horizontal, ComposerLayout.expandedInset)
@@ -413,9 +426,10 @@ private struct Composer: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .sensoryFeedback(.error, trigger: client.uploads) { old, new in failures(in: new) > failures(in: old) }
-        .modifier(PasteImages { images in
-            Task { for image in images { await attach(image.data, name: "Pasted image", isImage: true) } }
-        })
+        .fullScreenCover(item: $viewedAttachment) { attachment in
+            let item = ViewerImage(id: attachment.id, data: attachment.thumbnail)
+            ImageViewer(images: [item], start: item)
+        }
         .photosPicker(isPresented: $isPickingPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $isImportingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             Task { await importFiles((try? result.get()) ?? []) }
@@ -665,7 +679,7 @@ private struct Composer: View {
             let pending = client.pendingAttachments[sessionID, default: [:]].values.joined().lazy.compactMap(\.number).max() ?? 0
             let number = max(attachments.lazy.compactMap(\.number).max() ?? 0, sent, pending) + 1
             attachment.number = number
-            draft = "[Image #\(number)] " + draft
+            insertAtCaret("[Image #\(number)]")
         }
         attachments.append(attachment)
         await client.upload(prepared.data, id: prepared.attachment.id, name: prepared.attachment.name)
@@ -676,20 +690,39 @@ private struct Composer: View {
         guard attachments.isEmpty, let paths = UserDefaults.standard.string(forKey: "snapshotAttachments") else { return }
 
         try? await Task.sleep(for: .seconds(1))
+        if let text = UserDefaults.standard.string(forKey: "snapshotDraft") {
+            let marker = text.firstIndex(of: "^")
+            draft = text.replacing("^", with: "")
+            selection = marker.map { let offset = text.distance(from: text.startIndex, to: $0); return offset..<offset }
+        }
         for path in paths.split(separator: "|").map(String.init) {
             guard let data = FileManager.default.contents(atPath: path) else { continue }
 
             await attach(data, name: URL(filePath: path).lastPathComponent, isImage: UTType(filenameExtension: URL(filePath: path).pathExtension)?.conforms(to: .image) == true)
         }
-        guard let text = UserDefaults.standard.string(forKey: "snapshotDraft") else { return }
-
-        draft += text
         guard UserDefaults.standard.bool(forKey: "snapshotSend") else { return }
 
         while !attachments.allSatisfy({ client.uploads[$0.id] == .done }) { try? await Task.sleep(for: .milliseconds(200)) }
         send()
     }
     #endif
+
+    private var shellOffset: Int { isShellDraft ? 1 : 0 }
+
+    private var chipAttachments: [Attachment] {
+        attachments.filter { $0.number == nil || client.uploads[$0.id] != .done }
+    }
+
+    private func insertAtCaret(_ token: String) {
+        let offset = min((selection?.upperBound).map { $0 + shellOffset } ?? draft.count, draft.count)
+        let caret = draft.index(draft.startIndex, offsetBy: offset)
+        let leading = caret == draft.startIndex || draft[draft.index(before: caret)].isWhitespace ? "" : " "
+        let trailing = caret < draft.endIndex && draft[caret].isWhitespace ? "" : " "
+        let inserted = leading + token + trailing
+        draft.insert(contentsOf: inserted, at: caret)
+        let end = offset + inserted.count - shellOffset
+        selection = end..<end
+    }
 
     private func remove(_ attachment: Attachment) {
         attachments.removeAll { $0.id == attachment.id }
@@ -706,17 +739,10 @@ private struct Composer: View {
     private func complete(_ command: SlashCommand) {
         guard let token = slashToken else { return }
 
-        let caretOffset = draft.distance(from: draft.startIndex, to: token.replacing.lowerBound) + command.name.count + 1
+        let caretOffset = draft.distance(from: draft.startIndex, to: token.replacing.lowerBound) + command.name.count + 1 - shellOffset
         draft.replaceSubrange(token.replacing, with: command.name + " ")
-        let completed = draft
-        selection = nil
+        selection = caretOffset..<caretOffset
         isFocused = true
-        Task {
-            await Task.yield()
-            guard draft == completed else { return }
-
-            selection = TextSelection(insertionPoint: draft.index(draft.startIndex, offsetBy: caretOffset))
-        }
     }
 
     private func run(_ command: QuickSlashCommand) {
