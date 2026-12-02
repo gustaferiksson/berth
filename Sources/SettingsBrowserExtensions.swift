@@ -6,6 +6,7 @@ struct BrowserExtensionSettings: View {
     @Environment(Store.self) private var store
     @AppStorage(BrowserExtensions.enabledKey) private var enabled = false
     @State private var safari: [BrowserExtensionSource] = []
+    @State private var removing: BrowserExtensionEntry?
 
     var body: some View {
         let extensions = store.browser.extensions
@@ -15,15 +16,27 @@ struct BrowserExtensionSettings: View {
 
             if enabled {
                 ForEach(extensions.entries) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
+                    LabeledContent {
                         HStack {
-                            Toggle(entry.name, isOn: Binding(get: { entry.isEnabled }, set: { extensions.setEnabled($0, for: entry.id) }))
-                            Toggle("Pin to Toolbar", isOn: Binding(get: { entry.isPinned == true }, set: { extensions.setPinned($0, for: entry.id) }))
-                                .disabled(!entry.isEnabled)
-                            Button("Remove", role: .destructive) { extensions.remove(entry.id) }
+                            Toggle("Enabled", isOn: Binding(get: { entry.isEnabled }, set: { extensions.setEnabled($0, for: entry.id) }))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                            Menu {
+                                Toggle("Pin to Toolbar", isOn: Binding(get: { entry.isPinned == true }, set: { extensions.setPinned($0, for: entry.id) }))
+                                    .disabled(!entry.isEnabled)
+                                Divider()
+                                Button("Remove…", role: .destructive) { removing = entry }
+                            } label: {
+                                Label("Options for \(entry.name)", systemImage: "ellipsis.circle")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
                         }
+                    } label: {
+                        Text(entry.name)
                         if let error = extensions.errors[entry.id] {
-                            Text(error).font(.caption).foregroundStyle(.secondary)
+                            Text(error)
                         }
                     }
                 }
@@ -42,6 +55,11 @@ struct BrowserExtensionSettings: View {
             Text("Load an unpacked extension folder, a zip, a Chrome .crx file, or a Safari web extension from Applications. Each extension asks before it gets permissions.")
         }
         .task { safari = BrowserExtensionSource.safariExtensions() }
+        .confirmationDialog("Remove “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { entry in
+            Button("Remove", role: .destructive) { extensions.remove(entry.id) }
+        } message: { _ in
+            Text("It stops running and its permissions are forgotten.")
+        }
     }
 
     private func addExtension() {
