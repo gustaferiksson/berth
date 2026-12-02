@@ -682,7 +682,7 @@ struct ReviewFileList: View {
                 .padding(.horizontal, ReviewInset.fill)
                 .padding(.bottom, 8)
             }
-            ReviewScopeBar(scopes: availableScopes.map { (scope: $0, count: count(of: $0)) }, selection: scope, select: select)
+            ReviewScopeBar(scopes: availableScopes.map { (scope: $0, count: count(of: $0), isCapped: $0 == .pullRequests && store.pullRequestMemory.isFull(sessionID)) }, selection: scope, select: select)
             filterField
             changesList(changes)
         }
@@ -948,7 +948,7 @@ struct ReviewFileList: View {
             Text("Session pull requests")
                 .lineLimit(1)
             Spacer(minLength: 4)
-            Text(count, format: .number)
+            Text(verbatim: "\(count.formatted())\(store.pullRequestMemory.isFull(sessionID) ? "+" : "")")
                 .font(.caption.monospacedDigit())
             Button("Add a pull request to Review", systemImage: "plus") { AppAction.showPullRequestInReview.perform(on: store) }
                 .labelStyle(.iconOnly)

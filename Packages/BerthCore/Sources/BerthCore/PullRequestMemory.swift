@@ -21,6 +21,10 @@ public struct PullRequestMemory: Equatable, Sendable {
         String(decoding: (try? JSONEncoder().encode(entries)) ?? Data("{}".utf8), as: UTF8.self)
     }
 
+    public func isFull(_ session: String) -> Bool {
+        (entries[session]?.count ?? 0) >= Self.limit
+    }
+
     public func rooted(of session: String) -> [Entry] {
         (entries[session] ?? []).filter { $0.root != nil }
     }

@@ -766,6 +766,7 @@ private struct SessionItem: View {
                             return pullRequest
                         },
                         morePullRequests: max(store.currentPullRequests(of: session, in: store.task(containing: id)).count - 1, 0),
+                        isMorePullRequestsAtLeast: store.pullRequestMemory.isFull(id),
                         suggestion: suggestionLabel,
                         issue: store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
                         isArchived: place == .archived,
@@ -1326,6 +1327,7 @@ func tokenCount(_ tokens: Int) -> String {
 struct PullRequestTag: View {
     let pullRequest: PullRequest
     var more = 0
+    var isMoreAtLeast = false
     var opensOnGitHub = true
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.openURL) private var openURL
@@ -1338,7 +1340,7 @@ struct PullRequestTag: View {
                 .buttonStyle(.plain)
                 .onHover { isHovering = $0 }
                 .pointerStyle(.link)
-                .help("Open pull request #\(String(pullRequest.number))\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? ", \(more) more on this session" : "")")
+                .help("Open pull request #\(String(pullRequest.number))\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? ", \(more)\(isMoreAtLeast ? " or more" : "") more on this session" : "")")
         } else {
             tag(checks: checks)
         }
@@ -1371,7 +1373,7 @@ struct PullRequestTag: View {
                 .accessibilityLabel("Checks \(checks.rawValue)")
             }
             if more > 0 {
-                Text(verbatim: "+\(more)")
+                Text(verbatim: isMoreAtLeast ? "\(more)+" : "+\(more)")
                     .foregroundStyle(Color.secondary)
             }
         }

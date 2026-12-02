@@ -181,6 +181,7 @@ private struct RowPreview: View {
             context: Self.session.context,
             pullRequest: Self.pullRequest,
             morePullRequests: 0,
+            isMorePullRequestsAtLeast: false,
             suggestion: nil,
             issue: nil,
             isArchived: false,
