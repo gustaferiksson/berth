@@ -21,11 +21,7 @@ extension Snapshot {
             let isOpen = store.tab(forSession: session.id) != nil || store.liveBySession[session.id] != nil
             let sessionPullRequests = store.pullRequests(of: session)
             let pullRequests = hoverPullRequests.isEmpty ? sessionPullRequests : hoverPullRequests
-            let card = SessionHoverCard(session: session, pullRequests: pullRequests, context: isOpen ? session.context : nil, watch: store.pullRequestWatch(for: session.id), excerpt: HoverExcerpt(prompt: "Reconcile the **ledger entries** against the `settlement` exports and flag every mismatch over one cent.", reply: "## Result\nFound **14 mismatches** across 3 exports:\n- rounding half-cents differently\n- *stale* rows"), projectStatuses: store.projects.statusLabels(for: sessionPullRequests))
-                .environment(\.ghosttyTheme, store.theme)
-                .environment(\.colorScheme, store.theme.isDark ? .dark : .light)
-                .background(store.theme.background ?? .black, in: .rect(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(store.theme.foreground.opacity(0.15)))
+            let card = framed(SessionHoverCard(session: session, pullRequests: pullRequests, context: isOpen ? session.context : nil, watch: store.pullRequestWatch(for: session.id), excerpt: HoverExcerpt(prompt: "Reconcile the **ledger entries** against the `settlement` exports and flag every mismatch over one cent.", reply: "## Result\nFound **14 mismatches** across 3 exports:\n- rounding half-cents differently\n- *stale* rows"), projectStatuses: store.projects.statusLabels(for: sessionPullRequests)), store: store)
             // swiftlint:disable:next hosting_without_sizing_options - throwaway view measured for fittingSize, never shown
             let size = NSHostingView(rootView: card).fittingSize
             print("hover card height \(size.height) pt, pull requests \(pullRequests.count)")
@@ -37,10 +33,30 @@ extension Snapshot {
                 let frame = HoverCardPanel.frame(size: size, row: row, column: column, position: position, screen: screen)
                 print("hover frame \(position.rawValue) sidebar: row \(row) column edge \(edge) panel \(frame)")
             }
-            let renderer = ImageRenderer(content: card.padding(8))
-            renderer.scale = 2
-            if let image = renderer.cgImage { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(output.path).hover-\(session.id).png")) }
+            writeHoverImage(card, to: "\(output.path).hover-\(session.id).png")
         }
+        for task in store.sessionTasks.filter({ forcedHover.contains($0.title) }) {
+            let members = store.hoverMembers(of: task)
+            let card = framed(TaskHoverCard(task: task, members: members, issueState: task.issue.flatMap { store.state(of: $0) }), store: store)
+            // swiftlint:disable:next hosting_without_sizing_options - throwaway view measured for fittingSize, never shown
+            let size = NSHostingView(rootView: card).fittingSize
+            print("task hover card height \(size.height) pt, members \(members.count): \(members.map(\.session.title))")
+            writeHoverImage(card, to: "\(output.path).hover-task-\(task.id).png")
+        }
+    }
+
+    private static func framed(_ card: some View, store: Store) -> some View {
+        card
+            .environment(\.ghosttyTheme, store.theme)
+            .environment(\.colorScheme, store.theme.isDark ? .dark : .light)
+            .background(store.theme.background ?? .black, in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(store.theme.foreground.opacity(0.15)))
+    }
+
+    private static func writeHoverImage(_ card: some View, to path: String) {
+        let renderer = ImageRenderer(content: card.padding(8))
+        renderer.scale = 2
+        if let image = renderer.cgImage { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
     }
 }
 #endif
