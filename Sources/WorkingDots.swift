@@ -20,3 +20,15 @@ struct WorkingDots: View {
         .accessibilityLabel(label)
     }
 }
+
+struct WaitingDot: View {
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        Circle()
+            .strokeBorder(theme.working.opacity(0.7), lineWidth: 1.25)
+            .frame(width: 6, height: 6)
+            .help("Waiting on background tasks")
+            .accessibilityLabel("Waiting on background tasks")
+    }
+}

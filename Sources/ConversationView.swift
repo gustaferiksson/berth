@@ -123,11 +123,13 @@ struct ConversationView: View {
                 if let subagent = model.openSubagent {
                     ConversationSubagentView(model: subagent) { model.openSubagent = nil }
                         .id(subagent.subagent.id)
+                        .environment(\.conversationBackgroundWait, nil)
                 }
             }
             .environment(\.openAgentConversation, OpenAgentConversation(open: model.openAgent))
             .environment(\.conversationFolder, tab.cwd)
             .environment(\.conversationWorkingLabel, model.workingLabel)
+            .environment(\.conversationBackgroundWait, model.backgroundWait(with: live))
             .environment(\.conversationAdvisorModel, model.advisorModel)
             .environment(\.openURL, OpenURLAction { url in
                 store.openLink(url, from: .conversation)

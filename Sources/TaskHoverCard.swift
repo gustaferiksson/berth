@@ -56,7 +56,7 @@ extension Store {
             TaskHoverMember(
                 session: session,
                 repository: URL(filePath: repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent,
-                state: RowState(live: liveBySession[session.id]),
+                state: rowState(of: liveBySession[session.id]),
                 pullRequest: pullRequests(of: session).first
             )
         }
@@ -142,6 +142,7 @@ struct TaskHoverCard: View {
     private func dotColor(_ state: RowState?) -> Color {
         if case .needsYou = state { return theme.needsYou }
         if state == .working { return theme.working }
+        if state == .waitingOnTasks { return theme.working.opacity(0.5) }
         return Color.secondary.opacity(0.35)
     }
 

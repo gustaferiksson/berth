@@ -310,6 +310,8 @@ final class Store {
     private(set) var sessionsByID: [String: SessionSummary] = [:]
     private(set) var liveBySession: [String: LiveSession] = [:]
     private(set) var backgroundShellIDs: Set<String> = []
+    var backgroundWaits: [String: BackgroundWait] = [:]
+
     private(set) var turnStarts = TurnStarts()
     private(set) var seenAt = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
         didSet { if persistsTabs { UserDefaults.standard.set(seenAt, forKey: "seenSessions") } }
@@ -366,6 +368,7 @@ final class Store {
     @ObservationIgnored var probeLauncherIssue: String?
     #endif
 
+    @ObservationIgnored var waitScanState = WaitScanState()
     @ObservationIgnored var watchActivities: [String: (url: URL, activity: TranscriptActivity)] = [:]
     @ObservationIgnored var watchScan: Task<Void, Never>?
     @ObservationIgnored var watchScanRequested = false
@@ -1139,6 +1142,7 @@ final class Store {
         // Claude reports `shell` only while idle; a turn shows `busy`, so keep the mark until it reports plain idle.
         let shells = Set(liveBySession.values.filter { $0.activity == .shell || $0.activity != .idle && backgroundShellIDs.contains($0.sessionId) }.map(\.sessionId))
         if shells != backgroundShellIDs { backgroundShellIDs = shells }
+        refreshBackgroundWaits()
         let processSessions = liveBySession.values.filter { $0.pid > 0 }
         let processes = Dictionary(processSessions.compactMap { session in ProcessAncestry.facts(of: session.pid).map { (session.pid, $0) } }) { first, _ in first }
         let orphans = OrphanedSessions.ids(live: processSessions, processes: processes)

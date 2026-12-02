@@ -103,7 +103,7 @@ struct SessionRow: View {
     }
 
     private func line(in slot: SessionRowSlot, showsProject: Bool = true) -> some View {
-        let state = RowState(live: live)
+        let state = store.rowState(of: live)
         let elements = layout.elements(in: slot).filter { isVisible($0) && (showsProject || slot != .title || $0 != .repository) }
         return HStack(spacing: 0) {
             ForEach(Array(elements.enumerated()), id: \.offset) { index, element in
@@ -419,9 +419,10 @@ struct TabRow: View {
     var watch: PullRequestWatch?
     @ObservedObject var terminal: TerminalViewState
     @Environment(\.sessionRowLayout) private var layout
+    @Environment(Store.self) private var store
 
     var body: some View {
-        let state = RowState(live: live)
+        let state = store.rowState(of: live)
         HStack(spacing: 6) {
             StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell)
             RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))

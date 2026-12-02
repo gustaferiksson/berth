@@ -32,7 +32,7 @@ struct TaskMemberLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            StatusSlot(state: RowState(live: live), isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
+            StatusSlot(state: store.rowState(of: live), isUnread: isUnread, isOpen: isOpen, hasBackgroundShell: hasBackgroundShell)
             Text(verbatim: repository)
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)

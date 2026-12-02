@@ -23,6 +23,7 @@ private let collapsedDiffRows = 14
 extension EnvironmentValues {
     @Entry var conversationFolder = ""
     @Entry var conversationWorkingLabel = "Working"
+    @Entry var conversationBackgroundWait: BackgroundWait?
     @Entry var conversationAdvisorModel: String?
     @Entry var promptImageLoader = PromptImageLoader { _, _ in nil }
 }
