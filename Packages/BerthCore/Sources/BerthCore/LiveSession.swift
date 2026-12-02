@@ -49,14 +49,19 @@ public struct LiveSession: Sendable, Hashable, Decodable {
         kind == "bg" ? jobId : nil
     }
 
-    public var isOwnedByRunningProcess: Bool {
+    static func parseProcStart(_ procStart: String) -> Date? {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return formatter.date(from: procStart.split(separator: " ").joined(separator: " "))
+    }
+
+    public var isOwnedByRunningProcess: Bool {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard let procStart, let started = formatter.date(from: procStart.split(separator: " ").joined(separator: " ")),
+        guard let procStart, let started = Self.parseProcStart(procStart),
               sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return true }
 
         return abs(Double(info.kp_proc.p_starttime.tv_sec) - started.timeIntervalSince1970) <= 2
