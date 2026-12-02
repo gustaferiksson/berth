@@ -90,9 +90,11 @@ struct ReviewRepoRow: Identifiable {
     let pullRequest: PullRequest?
 }
 
-struct ReviewRepoRows: View {
+struct ReviewRepoRows<RowMenu: View, AddFolder: View>: View {
     let rows: [ReviewRepoRow]
     @Binding var selection: String
+    @ViewBuilder let menu: (String) -> RowMenu
+    @ViewBuilder let addFolder: () -> AddFolder
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -130,7 +132,20 @@ struct ReviewRepoRows: View {
                 .frame(height: 28)
                 .background(theme.foreground.opacity(row.id == selection ? 0.09 : 0), in: .rect(cornerRadius: 8))
                 .help(row.id == "all" ? "Show every repository" : "Show \(row.name)")
+                .contextMenu { menu(row.id) }
             }
+            Menu {
+                addFolder()
+            } label: {
+                Label("Add Folder…", systemImage: "plus")
+                    .foregroundStyle(theme.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .font(.callout)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 4)

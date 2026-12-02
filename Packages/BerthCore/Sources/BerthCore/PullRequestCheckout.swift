@@ -12,6 +12,16 @@ public struct PullRequestHead: Sendable, Equatable {
     }
 }
 
+public struct WorktreeEntry: Sendable, Equatable, Hashable {
+    public let path: String
+    public let branch: String?
+
+    public init(path: String, branch: String?) {
+        self.path = path
+        self.branch = branch
+    }
+}
+
 public struct CheckedOutWorktree: Sendable, Equatable {
     public let path: String
     public let behind: Int
@@ -68,6 +78,14 @@ public enum PullRequestCheckout {
             let head = lines.first { $0.hasPrefix("HEAD ") }
             return (String(path.dropFirst("worktree ".count)), branch.map { String($0.dropFirst("branch refs/heads/".count)) }, head.map { String($0.dropFirst("HEAD ".count)) })
         }
+    }
+
+    public static func worktrees(in root: String) async -> [WorktreeEntry] {
+        guard let porcelain = try? await line(["worktree", "list", "--porcelain"], in: root) else { return [] }
+
+        return worktrees(porcelain: porcelain)
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .map { WorktreeEntry(path: $0.path, branch: $0.branch) }
     }
 
     public static func checkedOutWorktree(branch: String, head: String, in root: String) async -> CheckedOutWorktree? {
