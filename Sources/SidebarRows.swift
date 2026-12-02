@@ -322,23 +322,19 @@ struct TaskRow: View {
         HStack(spacing: 6) {
             StatusSlot(state: nil, isUnread: false, chevron: isExpanded ? "chevron.down" : "chevron.right")
             RowTitle(title: task.title, isUnread: !isExpanded && isUnread)
-                .help(task.issue.map { "\(task.title) · Issue \($0.repository)#\(String($0.number))" } ?? task.title)
             if showsIssue, let issue = task.issue {
                 chip("#\(issue.number)")
-                    .help("Issue \(issue.repository)#\(String(issue.number))")
             }
             ForEach(repositories.prefix(repositoryLimit), id: \.self) { repository in
                 chip(repository)
             }
             if repositoryLimit > 0, repositories.count > repositoryLimit {
                 chip("+\(repositories.count - repositoryLimit)")
-                    .help(repositories.dropFirst(repositoryLimit).joined(separator: ", "))
             }
             Text(task.sessions.count, format: .number)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
-                .help("^[\(task.sessions.count) session](inflect: true)")
                 .accessibilityLabel("^[\(task.sessions.count) session](inflect: true)")
             if let newest = task.sessions.first {
                 Text(age(since: newest.lastPrompt))

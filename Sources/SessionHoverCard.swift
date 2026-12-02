@@ -27,7 +27,13 @@ final class HoverCardPanel {
         return true
     }
 
-    func show(_ card: some View, owner: String, colorScheme: ColorScheme, beside row: NSRect, column: NSRect, in window: NSWindow, position: SidebarPosition) {
+    func show(_ card: some View, owner: String, colorScheme: ColorScheme, anchoredTo anchor: NSView, in window: NSWindow, position: SidebarPosition) {
+        let row = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+        let column = if let document = anchor.enclosingScrollView?.documentView, !document.visibleRect.isEmpty {
+            window.convertToScreen(document.convert(document.visibleRect, to: nil))
+        } else {
+            row
+        }
         pendingHide?.cancel()
         self.owner = owner
         let host = NSHostingView(rootView: card.glassEffect(.regular, in: .rect(cornerRadius: 12)).environment(\.colorScheme, colorScheme))
@@ -114,19 +120,12 @@ struct SessionHoverTrigger: ViewModifier {
                     let excerpt = await HoverExcerpt.load(sessionID: session.id, index: store.index)
                     guard !Task.isCancelled, let anchor, let window = anchor.window, !ItemPreviewPanel.shared.claimsHover else { return }
 
-                    let row = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-                    let column = if let document = anchor.enclosingScrollView?.documentView, !document.visibleRect.isEmpty {
-                        window.convertToScreen(document.convert(document.visibleRect, to: nil))
-                    } else {
-                        row
-                    }
                     HoverCardPanel.shared.show(
                         SessionHoverCard(session: session, pullRequests: pullRequests, context: context, watch: store.pullRequestWatch(for: session.id), excerpt: excerpt, projectStatuses: store.projects.statusLabels(for: pullRequests))
                             .environment(\.ghosttyTheme, theme),
                         owner: session.id,
                         colorScheme: theme.isDark ? .dark : .light,
-                        beside: row,
-                        column: column,
+                        anchoredTo: anchor,
                         in: window,
                         position: sidebarPosition
                     )

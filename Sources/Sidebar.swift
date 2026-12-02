@@ -1137,6 +1137,7 @@ private struct TaskItem: View {
                 )
             }
         }
+        .modifier(TaskHoverTrigger(taskID: id, store: store))
         .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id) {
             isExpanded.toggle()
             if NSApp.currentEvent?.clickCount == 2 { store.activate(.task(id)) }
