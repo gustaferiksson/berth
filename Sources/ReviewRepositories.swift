@@ -141,7 +141,7 @@ struct ReviewRepoRows<RowMenu: View, AddFolder: View>: View {
                     Image(systemName: "plus")
                         .imageScale(.small)
                         .accessibilityHidden(true)
-                    Text("Add Folder…")
+                    Text("Add Folder")
                 }
                 .font(.caption)
                 .foregroundStyle(theme.secondary)
