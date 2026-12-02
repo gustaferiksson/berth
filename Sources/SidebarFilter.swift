@@ -107,12 +107,12 @@ extension Store {
                     let members = task?.sessions.filter { matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id) ?? []
                     guard task?.sessions.count != 1 else { return members.first.map { .session($0) } }
 
-                    let isAutoExpanded = task?.sessions.contains { session in
-                        if session.id == selected { return true }
-                        if case .needsInput = liveBySession[session.id]?.activity { return true }
-                        return false
-                    } == true
-                    return members.isEmpty ? nil : .task(id: id, memberIDs: members, isAutoExpanded: isAutoExpanded)
+                    let activeIDs = members.filter { memberID in
+                        guard let session = sessionsByID[memberID] else { return false }
+
+                        return memberID == selected || tab(forSession: memberID) != nil || isUnread(session) || RowState(live: liveBySession[memberID]) != nil
+                    }
+                    return members.isEmpty ? nil : .task(id: id, memberIDs: members, activeIDs: activeIDs)
                 }
             }
             guard !tabs.isEmpty || !entries.isEmpty || (group.custom != nil && !isFiltering) else { return nil }

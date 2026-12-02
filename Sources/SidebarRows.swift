@@ -301,64 +301,82 @@ struct RepoAndBranch: View {
 
 struct TaskRow: View {
     let task: SessionTask
-    let isExpanded: Bool
-    let repositories: [String]
     let state: RowState?
     let isUnread: Bool
+    let isOpen: Bool
     @Environment(\.sessionRowLayout) private var layout
+    private static let columnSpacing = 6.0
+
+    private var detailSlot: SessionRowSlot {
+        if !layout.above.isEmpty { return .above }
+
+        return layout.below.isEmpty ? .title : .below
+    }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(repositoryLimit: 3, showsIssue: true)
-            row(repositoryLimit: 1, showsIssue: true)
-            row(repositoryLimit: 0, showsIssue: false)
+        VStack(alignment: .leading, spacing: 0) {
+            if !layout.above.isEmpty { extraLine(in: .above) }
+            titleLine
+                .frame(height: SidebarRowLayout.titleLineHeight)
+            if !layout.below.isEmpty { extraLine(in: .below) }
         }
         .frame(height: SidebarRowLayout.height(for: layout))
         .accessibilityElement(children: .combine)
-        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
     }
 
-    private func row(repositoryLimit: Int, showsIssue: Bool) -> some View {
-        HStack(spacing: 6) {
-            StatusSlot(state: nil, isUnread: false, chevron: isExpanded ? "chevron.down" : "chevron.right")
-            RowTitle(title: task.title, isUnread: !isExpanded && isUnread)
-            if showsIssue, let issue = task.issue {
-                chip("#\(issue.number)")
-            }
-            ForEach(repositories.prefix(repositoryLimit), id: \.self) { repository in
-                chip(repository)
-            }
-            if repositoryLimit > 0, repositories.count > repositoryLimit {
-                chip("+\(repositories.count - repositoryLimit)")
-            }
-            Text(task.sessions.count, format: .number)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize()
-                .accessibilityLabel("^[\(task.sessions.count) session](inflect: true)")
-            if let newest = task.sessions.first {
-                Text(age(since: newest.lastPrompt))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-            }
-            if state != nil || isUnread {
-                MemberDot(state: state)
-                    .scaleEffect(state == .working ? 0.875 : 1)
-                    .fixedSize()
+    private var titleLine: some View {
+        HStack(spacing: Self.columnSpacing) {
+            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen)
+            RowTitle(title: task.title, isUnread: isUnread)
+                .layoutPriority(1)
+            if detailSlot == .title {
+                details
+                ageText
             }
         }
     }
 
-    private func chip(_ text: String) -> some View {
-        Text(verbatim: text)
-            .font(.caption.monospaced())
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Color.primary.opacity(0.08), in: .capsule)
-            .fixedSize()
+    private func extraLine(in slot: SessionRowSlot) -> some View {
+        HStack(spacing: Self.columnSpacing) {
+            if slot == detailSlot {
+                details
+                Spacer(minLength: 0)
+                ageText
+            }
+        }
+        .padding(.leading, StatusSlot.width + Self.columnSpacing)
+        .frame(height: SidebarRowLayout.extraLineHeight)
+    }
+
+    private var details: some View {
+        HStack(spacing: Self.columnSpacing) {
+            if let issue = task.issue {
+                Text(verbatim: "#\(issue.number)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Color.primary.opacity(0.08), in: .capsule)
+                    .fixedSize()
+            }
+            Text("\(task.issue == nil ? "" : "· ")^[\(task.sessions.count) session](inflect: true)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var ageText: some View {
+        if layout.contains(.age), let newest = task.sessions.first {
+            Text(age(since: newest.lastPrompt))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }
 
