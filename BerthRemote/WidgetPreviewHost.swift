@@ -28,12 +28,15 @@ private struct WidgetPreviewHost: View {
             VStack(alignment: .leading, spacing: 20) {
                 if showsActivities {
                     activity(.fixture("all"))
+                    activity(.fixture("attention"))
                     activity(.fixture("working"))
                     activity(.fixture("done"))
                     activity(.fixture("all"), isStale: true)
                     activity(.fixture("working"), isStale: true)
                     island(.fixture("all"))
                     island(.fixture("working"))
+                    island(.fixture("done"))
+                    island(.fixture("all"), isStale: true)
                 } else {
                     HStack(alignment: .top, spacing: 16) {
                         tile(.systemSmall, full, size: CGSize(width: 158, height: 158))
@@ -57,23 +60,28 @@ private struct WidgetPreviewHost: View {
             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 22))
     }
 
-    private func island(_ state: LiveActivityState) -> some View {
+    private func island(_ state: LiveActivityState, isStale: Bool = false) -> some View {
         VStack(spacing: 12) {
-            HStack {
-                Image(systemName: "terminal.fill")
-                    .foregroundStyle(state.attention > 0 ? .orange : .green)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 48)
-                OverviewCompactTrailing(state: state)
+            HStack(spacing: 12) {
+                HStack {
+                    OverviewCompactLeading(state: state, isStale: isStale)
+                    Spacer(minLength: 48)
+                    OverviewCompactTrailing(state: state, isStale: isStale)
+                }
+                .padding(.horizontal, 14)
+                .frame(width: 190, height: 37)
+                .background(.black, in: Capsule())
+                OverviewMinimal(state: state, isStale: isStale)
+                    .frame(width: 37, height: 37)
+                    .background(.black, in: Circle())
             }
-            .padding(.horizontal, 14)
-            .frame(width: 190, height: 37)
-            .background(.black, in: Capsule())
-            VStack(alignment: .leading, spacing: 8) {
-                Text(state.summary)
-                    .font(.footnote)
-                    .foregroundStyle(state.attention > 0 ? Color.orange : .secondary)
-                OverviewRows(state: state)
+            VStack(spacing: 10) {
+                HStack {
+                    OverviewExpandedLeading(state: state, isStale: isStale)
+                    Spacer(minLength: 96)
+                    OverviewExpandedTrailing(state: state, isStale: isStale)
+                }
+                OverviewRows(state: state, isStale: isStale)
             }
             .padding(20)
             .frame(width: 370, alignment: .leading)

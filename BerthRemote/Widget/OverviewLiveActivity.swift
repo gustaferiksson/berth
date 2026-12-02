@@ -10,27 +10,21 @@ struct OverviewLiveActivity: Widget {
                 .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.center) {
-                    OverviewSummary(state: context.state, isStale: context.isStale)
+                DynamicIslandExpandedRegion(.leading) {
+                    OverviewExpandedLeading(state: context.state, isStale: context.isStale)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    OverviewExpandedTrailing(state: context.state, isStale: context.isStale)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     OverviewRows(state: context.state, isStale: context.isStale)
                 }
             } compactLeading: {
-                Image(systemName: "terminal.fill")
-                    .foregroundStyle(context.isStale ? Color.secondary : context.state.attention > 0 ? .orange : .green)
-                    .accessibilityHidden(true)
+                OverviewCompactLeading(state: context.state, isStale: context.isStale)
             } compactTrailing: {
-                OverviewCompactTrailing(state: context.state)
+                OverviewCompactTrailing(state: context.state, isStale: context.isStale)
             } minimal: {
-                if context.state.attention > 0 {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel(context.state.summary)
-                } else {
-                    Text(String(context.state.active))
-                        .foregroundStyle(.green)
-                }
+                OverviewMinimal(state: context.state, isStale: context.isStale)
             }
             .widgetURL(context.state.firstLink)
         }
