@@ -105,11 +105,17 @@ public struct SessionGrouping: Sendable {
     public let mode: GroupingMode
     public let customGroups: [CustomGroup]
     public let repositoryRoots: [String: String]
+    public let showsHeadless: Bool
 
-    public init(mode: GroupingMode, customGroups: [CustomGroup], repositoryRoots: [String: String]) {
+    public init(mode: GroupingMode, customGroups: [CustomGroup], repositoryRoots: [String: String], showsHeadless: Bool = false) {
         self.mode = mode
         self.customGroups = customGroups
         self.repositoryRoots = repositoryRoots
+        self.showsHeadless = showsHeadless
+    }
+
+    public func visible(_ sessions: [SessionSummary]) -> [SessionSummary] {
+        showsHeadless ? sessions : sessions.filter { !$0.isHeadless }
     }
 
     public func kind(forFolder folder: String) -> SessionGroup.Kind {

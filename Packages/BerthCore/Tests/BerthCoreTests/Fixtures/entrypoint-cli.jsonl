@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"Add a widget to the dashboard"},"uuid":"u1","timestamp":"2026-01-01T10:00:00Z","cwd":"/Users/example/Repos/alpha","sessionId":"entrypoint-cli","version":"2.1.312","entrypoint":"cli","gitBranch":"main"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]},"cwd":"/Users/example/Repos/alpha","sessionId":"entrypoint-cli","entrypoint":"cli"}
