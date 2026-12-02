@@ -1,4 +1,4 @@
-import BerthCore
+@testable import BerthCore
 import Foundation
 import Testing
 
@@ -22,11 +22,16 @@ struct LiveSessionLoadTests {
         let listing = Process()
         listing.executableURL = URL(filePath: "/bin/ps")
         listing.arguments = ["-o", "lstart=", "-p", "\(getpid())"]
+        listing.environment = ["TZ": "UTC"]
         let pipe = Pipe()
         listing.standardOutput = pipe
         try listing.run()
         let start = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(try sessions(procStart: start).count == 1)
+    }
+
+    @Test func readsProcessStartAsUTC() {
+        #expect(LiveSession.parseProcStart("Wed Dec  2 08:47:45 2026")?.timeIntervalSince1970 == 1_796_201_265)
     }
 
     @Test func keepsSessionFileWithoutProcessStart() throws {
