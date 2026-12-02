@@ -192,6 +192,12 @@ struct TranscriptTailTests {
         #expect(entries.map(\.text) == ["Sketch the island\nAdd four trees"])
     }
 
+    @Test func keepsParagraphBreaksBetweenPromptBlocksAsTyped() {
+        let blocks = ["[Image #19] this has issues\n\nthe menubar\n\n", "[Image #21] switching moves the UI\n\n", "[Image #23]", " when empty", "last"]
+
+        #expect(PromptTextPart.join(blocks) == "[Image #19] this has issues\n\nthe menubar\n\n[Image #21] switching moves the UI\n\n[Image #23] when empty\nlast")
+    }
+
     @Test func foldsBashOutputIntoItsPrompt() throws {
         let records = [
             #"{"type":"user","uuid":"shell","message":{"role":"user","content":"<bash-input>git status</bash-input>"}}"#,
