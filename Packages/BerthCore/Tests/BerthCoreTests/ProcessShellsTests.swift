@@ -79,4 +79,21 @@ struct ProcessShellsTests {
         #expect(ProcessShells.running(under: getpid(), session: "session-sub").map(\.id) == ["bforeground1", "bbackground1"])
         #expect(ProcessShells.running(under: getpid(), session: "session-sub", transcript: transcript).map(\.id) == ["bbackground1"])
     }
+
+    @Test func titlesAnUnrecordedScriptShellFromItsCommandLine() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "process-shells-\(UUID())")
+        let tasks = root.appending(path: "-example-project/session-repl/tasks")
+        try FileManager.default.createDirectory(at: tasks, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let script = root.appending(path: "relC.sh")
+        try "sleep 5\n".write(to: script, atomically: true, encoding: .utf8)
+        let shell = try spawn(["-c", "bash \(script.path); true"], writingTo: tasks.appending(path: "bgnli8pjp.output"))
+        defer { shell.terminate() }
+        try await Task.sleep(for: .milliseconds(400))
+
+        let found = ProcessShells.running(under: getpid(), session: "session-repl")
+        #expect(found.map(\.id) == ["bgnli8pjp"])
+        #expect(found.map(\.title) == ["bash relC.sh"])
+    }
 }

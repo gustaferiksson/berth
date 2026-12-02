@@ -3,7 +3,7 @@ import Foundation
 enum RecordedTasks {
     static let mainTailBytes = 16 << 20
 
-    // Claude Code writes a task's id to a transcript only when the task goes to the background, so a command that is still running in the foreground (a subagent's, or a Code Mode script's) never has its id recorded
+    // Only needed while a subagent runs, since an idle main session has no foreground command of its own. Claude Code writes a task's id to a transcript only when the task goes to the background, so a command that is still running in the foreground (a subagent's, or a Code Mode script's) never has its id recorded
     static func ids(in candidates: [String], transcript: URL, since: Date) -> Set<String> {
         var found: Set<String> = []
         for log in [tail(of: transcript)].compactMap(\.self) + subagentLogs(of: transcript, since: since) {
