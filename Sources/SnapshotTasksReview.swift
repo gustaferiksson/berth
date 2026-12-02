@@ -73,6 +73,9 @@ extension Snapshot {
       git add . && git commit -q -m init
       git remote add origin "https://github.com/acme/$name.git"
     done
+    git -C "$1/ledger" worktree add -q -b usage-adjustments "$1/ledger-pr"
+    printf 'adjustments\n' > "$1/ledger-pr/adjustments.md"
+    git -C "$1/infra" worktree add -q -b ci-lint "$1/infra-pr"
     """
 
     static let tasksReviewFolder: String = {
@@ -95,18 +98,18 @@ extension Snapshot {
     static let tasksReviewLinkedPullRequests: [PullRequestLink: PullRequest] = {
         guard UserDefaults.standard.bool(forKey: "snapshotTasksReview"), tasksReviewLinkedRepos else { return [:] }
 
-        let rows: [(repository: String, number: Int, title: String, state: PullRequestState)] = [
-            ("acme/ledger", 71, "Track usage in the ledger", .merged),
-            ("acme/ledger", 72, "Include adjustments in usage totals", .open),
-            ("acme/mobile", 81, "Show invoice usage on mobile", .merged),
-            ("acme/mobile", 82, "Add the mobile export action", .open),
-            ("acme/docs", 91, "Document invoice usage", .merged),
-            ("acme/docs", 92, "Explain the CSV export format", .open),
+        let rows: [(repository: String, number: Int, title: String, state: PullRequestState, head: String?)] = [
+            ("acme/ledger", 71, "Track usage in the ledger", .merged, nil),
+            ("acme/ledger", 72, "Include adjustments in usage totals", .open, "usage-adjustments"),
+            ("acme/mobile", 81, "Show invoice usage on mobile", .merged, nil),
+            ("acme/mobile", 82, "Add the mobile export action", .open, "mobile-export"),
+            ("acme/docs", 91, "Document invoice usage", .merged, nil),
+            ("acme/docs", 92, "Explain the CSV export format", .open, "csv-format"),
         ]
         return Dictionary(uniqueKeysWithValues: rows.map { row in
             let link = PullRequestLink(repository: row.repository, number: row.number)
             let url = URL(string: "https://github.com/\(row.repository)/pull/\(row.number)")!
-            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state))
+            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state, headRefName: row.head))
         })
     }()
 
@@ -152,7 +155,7 @@ extension Snapshot {
         }
         if linkedRepos, let session = store.sessionsByID[own] {
             let ownName = URL(filePath: store.repositoryRoot(ofSession: own) ?? session.cwd).lastPathComponent
-            let names = [ownName] + (store.reviewRepositories[own]?.map(\.name) ?? [])
+            let names = [ownName] + (store.reviewRepositories[own]?.map { "\($0.name) in \(URL(filePath: $0.folder).lastPathComponent)" } ?? [])
             print("review repos: \(names.joined(separator: ", "))")
             print("badge PRs: \(store.pullRequests(of: session).count)")
         }
@@ -177,6 +180,32 @@ extension Snapshot {
         }
         describeRepositories("at start")
         save(".stack.png")
+        let repositoryRows = { (label: String) in
+            let rows = (store.reviewRepositories[own] ?? []).map { "\($0.name) in \(URL(filePath: $0.folder).lastPathComponent) \(store.reviewModels[Store.reviewKey(own, root: $0.root)]?.changes?.branch ?? "-")" }
+            print("repo rows \(label): \(rows)")
+        }
+        repositoryRows("at start")
+        for (number, step) in (UserDefaults.standard.string(forKey: "snapshotTasksReviewRepoActions") ?? "").split(separator: "|").enumerated() {
+            let parts = step.split(separator: ":").map(String.init)
+            let root = { (name: String) in store.reviewRepositories[own]?.first { URL(filePath: $0.folder).lastPathComponent == name }?.root ?? RepositoryRoot.resolve(tasksReviewFolder + "/" + name) }
+            try? await Task.sleep(for: .seconds(1))
+            switch parts[0] {
+            case "menu":
+                let target = root(parts[1])
+                print("menu \(parts[1]): Remove from Review, Show Worktree \(store.reviewWorktreeChoices(replacing: target, in: own).map { "\($0.path.split(separator: "/").last ?? "") (\($0.branch ?? "-"))" }), Check Out \(store.reviewCheckoutChoices(replacing: target, in: own).map { "#\($0.number)" }), Add Folder \(store.reviewFolderSuggestions(for: own).map { "\($0.path.split(separator: "/").last ?? "")" })")
+
+            case "remove": store.removeReviewFolder(root(parts[1]), from: own)
+
+            case "swap": await print("swap \(parts[1]) -> \(parts[2]): \(store.showReviewWorktree(tasksReviewFolder + "/" + parts[2], replacing: root(parts[1]), in: own) ?? "ok")")
+
+            case "add": await print("add \(parts[1]): \(store.addReviewFolder(tasksReviewFolder + "/" + parts[1], to: own) ?? "ok")")
+
+            default: break
+            }
+            try? await Task.sleep(for: .seconds(2))
+            repositoryRows(step.description)
+            save(".repo-\(number + 1).png")
+        }
         if UserDefaults.standard.bool(forKey: "snapshotTasksReviewTransition"), let task = store.task(containing: own) {
             let infra = RepositoryRoot.resolve(tasksReviewFolder + "/infra")
             store.reviewRepoTabs[task.id] = infra
