@@ -9,7 +9,7 @@ struct SidebarSettings: View {
     @AppStorage("showsSessionUsageDivisions") private var showsSessionUsageDivisions = false
     @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyUsageDivisions = false
     @AppStorage(ItemPreviewSetting.key) private var richPreviews = false
-    @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.count
+    @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.show
     @AppStorage(Self.showsHeadlessKey) private var showsHeadless = false
 
     var body: some View {
