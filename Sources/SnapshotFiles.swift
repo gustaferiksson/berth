@@ -18,6 +18,10 @@ extension Snapshot {
             store.openFile(path, in: files, review: review)
             await review.loadSelectedContents()
         }
+        if let path = defaults.string(forKey: "snapshotFilesTrash"), let root = review.changes?.root {
+            await store.trashFile(path, root: root, in: review)
+            print("files trashed \(path), exists \(FileManager.default.fileExists(atPath: root + "/" + path)), changes \((review.changes?.uncommitted ?? []).map(\.path)), tabs \(review.tabs.map(\.document.path))")
+        }
         if let filter = defaults.string(forKey: "snapshotFilesFilter") { files.filter = filter }
         try? await Task.sleep(for: .seconds(1))
         print("files pane \(store.shownPane.map(\.rawValue) ?? "-"), rows \(files.rows.map { String(repeating: "  ", count: $0.depth) + $0.entry.name + ($0.entry.isFolder ? "/" : "") }), matches \(files.matches), selected \(files.selected ?? "-")")

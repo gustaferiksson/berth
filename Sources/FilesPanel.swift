@@ -218,6 +218,8 @@ private struct FilesRow: View {
             Divider()
             Button("Copy Path") { copy(absolute) }
             Button("Copy Relative Path") { copy(entry.path) }
+            Divider()
+            Button("Move to Trash", role: .destructive) { Task { await store.trashFile(entry.path, root: root, in: review) } }
         }
     }
 

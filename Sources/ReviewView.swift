@@ -1344,6 +1344,10 @@ private struct ReviewChangeRow: View {
                 if file.status != .deleted {
                     Button("Open File", systemImage: "doc") { model.open(ReviewDocument(path: file.path, compare: nil)) }
                 }
+                if let root = model.changes?.root, file.status != .deleted, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
+                    Divider()
+                    Button("Move to Trash", systemImage: "trash", role: .destructive) { Task { await store.trashFile(file.path, root: root, in: model) } }
+                }
             }
             .help(file.oldPath.map { "\($0) → \(file.path)" } ?? file.path)
     }
