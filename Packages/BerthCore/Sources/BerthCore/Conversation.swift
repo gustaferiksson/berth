@@ -17,6 +17,13 @@ public enum PromptTextPart: Sendable {
         }
     }
 
+    public static func tidied(_ text: String) -> String {
+        text
+            .replacing(pastedBlock) { $0.output.1.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .replacing(/(?m)^((?:[ \t]*\[Image #\d+\])+)[ \t]*\n\s*(?=\S)/) { "\($0.output.1) " }
+            .replacing(/\n[ \t]*(?:\n[ \t]*){2,}/, with: "\n\n")
+    }
+
     public static func removingImageTags(_ numbers: [Int], from text: String) -> String {
         let stripped = text.replacing(imageToken) { numbers.contains(Int($0.output.1) ?? -1) ? "" : String($0.output.0) }
         let collapsed = stripped == text ? text : stripped.replacing(/\n[ \t]*(\n[ \t]*)+/, with: "\n\n")

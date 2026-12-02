@@ -383,7 +383,7 @@ struct Record: Decodable {
 
             return text
         }
-        let text = PromptTextPart.join(texts)
+        let text = PromptTextPart.tidied(PromptTextPart.join(texts))
         guard !text.contains("<command-name>"), !text.contains("<local-command"), !text.contains("<bash-stdout>"), !text.hasPrefix("Caveat:") else { return nil }
 
         let stripped = text.replacing(/<[^>]*>/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)

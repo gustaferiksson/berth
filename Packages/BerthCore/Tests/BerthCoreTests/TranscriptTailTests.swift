@@ -198,6 +198,14 @@ struct TranscriptTailTests {
         #expect(PromptTextPart.join(blocks) == "[Image #19] this has issues\n\nthe menubar\n\n[Image #21] switching moves the UI\n\n[Image #23] when empty\nlast")
     }
 
+    @Test func putsPillsInlineAndTrimsPastedWrappersInOnePromptBlock() {
+        let text = "[Image #19]\n\n<pasted_content id=\"6a3f\">\n first point\n\nsecond point \n\n</pasted_content id=\"6a3f\">\n\n[Image #21]\n\n<pasted_content id=\"6a3f\">\n third point\n\n\n \n</pasted_content id=\"6a3f\">\n\n[Image #23] last point"
+        let line = #"{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"\#(text.replacing("\n", with: "\\n").replacing("\"", with: "\\\""))"}]}}"#
+        let entries = TranscriptTail.entries(in: Data((line + "\n").utf8), dropFirst: false, queue: []).entries
+
+        #expect(entries.map(\.text) == ["[Image #19] first point\n\nsecond point\n\n[Image #21] third point\n\n[Image #23] last point"])
+    }
+
     @Test func foldsBashOutputIntoItsPrompt() throws {
         let records = [
             #"{"type":"user","uuid":"shell","message":{"role":"user","content":"<bash-input>git status</bash-input>"}}"#,
