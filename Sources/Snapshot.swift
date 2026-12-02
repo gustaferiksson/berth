@@ -383,7 +383,14 @@ enum Snapshot {
         static let exportIssue = IssueRef(repository: "acme/billing", number: 57)
 
         var tasks: TaskState {
-            TaskState(tasks: [
+            if UserDefaults.standard.bool(forKey: "snapshotInlineTasks") {
+                return TaskState(tasks: [
+                    StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-infra-working"]),
+                    StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-web-needs", "busy-docs-unread", "busy-export-api"]),
+                    StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-rounding", "busy-mobile-working", "busy-desktop-unread", "busy-release-signing", "busy-release-notes", "busy-ledger-index"]),
+                ])
+            }
+            return TaskState(tasks: [
                 StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-export-api", "busy-export-tests", "busy-draft", "busy-docs-unread"]),
                 StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-release-signing", "busy-release-notes"]),
                 StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-web-needs", "busy-infra-working"]),
@@ -546,6 +553,8 @@ enum Snapshot {
 
     static func forcedSelection(in groups: [SessionGroup]) -> SidebarItem? {
         #if DEBUG
+        if let id = UserDefaults.standard.string(forKey: "snapshotSelectSession") { return .session(id) }
+
         let index = UserDefaults.standard.integer(forKey: "snapshotSelectRow")
         guard index > 0, let sessions = groups.first(where: { !$0.sessions.isEmpty })?.sessions, index <= sessions.count else { return nil }
 
