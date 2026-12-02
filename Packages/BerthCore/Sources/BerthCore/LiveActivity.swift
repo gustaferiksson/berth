@@ -59,11 +59,23 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
     public let rows: [Row]
     public let active: Int
     public let attention: Int
+    public var updatedAt: Date?
 
-    public init(rows: [Row], active: Int, attention: Int) {
+    public init(rows: [Row], active: Int, attention: Int, updatedAt: Date? = nil) {
         self.rows = rows
         self.active = active
         self.attention = attention
+        self.updatedAt = updatedAt
+    }
+
+    public func updated(at date: Date) -> Self {
+        var copy = self
+        copy.updatedAt = date
+        return copy
+    }
+
+    public func hasSameContent(as other: Self) -> Bool {
+        rows == other.rows && active == other.active && attention == other.attention
     }
 }
 

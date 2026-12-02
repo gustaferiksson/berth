@@ -115,4 +115,13 @@ struct LiveActivityTests {
 
         #expect(startToken == token && startSandbox && updateToken == token && !updateSandbox)
     }
+
+    @Test func timestampDoesNotChangeContentAndOldPayloadsDecode() throws {
+        let state = LiveActivityState(rows: [.init(id: "a", title: "T", repo: "r", phase: .working)], active: 1, attention: 0)
+        let stamped = state.updated(at: now)
+        let legacy = Data(#"{"rows":[{"id":"a","title":"T","repo":"r","phase":"working"}],"active":1,"attention":0}"#.utf8)
+
+        #expect(stamped.hasSameContent(as: state))
+        #expect(try JSONDecoder().decode(LiveActivityState.self, from: legacy).updatedAt == nil)
+    }
 }
