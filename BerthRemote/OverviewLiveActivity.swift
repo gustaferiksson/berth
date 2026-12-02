@@ -35,17 +35,26 @@ final class OverviewLiveActivity {
         let sessions = Dictionary(groups.flatMap(\.sessions).map { ($0.id, $0) }) { first, _ in first }
         let sources = sessions.values.map { LiveActivityState.Source(id: $0.id, title: $0.title, folder: $0.folder, status: $0.status, waitingFor: $0.waitingFor) }
         let state = tracker.state(from: sources, now: .now)?.updated(at: .now)
-        let live = Activity<OverviewActivityAttributes>.activities.first { $0.activityState == .active }
+        let all = Self.liveActivities()
+        let live = all.first
         guard let state, state.active > 0 else {
             isDismissed = false
-            guard let live else { return }
+            guard live != nil else { return }
 
             lastState = nil
             pause()
-            let id = live.id
             let final = state ?? .init(rows: [], active: 0, attention: 0)
-            Task { await Self.end(id: id, with: final) }
+            for activity in all {
+                let id = activity.id
+                Task { await Self.end(id: id, with: final) }
+            }
             return
+        }
+
+        for extra in all.dropFirst() {
+            let id = extra.id
+            followed.remove(id)
+            Task { await Self.endNow(id: id) }
         }
 
         lastState = state
@@ -74,7 +83,7 @@ final class OverviewLiveActivity {
 
                 try? await Task.sleep(for: .seconds(interval / 2))
                 guard !Task.isCancelled, let self else { return }
-                guard let state = lastState, let id = Activity<OverviewActivityAttributes>.activities.first(where: { $0.activityState == .active })?.id else { return pause() }
+                guard let state = lastState, let id = Self.liveActivities().first?.id else { return pause() }
 
                 await Self.update(id: id, to: state.updated(at: .now), staleAfter: staleAfter)
             }
@@ -137,6 +146,17 @@ final class OverviewLiveActivity {
         guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
 
         for await state in activity.activityStateUpdates where state == .ended || state == .dismissed { await handle(state == .dismissed) }
+    }
+
+    // A stale activity (past its staleDate while the app was backgrounded) is still on screen, so it counts as live. Newest first.
+    private static func liveActivities() -> [Activity<OverviewActivityAttributes>] {
+        Activity<OverviewActivityAttributes>.activities
+            .filter { $0.activityState == .active || $0.activityState == .stale }
+            .sorted { ($0.content.state.updatedAt ?? .distantPast) > ($1.content.state.updatedAt ?? .distantPast) }
+    }
+
+    private nonisolated static func endNow(id: String) async {
+        await Activity<OverviewActivityAttributes>.activities.first { $0.id == id }?.end(nil, dismissalPolicy: .immediate)
     }
 
     private nonisolated static func update(id: String, to state: LiveActivityState, staleAfter: TimeInterval) async {
