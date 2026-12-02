@@ -30,6 +30,7 @@ extension Snapshot {
     private static var showsSlashCommands: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashCommands") }
     private static var showsSlashRows: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashRows") }
     private static var showsShellCompletions: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellCompletions") }
+    private static var showsShellFileCompletion: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellFile") }
 
     private nonisolated(unsafe) static var tineStub: TineStubServer?
     private nonisolated(unsafe) static var processShell: Process?
@@ -46,6 +47,11 @@ extension Snapshot {
             return
         }
 
+        if showsShellFileCompletion {
+            startFileTineStub()
+            return
+        }
+
         let items = [
             ("checkout", "Switch branches or restore working tree files", "subcommand", false, "checkout "),
             ("cherry-pick", "Apply the changes from existing commits", "subcommand", false, "cherry-pick "),
@@ -58,6 +64,25 @@ extension Snapshot {
         }
         let path = "/tmp/berth-tine-\(ProcessInfo.processInfo.processIdentifier).sock"
         let stub = TineStubServer(path: path) { _ in #"{"version":1,"pending":false,"items":[\#(json.joined(separator: ","))]}"# }
+        do { try stub.start() } catch {
+            FileHandle.standardError.write(Data("snapshot: could not start the fake tine socket: \(error)\n".utf8))
+            exit(1)
+        }
+
+        tineStub = stub
+        UserDefaults.standard.register(defaults: ["snapshotTineSocket": path, ConversationShellCompleter.enabledKey: true])
+    }
+
+    private static func startFileTineStub() {
+        let path = "/tmp/berth-tine-\(ProcessInfo.processInfo.processIdentifier).sock"
+        let stub = TineStubServer(path: path) { wire in
+            let parts = wire.split(separator: "\u{1f}", omittingEmptySubsequences: false)
+            let line = parts.last.map(String.init) ?? ""
+            let cursor = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+            let start = (line.prefix(cursor).lastIndex(of: " ").map { line.distance(from: line.startIndex, to: $0) + 1 }) ?? 0
+            let item = #"{"name":"9","description":"","kind":"file","dangerous":false,"matches":[],"edit":{"start":\#(start),"end":\#(cursor),"text":"9","cursor":\#(start + 1)}}"#
+            return #"{"version":1,"pending":false,"items":[\#(item)]}"#
+        }
         do { try stub.start() } catch {
             FileHandle.standardError.write(Data("snapshot: could not start the fake tine socket: \(error)\n".utf8))
             exit(1)
@@ -834,6 +859,10 @@ extension Snapshot {
 
             case "composerscroll": scrollComposer(to: Double(argument) ?? 0)
 
+            case "shellprobe":
+                let completer = conversationComposer?.shellCompleter
+                print("shellprobe \(argument) popup \(completer?.isShowing ?? false) rows \(completer?.rows.map(\.item.name) ?? []) field \(conversationComposer?.string.debugDescription ?? "unavailable")")
+
             case "composerprobe":
                 print("composerprobe \(argument) field \(conversationComposer?.string.debugDescription ?? "unavailable") draft \(store.conversationModels[tab.id]?.draft.text.debugDescription ?? "-")")
 
@@ -1000,7 +1029,7 @@ extension Snapshot {
         }
         let slashText = UserDefaults.standard.string(forKey: "snapshotConversationSlashText") ?? "/co"
         if showsSlashCommands { store.conversationModels[tab.id]?.setText(slashText.replacing("|", with: "")) }
-        if showsShellCompletions { store.conversationModels[tab.id]?.setText("!git ch") }
+        if showsShellCompletions { store.conversationModels[tab.id]?.setText(showsShellFileCompletion ? "!ls " : "!git ch") }
         try? await Task.sleep(for: .seconds(2))
         let composer = conversationComposer
         if showsSlashCommands, let composer, let caret = slashText.firstIndex(of: "|") {
