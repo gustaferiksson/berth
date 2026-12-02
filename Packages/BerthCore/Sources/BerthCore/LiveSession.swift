@@ -19,8 +19,9 @@ public struct LiveSession: Sendable, Hashable, Decodable {
     public let startedAt: Double?
     public let observesWaiting: Bool?
     public let version: String?
+    public let procStart: String?
 
-    public init(pid: Int32, sessionId: String, cwd: String, kind: String? = nil, jobId: String? = nil, status: String? = nil, waitingFor: String? = nil, statusUpdatedAt: Double? = nil, startedAt: Double? = nil, observesWaiting: Bool? = nil, version: String? = nil) {
+    public init(pid: Int32, sessionId: String, cwd: String, kind: String? = nil, jobId: String? = nil, status: String? = nil, waitingFor: String? = nil, statusUpdatedAt: Double? = nil, startedAt: Double? = nil, observesWaiting: Bool? = nil, version: String? = nil, procStart: String? = nil) {
         self.pid = pid
         self.sessionId = sessionId
         self.cwd = cwd
@@ -32,6 +33,7 @@ public struct LiveSession: Sendable, Hashable, Decodable {
         self.startedAt = startedAt
         self.observesWaiting = observesWaiting
         self.version = version
+        self.procStart = procStart
     }
 
     public var reportsWaiting: Bool { observesWaiting ?? true }
@@ -47,13 +49,31 @@ public struct LiveSession: Sendable, Hashable, Decodable {
         kind == "bg" ? jobId : nil
     }
 
+    static func parseProcStart(_ procStart: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return formatter.date(from: procStart.split(separator: " ").joined(separator: " "))
+    }
+
+    public var isOwnedByRunningProcess: Bool {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard let procStart, let started = Self.parseProcStart(procStart),
+              sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return true }
+
+        return abs(Double(info.kp_proc.p_starttime.tv_sec) - started.timeIntervalSince1970) <= 2
+    }
+
     public static func load(from directory: URL, isAlive: (Int32) -> Bool) -> [Self] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         let decoder = JSONDecoder()
         let sessions = files
             .filter { $0.pathExtension == "json" }
             .compactMap { try? decoder.decode(Self.self, from: Data(contentsOf: $0)) }
-        return newestPerSession(sessions.filter { isAlive($0.pid) })
+        return newestPerSession(sessions.filter { isAlive($0.pid) && $0.isOwnedByRunningProcess })
     }
 
     static func newestPerSession(_ sessions: [Self]) -> [Self] {

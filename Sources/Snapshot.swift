@@ -854,7 +854,7 @@ enum Snapshot {
             print("orphan probe: pid \(pid), orphaned \(store.orphanedSessionIDs.contains(session.id)), locked \(store.isLockedElsewhere(store.liveBySession[session.id]))")
             store.activate(.session(session.id))
             try? await Task.sleep(for: .seconds(4))
-            print("orphan probe after click: alive \(kill(pid, 0) == 0), live \(store.liveBySession[session.id] != nil), notice \(store.lockedSessionID != nil), openClaude calls \(store.probeOpened.map { "\($0.start)" })")
+            print("orphan probe after click: alive \(kill(pid, 0) == 0), live \(store.liveBySession[session.id] != nil), notice \(store.lockedSessionID != nil), openClaude calls \(store.probeOpened.map { "\($0.start) in \($0.cwd)" })")
         }
         if let sessionID = UserDefaults.standard.string(forKey: "snapshotResume") {
             store.activate(.session(sessionID))

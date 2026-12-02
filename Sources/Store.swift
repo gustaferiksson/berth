@@ -526,6 +526,7 @@ final class Store {
     }
 
     private func applyGroups() {
+        let summaries = grouping.visible(summaries)
         let enabled = Agent.allCases.filter(Self.isEnabled)
         if hasScanned {
             let listed = Dictionary(uniqueKeysWithValues: enabled.map { agent in (agent, Set(summaries.filter { $0.agent == agent }.map(\.id))) })
@@ -595,7 +596,7 @@ final class Store {
     func formTasks() {
         guard hasScanned else { return }
 
-        let result = formation.form(tasks, sessions: summaries.map(taskSession))
+        let result = formation.form(tasks, sessions: grouping.visible(summaries).map(taskSession))
         if result.state != tasks { tasks = result.state }
         shownTasks = result.shown
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
@@ -702,7 +703,7 @@ final class Store {
     }
 
     var grouping: SessionGrouping {
-        SessionGrouping(mode: groupingMode, customGroups: customGroups, repositoryRoots: repositoryRoots)
+        SessionGrouping(mode: groupingMode, customGroups: customGroups, repositoryRoots: repositoryRoots, showsHeadless: UserDefaults.standard.bool(forKey: SidebarSettings.showsHeadlessKey))
     }
 
     var knownFolders: [(path: String, sessions: Int, lastActivity: Date)] {
@@ -1271,7 +1272,8 @@ final class Store {
     }
 
     private func resumeFolder(of session: SessionSummary) -> String {
-        session.originalCwd ?? (FileManager.default.fileExists(atPath: session.cwd) ? session.cwd : session.checkout)
+        let candidates = (session.originalCwd.map { [$0] } ?? []) + [session.cwd, session.checkout]
+        return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
     }
 
     private func end(orphan live: LiveSession) async -> Bool {

@@ -557,7 +557,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 
@@ -606,6 +606,19 @@ extension Snapshot {
         let text = "[Image #247] unselected\n\n[Image #248]\n\n<pasted_content id=\"4cbd\">\n selected\n\nwhy is the second row not right\n\nalso is this how the composer should look like? \n</pasted_content id=\"4cbd\">\n\n[Image #250] I thought it was supposed to be like this? [Image #251]"
         let image: [String: Any] = ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": fixtureImage().base64EncodedString()]]
         return [base("user", 1, ["role": "user", "content": [["type": "text", "text": text], image, image, image, image]]).merging(["imagePasteIds": [247, 248, 250, 251]]) { $1 }]
+    }
+
+    private static func gappedImageRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard let mode = UserDefaults.standard.string(forKey: "snapshotConversationGappedImages") else { return [] }
+
+        let text = "[Image #19] this has some issues, the legend overlaps the chart and the axis labels are cut off when there are many metrics selected.\n\nthe menubar has a stray divider and the icon is not aligned with the other items in the app\n\n[Image #21] switching to scatter moves the UI slightly\n\n[Image #23] when there aren't any metrics to choose from this shouldn't happen"
+        let image: [String: Any] = ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": fixtureImage().base64EncodedString()]]
+        let pasted = "[Image #19]\n\n<pasted_content id=\"6a3f\">\n this has some issues, the legend overlaps the chart\n\nthe menubar has a stray divider in the app \n\n</pasted_content id=\"6a3f\">\n\n[Image #21]\n\n<pasted_content id=\"6a3f\">\n switching to scatter moves the UI slightly\n\n\n \n</pasted_content id=\"6a3f\">\n\n[Image #23] when there aren't any metrics to choose from this shouldn't happen"
+        if mode == "pasted" { return [base("user", 1, ["role": "user", "content": [["type": "text", "text": pasted], image, image, image]]).merging(["imagePasteIds": [19, 21, 23]]) { $1 }] }
+
+        let segments = text.components(separatedBy: "\n\n[Image #").enumerated().map { $0.offset == 0 ? $0.element : "[Image #" + $0.element }
+        let blocks: [[String: Any]] = mode == "single" ? [["type": "text", "text": text], image, image, image] : segments.flatMap { [["type": "text", "text": $0 + "\n\n"], image] }
+        return [base("user", 1, ["role": "user", "content": blocks]).merging(["imagePasteIds": [19, 21, 23]]) { $1 }]
     }
 
     private static func narrowImageRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {

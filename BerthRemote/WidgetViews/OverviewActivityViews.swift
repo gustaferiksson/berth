@@ -19,7 +19,7 @@ extension LiveActivityState.Phase {
         switch self {
         case .approval: "exclamationmark.circle.fill"
         case .input: "ellipsis.bubble.fill"
-        case .working: "ellipsis.circle.fill"
+        case .working: "circle.fill"
         case .done: "checkmark.circle.fill"
         }
     }
@@ -48,7 +48,9 @@ extension LiveActivityState {
 
     var summary: String { [headline, detail].compactMap(\.self).joined(separator: ", ") }
 
-    func tint(isStale: Bool) -> Color { isStale ? .secondary : attention > 0 ? .orange : .green }
+    func tint(isStale: Bool) -> Color { isStale || active == 0 ? .secondary : attention > 0 ? .orange : .green }
+
+    func headerTint(isStale: Bool) -> Color { attention > 0 && !isStale ? .orange : .secondary }
 
     var firstLink: URL? {
         (rows.first { $0.phase != .done } ?? rows.first).map { RemoteSessionLink.url(for: $0.id) }
@@ -64,11 +66,12 @@ struct OverviewRowView: View {
     var body: some View {
         let needsYou = row.phase == .approval || row.phase == .input
         let tint = isStale ? Color.secondary : row.phase.color
+        let labelColor = isStale || !needsYou ? Color.secondary : row.phase.color
         let titleColor = isStale || row.phase == .done ? Color.secondary : Color.primary
 
         HStack(spacing: 8) {
             Image(systemName: row.phase.symbol)
-                .font(.subheadline)
+                .font(row.phase == .working ? .caption2 : .subheadline)
                 .foregroundStyle(tint)
                 .frame(width: glyphWidth)
                 .accessibilityHidden(true)
@@ -86,7 +89,7 @@ struct OverviewRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(row.phase.label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(labelColor)
                 .frame(minWidth: labelWidth, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
@@ -133,7 +136,7 @@ struct OverviewHeader: View {
         HStack(spacing: 6) {
             Image(systemName: isStale ? "wifi.exclamationmark" : "terminal.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(state.tint(isStale: isStale))
+                .foregroundStyle(state.headerTint(isStale: isStale))
                 .accessibilityHidden(true)
             OverviewHeadline(state: state, isStale: isStale)
                 .font(.headline)
@@ -172,7 +175,7 @@ struct OverviewCompactLeading: View {
 
     var body: some View {
         Image(systemName: "terminal.fill")
-            .foregroundStyle(state.tint(isStale: isStale))
+            .foregroundStyle(state.headerTint(isStale: isStale))
             .accessibilityHidden(true)
     }
 }
@@ -231,7 +234,7 @@ struct OverviewExpandedLeading: View {
                 .font(.subheadline.weight(.semibold))
         } icon: {
             Image(systemName: "terminal.fill")
-                .foregroundStyle(state.tint(isStale: isStale))
+                .foregroundStyle(state.headerTint(isStale: isStale))
         }
     }
 }
