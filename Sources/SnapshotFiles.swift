@@ -19,7 +19,8 @@ extension Snapshot {
             await review.loadSelectedContents()
         }
         if let path = defaults.string(forKey: "snapshotFilesTrash"), let root = review.changes?.root {
-            await store.trashFile(path, root: root, in: review)
+            store.trashFile(path, root: root, in: review)
+            try? await Task.sleep(for: .seconds(2))
             print("files trashed \(path), exists \(FileManager.default.fileExists(atPath: root + "/" + path)), changes \((review.changes?.uncommitted ?? []).map(\.path)), tabs \(review.tabs.map(\.document.path))")
         }
         if defaults.bool(forKey: "snapshotFilesUndo"), let path = defaults.string(forKey: "snapshotFilesTrash"), let root = review.changes?.root {
@@ -27,7 +28,10 @@ extension Snapshot {
             print("files undo title \(manager?.undoMenuItemTitle ?? "-")")
             manager?.undo()
             try? await Task.sleep(for: .seconds(2))
-            print("files undone \(path), exists \(FileManager.default.fileExists(atPath: root + "/" + path)), rows \(files.rows.map(\.entry.name)), changes \((review.changes?.uncommitted ?? []).map(\.path))")
+            print("files undone \(path), exists \(FileManager.default.fileExists(atPath: root + "/" + path)), rows \(files.rows.map(\.entry.name)), changes \((review.changes?.uncommitted ?? []).map(\.path)), canUndo \(manager?.canUndo ?? false), canRedo \(manager?.canRedo ?? false), redo title \(manager?.redoMenuItemTitle ?? "-")")
+            manager?.redo()
+            try? await Task.sleep(for: .seconds(2))
+            print("files redone \(path), exists \(FileManager.default.fileExists(atPath: root + "/" + path)), canUndo \(manager?.canUndo ?? false), canRedo \(manager?.canRedo ?? false)")
         }
         if let filter = defaults.string(forKey: "snapshotFilesFilter") { files.filter = filter }
         try? await Task.sleep(for: .seconds(1))

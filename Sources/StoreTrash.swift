@@ -5,7 +5,7 @@ import Foundation
 extension Store {
     var windowUndoManager: UndoManager? { (NSApp.keyWindow ?? NSApp.windows.first)?.undoManager }
 
-    func trashFile(_ path: String, root: String, in model: ReviewModel) async {
+    func trashFile(_ path: String, root: String, in model: ReviewModel) {
         let original = URL(filePath: root).appending(path: path)
         var trashed: NSURL?
         do {
@@ -16,11 +16,10 @@ extension Store {
         }
 
         if let trashed = trashed as URL? {
-            let name = original.lastPathComponent
             windowUndoManager?.registerUndo(withTarget: self) { store in
-                MainActor.assumeIsolated { _ = Task { await store.restoreFile(from: trashed, path: path, root: root, in: model) } }
+                MainActor.assumeIsolated { store.restoreFile(from: trashed, path: path, root: root, in: model) }
             }
-            windowUndoManager?.setActionName("Delete \(name)")
+            windowUndoManager?.setActionName("Delete \(original.lastPathComponent)")
         }
 
         let removed = model.tabs.filter { tab in
@@ -31,10 +30,10 @@ extension Store {
             clearReviewMarks(path: tab.document.path)
             model.close(tab.id)
         }
-        await refreshFiles()
+        refreshFiles()
     }
 
-    func restoreFile(from trashed: URL, path: String, root: String, in model: ReviewModel) async {
+    private func restoreFile(from trashed: URL, path: String, root: String, in model: ReviewModel) {
         do {
             try FileManager.default.moveItem(at: trashed, to: URL(filePath: root).appending(path: path))
         } catch {
@@ -43,14 +42,14 @@ extension Store {
         }
 
         windowUndoManager?.registerUndo(withTarget: self) { store in
-            MainActor.assumeIsolated { _ = Task { await store.trashFile(path, root: root, in: model) } }
+            MainActor.assumeIsolated { store.trashFile(path, root: root, in: model) }
         }
         windowUndoManager?.setActionName("Delete \((path as NSString).lastPathComponent)")
-        await refreshFiles()
+        refreshFiles()
     }
 
-    private func refreshFiles() async {
+    private func refreshFiles() {
         for files in filesModels.values { files.reload() }
-        await refreshReview()
+        Task { await refreshReview() }
     }
 }
