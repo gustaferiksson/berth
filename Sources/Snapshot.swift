@@ -1712,6 +1712,7 @@ enum Snapshot {
                 print("model append then list delete: cards \(added) → \(cards()), reserved \(sides[1].reserved)")
             }
         }
+        if UserDefaults.standard.bool(forKey: "snapshotReviewCompletion"), sides.count == 2 { await probeLanguageActions(window: window, model: model, sides: sides, save: save) }
         if UserDefaults.standard.bool(forKey: "snapshotReviewEditComment"), sides.count == 2 {
             let inline = { sides.flatMap(\.subviews).compactMap { $0 as? ReviewInlineComment } }
             let box = { inline().first(where: \.field.isEditable) }

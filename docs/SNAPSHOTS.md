@@ -170,6 +170,8 @@ The hooks' ⌘-click queues a mouse-up, so a miss no longer hangs in NSTextView'
 
 ## Review: language server fixtures
 
+`-snapshotReviewCompletion YES` (with `-snapshotReview <fixture> -snapshotReviewFile Sources/Fx/Fx.swift -reviewEnabled YES -languageServersEnabled YES`, `GIT_CEILING_DIRECTORIES` set to the fixture's parent, and a temporary `CFFIXED_USER_HOME`) types `greeter.` after the `// here` comment of the fixture below, prints the completion popup's items and saves `<out>.completion.png`, then ↓ ↩ accepts the second item, ⌃Space opens it explicitly and Esc dismisses it, printing `PASS` when the popup showed items and the accepted one landed in the text. Fixture: a repo committed under `.build/lsfx` with `Package.swift` (swift-tools 6.0, target `Fx`) and `Sources/Fx/Fx.swift` holding `struct Greeter { var name = "world"; func greet() -> String {…}; func shout() -> String {…} }`, `let greeter = Greeter()` and `func demo() { // here`, `let count = 1`, `count = 2` (a Sema error with a fix-it), then an uncommitted trailing `// changed` line so the file shows as changed.
+
 Fixture: `Packages/BerthCore` with a scratch type error, or a copy of the package committed in its own repo under the worktree's `.build/`; a package under `/private/tmp` makes sourcekitd fail ("semantic editor is disabled"). A worktree whose `Packages/BerthCore/.build/index-build` was copied from the main checkout makes sourcekit-lsp answer "Loading the standard library failed" (its module cache records the other path); move it aside.
 
 ## Terminals, Harbor, archive, unload, drops and performance
