@@ -59,6 +59,14 @@ final class ReviewLanguage {
         }
     }
 
+    func completions(_ path: String, text: String, at position: LanguageServerPosition, typed: String?) async -> [LanguageServerCompletionItem]? {
+        await ask(path, text: text, base: nil) { server, url in
+            guard let items = try await server.completion(in: url, at: position, typed: typed), !items.isEmpty else { return nil }
+
+            return items
+        }
+    }
+
     func base(of path: String, text: String) -> ReviewLanguageBase {
         let url = URL(filePath: root).appending(path: path)
         return ReviewLanguageBase(url: url.deletingLastPathComponent().appending(path: ".berth-\(UUID().uuidString.prefix(8))-\(url.lastPathComponent)"), text: text)

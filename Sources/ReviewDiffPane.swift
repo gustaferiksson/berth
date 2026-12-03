@@ -261,6 +261,8 @@ private struct ReviewDiffViews: NSViewRepresentable {
         coordinator.right.onHover = nil
         coordinator.right.onDefinition = nil
         coordinator.right.onReferences = nil
+        coordinator.right.onComplete = nil
+        coordinator.right.dismissCompletion()
         coordinator.right.focusesInWindow = false
     }
 
@@ -425,6 +427,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
                     if let textView { self?.references(in: textView, at: offset) }
                 }
             }
+            right.onComplete = view.language == nil ? nil : { [weak self] offset, typed in await self?.complete(at: offset, typed: typed) }
             if let reveal = view.reveal, applied?.modified == loadedModified {
                 right.reveal(NSRange(location: right.offset(of: reveal.start), length: max(right.offset(of: reveal.end) - right.offset(of: reveal.start), 0)))
                 Task { view.onRevealed() }
@@ -856,6 +859,12 @@ extension ReviewDiffViews.Coordinator {
         guard let question = await question(textView, at: offset) else { return nil }
 
         return await question.language.hover(question.path, text: question.working, base: question.base, at: question.position)
+    }
+
+    func complete(at offset: Int, typed: String?) async -> [LanguageServerCompletionItem]? {
+        guard let parent, let language = parent.language, right.isEditable else { return nil }
+
+        return await language.completions(parent.path, text: right.string, at: right.position(ofOffset: offset), typed: typed)
     }
 
     func definition(in textView: ReviewTextView, at offset: Int) {

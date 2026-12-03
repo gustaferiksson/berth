@@ -77,6 +77,8 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     var onHover: ((Int) async -> String?)?
     var onDefinition: ((Int) -> Void)?
     var onReferences: ((Int) -> Void)?
+    var onComplete: ((Int, String?) async -> [LanguageServerCompletionItem]?)?
+    var completion = ReviewCompletion()
     var focusesInWindow = false {
         didSet { if focusesInWindow, window != nil { focusInWindow() } }
     }
@@ -144,6 +146,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         gutter?.needsDisplay = true
         super.didChangeText()
         placeDiagnostics()
+        completionTextChanged()
     }
 
     override func viewDidMoveToWindow() {
@@ -199,6 +202,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
 
     override func mouseDown(with event: NSEvent) {
         dismissHover()
+        dismissCompletion()
         if caretMouseDown(event) { return }
         guard event.modifierFlags.contains(.command), onDefinition != nil, let target = pointerTarget(at: convert(event.locationInWindow, from: nil)) else { return super.mouseDown(with: event) }
 
@@ -214,6 +218,9 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        if handleCompletionKey(event) { return }
+
+        defer { completion.typed = nil }
         guard event.keyCode == 111, event.modifierFlags.intersection([.shift, .command, .option, .control]) == .shift, onReferences != nil else { return super.keyDown(with: event) }
 
         findReferences(nil)
@@ -545,7 +552,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         return [identifierRange(at: index), identifierRange(at: index - 1)].compactMap(\.self).first { range in segments(of: range).contains { $0.rect.contains(point) } }
     }
 
-    private func identifierRange(at offset: Int) -> NSRange? {
+    func identifierRange(at offset: Int) -> NSRange? {
         let text = string as NSString
         let isIdentifier = { (index: Int) in
             guard index >= 0, index < text.length, let scalar = UnicodeScalar(text.character(at: index)) else { return false }

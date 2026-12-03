@@ -103,6 +103,7 @@ extension ReviewTextView {
 
         if Store.shared.isReviewTextFocused { Store.shared.isReviewTextFocused = false }
         carets.findSession = nil
+        dismissCompletion()
         needsDisplay = true
         return true
     }

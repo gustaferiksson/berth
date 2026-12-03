@@ -122,6 +122,8 @@ public actor LanguageServer {
     private var versions: [URL: Int] = [:]
     private var hasExited = false
     private var pullsDiagnostics = false
+    private var completionTriggers: Set<String> = []
+    private var hasCompletion = false
 
     public init(command: LanguageServerCommand, root: String, settings: String? = nil) {
         let stream = AsyncStream.makeStream(of: LanguageServerDiagnostics.self)
@@ -173,6 +175,7 @@ public actor LanguageServer {
                 "definition": ["linkSupport": true],
                 "references": ["dynamicRegistration": false],
                 "hover": ["contentFormat": ["markdown", "plaintext"]],
+                "completion": ["contextSupport": true, "completionItem": ["snippetSupport": false]],
                 "publishDiagnostics": ["versionSupport": true, "tagSupport": ["valueSet": [1, 2]]],
             ],
             "workspace": ["configuration": settings != nil],
@@ -184,7 +187,11 @@ public actor LanguageServer {
             "workspaceFolders": [["uri": root.absoluteString, "name": root.lastPathComponent]],
             "capabilities": capabilities,
         ])
-        pullsDiagnostics = ((initialized as? [String: Any])?["capabilities"] as? [String: Any])?["diagnosticProvider"] != nil
+        let provided = (initialized as? [String: Any])?["capabilities"] as? [String: Any]
+        pullsDiagnostics = provided?["diagnosticProvider"] != nil
+        let completion = provided?["completionProvider"] as? [String: Any]
+        hasCompletion = completion != nil
+        completionTriggers = Set(completion?["triggerCharacters"] as? [String] ?? [])
         try send(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
         if let settings { try send(["jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": ["settings": settings]]) }
     }
@@ -266,6 +273,27 @@ public actor LanguageServer {
         guard !markdown.isEmpty else { return nil }
 
         return LanguageServerHover(markdown: markdown, range: LanguageServerRange(json: hover["range"]))
+    }
+
+    public func completion(in url: URL, at position: LanguageServerPosition, typed: String?) async throws -> [LanguageServerCompletionItem]? {
+        guard hasCompletion else { return nil }
+
+        var context: [String: Any] = ["triggerKind": 1]
+        if let typed {
+            if completionTriggers.contains(typed) {
+                context = ["triggerKind": 2, "triggerCharacter": typed]
+            } else if !typed.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" }) {
+                return nil
+            }
+        }
+        let result = try await request("textDocument/completion", [
+            "textDocument": ["uri": url.absoluteString],
+            "position": ["line": position.line, "character": position.character],
+            "context": context,
+        ])
+
+        let items = result as? [[String: Any]] ?? (result as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        return items.compactMap(LanguageServerCompletionItem.init(json:)).sorted { ($0.sortText, $0.label) < ($1.sortText, $1.label) }.prefix(200).map(\.self)
     }
 
     public func stop() async {
