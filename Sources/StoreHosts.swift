@@ -1,11 +1,12 @@
 import BerthCore
 import Foundation
+import GhosttyTerminal
 
 extension Store {
     static let hostsDirectory = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "hosts").path
 
     #if DEBUG
-    private static let isHostingAllowed = (Snapshot.output == nil && SettingsSnapshot.output == nil) || UserDefaults.standard.string(forKey: "snapshotHost") != nil
+    private static let isHostingAllowed = (Snapshot.output == nil && SettingsSnapshot.output == nil) || UserDefaults.standard.string(forKey: "snapshotHost") != nil || UserDefaults.standard.string(forKey: "snapshotTerminalResize") == "hosted"
     #else
     private static let isHostingAllowed = true
     #endif
@@ -13,6 +14,14 @@ extension Store {
     private static var hostTool: String? {
         let tool = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "berth-host").path
         return tool.flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil }
+    }
+
+    static var zshIntegrationEnvironment: [String: String] {
+        guard let resources = GhosttyRuntimeResources.directoryURL else { return [:] }
+
+        let integration = resources.appending(path: "shell-integration/zsh").path
+        let userDotDir = ProcessInfo.processInfo.environment["ZDOTDIR"]
+        return ["ZDOTDIR": integration].merging(userDotDir.map { ["GHOSTTY_ZSH_ZDOTDIR": $0] } ?? [:]) { current, _ in current }
     }
 
     func hostLaunch(_ command: String?, id: UUID) -> (command: String?, isHosted: Bool) {

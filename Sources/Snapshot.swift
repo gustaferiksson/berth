@@ -2032,6 +2032,7 @@ enum Snapshot {
                 print("\(step) after activate: first responder \(window.firstResponder.map { "\(type(of: $0))" } ?? "nil"), is the activated surface \(window.firstResponder === target.terminal.attachedPlatformView)")
             }
         }
+        if UserDefaults.standard.string(forKey: "snapshotTerminalResize") != nil { await probeTerminalResize(store: store, window: window, output: output) }
         if let needle = UserDefaults.standard.string(forKey: "snapshotTerminalSearch"), let shell = store.terminals.first {
             let keyWindow: @convention(block) (NSApplication) -> NSWindow? = { _ in window }
             let isKey: @convention(block) (NSWindow) -> Bool = { $0 === window }
