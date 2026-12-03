@@ -261,6 +261,7 @@ struct ReviewPreviewView: View {
             }
             if preview.webView.url == nil {
                 ContentUnavailableView("No Dev Server", systemImage: "globe", description: Text("Start one in this session, or type a localhost address."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 PreviewWebView(webView: preview.webView)
             }
