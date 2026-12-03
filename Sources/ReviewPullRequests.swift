@@ -11,14 +11,7 @@ struct ReviewIssueCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let state = preview.flatMap { preview -> IssueState? in
-            switch preview.state {
-            case .open: .open
-            case .closed, .completed: .completed
-            case .notPlanned: .notPlanned
-            case .draft, .merged: nil
-            }
-        } ?? issue.state
+        let state = preview?.issueState ?? issue.state
         let title = issue.title.isEmpty ? preview?.title : issue.title
         let tint = state.color(in: theme)
         let status = projectsEnabled ? store.projects.status(forRepository: issue.ref.repository, number: issue.ref.number)?.statusName : nil

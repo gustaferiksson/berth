@@ -59,6 +59,16 @@ extension ItemPreview {
         )
     }
 
+    static var fixtureReviewExtraIssues: [Self?] {
+        Snapshot.reviewExtraIssueFixtures.map { issue in
+            Self(
+                kind: .issue, repository: issue.ref.repository, number: issue.ref.number, url: issue.ref.url!,
+                title: issue.title, state: issue.state, body: "", author: .init(login: "mara"),
+                createdAt: .now - 259_200, updatedAt: .now - 7200, labels: [], assignees: []
+            )
+        }
+    }
+
     static var fixtureReviewPullRequest: Self? {
         guard let pullRequest = Snapshot.reviewPullRequestFixture, let reference = ItemReference(url: pullRequest.url) else { return nil }
 
