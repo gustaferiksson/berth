@@ -2,10 +2,13 @@ import Foundation
 
 public struct InboxIssue: Sendable, Equatable, Identifiable {
     public enum Role: String, Sendable, CaseIterable {
-        case assigned, mine, mentioned
+        case reviewRequested, assigned, mine, mentioned
+
+        public static let searched: [Self] = [.assigned, .mine, .mentioned]
 
         public var title: String {
             switch self {
+            case .reviewRequested: "Reviews Requested"
             case .assigned: "Assigned to you"
             case .mine: "Created by you"
             case .mentioned: "Mentioned"
@@ -27,8 +30,10 @@ public struct InboxIssue: Sendable, Equatable, Identifiable {
     public let openPullRequestCount: Int
     public let author: String?
     public let labels: [Label]
+    public let reviewPullRequests: [PullRequestLink]
 
-    public init(role: Role = .assigned, repository: String, number: Int, url: URL, title: String, updatedAt: Date, openPullRequestCount: Int, author: String? = nil, labels: [Label] = []) {
+    public init(role: Role = .assigned, repository: String, number: Int, url: URL, title: String, updatedAt: Date, openPullRequestCount: Int, author: String? = nil, labels: [Label] = [], reviewPullRequests: [PullRequestLink] = []) {
+        self.reviewPullRequests = reviewPullRequests
         self.role = role
         self.author = author
         self.labels = labels
@@ -48,11 +53,12 @@ public enum IssueInbox {
 
     public static let arguments: [String] = {
         let fields = "... on Issue { number title url updatedAt author { login } labels(first: \(labelLimit)) { nodes { name color } } repository { nameWithOwner } \(IssuePullRequests.timelineFields(first: 50)) }"
-        let aliases = InboxIssue.Role.allCases.map { role in
+        let aliases = InboxIssue.Role.searched.map { role in
             let filter = switch role {
             case .assigned: "assignee:@me"
             case .mine: "author:@me"
             case .mentioned: "mentions:@me"
+            case .reviewRequested: ""
             }
 
             return "\(role.rawValue): search(query: \"is:issue is:open archived:false \(filter) sort:updated-desc\", type: ISSUE, first: 50) { nodes { \(fields) } }"
@@ -132,7 +138,7 @@ public enum IssueInbox {
               let data = response.data, response.errors?.isEmpty != false else { return nil }
 
         var seen: Set<PullRequestLink> = []
-        return InboxIssue.Role.allCases.flatMap { role in
+        return InboxIssue.Role.searched.flatMap { role in
             ((data[role.rawValue] ?? nil)?.nodes ?? []).compactMap { node -> InboxIssue? in
                 guard let node, let repository = node.repository?.nameWithOwner, let number = node.number,
                       let title = node.title, let url = node.url, let updatedAt = node.updatedAt,
@@ -156,10 +162,39 @@ public enum IssueInbox {
         }
     }
 
+    public static func withReviewRequests(_ issues: [InboxIssue], pullRequests: [InboxPullRequest]) -> [InboxIssue] {
+        var order: [String] = []
+        var found: [String: (issue: InboxPullRequest.LinkedIssue, pullRequests: [InboxPullRequest])] = [:]
+        for pullRequest in pullRequests where pullRequest.role == .reviewRequested {
+            for linked in pullRequest.linkedIssues {
+                let key = "\(linked.repository.lowercased())#\(linked.number)"
+                if found[key] == nil { order.append(key) }
+                found[key, default: (linked, [])].pullRequests.append(pullRequest)
+            }
+        }
+        let reviews = order.compactMap { key -> InboxIssue? in
+            guard let entry = found[key] else { return nil }
+
+            return InboxIssue(
+                role: .reviewRequested,
+                repository: entry.issue.repository,
+                number: entry.issue.number,
+                url: entry.issue.url,
+                title: entry.issue.title,
+                updatedAt: entry.pullRequests.map(\.updatedAt).max() ?? .distantPast,
+                openPullRequestCount: entry.pullRequests.count,
+                reviewPullRequests: entry.pullRequests.map { PullRequestLink(repository: $0.repository, number: $0.number) }
+            )
+        }
+        let listed = Set(order)
+        let others = issues.filter { !listed.contains("\($0.repository.lowercased())#\($0.number)") }
+        return reviews.sorted { $0.updatedAt > $1.updatedAt } + others
+    }
+
     public static func rank(_ query: String, in issues: [InboxIssue], now: Date) -> (issues: [InboxIssue], older: Int) {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
-            let recent = issues.filter { now.timeIntervalSince($0.updatedAt) <= PullRequestInbox.recentWindow }
+            let recent = issues.filter { $0.role == .reviewRequested || now.timeIntervalSince($0.updatedAt) <= PullRequestInbox.recentWindow }
             let grouped = Dictionary(grouping: recent, by: \.role)
             let ordered = InboxIssue.Role.allCases.flatMap { role in
                 grouped[role, default: []].sorted { $0.updatedAt > $1.updatedAt }
