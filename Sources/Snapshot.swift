@@ -233,7 +233,8 @@ enum Snapshot {
             repositories[RepositoryRoot.resolve(folder)] = item.repository
             return SessionSummary(id: "fixture-issue-\(item.repository)", cwd: folder, title: "Prepare the checkout", lastActivity: .now)
         }
-        return (sessions, repositories)
+        let existing = SessionSummary(id: "fixture-issue-existing", cwd: "\(code)/web", title: "Fix the flaky login test", lastActivity: .now - 60, issueRefs: [IssueRef(repository: "acme/web", number: 12)])
+        return (sessions + [existing], repositories)
     }
 
     private static func issueFixtureEvents(_ linked: [FixtureIssueLink]) -> String {
@@ -2311,6 +2312,8 @@ enum Snapshot {
                 print("open\(harness.name) calls: \(calls.count) \(calls.map { "\(URL(filePath: $0.cwd).lastPathComponent) \($0.start)" })")
             }
             for prompt in store.probeOpened.compactMap(\.prompt) { print("session prompt \(prompt)") }
+            if !store.probeIssueOpens.added.isEmpty { print("pull requests added to Review: \(store.probeIssueOpens.added.map { "\($0.repository)#\($0.number)" })") }
+            for session in store.probeIssueOpens.shown { print("show existing session \(session)") }
             print("opened URLs: \(store.probeOpenedURLs.map(\.absoluteString))")
             print("copied strings: \(store.probeCopiedStrings)")
         }
