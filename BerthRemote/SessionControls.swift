@@ -385,11 +385,15 @@ private struct Composer: View {
                 }
             }
             trailingControls(isExpanded: isExpanded)
-            if !chipAttachments.isEmpty {
+            if !attachments.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
-                        ForEach(chipAttachments) { attachment in
-                            AttachmentChip(attachment: attachment, state: client.uploads[attachment.id]) { remove(attachment) }
+                        ForEach(attachments) { attachment in
+                            if attachment.number == nil {
+                                AttachmentChip(attachment: attachment, state: client.uploads[attachment.id]) { remove(attachment) }
+                            } else {
+                                AttachmentTile(attachment: attachment, state: client.uploads[attachment.id]) { viewedAttachment = attachment } remove: { remove(attachment) }
+                            }
                         }
                     }
                     .padding(.horizontal, ComposerLayout.expandedInset)
@@ -708,10 +712,6 @@ private struct Composer: View {
     #endif
 
     private var shellOffset: Int { isShellDraft ? 1 : 0 }
-
-    private var chipAttachments: [Attachment] {
-        attachments.filter { $0.number == nil || client.uploads[$0.id] != .done }
-    }
 
     private func insertAtCaret(_ token: String) {
         let offset = min((selection?.upperBound).map { $0 + shellOffset } ?? draft.count, draft.count)
