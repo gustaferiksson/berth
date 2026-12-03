@@ -104,6 +104,7 @@ struct ReviewFileList: View {
         } else if let error = model.error, case ReviewGitError.notARepository = error {
             let failure = failure(error)
             ContentUnavailableView(failure.title, systemImage: failure.symbol, description: Text(failure.description))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let error = model.error {
             let failure = failure(error)
             ContentUnavailableView {
@@ -122,12 +123,14 @@ struct ReviewFileList: View {
                     .buttonStyle(.bordered)
                     .disabled(model.isLoading)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ContentUnavailableView {
                 ProgressView()
             } description: {
                 Text("Loading changes…")
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -1626,6 +1629,7 @@ struct ReviewDiffColumn: View {
                     strip(model, tab: tab, style: style)
                     Divider()
                     ContentUnavailableView("No changed files", systemImage: "doc")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else if let model = store.reviewModel, let tab = shownTab(of: model) {
                 let document = tab.document
