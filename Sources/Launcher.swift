@@ -80,7 +80,7 @@ struct Launcher: View {
     private var rankedIssues: (issues: [InboxIssue], older: Int) {
         guard mode == .issues, issueReference == nil else { return ([], 0) }
 
-        return IssueInbox.rank(query, in: store.issueInbox ?? [], now: .now)
+        return IssueInbox.rank(query, in: IssueInbox.withReviewRequests(store.issueInbox ?? [], pullRequests: store.inbox ?? []), now: .now)
     }
 
     private var showsPullRequests: Bool { mode == .pullRequests || mode == .showPullRequestInReview }
@@ -300,7 +300,10 @@ struct Launcher: View {
             isQueryFocused = true
             if mode == .search { store.updateSearchIndex() }
             if showsPullRequests { store.refreshInbox() }
-            if mode == .issues { store.refreshIssueInbox() }
+            if mode == .issues {
+                store.refreshIssueInbox()
+                store.refreshInbox()
+            }
             if mode == .projects { store.projects.refresh() }
             if showsPullRequests || mode == .issues || mode == .projects { store.refreshLocalClones() }
             guard mode == .newSession else { return }
@@ -770,7 +773,10 @@ struct Launcher: View {
         return LauncherRowFrame(symbol: .octicon(.issueOpened), tint: theme.working, title: issue.title, secondary: secondary, isHighlighted: isHighlighted) {
             HStack(spacing: 8) {
                 LauncherRowDetail("\(issue.repository) #\(issue.number) · \(age(since: issue.updatedAt))")
-                if issue.openPullRequestCount > 0 {
+                if !issue.reviewPullRequests.isEmpty {
+                    LauncherRowDetail("\(issue.reviewPullRequests.count) to review", symbol: .octicon(.pullRequest), tint: theme.needsYou)
+                        .accessibilityLabel(Text(verbatim: "\(issue.reviewPullRequests.count) linked pull request\(issue.reviewPullRequests.count == 1 ? "" : "s") waiting for your review"))
+                } else if issue.openPullRequestCount > 0 {
                     LauncherRowDetail(String(issue.openPullRequestCount), symbol: .octicon(.pullRequest))
                         .accessibilityLabel(Text(verbatim: "\(issue.openPullRequestCount) linked pull request\(issue.openPullRequestCount == 1 ? "" : "s")"))
                 }
