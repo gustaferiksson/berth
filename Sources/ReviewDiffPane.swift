@@ -34,6 +34,7 @@ struct ReviewDiffPane: View {
     let onReply: (String, String) async -> Bool
     let onSendThread: (ReviewThread) -> Void
     let onSendComment: ((ReviewComment) -> Void)?
+    let onSendAll: () -> Void
     let workingText: () -> String?
     let markdown: ReviewMarkdownContext?
     @AppStorage(ReviewStyle.showsMinimapKey) private var showsMinimap = true
@@ -98,6 +99,7 @@ struct ReviewDiffPane: View {
                 onReply: onReply,
                 onSendThread: onSendThread,
                 onSendComment: onSendComment,
+                onSendAll: onSendAll,
                 workingText: workingText,
                 onEdit: { draft = $0 == loaded ? nil : $0 },
                 onSplit: { splitRatio = $0 }
@@ -201,6 +203,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
     let onReply: (String, String) async -> Bool
     let onSendThread: (ReviewThread) -> Void
     let onSendComment: ((ReviewComment) -> Void)?
+    let onSendAll: () -> Void
     let workingText: () -> String?
     let onEdit: (String) -> Void
     let onSplit: (Double) -> Void
@@ -724,6 +727,10 @@ private struct ReviewDiffViews: NSViewRepresentable {
             let view = ReviewInlineComment(title: title, text: comment.text, kind: .note(
                 onChange: { [weak self] text in self?.store(note: text, for: comment) },
                 onDone: { [weak self] in self?.closeDraft() },
+                onSend: { [weak self] in
+                    self?.closeDraft()
+                    self?.parent?.onSendAll()
+                },
                 onDelete: { [weak self] in
                     self?.closeDraft()
                     self?.parent?.comments.removeAll { $0.id == comment.id }

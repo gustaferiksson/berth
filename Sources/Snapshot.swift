@@ -884,8 +884,9 @@ enum Snapshot {
             await store.waitForScan()
         }
         if let reviewFolder {
-            store.openShell(cwd: reviewFolder, command: createsReviewPullRequest ? UserDefaults.standard.string(forKey: "snapshotRemoteLog").map { "/usr/bin/tee -a '\($0)'" } : nil)
-            if createsReviewPullRequest, let live = try? JSONDecoder().decode(LiveSession.self, from: Data(#"{"pid":1,"sessionId":"snapshot-review","cwd":"\#(reviewFolder)","status":"idle","startedAt":0}"#.utf8)) {
+            let fakesSession = createsReviewPullRequest || UserDefaults.standard.bool(forKey: "snapshotReviewCommentSend")
+            store.openShell(cwd: reviewFolder, command: fakesSession ? UserDefaults.standard.string(forKey: "snapshotRemoteLog").map { "/usr/bin/tee -a '\($0)'" } : nil)
+            if fakesSession, let live = try? JSONDecoder().decode(LiveSession.self, from: Data(#"{"pid":1,"sessionId":"snapshot-review","cwd":"\#(reviewFolder)","status":"idle","startedAt":0}"#.utf8)) {
                 store.fakeLiveSessions = [live]
                 store.refreshLive()
             }
@@ -1714,6 +1715,7 @@ enum Snapshot {
         }
         if UserDefaults.standard.bool(forKey: "snapshotReviewCodeActions"), sides.count == 2 { await probeCodeActions(store: store, window: window, sides: sides, save: save) }
         if UserDefaults.standard.bool(forKey: "snapshotReviewCompletion"), sides.count == 2 { await probeLanguageActions(window: window, model: model, sides: sides, save: save) }
+        if UserDefaults.standard.bool(forKey: "snapshotReviewCommentSend"), sides.count == 2 { await probeCommentSend(store: store, window: window, model: model, sides: sides, save: save) }
         if UserDefaults.standard.bool(forKey: "snapshotReviewEditComment"), sides.count == 2 {
             let inline = { sides.flatMap(\.subviews).compactMap { $0 as? ReviewInlineComment } }
             let box = { inline().first(where: \.field.isEditable) }
