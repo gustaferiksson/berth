@@ -447,14 +447,29 @@ struct ReviewFileList: View {
         return ReviewTaskHeader(
             title: store.title(of: task),
             issue: task.issue,
+            otherIssues: otherIssues(besides: task.issue),
             members: members,
             currentID: sessionID,
             pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.changes?.branch).count },
             repositoryCount: Set(members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).count,
             showsRepositories: !showsRepositoryList,
             isExpanded: Binding(get: { store.expandedReviewTasks.contains(task.id) }, set: { if $0 { store.expandedReviewTasks.insert(task.id) } else { store.expandedReviewTasks.remove(task.id) } }),
+            showsOtherIssues: issuesExpansion,
             activate: { store.activate(.session($0)) }
         )
+    }
+
+    private var issuesExpansion: Binding<Bool> {
+        Binding(get: { store.expandedReviewIssues.contains(sessionID) }, set: { if $0 { store.expandedReviewIssues.insert(sessionID) } else { store.expandedReviewIssues.remove(sessionID) } })
+    }
+
+    private func otherIssues(besides primary: IssueRef?) -> [ClosingIssue] {
+        let known = pullRequest?.pullRequest?.closingIssues ?? []
+        let session = store.sessionsByID[sessionID]
+        let refs = known.map(\.ref) + [store.task(containing: sessionID)?.issue].compactMap(\.self) + (session?.issueRefs ?? []) + (session?.createdIssues ?? [])
+        return refs.reduce(into: [IssueRef]()) { refs, ref in
+            if ref != primary, !refs.contains(ref) { refs.append(ref) }
+        }.map { ref in known.first { $0.ref == ref } ?? ClosingIssue(ref: ref, title: "", state: store.state(of: ref)) }
     }
 
     private func extraCard(_ extra: (repository: ReviewRepository, model: ReviewModel), _ changes: ReviewChanges) -> some View {
@@ -763,8 +778,17 @@ struct ReviewFileList: View {
     private func pullRequestScopeRows(_ changes: ReviewChanges?) -> some View {
         if !isFiltering, !isStacked {
             if let issue = reviewIssue {
+                let others = otherIssues(besides: issue.ref)
                 ReviewIssueCard(issue: issue)
+                    .reviewRow(bottom: others.isEmpty ? 6 : 2)
+                if !others.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ReviewIssueMore(count: others.count, isExpanded: issuesExpansion)
+                        if issuesExpansion.wrappedValue { ReviewExtraIssueList(issues: others) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .reviewRow(bottom: 6)
+                }
             }
             if let changes { branchPullRequestArea(changes) }
             threadSection(in: model, root: nil)

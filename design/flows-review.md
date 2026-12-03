@@ -297,7 +297,7 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 
 ## Pull requests and issues
 
-- The issue card shows the first issue the branch PR closes, or the session's task issue.
+- The issue card shows the first issue the branch PR closes, or the session's task issue. When the session has others (every issue the PR closes, the task issue, typed issues and created issues, deduplicated, primary first), a `+N` pill beside the primary expands them as rows with title, number, repository and state. Each opens like the primary, and the task header shows the same pill.
   It shows state, repository and title. The cached GitHub preview adds the assignee and labels.
   Click to open the issue. The context menu also offers Copy Link.
 - The branch PR card shows its state, number, repository, title and head → base. The footer

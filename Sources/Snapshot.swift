@@ -81,7 +81,7 @@ enum Snapshot {
             return []
         }
 
-        let session = SessionSummary(id: "snapshot-review", cwd: folder, title: "Review fixture", lastActivity: .now, branch: branch, pullRequests: linkedFixtureLinks + reviewSessionPullRequests.keys)
+        let session = SessionSummary(id: "snapshot-review", cwd: folder, title: "Review fixture", lastActivity: .now, branch: branch, pullRequests: linkedFixtureLinks + reviewSessionPullRequests.keys, issueRefs: reviewExtraIssueFixtures.prefix(1).map(\.ref), createdIssues: reviewExtraIssueFixtures.dropFirst().map(\.ref))
         let state = UserDefaults.standard.string(forKey: "snapshotReviewPullRequestState") ?? (createsReviewPullRequest ? "none" : "Open")
         let pullRequest = PullRequestState(rawValue: state.capitalized).map { state in
             PullRequest(
@@ -105,6 +105,11 @@ enum Snapshot {
     static let reviewSelectedPullRequestNumber = UserDefaults.standard.string(forKey: "snapshotReviewSelectPullRequest").flatMap(Int.init)
 
     static var reviewPullRequestFixture: PullRequest? { reviewPullRequest.first?.pullRequest }
+
+    static let reviewExtraIssueFixtures: [(ref: IssueRef, title: String, state: ItemPreview.State)] = UserDefaults.standard.bool(forKey: "snapshotReviewIssueMany") ? [
+        (IssueRef(repository: "acme/billing", number: 350), "Currency symbol missing in the PDF invoice footer", .completed),
+        (IssueRef(repository: "acme/web", number: 88), "Add a download button to the usage dashboard", .open),
+    ] : []
 
     static let reviewIssueFixture = ClosingIssue(ref: IssueRef(repository: "acme/billing", number: 377), title: "CSV export drops the currency column for EUR invoices", state: .open)
 
@@ -342,7 +347,7 @@ enum Snapshot {
         let cleanup = (212...217).map { PullRequestLink(repository: "acme/billing", number: $0) }
         let usageLinks = linkedFixtureLinks + tasksReviewLinkedPullRequests.keys.sorted { $0.number > $1.number }
         let sessions = [
-            SessionSummary(id: "task-usage-api", cwd: "\(code)/billing", title: "Add the usage export CSV endpoint", lastActivity: .now - 300, branch: "usage-export", pullRequests: usageLinks, issueRefs: [usage]),
+            SessionSummary(id: "task-usage-api", cwd: "\(code)/billing", title: "Add the usage export CSV endpoint", lastActivity: .now - 300, branch: "usage-export", pullRequests: usageLinks, issueRefs: [usage], createdIssues: reviewExtraIssueFixtures.map(\.ref)),
             SessionSummary(id: "task-usage-web", cwd: "\(code)/web", title: "Add the usage export button to the dashboard", lastActivity: .now - 1200, branch: "feat/export-button", issueRefs: [usage]),
             SessionSummary(id: "task-rounding", cwd: "\(code)/billing", title: "Fix rounding in invoice totals", lastActivity: .now - 2400, branch: "fix/invoice-rounding", pullRequests: [cleanup[0]]),
             SessionSummary(id: "task-rounding-web", cwd: "\(code)/web", title: "Show rounded totals on the invoice page", lastActivity: .now - 3600, branch: "feat/rounded-totals", pullRequests: [cleanup[0]]),
@@ -883,6 +888,7 @@ enum Snapshot {
             if UserDefaults.standard.bool(forKey: "snapshotReviewConversation"), let id = store.selectedTabID { store.conversationTabIDs.insert(id) }
             if !UserDefaults.standard.bool(forKey: "snapshotReviewNoComment") { store.reviewModels["snapshot-review"]?.comments = [ReviewComment(id: "fixture", path: "README.md", line: 3, endLine: 5, text: "Fixture comment: tighten this paragraph.", snippet: "")] }
         }
+        if UserDefaults.standard.bool(forKey: "snapshotReviewIssuesExpanded") { store.expandedReviewIssues.formUnion(["snapshot-review", tasksReviewSession]) }
         if UserDefaults.standard.bool(forKey: "snapshotCollapseComments") { store.reviewModels["snapshot-review"]?.commentCollapse.set(all: true) }
         if UserDefaults.standard.bool(forKey: "snapshotTasksReview") { prepareTasksReview(store: store) }
         if let files = UserDefaults.standard.string(forKey: "snapshotSessionFiles") {

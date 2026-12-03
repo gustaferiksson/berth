@@ -236,6 +236,7 @@ final class Store {
 
     var reviewRepositoryExpansion = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
     var expandedReviewTasks: Set<String> = []
+    var expandedReviewIssues: Set<String> = []
     var reviewRepoTabs: [String: String] = [:]
     var reviewScopes = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewScopes, forKey: "reviewScopes") } } }
     var reviewModels: [String: ReviewModel] = [:] {

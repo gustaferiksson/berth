@@ -5,12 +5,14 @@ import SwiftUI
 struct ReviewTaskHeader: View {
     let title: String
     let issue: IssueRef?
+    let otherIssues: [ClosingIssue]
     let members: [SessionSummary]
     let currentID: String
     let pullRequestCount: Int
     let repositoryCount: Int
     let showsRepositories: Bool
     @Binding var isExpanded: Bool
+    @Binding var showsOtherIssues: Bool
     let activate: (String) -> Void
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
@@ -18,7 +20,10 @@ struct ReviewTaskHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             if let issue {
-                IssueStatePill(issue: issue)
+                HStack(spacing: 6) {
+                    IssueStatePill(issue: issue)
+                    if !otherIssues.isEmpty { ReviewIssueMore(count: otherIssues.count, isExpanded: $showsOtherIssues) }
+                }
             }
             Text(title)
                 .font(.headline)
@@ -29,6 +34,7 @@ struct ReviewTaskHeader: View {
                     .font(.caption)
                     .foregroundStyle(Color.secondary)
             }
+            if showsOtherIssues, !otherIssues.isEmpty { ReviewExtraIssueList(issues: otherIssues) }
             Button { isExpanded.toggle() } label: {
                 HStack(spacing: 4) {
                     Text("^[\(members.count) session](inflect: true) · \(pullRequestCount) \(pullRequestCount == 1 ? "PR" : "PRs") · ^[\(repositoryCount) repo](inflect: true)")
