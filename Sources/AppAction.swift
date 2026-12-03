@@ -23,7 +23,7 @@ enum AppAction: Hashable {
     private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
-    static let palette = launcherActions + workspaceActions + reviewNavigationActions + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
+    static let palette = launcherActions + workspaceActions + reviewNavigationActions + [.caret(.quickFix)] + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
     static let browser: [Self] = [.openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage]
     static let simulatorScales = SimulatorScale.allCases.map(Self.simulatorScale)
     static let simulatorDeviceActions: [Self] = [.homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance]
@@ -517,7 +517,7 @@ enum AppAction: Hashable {
 
         case .previousChange, .nextChange: canNavigateReview(in: store) && store.reviewModel?.selectedDocument?.compare != nil
 
-        case .caret: store.isReviewTextFocused
+        case .caret: store.isReviewTextFocused || self == .caret(.quickFix) && store.launcherMode == .palette && (store.paletteResponder as? ReviewTextView)?.onCodeActions != nil
 
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .searchSessions, .newTerminal, .switchTerminal,
              .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .settings, .checkForUpdates: true
@@ -612,7 +612,7 @@ enum AppAction: Hashable {
 
         case .previousChange, .nextChange: if isAvailable(in: store) { store.reviewModel?.changeStep = self == .nextChange ? 1 : -1 }
 
-        case let .caret(action): (NSApp.keyWindow?.firstResponder as? ReviewTextView)?.performCaretAction(action)
+        case let .caret(action): ((store.launcherMode == .palette ? store.paletteResponder : NSApp.keyWindow?.firstResponder) as? ReviewTextView)?.performCaretAction(action)
 
         default: performInContext(on: store)
         }
@@ -821,6 +821,7 @@ enum CaretAction: String, CaseIterable {
     case addCursorsToLineEnds = "Add Cursors to Line Ends"
     case undoCursor = "Undo Last Cursor Operation"
     case collapseCursors = "Collapse to One Cursor"
+    case quickFix = "Quick Fix…"
 
     var shortcut: KeyboardShortcut? {
         switch self {
@@ -831,6 +832,7 @@ enum CaretAction: String, CaseIterable {
         case .changeAllOccurrences: KeyboardShortcut(KeyEquivalent(Character("\u{F705}")))
         case .addCursorsToLineEnds: KeyboardShortcut("i", modifiers: [.shift, .option])
         case .undoCursor: KeyboardShortcut("u")
+        case .quickFix: KeyboardShortcut(".")
         case .moveLastSelectionToNextOccurrence, .collapseCursors: nil
         }
     }

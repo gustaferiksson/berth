@@ -4,6 +4,7 @@ import BerthCore
 struct ReviewCompletion {
     var popup: ReviewPopupList?
     var items: [LanguageServerCompletionItem] = []
+    var actions: [ReviewLanguage.CodeAction] = []
     var task: Task<Void, Never>?
     var typed: String?
     var text = ""
@@ -51,6 +52,7 @@ extension ReviewTextView {
     func completionTextChanged() {
         let typed = completion.typed
         completion.typed = nil
+        if !completion.actions.isEmpty { dismissCompletion() }
         guard completion.popup != nil || typed != nil else { return }
 
         completion.isStale = true
@@ -84,6 +86,28 @@ extension ReviewTextView {
         completion.popup?.removeFromSuperview()
         completion.popup = nil
         completion.items = []
+        completion.actions = []
+    }
+
+    func showCodeActions() {
+        guard isEditable, carets.ranges.count == 1, let onCodeActions else { return }
+
+        dismissCompletion()
+        let text = string
+        let selection = selectedRange()
+        let range = LanguageServerRange(start: position(ofOffset: selection.location), end: position(ofOffset: NSMaxRange(selection)))
+        let overlapping = diagnostics.filter { ($0.range.start.line, $0.range.start.character) <= (range.end.line, range.end.character) && ($0.range.end.line, $0.range.end.character) >= (range.start.line, range.start.character) }
+        completion.task = Task { [weak self] in
+            let actions = await onCodeActions(range, overlapping)
+            guard !Task.isCancelled, let self, string == text, selectedRange() == selection else { return }
+            guard !actions.isEmpty else { return NSSound.beep() }
+
+            showPopup(rows: actions.map { ReviewPopupList.Row(symbol: $0.action.isPreferred ? "lightbulb.fill" : "lightbulb", title: $0.action.title, detail: nil) }, label: "Quick fixes", at: selection.location)
+            completion.actions = actions
+            completion.text = text
+            completion.caret = selection.location
+            completion.isStale = false
+        }
     }
 
     func applyEdits(_ edits: [(range: NSRange, text: String)]) {
@@ -99,16 +123,19 @@ extension ReviewTextView {
 
     private func showCompletion(_ items: [LanguageServerCompletionItem], text: String, caret: Int) {
         let prefix = caret > 0 ? identifierRange(at: caret - 1)?.location ?? caret : caret
-        let rows = items.map { ReviewPopupList.Row(symbol: Self.completionSymbol(forKind: $0.kind), title: $0.label, detail: $0.detail) }
-        completion.popup?.removeFromSuperview()
-        let popup = ReviewPopupList(rows: rows, style: style, label: "Completions", maxWidth: visibleRect.width - 16)
-        popup.onChoose = { [weak self] index in self?.acceptCompletion(index) }
-        completion.popup = popup
+        showPopup(rows: items.map { ReviewPopupList.Row(symbol: Self.completionSymbol(forKind: $0.kind), title: $0.label, detail: $0.detail) }, label: "Completions", at: prefix)
         completion.items = items
         completion.text = text
         completion.caret = caret
         completion.isStale = false
-        guard let anchor = segments(of: NSRange(location: prefix, length: 0)).first?.rect else { return dismissCompletion() }
+    }
+
+    private func showPopup(rows: [ReviewPopupList.Row], label: String, at offset: Int) {
+        completion.popup?.removeFromSuperview()
+        let popup = ReviewPopupList(rows: rows, style: style, label: label, maxWidth: visibleRect.width - 16)
+        popup.onChoose = { [weak self] index in self?.acceptCompletion(index) }
+        completion.popup = popup
+        guard let anchor = segments(of: NSRange(location: offset, length: 0)).first?.rect else { return dismissCompletion() }
 
         let below = anchor.maxY + 2
         popup.frame.origin = NSPoint(x: max(min(anchor.minX, visibleRect.maxX - popup.frame.width - 8), visibleRect.minX), y: below + popup.frame.height > visibleRect.maxY ? anchor.minY - popup.frame.height - 2 : below)
@@ -117,6 +144,13 @@ extension ReviewTextView {
 
     @discardableResult
     private func acceptCompletion(_ index: Int) -> Bool {
+        if completion.actions.indices.contains(index) {
+            let action = completion.actions[index]
+            dismissCompletion()
+            onPerformCodeAction?(action)
+            return true
+        }
+
         guard completion.items.indices.contains(index), !completion.isStale, string == completion.text, selectedRange().location == completion.caret else {
             dismissCompletion()
             return false

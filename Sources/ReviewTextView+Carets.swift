@@ -31,6 +31,13 @@ extension ReviewTextView {
             return
         }
         if action == .collapseCursors { applyCarets([carets.ranges[carets.primary]], primaryAt: nil) }
+        if action == .quickFix {
+            Store.shared.launcherMode = nil
+            DispatchQueue.main.async { [weak self] in
+                self?.window?.makeFirstResponder(self)
+                self?.showCodeActions()
+            }
+        }
     }
 
     func caretMouseDown(_ event: NSEvent) -> Bool {

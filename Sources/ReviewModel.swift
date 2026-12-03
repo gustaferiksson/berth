@@ -211,6 +211,7 @@ final class ReviewModel {
             if language?.root != changes.root {
                 language?.stop()
                 language = ReviewLanguage(root: changes.root)
+                language?.applyEdit = { [weak self] in self?.apply($0) ?? false }
             }
             contents = contents.filter { $0.key == selectedDocument }
 

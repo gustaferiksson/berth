@@ -1,7 +1,32 @@
+import AppKit
 import BerthCore
 import Foundation
 
 extension ReviewModel {
+    func apply(_ edit: LanguageServerWorkspaceEdit) -> Bool {
+        guard let changes else { return false }
+
+        let root = URL(filePath: changes.root).resolvingSymlinksInPath().path + "/"
+        var applied = false
+        for document in edit.documents where !document.edits.isEmpty {
+            let target = document.url.resolvingSymlinksInPath().path
+            guard target.hasPrefix(root) else { continue }
+
+            let path = String(target.dropFirst(root.count))
+            if let editor = editors[path], editor.window != nil, editor.isEditable {
+                editor.applyEdits(document.edits.map { edit in
+                    let start = editor.offset(of: edit.range.start)
+                    return (range: NSRange(location: start, length: max(editor.offset(of: edit.range.end) - start, 0)), text: edit.newText)
+                })
+                applied = true
+            } else if case let .text(text)? = try? ReviewGit.workingTreeText(path, in: changes.root) {
+                save(LanguageServerTextEdit.apply(document.edits, to: text), to: path)
+                applied = true
+            }
+        }
+        return applied
+    }
+
     func goToDefinition(_ location: LanguageServerLocation, from origin: LanguageServerRange) {
         guard let current = tabs.firstIndex(where: { $0.id == selectedTabID }), let document = definitionDocument(for: location.url.resolvingSymlinksInPath().path, from: tabs[current].document) else { return }
 

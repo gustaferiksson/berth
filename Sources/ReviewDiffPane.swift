@@ -262,6 +262,8 @@ private struct ReviewDiffViews: NSViewRepresentable {
         coordinator.right.onDefinition = nil
         coordinator.right.onReferences = nil
         coordinator.right.onComplete = nil
+        coordinator.right.onCodeActions = nil
+        coordinator.right.onPerformCodeAction = nil
         coordinator.right.dismissCompletion()
         coordinator.right.focusesInWindow = false
     }
@@ -428,6 +430,12 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 }
             }
             right.onComplete = view.language == nil ? nil : { [weak self] offset, typed in await self?.complete(at: offset, typed: typed) }
+            right.onCodeActions = view.language == nil ? nil : { [weak self] range, diagnostics in await self?.codeActions(in: range, diagnostics: diagnostics) ?? [] }
+            right.onPerformCodeAction = view.language == nil ? nil : { [weak self] action in
+                guard let language = self?.parent?.language else { return }
+
+                Task { await language.perform(action) }
+            }
             if let reveal = view.reveal, applied?.modified == loadedModified {
                 right.reveal(NSRange(location: right.offset(of: reveal.start), length: max(right.offset(of: reveal.end) - right.offset(of: reveal.start), 0)))
                 Task { view.onRevealed() }
@@ -865,6 +873,12 @@ extension ReviewDiffViews.Coordinator {
         guard let parent, let language = parent.language, right.isEditable else { return nil }
 
         return await language.completions(parent.path, text: right.string, at: right.position(ofOffset: offset), typed: typed)
+    }
+
+    func codeActions(in range: LanguageServerRange, diagnostics: [LanguageServerDiagnostic]) async -> [ReviewLanguage.CodeAction] {
+        guard let parent, let language = parent.language, right.isEditable else { return [] }
+
+        return await language.codeActions(parent.path, text: right.string, range: range, diagnostics: diagnostics)
     }
 
     func definition(in textView: ReviewTextView, at offset: Int) {

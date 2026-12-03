@@ -78,6 +78,8 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     var onDefinition: ((Int) -> Void)?
     var onReferences: ((Int) -> Void)?
     var onComplete: ((Int, String?) async -> [LanguageServerCompletionItem]?)?
+    var onCodeActions: ((LanguageServerRange, [LanguageServerDiagnostic]) async -> [ReviewLanguage.CodeAction])?
+    var onPerformCodeAction: ((ReviewLanguage.CodeAction) -> Void)?
     var completion = ReviewCompletion()
     var focusesInWindow = false {
         didSet { if focusesInWindow, window != nil { focusInWindow() } }
