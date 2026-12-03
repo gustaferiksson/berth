@@ -172,6 +172,27 @@ final class ReviewGitTests {
         #expect(try await contents("huge.txt", .uncommitted) == ReviewContents(original: nil, modified: .tooLarge(bytes: 3 * 1024 * 1024)))
     }
 
+    @Test func imageSidesReadTheBaseAndWorkingBytes() async throws {
+        let repo = try await repo("images")
+        let before = Data([137, 80, 78, 71, 0, 1])
+        let after = Data([137, 80, 78, 71, 0, 2, 3])
+        try before.write(to: repo.appending(path: "logo.png"))
+        try Data([1, 2]).write(to: repo.appending(path: "gone.png"))
+        try await git(repo, "add", ".")
+        try await git(repo, "commit", "--quiet", "-m", "images")
+        try after.write(to: repo.appending(path: "logo.png"))
+        try Data([9, 9]).write(to: repo.appending(path: "new.png"))
+        try FileManager.default.removeItem(at: repo.appending(path: "gone.png"))
+        let changes = try await ReviewGit.changes(in: repo.path)
+        let sides = { (path: String) in
+            try await ReviewGit.imageSides(of: #require(changes.uncommitted.first { $0.path == path }), compare: .uncommitted, in: changes)
+        }
+
+        #expect(try await sides("logo.png") == ReviewImageSides(original: before, modified: after))
+        #expect(try await sides("new.png") == ReviewImageSides(original: nil, modified: Data([9, 9])))
+        #expect(try await sides("gone.png") == ReviewImageSides(original: Data([1, 2]), modified: nil))
+    }
+
     @Test func changesSplitUncommittedFromCommittedWork() async throws {
         let repo = try await pushedFeatureRepo()
         let changes = try await ReviewGit.changes(in: repo.path)
