@@ -72,6 +72,18 @@ extension Store {
         }
     }
 
+    func reloadReviewWorktrees() {
+        for root in reviewWorktrees.keys {
+            Task {
+                let fresh = await PullRequestCheckout.worktrees(in: root)
+                guard reviewWorktrees[root] != fresh else { return }
+
+                reviewWorktrees[root] = fresh
+                prepareReviewModel()
+            }
+        }
+    }
+
     func worktreeOnPullRequestBranch(_ repository: ReviewRepository, of sessionID: String) -> ReviewRepository {
         let branches = pullRequests(inRoot: repository.root, of: sessionID, branch: nil).compactMap(\.headRefName)
         guard let held = (reviewWorktrees[repository.root] ?? []).first(where: { $0.branch.map(branches.contains) ?? false }), held.path != repository.root else { return repository }
