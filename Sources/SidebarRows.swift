@@ -326,14 +326,22 @@ struct RepoAndBranch: View {
 struct TaskRow: View {
     let task: SessionTask
     @Binding var isExpanded: Bool
+    @Environment(Store.self) private var store
 
     var body: some View {
+        let states = isExpanded ? [] : task.sessions.compactMap { store.rowState(of: store.liveBySession[$0.id]) }
+        let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .waitingOnTasks } ?? states.first
+        let isUnread = !isExpanded && state == nil && task.sessions.contains(where: store.isUnread)
         HStack(spacing: 6) {
-            Image(systemName: task.issue == nil ? "square.stack.3d.up" : "smallcircle.filled.circle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(width: StatusSlot.width)
-                .accessibilityHidden(true)
+            if state != nil || isUnread {
+                StatusSlot(state: state, isUnread: isUnread)
+            } else {
+                Image(systemName: task.issue == nil ? "square.stack.3d.up" : "smallcircle.filled.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(width: StatusSlot.width)
+                    .accessibilityHidden(true)
+            }
             Text(task.title)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.primary)
