@@ -1033,7 +1033,7 @@ struct ReviewFileList: View {
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
                     .layoutPriority(1)
-                    .help("Paste every pending comment into the session")
+                    .help("Paste every pending comment into the session (⌘↩ in a comment)")
                 }
                 .padding(10)
                 .padding(.leading, ReviewInset.content - 10)
@@ -1709,6 +1709,11 @@ struct ReviewDiffColumn: View {
 
                                 Task { await model.sendToPullRequest(comment, repository: target.repository, number: number) }
                             } : nil,
+                            onSendAll: {
+                                guard let sessionID else { return }
+
+                                Task { await store.sendReviewComments(sessionID: sessionID, model: model) }
+                            },
                             workingText: { model.workingText(path) },
                             markdown: store.rendersMarkdown && document.isMarkdown && !isOtherClone ? ReviewMarkdownContext(root: URL(filePath: model.changes?.root ?? model.folder), open: { model.open(model.workingDocument($0)) }) : nil
                         )
