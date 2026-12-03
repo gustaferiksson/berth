@@ -11,14 +11,14 @@ struct CreatedIssuesTests {
         #"{"type":"user","timestamp":"2026-10-29T09:02:00.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"\#(id)","is_error":\#(isError),"content":"\#(content)"}]}}"#
     }
 
-    private func load(_ lines: [String], after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], createdIssues: [IssueRef], context: SessionContext?)? = nil) throws -> SessionSummary? {
+    private func load(_ lines: [String], after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], context: SessionContext?)? = nil, createdIssues: [IssueRef] = []) throws -> SessionSummary? {
         let url = FileManager.default.temporaryDirectory.appending(path: "berth-\(UUID().uuidString)/-x/created.jsonl")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent().deletingLastPathComponent()) }
 
         let start = #"{"type":"user","cwd":"/x","timestamp":"2026-10-29T09:00:00.000Z","message":{"content":"File the follow-ups for https://github.com/acme/web/issues/5"}}"#
         try Data(([start] + lines).joined(separator: "\n").appending("\n").utf8).write(to: url)
-        return Transcript.summary(of: url, after: known)
+        return Transcript.summary(of: url, after: known, createdIssues: createdIssues)
     }
 
     @Test func issuesFiledWithGhAndTheGitHubToolAreCreatedNotTyped() throws {
@@ -49,8 +49,8 @@ struct CreatedIssuesTests {
 
     @Test func issuesFromEarlierScansAreKeptAndNewOnesAreAppended() throws {
         let earlier = IssueRef(repository: "acme/web", number: 61)
-        let known = (size: 1, lastPrompt: Date.distantPast, branches: [String](), pullRequests: [PullRequestLink](), issueRefs: [IssueRef](), createdIssues: [earlier], context: Optional<SessionContext>.none)
-        let summary = try #require(try load([call("t1", "Bash", #"{"command":"gh issue create --title A"}"#), result("t1", "https://github.com/acme/web/issues/62")], after: known))
+        let known = (size: 1, lastPrompt: Date.distantPast, branches: [String](), pullRequests: [PullRequestLink](), issueRefs: [IssueRef](), context: SessionContext?.none)
+        let summary = try #require(try load([call("t1", "Bash", #"{"command":"gh issue create --title A"}"#), result("t1", "https://github.com/acme/web/issues/62")], after: known, createdIssues: [earlier]))
         #expect(summary.createdIssues == [earlier, IssueRef(repository: "acme/web", number: 62)])
     }
 }

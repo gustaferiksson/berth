@@ -110,7 +110,7 @@ public enum Transcript {
     static let maxTailBytes = 8 * 1024 * 1024
     static let maxTitleLength = 120
 
-    public static func summary(of url: URL, after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], createdIssues: [IssueRef], context: SessionContext?)? = nil) -> SessionSummary? {
+    public static func summary(of url: URL, after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], context: SessionContext?)? = nil, createdIssues knownCreatedIssues: [IssueRef] = []) -> SessionSummary? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = (attributes[.size] as? NSNumber)?.intValue, size > 0,
               let modified = attributes[.modificationDate] as? Date,
@@ -138,7 +138,7 @@ public enum Transcript {
             earlierPullRequests: known?.pullRequests ?? [],
             earlierIssueRefs: known?.issueRefs ?? [],
             createdIssues: createdIssues(in: head, dropFirst: false) + tailCreated,
-            earlierCreatedIssues: known?.createdIssues ?? [],
+            earlierCreatedIssues: knownCreatedIssues,
             earlierContext: known.flatMap { tailOffset <= $0.size ? $0.context : nil }
         )
     }
