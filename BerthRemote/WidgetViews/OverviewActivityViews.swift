@@ -60,10 +60,8 @@ extension LiveActivityState {
 struct OverviewRowView: View {
     let row: LiveActivityState.Row
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = 18
-    @ScaledMetric(relativeTo: .caption) private var labelWidth = 56
     var body: some View {
         let needsYou = row.phase == .approval || row.phase == .input
-        let labelColor = needsYou ? row.phase.color : Color.secondary
         let titleColor = row.phase == .done ? Color.secondary : Color.primary
 
         HStack(spacing: 8) {
@@ -84,10 +82,6 @@ struct OverviewRowView: View {
                     .layoutPriority(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(row.phase.label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(labelColor)
-                .frame(minWidth: labelWidth, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(row.title), \(row.repo)"))
@@ -100,7 +94,7 @@ struct OverviewRows: View {
     var isStale = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(state.rows) { row in
                 Link(destination: RemoteSessionLink.url(for: row.id)) {
                     OverviewRowView(row: row)
@@ -135,11 +129,11 @@ struct OverviewHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "terminal.fill")
-                .font(.subheadline.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(state.headerTint)
                 .accessibilityHidden(true)
             OverviewHeadline(state: state)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
             Spacer(minLength: 8)
             if isStale, let updatedAt = state.updatedAt {
@@ -161,7 +155,7 @@ struct OverviewLockScreenView: View {
     var isStale = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             OverviewHeader(state: state, isStale: isStale)
             OverviewRows(state: state, isStale: isStale)
         }
@@ -226,13 +220,11 @@ struct OverviewExpandedLeading: View {
     let state: LiveActivityState
 
     var body: some View {
-        Label {
-            Text("Berth")
-                .font(.subheadline.weight(.semibold))
-        } icon: {
-            Image(systemName: "terminal.fill")
-                .foregroundStyle(state.headerTint)
-        }
+        Image(systemName: "terminal.fill")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(state.headerTint)
+            .padding(.leading, 8)
+            .accessibilityLabel("Berth")
     }
 }
 
@@ -245,7 +237,7 @@ struct OverviewExpandedTrailing: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.trailing, 6)
+            .padding(.trailing, 8)
     }
 }
 
@@ -262,5 +254,7 @@ struct OverviewExpandedBottom: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
     }
 }
