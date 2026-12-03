@@ -143,6 +143,7 @@ struct TaskHoverCard: View {
         if case .needsYou = state { return theme.needsYou }
         if state == .working { return theme.working }
         if state == .waitingOnTasks { return theme.working.opacity(0.5) }
+        if state == .runningShell { return theme.shellAttached.opacity(0.5) }
         return Color.secondary.opacity(0.35)
     }
 

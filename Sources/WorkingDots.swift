@@ -22,13 +22,15 @@ struct WorkingDots: View {
 }
 
 struct WaitingDot: View {
+    var isShell = false
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
+        let label = isShell ? "Background shell running" : "Waiting on background tasks"
         Circle()
-            .strokeBorder(theme.working.opacity(0.7), lineWidth: 1.25)
+            .strokeBorder((isShell ? theme.shellAttached : theme.working).opacity(0.7), lineWidth: 1.25)
             .frame(width: 6, height: 6)
-            .help("Waiting on background tasks")
-            .accessibilityLabel("Waiting on background tasks")
+            .help(label)
+            .accessibilityLabel(label)
     }
 }

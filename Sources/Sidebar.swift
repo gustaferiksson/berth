@@ -1112,6 +1112,7 @@ struct RowFill: View {
 enum RowState: Equatable {
     case working
     case waitingOnTasks
+    case runningShell
     case needsYou(String?)
 
     init?(live: LiveSession?, isWaitingOnTasks: Bool = false) {
@@ -1120,7 +1121,7 @@ enum RowState: Equatable {
         switch live.activity {
         case .working: self = isWaitingOnTasks ? .waitingOnTasks : .working
         case let .needsInput(reason): self = .needsYou(reason)
-        case .shell: self = .waitingOnTasks
+        case .shell: self = .runningShell
         case .idle: return nil
         }
     }
@@ -1234,6 +1235,8 @@ struct MemberDot: View {
             WorkingDots(label: "Working")
         } else if state == .waitingOnTasks {
             WaitingDot()
+        } else if state == .runningShell {
+            WaitingDot(isShell: true)
         } else if case let .needsYou(reason) = state {
             Circle()
                 .fill(theme.needsYou)
@@ -1277,6 +1280,8 @@ struct StatusSlot: View {
                     .scaleEffect(0.875)
             } else if state == .waitingOnTasks {
                 WaitingDot()
+            } else if state == .runningShell {
+                WaitingDot(isShell: true)
             } else if isUnread {
                 Circle()
                     .fill(theme.unread)
