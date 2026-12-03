@@ -59,6 +59,7 @@ struct ReviewPathBar: View {
                 segment(title, children: document.pullRequestLink == nil ? children(of: (document.path as NSString).deletingLastPathComponent) : [], icon: NSImage(size: NSSize(width: 13, height: 13), flipped: false) { NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension) ?? .data).draw(in: $0); return true })
             }
             Spacer(minLength: 8)
+            if document.isSVG, document.compare != nil { svgSwitch }
             if let drift = document.pullRequestOrigin?.drift { Text(drift) }
             switch document.compare {
             case .uncommitted: Text("Uncommitted")
@@ -77,6 +78,19 @@ struct ReviewPathBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
+    }
+
+    private var svgSwitch: some View {
+        Picker("SVG", selection: Binding(get: { !model.svgSourceDocuments.contains(document) }, set: { showsPreview in
+            if showsPreview { model.svgSourceDocuments.remove(document) } else { model.svgSourceDocuments.insert(document) }
+        })) {
+            Text("Preview").tag(true)
+            Text("Source").tag(false)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.mini)
+        .fixedSize()
     }
 
     private var sessionFolder: String {

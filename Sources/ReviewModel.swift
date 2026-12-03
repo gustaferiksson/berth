@@ -95,6 +95,7 @@ final class ReviewModel {
     private(set) var loadingPullRequests: [ReviewPullRequestLocation: Task<ReviewPullRequestFiles, any Error>] = [:]
     var pullRequestCopies: [PullRequestLink: ReviewPullRequestCopy] = [:]
     var expandedPullRequests: Set<PullRequestLink> = []
+    var svgSourceDocuments: Set<ReviewDocument> = []
     var expansionOverrides: [String: Bool] = [:]
     var selectedTabID: UUID? {
         didSet { if selectedTabID != nil { isPreviewSelected = false } }
