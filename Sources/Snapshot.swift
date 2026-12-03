@@ -1219,6 +1219,7 @@ enum Snapshot {
                 guard let document = requested ?? changes.uncommitted.first.map({ ReviewDocument(path: $0.path, compare: .uncommitted) }) ?? changes.committed.first.map({ ReviewDocument(path: $0.path, compare: .committed) }) else { break }
 
                 model.open(document)
+                if UserDefaults.standard.bool(forKey: "snapshotReviewSVGSource") { model.svgSourceDocuments.insert(document) }
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
