@@ -20,7 +20,7 @@ extension Store {
             session.pullRequests = memory.merged(session.pullRequests, of: session.id)
             return session
         }
-        if !merged.isEmpty { memory.prune(keeping: listed.union(Agent.allCases.filter { !Self.isEnabled($0) }.flatMap { listedIDs[$0] ?? [] })) }
+        if !merged.isEmpty { memory.prune(keeping: listed.union(tabs.compactMap(\.sessionID)).union(Agent.allCases.filter { !Self.isEnabled($0) }.flatMap { listedIDs[$0] ?? [] })) }
         pullRequestMemory = memory
         return merged
     }
