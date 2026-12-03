@@ -13,7 +13,13 @@ final class ReviewLanguage {
         let startedAt: ContinuousClock.Instant
     }
 
+    struct CodeAction {
+        let action: LanguageServerCodeAction
+        let server: LanguageServer
+    }
+
     let root: String
+    @ObservationIgnored var applyEdit: ((LanguageServerWorkspaceEdit) -> Bool)?
     private var published: [Key: [String: [LanguageServerDiagnostic]]] = [:]
     @ObservationIgnored private var servers: [Key: Task<Running?, Never>] = [:]
     @ObservationIgnored private var sent: [Key: [String: String]] = [:]
@@ -59,6 +65,32 @@ final class ReviewLanguage {
         }
     }
 
+    func completions(_ path: String, text: String, at position: LanguageServerPosition, typed: String?) async -> [LanguageServerCompletionItem]? {
+        await ask(path, text: text, base: nil) { server, url in
+            guard let items = try await server.completion(in: url, at: position, typed: typed), !items.isEmpty else { return nil }
+
+            return items
+        }
+    }
+
+    func codeActions(_ path: String, text: String, range: LanguageServerRange, diagnostics: [LanguageServerDiagnostic]) async -> [CodeAction] {
+        let configured = LanguageServerEntry.configured(UserDefaults.standard.string(forKey: LanguageServerEntry.storageKey)).filter(\.isEnabled)
+        let url = URL(filePath: root).appending(path: path)
+        var actions: [CodeAction] = []
+        for key in keys(for: path, among: configured) {
+            guard let running = await send(path, text: text, to: key), let found = try? await running.server.codeActions(in: url, range: range, diagnostics: diagnostics) else { continue }
+
+            actions += found.map { CodeAction(action: $0, server: running.server) }
+        }
+        return actions
+    }
+
+    func perform(_ codeAction: CodeAction) async {
+        let action = await (try? codeAction.server.resolve(codeAction.action)) ?? codeAction.action
+        if let edit = action.edit { _ = applyEdit?(edit) }
+        if let command = action.command { try? await codeAction.server.execute(command) }
+    }
+
     func base(of path: String, text: String) -> ReviewLanguageBase {
         let url = URL(filePath: root).appending(path: path)
         return ReviewLanguageBase(url: url.deletingLastPathComponent().appending(path: ".berth-\(UUID().uuidString.prefix(8))-\(url.lastPathComponent)"), text: text)
@@ -86,6 +118,7 @@ final class ReviewLanguage {
             guard let command = LanguageServers.command(for: key.server, root: key.folder) else { return nil }
 
             let server = LanguageServer(command: command, root: key.folder, settings: key.server.settings)
+            await server.setApplyEditHandler { @MainActor [weak self] edit in self?.applyEdit?(edit) ?? false }
             let isStarted = await (try? server.start()) != nil
             guard isStarted, let self, self.generation == generation else {
                 await server.stop()

@@ -208,7 +208,7 @@ private struct SelectionMenu: View {
     var body: some View {
         Menu("Selection") {
             ForEach(AppAction.carets, id: \.self) { action in
-                if action == .caret(.collapseCursors) { Divider() }
+                if [.caret(.collapseCursors), .caret(.quickFix)].contains(action) { Divider() }
                 action.menuButton(store)
                     .disabled(!action.isAvailable(in: store))
             }

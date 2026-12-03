@@ -63,6 +63,23 @@ public struct LanguageServerDiagnostic: Sendable, Hashable {
     public let message: String
     public var source: String?
     public var tags: Set<Tag> = []
+    public var code: Code?
+
+    public enum Code: Sendable, Hashable {
+        case number(Int)
+        case string(String)
+
+        init?(json: Any?) {
+            if let number = json as? Int { self = .number(number) } else if let string = json as? String { self = .string(string) } else { return nil }
+        }
+
+        var json: Any {
+            switch self {
+            case let .number(number): number
+            case let .string(string): string
+            }
+        }
+    }
 }
 
 public struct LanguageServerDiagnostics: Sendable, Hashable {
@@ -122,6 +139,10 @@ public actor LanguageServer {
     private var versions: [URL: Int] = [:]
     private var hasExited = false
     private var pullsDiagnostics = false
+    private var completionTriggers: Set<String> = []
+    private var hasCompletion = false
+    private var hasCodeActions = false
+    private var applyEdit: (@Sendable (LanguageServerWorkspaceEdit) async -> Bool)?
 
     public init(command: LanguageServerCommand, root: String, settings: String? = nil) {
         let stream = AsyncStream.makeStream(of: LanguageServerDiagnostics.self)
@@ -173,9 +194,22 @@ public actor LanguageServer {
                 "definition": ["linkSupport": true],
                 "references": ["dynamicRegistration": false],
                 "hover": ["contentFormat": ["markdown", "plaintext"]],
+                "completion": ["contextSupport": true, "completionItem": ["snippetSupport": false]],
+                "codeAction": [
+                    "codeActionLiteralSupport": ["codeActionKind": ["valueSet": ["quickfix", "refactor", "source"]]],
+                    "isPreferredSupport": true,
+                    "disabledSupport": true,
+                    "dataSupport": true,
+                    "resolveSupport": ["properties": ["edit"]],
+                ],
                 "publishDiagnostics": ["versionSupport": true, "tagSupport": ["valueSet": [1, 2]]],
             ],
-            "workspace": ["configuration": settings != nil],
+            "workspace": [
+                "configuration": settings != nil,
+                "applyEdit": true,
+                "workspaceEdit": ["documentChanges": true],
+                "executeCommand": ["dynamicRegistration": false],
+            ],
         ]
         let initialized = try await request("initialize", [
             "processId": ProcessInfo.processInfo.processIdentifier,
@@ -184,7 +218,12 @@ public actor LanguageServer {
             "workspaceFolders": [["uri": root.absoluteString, "name": root.lastPathComponent]],
             "capabilities": capabilities,
         ])
-        pullsDiagnostics = ((initialized as? [String: Any])?["capabilities"] as? [String: Any])?["diagnosticProvider"] != nil
+        let provided = (initialized as? [String: Any])?["capabilities"] as? [String: Any]
+        pullsDiagnostics = provided?["diagnosticProvider"] != nil
+        let completion = provided?["completionProvider"] as? [String: Any]
+        hasCompletion = completion != nil
+        completionTriggers = Set(completion?["triggerCharacters"] as? [String] ?? [])
+        hasCodeActions = provided?["codeActionProvider"] as? Bool ?? (provided?["codeActionProvider"] != nil)
         try send(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
         if let settings { try send(["jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": ["settings": settings]]) }
     }
@@ -268,6 +307,66 @@ public actor LanguageServer {
         return LanguageServerHover(markdown: markdown, range: LanguageServerRange(json: hover["range"]))
     }
 
+    public func completion(in url: URL, at position: LanguageServerPosition, typed: String?) async throws -> [LanguageServerCompletionItem]? {
+        guard hasCompletion else { return nil }
+
+        var context: [String: Any] = ["triggerKind": 1]
+        if let typed {
+            if completionTriggers.contains(typed) {
+                context = ["triggerKind": 2, "triggerCharacter": typed]
+            } else if !typed.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" }) {
+                return nil
+            }
+        }
+        let result = try await request("textDocument/completion", [
+            "textDocument": ["uri": url.absoluteString],
+            "position": ["line": position.line, "character": position.character],
+            "context": context,
+        ])
+
+        let items = result as? [[String: Any]] ?? (result as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        return items.compactMap(LanguageServerCompletionItem.init(json:)).sorted { ($0.sortText, $0.label) < ($1.sortText, $1.label) }.prefix(200).map(\.self)
+    }
+
+    @preconcurrency
+    public func setApplyEditHandler(_ handler: (@Sendable (LanguageServerWorkspaceEdit) async -> Bool)?) {
+        applyEdit = handler
+    }
+
+    public func codeActions(in url: URL, range: LanguageServerRange, diagnostics: [LanguageServerDiagnostic]) async throws -> [LanguageServerCodeAction] {
+        guard hasCodeActions else { return [] }
+
+        let context = diagnostics.map { diagnostic -> [String: Any] in
+            var object: [String: Any] = ["range": Self.json(of: diagnostic.range), "message": diagnostic.message]
+            if let severity = diagnostic.severity { object["severity"] = severity.rawValue }
+            if let source = diagnostic.source { object["source"] = source }
+            if let code = diagnostic.code { object["code"] = code.json }
+            return object
+        }
+        let result = try await request("textDocument/codeAction", [
+            "textDocument": ["uri": url.absoluteString],
+            "range": Self.json(of: range),
+            "context": ["diagnostics": context],
+        ])
+
+        return (result as? [[String: Any]] ?? []).compactMap(LanguageServerCodeAction.init(json:))
+    }
+
+    public func resolve(_ action: LanguageServerCodeAction) async throws -> LanguageServerCodeAction {
+        guard action.edit == nil, action.command == nil, let raw = try JSONSerialization.jsonObject(with: action.raw) as? [String: Any] else { return action }
+
+        let result = try await request("codeAction/resolve", raw)
+        return (result as? [String: Any]).flatMap(LanguageServerCodeAction.init(json:)) ?? action
+    }
+
+    public func execute(_ command: LanguageServerCodeAction.Command) async throws {
+        _ = try await request("workspace/executeCommand", ["command": command.name, "arguments": JSONSerialization.jsonObject(with: command.argumentsJSON)])
+    }
+
+    private static func json(of range: LanguageServerRange) -> [String: Any] {
+        ["start": ["line": range.start.line, "character": range.start.character], "end": ["line": range.end.line, "character": range.end.character]]
+    }
+
     public func stop() async {
         guard !hasExited, process.isRunning else { return }
 
@@ -335,13 +434,13 @@ public actor LanguageServer {
         try input.fileHandleForWriting.write(contentsOf: Data("Content-Length: \(body.count)\r\n\r\n".utf8) + body)
     }
 
-    private func receive(_ message: Data) {
+    private func receive(_ message: Data) async {
         guard let object = try? JSONSerialization.jsonObject(with: message) as? [String: Any] else { return }
 
         let method = object["method"] as? String
 
         if let method, let id = object["id"] {
-            return respond(to: method, id: id, params: object["params"] as? [String: Any])
+            return await respond(to: method, id: id, params: object["params"] as? [String: Any])
         }
 
         if method == "textDocument/publishDiagnostics" {
@@ -353,13 +452,24 @@ public actor LanguageServer {
         continuation.resume(returning: message)
     }
 
-    private func respond(to method: String, id: Any, params: [String: Any]?) {
+    private func respond(to method: String, id: Any, params: [String: Any]?) async {
         if method == "workspace/configuration" {
             let items = params?["items"] as? [[String: Any]] ?? []
             let sections = items.map { item in
                 (item["section"] as? String ?? "").split(separator: ".").reduce(settings) { ($0 as? [String: Any])?[String($1)] } ?? NSNull()
             }
             try? send(["jsonrpc": "2.0", "id": id, "result": sections])
+            return
+        }
+
+        if method == "workspace/applyEdit" {
+            guard let edit = LanguageServerWorkspaceEdit(json: params?["edit"]), let applyEdit else {
+                try? send(["jsonrpc": "2.0", "id": id, "result": ["applied": false]])
+                return
+            }
+
+            let applied = await applyEdit(edit)
+            try? send(["jsonrpc": "2.0", "id": id, "result": ["applied": applied]])
             return
         }
 
@@ -379,7 +489,7 @@ public actor LanguageServer {
 
             let severity = (diagnostic["severity"] as? Int).flatMap(LanguageServerDiagnostic.Severity.init(rawValue:))
             let tags = (diagnostic["tags"] as? [Int] ?? []).compactMap(LanguageServerDiagnostic.Tag.init(rawValue:))
-            return LanguageServerDiagnostic(range: range, severity: severity, message: message, source: diagnostic["source"] as? String, tags: Set(tags))
+            return LanguageServerDiagnostic(range: range, severity: severity, message: message, source: diagnostic["source"] as? String, tags: Set(tags), code: LanguageServerDiagnostic.Code(json: diagnostic["code"]))
         }
         diagnosticsContinuation.yield(LanguageServerDiagnostics(url: url, version: params?["version"] as? Int, diagnostics: diagnostics))
     }
