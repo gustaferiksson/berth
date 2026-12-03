@@ -463,7 +463,7 @@ It also runs `open-session --cwd <dir> --background -- "hello"` with the system 
 
 `-snapshotTasksReviewLinkedRepos YES` combines with `-snapshotTasksReview YES -snapshotTasksReviewTranscript YES -snapshotReviewRepoTab all` to discover the ledger, mobile and docs clones, seed two linked PRs per clone on `task-usage-api`, and print the Review repo names and PR badge count alongside the `<out>.stack.png` shot.
 
-`-snapshotTasks YES` seeds eight fixture sessions across acme/billing, acme/web and acme/infra and prints the formed tasks, stored state, suggestions and entries; `-snapshotSoleTask YES` marks one member of the second task as done so it shows as a single session row.
+`-snapshotTasks YES` seeds eight fixture sessions across acme/billing, acme/web and acme/infra and prints the formed tasks, stored state, suggestions and entries; `-snapshotSoleTask YES` marks one member of the second task as done so it shows as a single session row. `-snapshotFakeStatusOnly busy|waiting|shell` gives only the top project's first session that live status (the first usage task member), and `-collapsedTasks "task:fixture-usage"` collapses the usage task, whose card then shows that status in its leading slot.
 
 ## Flags described in feature docs
 
