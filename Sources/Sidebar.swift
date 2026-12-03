@@ -1236,7 +1236,11 @@ struct MemberDot: View {
         } else if state == .waitingOnTasks {
             WaitingDot()
         } else if state == .runningShell {
-            WaitingDot(isShell: true)
+            Circle()
+                .fill(theme.shellAttached)
+                .frame(width: 6, height: 6)
+                .help("Background shell running")
+                .accessibilityLabel("Background shell running")
         } else if case let .needsYou(reason) = state {
             Circle()
                 .fill(theme.needsYou)
@@ -1280,8 +1284,12 @@ struct StatusSlot: View {
                     .scaleEffect(0.875)
             } else if state == .waitingOnTasks {
                 WaitingDot()
-            } else if state == .runningShell {
-                WaitingDot(isShell: true)
+            } else if state == .runningShell, !isUnread {
+                Circle()
+                    .fill(theme.shellAttached)
+                    .frame(width: 6, height: 6)
+                    .help("Background shell running")
+                    .accessibilityLabel("Background shell running")
             } else if isUnread {
                 Circle()
                     .fill(theme.unread)
