@@ -21,6 +21,7 @@ struct ConversationView: View {
     @FocusState private var isFocused: Bool
     @State private var selection: ConversationSelection
     @State private var expansion: ConversationExpansion
+    @State private var revealing: Task<Void, Never>?
 
     init(model: ConversationModel, tab: Tab) {
         self.model = model
@@ -49,7 +50,7 @@ struct ConversationView: View {
         let canDeny = harness.approvalKeys.deny == .escape || approval?.isPermission == true
         let denial = canDeny ? waiting : nil
 
-        keyboard(transcript(isWorking: isWorking, showsStatus: isBusy, waitingFor: waitingFor, since: since), approval: approval, waiting: waiting)
+        findable(keyboard(transcript(isWorking: isWorking, showsStatus: isBusy, waitingFor: waitingFor, since: since), approval: approval, waiting: waiting))
             .onChange(of: needsTerminal, initial: true) {
                 guard let terminalReason else { return }
 
@@ -115,6 +116,12 @@ struct ConversationView: View {
                             .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 12))
                             .allowsHitTesting(false)
                     }
+                }
+            }
+            .overlay(alignment: .top) {
+                if store.conversationFind != nil, model.openSubagent == nil {
+                    ConversationFindBar()
+                        .padding(.top, 10)
                 }
             }
             .disabled(model.openSubagent != nil)
@@ -314,6 +321,41 @@ struct ConversationView: View {
 
         await model.showEarlier()
         position.scrollTo(id: anchor, anchor: .top)
+    }
+
+    private func findable(_ content: some View) -> some View {
+        content
+            .onChange(of: store.conversationFind?.query) { runFind() }
+            .onChange(of: store.conversationFind?.steps) { old, new in if let old, let new { runFind(steps: new - old) } }
+            .onChange(of: store.conversationFind == nil) { if store.conversationFind == nil { selection.endFind() } }
+            .onChange(of: model.turns.map(\.id)) { if store.conversationFind != nil { runFind(keepingCurrent: true) } }
+            .onChange(of: expansion.keys) { if store.conversationFind != nil { runFind(keepingCurrent: true) } }
+            .onDisappear { store.conversationFind = nil }
+    }
+
+    private func runFind(steps: Int = 0, keepingCurrent: Bool = false) {
+        guard let find = store.conversationFind else { return }
+
+        if steps > 0 {
+            let selected = (0..<steps).reduce(find.selected) { _, _ in selection.stepFind(backwards: find.isBackwards) }
+            store.conversationFind?.selected = selected
+        } else {
+            let result = selection.find(find.query, keepingCurrent: keepingCurrent)
+            store.conversationFind?.total = result.total
+            store.conversationFind?.selected = result.selected
+        }
+        guard !keepingCurrent else { return }
+
+        revealing?.cancel()
+        revealing = Task {
+            guard let turn = selection.currentFindTurn, !selection.revealFindMatch() else { return }
+
+            position.scrollTo(id: turn, anchor: .top)
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, !selection.revealFindMatch() else { return }
+            }
+        }
     }
 
     private func scrollToLatest() -> KeyPress.Result {

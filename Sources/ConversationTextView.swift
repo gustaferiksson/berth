@@ -65,6 +65,8 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     private var fitted: (width: CGFloat, height: CGFloat, used: CGFloat)?
     private var cachedBlocks: [Block]?
     private var highlight: NSRange?
+    private var findRanges: [NSRange] = []
+    private var currentFind: NSRange?
     private lazy var pointerTracking = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .inVisibleRect], owner: self)
 
     func configure() {
@@ -116,6 +118,30 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
 
     override func selectAll(_ sender: Any?) {
         guard selection?.selectAll(from: self) == true else { return super.selectAll(sender) }
+    }
+
+    func showFind(_ ranges: [NSRange], current: NSRange?) {
+        guard ranges != findRanges || current != currentFind else { return }
+
+        findRanges = ranges
+        currentFind = current
+        needsDisplay = true
+    }
+
+    func rect(of range: NSRange) -> NSRect? {
+        guard let storage = textContentStorage,
+              let manager = textLayoutManager,
+              let start = storage.location(storage.documentRange.location, offsetBy: range.location),
+              let end = storage.location(start, offsetBy: range.length),
+              let textRange = NSTextRange(location: start, end: end)
+        else { return nil }
+
+        var union = NSRect.null
+        manager.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+            union = union.union(frame)
+            return true
+        }
+        return union.isNull ? nil : union
     }
 
     func showSelection(_ range: NSRange?) {
@@ -172,6 +198,8 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
 
         textStorage?.setAttributedString(text)
         highlight = nil
+        findRanges = []
+        currentFind = nil
         hoveredBlock = nil
         copiedBlock = nil
         fitted = nil
@@ -314,6 +342,7 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
             image?.draw(in: NSRect(x: copyFrame(of: block).midX - 7, y: copyFrame(of: block).midY - 7, width: 14, height: 14))
         }
         drawHighlight()
+        drawFindMatches()
         super.draw(dirtyRect)
     }
 
@@ -341,6 +370,13 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
                 NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5).fill()
                 return true
             }
+        }
+    }
+
+    private func drawFindMatches() {
+        for range in findRanges {
+            (range == currentFind ? NSColor.systemOrange.withAlphaComponent(0.7) : NSColor.findHighlightColor.withAlphaComponent(0.55)).setFill()
+            rect(of: range)?.fill()
         }
     }
 

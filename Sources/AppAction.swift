@@ -449,7 +449,7 @@ enum AppAction: Hashable {
 
         case .newTerminalForSession: store.launcherMode == .palette && store.paletteContext == .session ? !sessionTabs(in: store).isEmpty && store.multiSelection.isEmpty : store.sessionTab != nil
 
-        case .findInTerminal: store.focusedTerminal != nil && !store.isHarborShown && (store.selectedTabID != store.mainTabID || !store.selectedShowsConversation)
+        case .findInTerminal: store.isConversationFindAvailable || store.focusedTerminal != nil && !store.isHarborShown && (store.selectedTabID != store.mainTabID || !store.selectedShowsConversation)
 
         case .clearTerminal: store.focusedTerminal != nil && (store.launcherMode != .palette || terminalView(in: store) != nil)
 
@@ -549,7 +549,9 @@ enum AppAction: Hashable {
 
         case .switchTerminal: store.switchTerminal()
 
-        case .findInTerminal: if isAvailable(in: store) { store.selectFocusedSurface(); store.focusedTerminal?.performBindingAction("start_search") }
+        case .findInTerminal:
+            if store.isConversationFindAvailable { return store.openConversationFind() }
+            if isAvailable(in: store) { store.selectFocusedSurface(); store.focusedTerminal?.performBindingAction("start_search") }
 
         case .clearTerminal: store.focusedTerminal?.performBindingAction("clear_screen")
 

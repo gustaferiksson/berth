@@ -47,6 +47,7 @@ final class ConversationSelection {
 
     private struct Item {
         let id: String
+        let turn: String
         let text: () -> NSAttributedString
     }
 
@@ -54,6 +55,9 @@ final class ConversationSelection {
     private let turns: () -> [Turn]
     private let views = NSHashTable<ConversationNSTextView>.weakObjects()
     private var order: [String: Int] = [:]
+    private var turnByItem: [String: String] = [:]
+    private var findMatches: [(item: String, range: NSRange)] = []
+    private var findCurrent: Int?
     private var anchor: Position?
     private var focus: Position?
     private var folder = ""
@@ -86,6 +90,7 @@ final class ConversationSelection {
         views.add(view)
         theme = view.theme
         view.showSelection(range(for: view))
+        showFind(in: view)
     }
 
     func begin(in view: ConversationNSTextView, at offset: Int, extending: Bool) -> Bool {
@@ -209,7 +214,7 @@ final class ConversationSelection {
                 guard entry.name != "bash", !entry.text.isEmpty else { return nil }
 
                 let id = "prompt:\(turn.id)"
-                return Item(id: id) {
+                return Item(id: id, turn: turn.id) {
                     let mentions = PromptMentions.resolve(entry.text, folder: folder)
                     return ConversationPrompt.attributed(mentions, theme: theme, itemID: id, expanded: expanded)
                 }
@@ -218,11 +223,12 @@ final class ConversationSelection {
                 guard case let .reply(entry) = part else { return nil }
 
                 let id = "reply:\(entry.id)"
-                return Item(id: id) { ConversationMarkdown.rendered(entry.text, theme: theme, itemID: id, expanded: expanded) }
+                return Item(id: id, turn: turn.id) { ConversationMarkdown.rendered(entry.text, theme: theme, itemID: id, expanded: expanded) }
             }
             return (prompt.map { [$0] } ?? []) + replies
         }
         order = Dictionary(items.enumerated().map { ($1.id, $0) }) { first, _ in first }
+        turnByItem = Dictionary(items.map { ($0.id, $0.turn) }) { first, _ in first }
         return items
     }
 
@@ -263,5 +269,78 @@ final class ConversationSelection {
             if point.y >= frame.minY { return Position(item: id, offset: view.characterOffset(at: view.convert(point, from: nil))) }
         }
         return live.last.map { Position(item: $0.id, offset: ($0.view.string as NSString).length) }
+    }
+}
+
+struct ConversationFind {
+    var query = ""
+    var total = 0
+    var selected: Int?
+    var focusRequests = 0
+    var steps = 0
+    var isBackwards = false
+}
+
+extension ConversationSelection {
+    var currentFindTurn: String? {
+        findCurrent.flatMap { turnByItem[findMatches[$0].item] }
+    }
+
+    @discardableResult
+    func find(_ query: String, keepingCurrent: Bool) -> (total: Int, selected: Int?) {
+        let previous = keepingCurrent ? findCurrent.map { findMatches[$0] } : nil
+        findMatches = query.isEmpty ? [] : refresh().flatMap { item -> [(item: String, range: NSRange)] in
+            let text = item.text()
+            let string = text.string as NSString
+            var matches: [(item: String, range: NSRange)] = []
+            var search = NSRange(location: 0, length: string.length)
+            while search.length > 0 {
+                let found = string.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: search)
+                guard found.location != NSNotFound else { break }
+
+                matches.append((item.id, found))
+                search = NSRange(location: NSMaxRange(found), length: string.length - NSMaxRange(found))
+            }
+            return matches.filter { (text.attribute(.conversationCopyText, at: $0.range.location, effectiveRange: nil) as? String)?.isEmpty != true }
+        }
+        findCurrent = findMatches.isEmpty ? nil : findMatches.firstIndex { $0.item == previous?.item && $0.range.location == previous?.range.location } ?? 0
+        applyFind()
+        return (findMatches.count, findCurrent)
+    }
+
+    func stepFind(backwards: Bool) -> Int? {
+        guard let current = findCurrent else { return nil }
+
+        findCurrent = (current + (backwards ? -1 : 1) + findMatches.count) % findMatches.count
+        applyFind()
+        return findCurrent
+    }
+
+    func endFind() {
+        findMatches = []
+        findCurrent = nil
+        applyFind()
+    }
+
+    func revealFindMatch() -> Bool {
+        guard let current = findCurrent else { return true }
+
+        let match = findMatches[current]
+        guard let view = views.allObjects.first(where: { $0.selectionID == match.item && $0.window != nil }), let rect = view.rect(of: match.range) else { return false }
+
+        view.scrollToVisible(rect.insetBy(dx: 0, dy: -160))
+        return true
+    }
+
+    private func applyFind() {
+        for view in views.allObjects where view.window != nil {
+            showFind(in: view)
+        }
+    }
+
+    private func showFind(in view: ConversationNSTextView) {
+        let current = findCurrent.map { findMatches[$0] }
+        let ranges = findMatches.filter { $0.item == view.selectionID }.map(\.range)
+        view.showFind(ranges, current: current?.item == view.selectionID ? current?.range : nil)
     }
 }

@@ -344,6 +344,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 action.perform(on: store)
                 return nil
             }
+            if store.conversationFind != nil, store.isConversationFindAvailable, event.keyCode == 5, flags == .command || flags == [.command, .shift] {
+                store.stepConversationFind(backwards: flags.contains(.shift))
+                return nil
+            }
             if store.terminalSearch != nil, event.keyCode == 5, flags == .command || flags == [.command, .shift] {
                 store.focusedTerminal?.performBindingAction(flags.contains(.shift) ? "navigate_search:previous" : "navigate_search:next")
                 return nil
