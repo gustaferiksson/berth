@@ -38,6 +38,18 @@ struct CreatedIssuesTests {
         #expect(summary.issueRefs == [IssueRef(repository: "acme/web", number: 5)])
     }
 
+    @Test func replCallsCountAndOnlyBareUrlLinesInShellOutputAreTaken() throws {
+        let summary = try #require(try load([
+            call("r1", "REPL", #"{"code":"await $`gh issue create --title A --body B`.text()"}"#),
+            result("r1", "https://github.com/acme/web/issues/70"),
+            call("r2", "Bash", #"{"command":"gh issue create --title B && gh issue view 9"}"#),
+            result("r2", "see https://github.com/acme/web/issues/9 for context\\nhttps://github.com/acme/api/issues/71\\nlinked to https://github.com/acme/web/issues/8"),
+            call("r3", "REPL", #"{"code":"await $`gh issue list`.text()"}"#),
+            result("r3", "https://github.com/acme/web/issues/72"),
+        ]))
+        #expect(summary.createdIssues == [IssueRef(repository: "acme/web", number: 70), IssueRef(repository: "acme/api", number: 71)])
+    }
+
     @Test func aSessionThatFilesManyIssuesIsNotASweepAndFormsNoTaskKeys() throws {
         let lines = (1...6).flatMap { [call("t\($0)", "Bash", #"{"command":"gh issue create --title N"}"#), result("t\($0)", "https://github.com/acme/web/issues/\(100 + $0)")] }
         let summary = try #require(try load(lines))

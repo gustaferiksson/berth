@@ -8,13 +8,17 @@ extension Transcript {
         let blocks = { (object: [String: Any]) in (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? [] }
 
         let creators = lines.filter { has($0, #""type":"tool_use""#) && (has($0, "gh issue create") || has($0, "create_issue")) }
-        let ids = Set(objects(Array(creators)).flatMap(blocks).compactMap { block -> String? in
+        let ownLine = Dictionary(objects(Array(creators)).flatMap(blocks).compactMap { block -> (String, Bool)? in
             guard block["type"] as? String == "tool_use", let name = block["name"] as? String else { return nil }
 
-            let command = (block["input"] as? [String: Any])?["command"] as? String ?? ""
-            let creates = name == "Bash" ? command.contains("gh issue create") : name.hasPrefix("mcp__") && name.hasSuffix("create_issue")
-            return creates ? block["id"] as? String : nil
-        })
+            let input = block["input"] as? [String: Any] ?? [:]
+            let script = name == "Bash" ? input["command"] as? String : name == "REPL" ? input["code"] as? String : nil
+            let isMCP = name.hasPrefix("mcp__") && name.hasSuffix("create_issue")
+            guard let id = block["id"] as? String, isMCP || script?.contains("gh issue create") == true else { return nil }
+
+            return (id, !isMCP)
+        }) { first, _ in first }
+        let ids = Set(ownLine.keys)
         guard !ids.isEmpty else { return [] }
 
         let results = lines.filter { line in has(line, #""type":"tool_result""#) && ids.contains { id in has(line, id) } }
@@ -24,7 +28,12 @@ extension Transcript {
             else { return [] }
 
             let text = block["content"] as? String ?? (block["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
-            return IssueRef.typed(in: text)
+            guard ownLine[id] == true else { return IssueRef.typed(in: text) }
+
+            return text.split(whereSeparator: \.isNewline).flatMap { line in
+                let url = line.trimmingCharacters(in: .whitespaces)
+                return url.hasPrefix("https://") && !url.contains(" ") ? IssueRef.typed(in: url) : []
+            }
         }
     }
 }
