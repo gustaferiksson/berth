@@ -438,7 +438,7 @@ public enum ReviewGit {
 
         let url = try contained(file.path, in: root)
         let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
-        return ReviewImageSides(original: original, modified: size <= maxImageBytes ? try Data(contentsOf: url) : nil)
+        return try ReviewImageSides(original: original, modified: size <= maxImageBytes ? Data(contentsOf: url) : nil)
     }
 
     private static func imageBlob(_ revision: String, path: String, in root: String) async throws -> Data? {
