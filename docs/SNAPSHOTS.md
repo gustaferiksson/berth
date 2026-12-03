@@ -279,7 +279,7 @@ Add `-snapshotDemoQuestions YES` to make the demo session wait on a two-question
 
 `-snapshotPullRequests "<query>"` uses fixture sessions and a fixture inbox (no `gh`) and prints each PR's section, checks, decision, sessions and what ↩ does; `-snapshotLauncherKeys` also knows `tab`, `#`.
 
-`-snapshotIssues "<query>"` opens Issues with fixture rows across several repos, including 0, 1 and 3 linked PRs, one long title and one older issue. Use an empty query for the full recent list. Add `-snapshotLauncherKeys "enter"` to probe opening the three linked PRs, or use the query `"rounding"` with Enter to probe a new Claude worktree session and its unsent prompt. Use `"bucket"` to see the missing checkout notice, or `"alt-enter"` as a key to probe opening the issue URL.
+`-snapshotReviewIssues YES` (with `-snapshotIssues ""`) links the two review-requested fixture pull requests to one invented open issue, so the Issues scope shows a Reviews Requested section on top. `-snapshotIssues "<query>"` opens Issues with fixture rows across several repos, including 0, 1 and 3 linked PRs, one long title and one older issue. Use an empty query for the full recent list. Add `-snapshotLauncherKeys "enter"` to probe opening the three linked PRs, or use the query `"rounding"` with Enter to probe a new Claude worktree session and its unsent prompt. Use `"bucket"` to see the missing checkout notice, or `"alt-enter"` as a key to probe opening the issue URL.
 
 Add `-snapshotLauncherLoading YES` to `-snapshotIssues ""` or `-snapshotPullRequests ""` to show the loading state for that scope.
 

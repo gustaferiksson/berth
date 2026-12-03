@@ -22,6 +22,8 @@ The toolbar's 'N to review' capsule (hidden at 0) opens the scope filtered to Re
 
 Tab cycles through Folders, Pull Requests and Issues. Issues lists open issues assigned to, authored by or mentioning you, in that priority for deduplication. The inbox uses one GitHub CLI request and counts unique open PRs from up to 50 linked timeline events per issue. Refreshing follows the PR inbox schedule and retains the last successful results. Search includes issues older than 30 days, which are hidden until you type.
 
+A Reviews Requested section sits on top when open PRs requesting your review link to an open issue. The PR inbox query reads `closingIssuesReferences` (first 5, open issues only, cross-repo included), and `IssueInbox.withReviewRequests` turns them into issues carrying their review PRs. The row shows the count of PRs to review, the section ignores the 30 day window, and an issue listed there is not repeated under Assigned, Created or Mentioned. Opening the Issues scope refreshes both inboxes.
+
 Return or a click looks up an issue's current linked PRs and opens them. With zero open linked PRs, Berth starts a Claude worktree session from the local checkout and pastes `Work on issue #N (url).` without Return. A missing checkout shows Open on GitHub. Option-Return opens the issue on GitHub.
 
 ### Open from Issue

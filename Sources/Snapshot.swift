@@ -270,7 +270,7 @@ enum Snapshot {
             ],
         ]
         let now = Date.now
-        let aliases = InboxIssue.Role.allCases.map { role in
+        let aliases = InboxIssue.Role.searched.map { role in
             let nodes = entries[role, default: []].compactMap { entry -> String? in
                 guard let issue = IssueReference.parse(entry.id), let linked = issueFixtureLinks(issue) else { return nil }
 
@@ -284,7 +284,7 @@ enum Snapshot {
     }()
 
     private static let inboxFixtures: (sessions: [SessionSummary], repositories: [String: String?], pullRequests: [PullRequestBranch: PullRequest?], inbox: [InboxPullRequest]?)? = {
-        guard UserDefaults.standard.string(forKey: "snapshotPullRequests") != nil || UserDefaults.standard.bool(forKey: "snapshotReviewShowPullRequestLauncher") else { return nil }
+        guard UserDefaults.standard.string(forKey: "snapshotPullRequests") != nil || UserDefaults.standard.bool(forKey: "snapshotReviewShowPullRequestLauncher") || UserDefaults.standard.bool(forKey: "snapshotReviewIssues") else { return nil }
 
         let code = NSTemporaryDirectory() + "berth-pull-requests"
         for name in ["billing/.git", "web/.git"] { try? FileManager.default.createDirectory(atPath: "\(code)/\(name)", withIntermediateDirectories: true) }
@@ -303,6 +303,10 @@ enum Snapshot {
                 node(415, "northwind/infra", "Rotate the state bucket key", "sam/rotate-key", "sam", 26, false, "PENDING", ""),
             ]
         }
+        let linkedIssue = #"{"number":310,"title":"Let team admins export usage across every project","url":"https://github.com/acme/platform/issues/310","state":"OPEN","repository":{"nameWithOwner":"acme/platform"}}"#
+        let reviewRequestedNodes = UserDefaults.standard.bool(forKey: "snapshotReviewIssues")
+            ? reviewRequested.map { String($0.dropLast()) + #","closingIssuesReferences":{"nodes":[\#(linkedIssue)]}}"# }
+            : reviewRequested
         let mine = [
             node(212, "acme/billing", "Fix rounding in invoice totals", "fix/invoice-rounding", "me", 0.01, false, "FAILURE", "CHANGES_REQUESTED"),
             node(214, "acme/billing", "Usage export API", "feat/usage-export-api", "me", 2, false, "SUCCESS", "APPROVED"),
@@ -310,7 +314,7 @@ enum Snapshot {
             node(150, "acme/billing", "Drop the legacy CSV importer", "chore/drop-csv-importer", "me", 1080, false, "SUCCESS", ""),
         ]
         let assigned = [node(77, "acme/web", "Fix the flaky login test", "kim/flaky-login", "kim", 120, false, "", "")]
-        let json = #"{"data":{"reviewRequested":{"nodes":[\#(reviewRequested.joined(separator: ","))]},"mine":{"nodes":[\#(mine.joined(separator: ","))]},"assigned":{"nodes":[\#(assigned.joined(separator: ","))]}}}"#
+        let json = #"{"data":{"reviewRequested":{"nodes":[\#(reviewRequestedNodes.joined(separator: ","))]},"mine":{"nodes":[\#(mine.joined(separator: ","))]},"assigned":{"nodes":[\#(assigned.joined(separator: ","))]}}}"#
         return (
             [
                 SessionSummary(id: "fixture-rounding", cwd: billing, title: "Fix rounding in invoice totals", lastActivity: .now - 60, branch: "fix/invoice-rounding"),

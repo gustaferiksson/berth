@@ -13,6 +13,13 @@ public struct InboxPullRequest: Sendable, Hashable, Identifiable {
         }
     }
 
+    public struct LinkedIssue: Sendable, Hashable {
+        public let repository: String
+        public let number: Int
+        public let url: URL
+        public let title: String
+    }
+
     public enum ReviewDecision: String, Sendable {
         case approved = "APPROVED"
         case changesRequested = "CHANGES_REQUESTED"
@@ -30,6 +37,7 @@ public struct InboxPullRequest: Sendable, Hashable, Identifiable {
     public let author: String?
     public let reviewDecision: ReviewDecision?
     public let checks: PullRequestChecks.State?
+    public let linkedIssues: [LinkedIssue]
 
     public var id: String { "\(repository)#\(number)" }
 }
@@ -38,7 +46,7 @@ public enum PullRequestInbox {
     public static let recentWindow: TimeInterval = 30 * 86_400
 
     public static let arguments: [String] = {
-        let fields = "... on PullRequest { number title url isDraft updatedAt headRefName reviewDecision author { login } repository { nameWithOwner } statusCheckRollup { state } }"
+        let fields = "... on PullRequest { number title url isDraft updatedAt headRefName reviewDecision author { login } repository { nameWithOwner } statusCheckRollup { state } closingIssuesReferences(first: 5) { nodes { number title url state repository { nameWithOwner } } } }"
         let searches: [(InboxPullRequest.Role, String)] = [(.reviewRequested, "review-requested:@me"), (.mine, "author:@me"), (.assigned, "assignee:@me")]
         let aliases = searches.map { role, filter in "\(role.rawValue): search(query: \"is:pr is:open archived:false \(filter) sort:updated-desc\", type: ISSUE, first: 50) { nodes { \(fields) } }" }
         return ["api", "graphql", "-f", "query=query { \(aliases.joined(separator: " ")) }"]
@@ -47,6 +55,18 @@ public enum PullRequestInbox {
     private struct Response: Decodable {
         struct Search: Decodable {
             let nodes: [Node?]
+        }
+
+        struct Closing: Decodable {
+            struct Issue: Decodable {
+                let number: Int?
+                let title: String?
+                let url: URL?
+                let state: String?
+                let repository: Node.Repository?
+            }
+
+            let nodes: [Issue?]
         }
 
         struct Node: Decodable {
@@ -72,6 +92,7 @@ public enum PullRequestInbox {
             let author: Login?
             let repository: Repository?
             let statusCheckRollup: Rollup?
+            let closingIssuesReferences: Closing?
         }
 
         let data: [String: Search?]?
@@ -97,7 +118,12 @@ public enum PullRequestInbox {
                     updatedAt: node.updatedAt ?? .distantPast,
                     author: node.author?.login,
                     reviewDecision: node.reviewDecision.flatMap(InboxPullRequest.ReviewDecision.init),
-                    checks: node.statusCheckRollup.map { PullRequestChecks.State($0.state) }
+                    checks: node.statusCheckRollup.map { PullRequestChecks.State($0.state) },
+                    linkedIssues: (node.closingIssuesReferences?.nodes ?? []).compactMap { issue in
+                        guard let issue, issue.state == "OPEN", let number = issue.number, let title = issue.title, let url = issue.url, let repository = issue.repository?.nameWithOwner else { return nil }
+
+                        return InboxPullRequest.LinkedIssue(repository: repository, number: number, url: url, title: title)
+                    }
                 )
             }
         }
