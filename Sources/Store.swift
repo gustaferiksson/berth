@@ -362,6 +362,7 @@ final class Store {
 
     #if DEBUG
     @ObservationIgnored var probeOpened: [(agent: Agent, cwd: String, start: LaunchStart, prompt: String?)] = []
+    @ObservationIgnored var probeIssueOpens: (shown: [String], added: [PullRequestLink]) = ([], [])
     @ObservationIgnored var probeOpenedURLs: [URL] = []
     @ObservationIgnored var probeCopiedStrings: [String] = []
     @ObservationIgnored var probeLauncherQuery = ""
@@ -608,7 +609,7 @@ final class Store {
         prepareReviewModel()
     }
 
-    private func taskSession(_ session: SessionSummary) -> TaskSession {
+    func taskSession(_ session: SessionSummary) -> TaskSession {
         let root = repositoryRoots[session.checkout]
         let repository = root.flatMap { repositories[$0] ?? nil }?.lowercased() ?? root
         let looked = pullRequestBranches(of: session).lazy.compactMap { branch in (self.pullRequests[branch] ?? nil).map { (repository: branch.repository, pullRequest: $0) } }.first { $0.pullRequest.state != .closed }
@@ -896,7 +897,7 @@ final class Store {
         return try await PullRequestCheckout.prepare(root: root, number: key.number, head: head)
     }
 
-    private var opensAreProbed: Bool {
+    var opensAreProbed: Bool {
         #if DEBUG
         Snapshot.launcherKeys != nil || Snapshot.issueQuery != nil || Snapshot.issueInboxQuery != nil || UserDefaults.standard.string(forKey: "snapshotOrphan") != nil || UserDefaults.standard.bool(forKey: "snapshotControl")
         #else

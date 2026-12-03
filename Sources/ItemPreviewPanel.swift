@@ -460,6 +460,56 @@ extension Store {
         return actions
     }
 
+    func issueSessionCandidates() -> [IssueSessionCandidate] {
+        sessionsByID.values.map { session in
+            let task = taskSession(session)
+            return IssueSessionCandidate(id: session.id, lastActivity: session.lastActivity, issues: Set(task.typedIssues + task.closingIssues + session.createdIssues + [self.task(containing: session.id)?.issue].compactMap(\.self)))
+        }
+    }
+
+    func existingIssueSession(_ issue: IssueRef) -> String? {
+        IssueSessionPlan.existing(for: issue, in: issueSessionCandidates())
+    }
+
+    func openIssueSession(_ issue: IssueRef, url: URL, role: InboxIssue.Role?, linked: [LinkedPullRequest]) {
+        switch IssueSessionPlan.make(issue: issue, url: url, role: role, linked: linked, candidates: issueSessionCandidates(), hasCheckout: { self.localCheckout(of: $0) != nil }) {
+        case let .show(sessionID):
+            #if DEBUG
+            if opensAreProbed { probeIssueOpens.shown.append(sessionID) }
+            #endif
+            guard activate(.session(sessionID)) else { return }
+
+            isHarborShown = false
+            launcherMode = nil
+
+        case .noCheckout:
+            break
+
+        case let .start(repository, prompt, pullRequests):
+            let checkout = UserDefaults.standard.string(forKey: GeneralSettings.issueCheckoutKey).flatMap(NewSessionCheckout.init(rawValue:)) ?? .preferred
+            guard let folder = localCheckout(of: repository),
+                  let tabID = openSession(cwd: folder, checkout: checkout, pasting: prompt)
+            else { return }
+
+            #if DEBUG
+            if opensAreProbed { probeIssueOpens.added = pullRequests }
+            #endif
+            if let sessionID = tabs.first(where: { $0.id == tabID })?.sessionID { showInReview(pullRequests, of: sessionID) }
+            isHarborShown = false
+            launcherMode = nil
+        }
+    }
+
+    private func showInReview(_ pullRequests: [PullRequestLink], of sessionID: String) {
+        for link in pullRequests {
+            guard let root = localCheckout(of: link.repository) else { continue }
+
+            pullRequestMemory.add(link, root: root, to: sessionID)
+        }
+        reviewScopes[sessionID] = ReviewScope.pullRequests.rawValue
+        Task { await fetchPullRequests([], linked: Set(pullRequests)) }
+    }
+
     func startIssueSession(repository: String, number: Int, url: URL, title: String) {
         let prompt = (UserDefaults.standard.string(forKey: GeneralSettings.issuePromptKey) ?? GeneralSettings.defaultIssuePrompt)
             .replacing("{number}", with: String(number))

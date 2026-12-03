@@ -41,6 +41,7 @@ struct Launcher: View {
     @AppStorage(ProjectsModel.mineOnlyKey) private var mineOnly = false
     @State private var missingProjectItem: ProjectItem?
     @State private var selectedIssue: InboxIssue?
+    @State private var opensEachPullRequest = false
     @State private var issueLookup: (reference: IssueReference, result: Result<[LinkedPullRequest], IssuePullRequests.LookupError>)?
     @State private var issueOpenFailures: Set<PullRequestLink> = []
     @FocusState private var isQueryFocused: Bool
@@ -330,7 +331,7 @@ struct Launcher: View {
 
             let linked = try? result.get()
             if let selectedIssue, let linked {
-                let needsCheckout = linked.isEmpty ? store.localCheckout(of: selectedIssue.repository) == nil : linked.contains { !store.opening(of: $0.link).isOpenable }
+                let needsCheckout = ([selectedIssue.repository] + linked.map(\.link.repository)).allSatisfy { store.localCheckout(of: $0) == nil }
                 if needsCheckout { await store.waitForLocalClones() }
                 guard !Task.isCancelled, issueReference == issue else { return }
             }
@@ -349,6 +350,7 @@ struct Launcher: View {
             #if DEBUG
             store.probeLauncherIssue = selectedIssue?.id
             #endif
+            if selectedIssue == nil { opensEachPullRequest = false }
         }
         .fileImporter(isPresented: $isBrowsing, allowedContentTypes: [.folder]) { result in
             guard case let .success(url) = result else { return }
@@ -398,7 +400,8 @@ struct Launcher: View {
             return LauncherAction(title: title, symbol: "arrow.up.forward", isEnabled: pullRequest != nil, perform: submit)
         }
         if let issue {
-            let title = issue.openPullRequestCount == 0 ? "Start" : "Open Pull Requests"
+            let hasSession = store.existingIssueSession(IssueRef(repository: issue.repository, number: issue.number)) != nil
+            let title = issue.openPullRequestCount == 0 ? "Start" : hasSession ? "Show Session" : "Open Session"
             return LauncherAction(title: title, symbol: "arrow.up.forward", perform: submit)
         }
         if let item = highlightedProject {
@@ -444,7 +447,8 @@ struct Launcher: View {
             return [primary].compactMap(\.self) + linkActions(selectedIssue?.url ?? reference.url, openKey: "⌥↩")
         }
         if let issue {
-            return [primary].compactMap(\.self) + linkActions(issue.url, openKey: "⌥↩")
+            let pullRequests = issue.openPullRequestCount == 0 ? [] : [LauncherAction(title: "Open Pull Requests", symbol: "arrow.up.forward", perform: openPullRequestsOfIssue)]
+            return [primary].compactMap(\.self) + pullRequests + linkActions(issue.url, openKey: "⌥↩")
         }
         if let item = highlightedProject {
             let open = LauncherAction(title: "Open", symbol: "arrow.up.forward", isEnabled: primary?.isEnabled == true, perform: submit)
@@ -1075,11 +1079,19 @@ struct Launcher: View {
         return await Task.detached { PullRequestStatus.linkedPullRequests(issue: issue) }.value
     }
 
+    private func openPullRequestsOfIssue() {
+        opensEachPullRequest = true
+        if issueReference == nil { selectedIssue = highlightedIssue } else { submit() }
+    }
+
     private func openIssueResult(_ linked: [LinkedPullRequest]) {
         if linked.isEmpty, let selectedIssue {
             store.startIssueSession(repository: selectedIssue.repository, number: selectedIssue.number, url: selectedIssue.url, title: selectedIssue.title)
-        } else {
+        } else if opensEachPullRequest {
+            opensEachPullRequest = false
             openLinkedPullRequests(linked)
+        } else if let issueReference {
+            store.openIssueSession(IssueRef(repository: issueReference.repository, number: issueReference.number), url: issueReference.url, role: selectedIssue?.role, linked: linked)
         }
     }
 
