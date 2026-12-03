@@ -5,36 +5,30 @@ import SwiftUI
 struct ReviewTaskHeader: View {
     let title: String
     let issue: IssueRef?
-    let otherIssues: [ClosingIssue]
     let members: [SessionSummary]
     let currentID: String
     let pullRequestCount: Int
     let repositoryCount: Int
     let showsRepositories: Bool
     @Binding var isExpanded: Bool
-    @Binding var showsOtherIssues: Bool
     let activate: (String) -> Void
+    @State private var preview: ItemPreview?
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if let issue {
-                HStack(spacing: 6) {
-                    IssueStatePill(issue: issue)
-                    if !otherIssues.isEmpty { ReviewIssueMore(count: otherIssues.count, isExpanded: $showsOtherIssues) }
-                }
-            }
-            Text(title)
+            if let issue { IssueStatePill(issue: issue) }
+            let shownTitle = title.isEmpty ? preview?.title ?? "" : title
+            Text(shownTitle)
                 .font(.headline)
                 .lineLimit(2)
-                .help(title)
+                .help(shownTitle)
             if let issue {
                 Text(verbatim: issue.repository)
                     .font(.caption)
                     .foregroundStyle(Color.secondary)
             }
-            if showsOtherIssues, !otherIssues.isEmpty { ReviewExtraIssueList(issues: otherIssues) }
             Button { isExpanded.toggle() } label: {
                 HStack(spacing: 4) {
                     Text("^[\(members.count) session](inflect: true) · \(pullRequestCount) \(pullRequestCount == 1 ? "PR" : "PRs") · ^[\(repositoryCount) repo](inflect: true)")
@@ -85,6 +79,23 @@ struct ReviewTaskHeader: View {
         .padding(.horizontal, ReviewInset.content - ReviewInset.fill)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: issue) {
+            preview = nil
+            guard title.isEmpty, let url = issue?.url, let reference = ItemReference(url: url) else { return }
+
+            let loaded = await ItemPreviewCache.shared.preview(for: reference)
+            if !Task.isCancelled { preview = loaded }
+        }
+    }
+}
+
+struct ReviewIssueCardChrome: ViewModifier {
+    @Environment(\.ghosttyTheme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .background(theme.foreground.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.foreground.opacity(0.1)))
     }
 }
 
@@ -93,14 +104,13 @@ struct ReviewRepoRow: Identifiable {
     let name: String
     let branch: String?
     let base: String?
-    let pullRequest: PullRequest?
+    let pullRequests: [PullRequest]
 }
 
-struct ReviewRepoRows<RowMenu: View, AddFolder: View>: View {
+struct ReviewRepoRows<RowMenu: View>: View {
     let rows: [ReviewRepoRow]
     @Binding var selection: String
     @ViewBuilder let menu: (String) -> RowMenu
-    @ViewBuilder let addFolder: () -> AddFolder
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -128,7 +138,7 @@ struct ReviewRepoRows<RowMenu: View, AddFolder: View>: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    if let pullRequest = row.pullRequest {
+                    ForEach(row.pullRequests, id: \.number) { pullRequest in
                         PullRequestTag(pullRequest: pullRequest)
                             .fixedSize()
                     }
@@ -140,26 +150,34 @@ struct ReviewRepoRows<RowMenu: View, AddFolder: View>: View {
                 .help(row.id == "all" ? "Show every repository" : "Show \(row.name)")
                 .contextMenu { menu(row.id) }
             }
-            Menu {
-                addFolder()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "plus")
-                        .imageScale(.small)
-                        .accessibilityHidden(true)
-                    Text("Add Folder")
-                }
-                .font(.caption)
-                .foregroundStyle(theme.secondary)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
         }
         .padding(.horizontal, 4)
+    }
+}
+
+struct ReviewAddFolderMenu<AddFolder: View>: View {
+    @ViewBuilder let addFolder: () -> AddFolder
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        Menu {
+            addFolder()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "plus")
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
+                Text("Add Folder")
+            }
+            .font(.caption)
+            .foregroundStyle(theme.secondary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
         .padding(.bottom, 4)
     }
 }

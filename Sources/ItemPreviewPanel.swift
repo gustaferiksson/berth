@@ -460,11 +460,14 @@ extension Store {
         return actions
     }
 
+    func issues(of session: SessionSummary) -> Set<IssueRef> {
+        let task = taskSession(session)
+        let closing = session.pullRequests.compactMap { linkedPullRequests[$0] }.flatMap(\.closingIssues).map(\.ref)
+        return Set(task.typedIssues + task.closingIssues + closing + session.createdIssues + [self.task(containing: session.id)?.issue].compactMap(\.self))
+    }
+
     func issueSessionCandidates() -> [IssueSessionCandidate] {
-        sessionsByID.values.map { session in
-            let task = taskSession(session)
-            return IssueSessionCandidate(id: session.id, lastActivity: session.lastActivity, issues: Set(task.typedIssues + task.closingIssues + session.createdIssues + [self.task(containing: session.id)?.issue].compactMap(\.self)))
-        }
+        sessionsByID.values.map { IssueSessionCandidate(id: $0.id, lastActivity: $0.lastActivity, issues: issues(of: $0)) }
     }
 
     func existingIssueSession(_ issue: IssueRef) -> String? {

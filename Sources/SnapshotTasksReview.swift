@@ -67,12 +67,18 @@ extension Snapshot {
     git checkout -q -b ci-cache
     printf 'name: ci\\ncache: true\\n' > ci.yml
     printf 'cache: v1\\n' > cache.yml
-    for name in ledger mobile docs; do
+    for name in ledger mobile docs $2; do
       repository "$1" "$name"
       printf '# %s\\n' "$name" > README.md
       git add . && git commit -q -m init
       git remote add origin "https://github.com/acme/$name.git"
     done
+    if [ -n "$3" ]; then
+      repository "$1" scratch
+      printf 'notes\\n' > notes.txt
+      git add . && git commit -q -m init
+      printf 'draft\\n' > draft.txt
+    fi
     git -C "$1/ledger" worktree add -q -b usage-adjustments "$1/ledger-pr"
     printf 'adjustments\n' > "$1/ledger-pr/adjustments.md"
     git -C "$1/infra" worktree add -q -b ci-lint "$1/infra-pr"
@@ -83,7 +89,7 @@ extension Snapshot {
         let folder = FileManager.default.currentDirectoryPath + "/.build/tasks-review"
         let process = Process()
         process.executableURL = URL(filePath: "/bin/sh")
-        process.arguments = ["-c", tasksReviewScript, "sh", folder]
+        process.arguments = ["-c", tasksReviewScript, "sh", folder, tasksReviewExtraRepositories.joined(separator: " "), reviewSections == "single" ? "scratch" : ""]
         try? process.run()
         process.waitUntilExit()
         return folder
@@ -98,7 +104,7 @@ extension Snapshot {
     static let tasksReviewLinkedPullRequests: [PullRequestLink: PullRequest] = {
         guard UserDefaults.standard.bool(forKey: "snapshotTasksReview"), tasksReviewLinkedRepos else { return [:] }
 
-        let rows: [(repository: String, number: Int, title: String, state: PullRequestState, head: String?)] = [
+        var rows: [(repository: String, number: Int, title: String, state: PullRequestState, head: String?)] = [
             ("acme/ledger", 71, "Track usage in the ledger", .merged, nil),
             ("acme/ledger", 72, "Include adjustments in usage totals", .open, "usage-adjustments"),
             ("acme/mobile", 81, "Show invoice usage on mobile", .merged, nil),
@@ -106,19 +112,32 @@ extension Snapshot {
             ("acme/docs", 91, "Document invoice usage", .merged, nil),
             ("acme/docs", 92, "Explain the CSV export format", .open, "csv-format"),
         ]
+        if reviewSections == "single" {
+            rows += tasksReviewExtraRepositories.enumerated().map { index, name in ("acme/\(name)", 31 + index * 10, "Move \(name) to Node 26", index.isMultiple(of: 2) ? .open : .draft, "chore/node-26") }
+        }
         return Dictionary(uniqueKeysWithValues: rows.map { row in
             let link = PullRequestLink(repository: row.repository, number: row.number)
             let url = URL(string: "https://github.com/\(row.repository)/pull/\(row.number)")!
-            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state, headRefName: row.head))
+            let closing = sectionClosing(repository: row.repository, number: row.number, usage: [ClosingIssue(ref: IssueRef(repository: "acme/core", number: 642), title: "Update the runtime to Node 26 from 22", state: .open)])
+            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state, headRefName: row.head, closingIssues: closing))
         })
     }()
+
+    static let tasksReviewExtraRepositories = reviewSections == "single" ? ["auth", "gateway", "portal", "reports", "search"] : []
+
+    static func sectionClosing(repository: String, number: Int, usage: [ClosingIssue]) -> [ClosingIssue] {
+        if reviewSections == "single" { return usage }
+        guard reviewSections == "three", repository == "acme/ledger" || repository == "acme/billing" && number == 62 else { return [] }
+
+        return [ClosingIssue(ref: IssueRef(repository: "acme/ledger", number: 58), title: "Reconcile ledger entries against settlements", state: .open)]
+    }
 
     static func prepareTasksReview(store: Store) {
         let session = tasksReviewSession
         let folder = store.sessionsByID[session]?.cwd ?? tasksReviewFolder + "/billing"
         store.openShell(cwd: folder, command: UserDefaults.standard.string(forKey: "snapshotRemoteLog").map { "/usr/bin/tee -a '\($0)'" })
         store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: folder, sessionID: session, terminal: $0.terminal) : $0 }
-        let names = ["task-usage-api": ["infra"], "task-parent": ["billing", "web"]][session] ?? ["billing"]
+        let names = ["task-usage-api": reviewSections == "single" ? ["infra", "scratch"] : ["infra"], "task-parent": ["billing", "web"]][session] ?? ["billing"]
         let edited = names.map { RepositoryRoot.resolve(tasksReviewFolder + "/" + $0) }
         if !UserDefaults.standard.bool(forKey: "snapshotTasksReviewTranscript") { store.editedRepositories[session] = Dictionary(uniqueKeysWithValues: edited.map { ($0, $0) }) }
         if UserDefaults.standard.string(forKey: "snapshotRemoteLog") != nil, let live = try? JSONDecoder().decode(LiveSession.self, from: Data(#"{"pid":1,"sessionId":"\#(session)","cwd":"\#(folder)","status":"idle","startedAt":0}"#.utf8)) {
@@ -141,6 +160,7 @@ extension Snapshot {
         }
         let deadline = Date.now + 30
         while Date.now < deadline, store.sessionReviewModels.count < 3 || store.sessionReviewModels.contains(where: { $0.changes == nil && $0.error == nil }) { try? await Task.sleep(for: .milliseconds(100)) }
+        if let scope = UserDefaults.standard.string(forKey: "snapshotReviewScope") { store.reviewScopes[own] = scope }
         if let name = UserDefaults.standard.string(forKey: "snapshotReviewRepoTab"), let task = store.task(containing: own) {
             store.reviewRepoTabs[task.id] = name == "all" ? name : RepositoryRoot.resolve(tasksReviewFolder + "/" + name)
         }

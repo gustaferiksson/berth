@@ -106,8 +106,12 @@ enum Snapshot {
 
     static var reviewPullRequestFixture: PullRequest? { reviewPullRequest.first?.pullRequest }
 
+    static let reviewSections = UserDefaults.standard.string(forKey: "snapshotReviewSections")
+
     static let reviewExtraIssueFixtures: [(ref: IssueRef, title: String, state: ItemPreview.State)] = UserDefaults.standard.bool(forKey: "snapshotReviewIssueMany") ? [
         (IssueRef(repository: "acme/billing", number: 350), "Currency symbol missing in the PDF invoice footer", .completed),
+        (IssueRef(repository: "acme/web", number: 88), "Add a download button to the usage dashboard", .open),
+    ] : reviewSections == "three" ? [
         (IssueRef(repository: "acme/web", number: 88), "Add a download button to the usage dashboard", .open),
     ] : []
 
@@ -343,7 +347,8 @@ enum Snapshot {
 
         let code = reviewing ? tasksReviewFolder : NSTemporaryDirectory() + "berth-tasks"
         if !reviewing { for name in ["billing/.git", "web/.git", "infra/.git"] { try? FileManager.default.createDirectory(atPath: "\(code)/\(name)", withIntermediateDirectories: true) } }
-        let usage = IssueRef(repository: "acme/billing", number: 57)
+        let usage = reviewSections == "single" ? IssueRef(repository: "acme/core", number: 642) : IssueRef(repository: "acme/billing", number: 57)
+        let usageClosing = [ClosingIssue(ref: usage, title: reviewSections == "single" ? "Update the runtime to Node 26 from 22" : "Usage export for invoices", state: .open)]
         let rounding = IssueRef(repository: "acme/billing", number: 58)
         let cleanup = (212...217).map { PullRequestLink(repository: "acme/billing", number: $0) }
         let usageLinks = linkedFixtureLinks + tasksReviewLinkedPullRequests.keys.sorted { $0.number > $1.number }
@@ -365,16 +370,16 @@ enum Snapshot {
             sessions,
             [RepositoryRoot.resolve("\(code)/billing"): "acme/billing", RepositoryRoot.resolve("\(code)/web"): "acme/web", RepositoryRoot.resolve("\(code)/infra"): "acme/infra"],
             [
-                PullRequestBranch(repository: "acme/billing", branch: "usage-export"): PullRequest(number: 61, url: url("acme/billing", 61), title: "Usage export endpoint", state: .open, closingIssues: [ClosingIssue(ref: usage, title: "Usage export for invoices", state: .open)]),
+                PullRequestBranch(repository: "acme/billing", branch: "usage-export"): PullRequest(number: 61, url: url("acme/billing", 61), title: "Usage export endpoint", state: .open, closingIssues: usageClosing),
                 PullRequestBranch(repository: "acme/billing", branch: "fix/invoice-rounding"): PullRequest(number: 212, url: url("acme/billing", 212), title: "Fix rounding in invoice totals", state: .open, closingIssues: [ClosingIssue(ref: rounding, title: "Invoice totals round the wrong way", state: .completed)]),
                 PullRequestBranch(repository: "acme/billing", branch: "chore/cleanup"): PullRequest?.none,
                 PullRequestBranch(repository: "acme/web", branch: "feat/export-button"): PullRequest?.none,
                 PullRequestBranch(repository: "acme/web", branch: "feat/rounded-totals"): PullRequest?.none,
                 PullRequestBranch(repository: "acme/web", branch: "usage-export"): PullRequest?.none,
             ].merging(reviewing ? [
-                PullRequestBranch(repository: "acme/billing", branch: "usage-export"): PullRequest(number: 61, url: url("acme/billing", 61), title: "Usage export endpoint", state: .open, checks: .passed, closingIssues: [ClosingIssue(ref: usage, title: "Usage export for invoices", state: .open)]),
-                PullRequestBranch(repository: "acme/billing", branch: "usage-docs"): PullRequest(number: 62, url: url("acme/billing", 62), title: "Document the usage export", state: .draft, checks: .running),
-                PullRequestBranch(repository: "acme/web", branch: "feat/export-button"): PullRequest(number: 89, url: url("acme/web", 89), title: "Usage export in dashboard", state: .open, checks: .failed),
+                PullRequestBranch(repository: "acme/billing", branch: "usage-export"): PullRequest(number: 61, url: url("acme/billing", 61), title: "Usage export endpoint", state: .open, checks: .passed, closingIssues: usageClosing),
+                PullRequestBranch(repository: "acme/billing", branch: "usage-docs"): PullRequest(number: 62, url: url("acme/billing", 62), title: "Document the usage export", state: .draft, checks: .running, closingIssues: sectionClosing(repository: "acme/billing", number: 62, usage: usageClosing)),
+                PullRequestBranch(repository: "acme/web", branch: "feat/export-button"): PullRequest(number: 89, url: url("acme/web", 89), title: "Usage export in dashboard", state: .open, checks: .failed, closingIssues: reviewSections == nil ? [] : usageClosing),
                 PullRequestBranch(repository: "acme/infra", branch: "ci-cache"): PullRequest?.none,
             ] : [:]) { $1 },
             TaskState(tasks: [StoredTask(id: "task:fixture-usage", issue: usage, origin: .auto, sessionIDs: ["task-usage-api"], excluded: ["task-removed"])])
@@ -889,7 +894,6 @@ enum Snapshot {
             if UserDefaults.standard.bool(forKey: "snapshotReviewConversation"), let id = store.selectedTabID { store.conversationTabIDs.insert(id) }
             if !UserDefaults.standard.bool(forKey: "snapshotReviewNoComment") { store.reviewModels["snapshot-review"]?.comments = [ReviewComment(id: "fixture", path: "README.md", line: 3, endLine: 5, text: "Fixture comment: tighten this paragraph.", snippet: "")] }
         }
-        if UserDefaults.standard.bool(forKey: "snapshotReviewIssuesExpanded") { store.expandedReviewIssues.formUnion(["snapshot-review", tasksReviewSession]) }
         if UserDefaults.standard.bool(forKey: "snapshotCollapseComments") { store.reviewModels["snapshot-review"]?.commentCollapse.set(all: true) }
         if UserDefaults.standard.bool(forKey: "snapshotTasksReview") { prepareTasksReview(store: store) }
         if let files = UserDefaults.standard.string(forKey: "snapshotSessionFiles") {

@@ -43,7 +43,7 @@ struct ReviewFileList: View {
     @Environment(Store.self) var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedReviewSections") private var collapsedSections = ""
-    @AppStorage(ReviewModel.changesAsTreeKey) private var changesAsTree = false
+    @AppStorage(ReviewModel.changesAsTreeKey) var changesAsTree = false
     @FocusState private var focusedList: String?
     @FocusState private var filterIsFocused: Bool
     @State private var keyboardNavigation: (row: ReviewDocument, selection: ReviewDocument?)?
@@ -333,7 +333,7 @@ struct ReviewFileList: View {
         }
     }
 
-    private func shownPullRequest(root: String?, branch: String) -> (repository: String, pullRequest: PullRequest?)? {
+    func shownPullRequest(root: String?, branch: String) -> (repository: String, pullRequest: PullRequest?)? {
         let target = root.flatMap { store.reviewModels[Store.reviewKey(sessionID, root: $0)] } ?? model
         guard target.changes?.branch == branch else { return nil }
 
@@ -441,29 +441,23 @@ struct ReviewFileList: View {
         } set: { store.reviewRepositoryExpansion[key] = $0 }
     }
 
-    private func taskCard(_ task: StoredTask) -> some View {
+    func taskCard(_ task: StoredTask) -> some View {
         let ownRoot = store.repositoryRoot(ofSession: sessionID) ?? model.folder
         let members = task.sessionIDs.compactMap { store.sessionsByID[$0] }.sorted { $0.lastPrompt > $1.lastPrompt }
         return ReviewTaskHeader(
             title: store.title(of: task),
             issue: task.issue,
-            otherIssues: otherIssues(besides: task.issue),
             members: members,
             currentID: sessionID,
             pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.changes?.branch).count },
             repositoryCount: Set(members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).count,
             showsRepositories: !showsRepositoryList,
             isExpanded: Binding(get: { store.expandedReviewTasks.contains(task.id) }, set: { if $0 { store.expandedReviewTasks.insert(task.id) } else { store.expandedReviewTasks.remove(task.id) } }),
-            showsOtherIssues: issuesExpansion,
             activate: { store.activate(.session($0)) }
         )
     }
 
-    private var issuesExpansion: Binding<Bool> {
-        Binding(get: { store.expandedReviewIssues.contains(sessionID) }, set: { if $0 { store.expandedReviewIssues.insert(sessionID) } else { store.expandedReviewIssues.remove(sessionID) } })
-    }
-
-    private func otherIssues(besides primary: IssueRef?) -> [ClosingIssue] {
+    func otherIssues(besides primary: IssueRef?) -> [ClosingIssue] {
         let known = pullRequest?.pullRequest?.closingIssues ?? []
         let session = store.sessionsByID[sessionID]
         let refs = known.map(\.ref) + [store.task(containing: sessionID)?.issue].compactMap(\.self) + (session?.issueRefs ?? []) + (session?.createdIssues ?? [])
@@ -480,7 +474,7 @@ struct ReviewFileList: View {
 
     var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
 
-    private var showsRepositoryList: Bool { !extras.isEmpty || store.hiddenReviewRepositories[sessionID] != nil }
+    var showsRepositoryList: Bool { !extras.isEmpty || store.hiddenReviewRepositories[sessionID] != nil }
 
     private func worktreeTitle(_ entry: WorktreeEntry) -> String {
         let name = URL(filePath: entry.path).lastPathComponent
@@ -504,7 +498,7 @@ struct ReviewFileList: View {
         addFolder(url.path)
     }
 
-    @ViewBuilder private var addFolderItems: some View {
+    @ViewBuilder var addFolderItems: some View {
         let suggestions = store.reviewFolderSuggestions(for: sessionID)
         ForEach(suggestions, id: \.path) { suggestion in
             Button(worktreeTitle(suggestion)) { addFolder(suggestion.path) }
@@ -514,7 +508,7 @@ struct ReviewFileList: View {
     }
 
     @ViewBuilder
-    private func repositoryMenu(_ root: String) -> some View {
+    func repositoryMenu(_ root: String) -> some View {
         if root != ownRoot, root != "all" {
             Button("Remove from Review", systemImage: "minus.circle") { store.removeReviewFolder(root, from: sessionID) }
             let choices = store.reviewWorktreeChoices(replacing: root, in: sessionID)
@@ -544,21 +538,7 @@ struct ReviewFileList: View {
         return extras.contains { $0.repository.root == picked } ? picked : ownRoot
     }
 
-    private func repoTabs(_ task: StoredTask) -> some View {
-        let own = model.changes.map { changes in
-            ReviewRepoRow(id: ownRoot, name: URL(filePath: ownRoot).lastPathComponent, branch: changes.branch, base: pullRequestBase(changes, root: nil), pullRequest: shownPullRequest(root: nil, branch: changes.branch)?.pullRequest)
-        } ?? ReviewRepoRow(id: ownRoot, name: URL(filePath: ownRoot).lastPathComponent, branch: nil, base: nil, pullRequest: nil)
-        let others = extras.map { extra in
-            ReviewRepoRow(id: extra.repository.root, name: extra.repository.name, branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) }, pullRequest: extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch)?.pullRequest })
-        }
-        return ReviewRepoRows(rows: [own] + others + [ReviewRepoRow(id: "all", name: "All repos", branch: nil, base: nil, pullRequest: nil)], selection: Binding(get: { shownRepo ?? "all" }, set: { store.reviewRepoTabs[task.id] = $0 })) { root in
-            repositoryMenu(root)
-        } addFolder: {
-            addFolderItems
-        }
-    }
-
-    private func pullRequestBase(_ changes: ReviewChanges, root: String?) -> String? {
+    func pullRequestBase(_ changes: ReviewChanges, root: String?) -> String? {
         shownPullRequest(root: root, branch: changes.branch)?.pullRequest?.baseRefName ?? (changes.isDefaultBranch ? nil : changes.base)
     }
 
@@ -691,14 +671,7 @@ struct ReviewFileList: View {
     private func inspector(_ changes: ReviewChanges?) -> some View {
         VStack(spacing: 0) {
             if let task = store.task(containing: sessionID) {
-                VStack(spacing: 0) {
-                    taskCard(task)
-                    if showsRepositoryList { repoTabs(task) }
-                }
-                .background(theme.foreground.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.foreground.opacity(0.1)))
-                .padding(.horizontal, ReviewInset.fill)
-                .padding(.bottom, 8)
+                stackedCards(task)
             }
             ReviewScopeBar(scopes: availableScopes.map { (scope: $0, count: count(of: $0), isCapped: $0 == .pullRequests && store.pullRequestMemory.isFull(sessionID)) }, selection: scope, select: select)
             filterField
@@ -780,14 +753,10 @@ struct ReviewFileList: View {
             if let issue = reviewIssue {
                 let others = otherIssues(besides: issue.ref)
                 ReviewIssueCard(issue: issue)
-                    .reviewRow(bottom: others.isEmpty ? 6 : 2)
-                if !others.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ReviewIssueMore(count: others.count, isExpanded: issuesExpansion)
-                        if issuesExpansion.wrappedValue { ReviewExtraIssueList(issues: others) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .reviewRow(bottom: 6)
+                    .reviewRow(bottom: others.isEmpty ? 6 : 4)
+                ForEach(others, id: \.ref) { other in
+                    ReviewCompactIssueCard(issue: other.ref, known: other)
+                        .reviewRow(bottom: 4)
                 }
             }
             if let changes { branchPullRequestArea(changes) }
@@ -796,7 +765,9 @@ struct ReviewFileList: View {
             pullRequestCard(changes)
             threadSection(in: shownModel, root: shownRepo == ownRoot ? nil : shownRepo)
         }
-        if showsSessionPullRequests {
+        if groupsPullRequests {
+            groupedPullRequestRows
+        } else if showsSessionPullRequests {
             sessionPullRequestRows(changes)
         } else {
             ReviewScopeEmpty(title: "No pull requests", detail: "Each repository shows its own under Changes", symbol: "arrow.triangle.pull")
@@ -834,7 +805,7 @@ struct ReviewFileList: View {
     private func count(of scope: ReviewScope) -> Int? {
         let count: Int? = switch scope {
         case .changes: changeCount
-        case .pullRequests: (branchPullRequest == nil ? 0 : 1) + (showsSessionPullRequests ? sessionPullRequests(in: model.changes).reduce(0) { $0 + $1.entries.count } : 0)
+        case .pullRequests: groupsPullRequests ? groupedPullRequestEntries.count : (branchPullRequest == nil ? 0 : 1) + (showsSessionPullRequests ? sessionPullRequests(in: model.changes).reduce(0) { $0 + $1.entries.count } : 0)
         case .commits: model.changes?.isDefaultBranch == false ? branchCommits.count : nil
         case .files: model.tree.isEmpty ? nil : fileCount(of: model.tree)
         case .edited: allSessionFiles.count
