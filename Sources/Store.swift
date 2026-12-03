@@ -244,6 +244,8 @@ final class Store {
         }
     }
 
+    var conversationFind: ConversationFind?
+
     var terminalSearch: TerminalSearch? {
         didSet {
             guard let terminalSearch, terminalSearch.needle != oldValue?.needle else { return }

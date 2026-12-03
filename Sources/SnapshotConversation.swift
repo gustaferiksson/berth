@@ -1167,6 +1167,9 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
             save(".scrolled.png")
         }
+        if let query = UserDefaults.standard.string(forKey: "snapshotConversationFind") {
+            await driveConversationFind(query, store: store, save: save)
+        }
         if UserDefaults.standard.bool(forKey: "snapshotConversationCursor") {
             await testConversationCursor(window: window)
         }
