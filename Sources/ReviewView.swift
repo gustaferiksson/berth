@@ -751,8 +751,13 @@ struct ReviewFileList: View {
     private func pullRequestScopeRows(_ changes: ReviewChanges?) -> some View {
         if !isFiltering, !isStacked {
             if let issue = reviewIssue {
+                let others = otherIssues(besides: issue.ref)
                 ReviewIssueCard(issue: issue)
-                    .reviewRow(bottom: 6)
+                    .reviewRow(bottom: others.isEmpty ? 6 : 4)
+                ForEach(others, id: \.ref) { other in
+                    ReviewCompactIssueCard(issue: other.ref, known: other)
+                        .reviewRow(bottom: 4)
+                }
             }
             if let changes { branchPullRequestArea(changes) }
             threadSection(in: model, root: nil)
