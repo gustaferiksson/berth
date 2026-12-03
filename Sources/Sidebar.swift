@@ -1021,6 +1021,8 @@ private struct HeaderButtonStyle: ButtonStyle {
 }
 
 private struct RowChrome: ViewModifier {
+    private static let fillInset = 1.0
+
     let item: SidebarItem
     let hoverID: String
     var close: (() -> Void)?
@@ -1082,9 +1084,9 @@ private struct RowChrome: ViewModifier {
             .listRowBackground(
                 ZStack {
                     if let card { TaskCardBackground(position: card) }
-                    RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1)
-                        .padding(.top, card?.topInset ?? 0)
-                        .padding(.bottom, card?.bottomInset ?? 0)
+                    RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: Self.fillInset)
+                        .padding(.top, max((card?.topInset ?? 0) - Self.fillInset, 0))
+                        .padding(.bottom, max((card?.bottomInset ?? 0) - Self.fillInset, 0))
                         .padding(.horizontal, card == nil ? 0 : TaskCardPosition.inner)
                 }
             )
