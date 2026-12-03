@@ -118,12 +118,6 @@ struct ConversationView: View {
                     }
                 }
             }
-            .overlay(alignment: .top) {
-                if store.conversationFind != nil, model.openSubagent == nil {
-                    ConversationFindBar()
-                        .padding(.top, 10)
-                }
-            }
             .disabled(model.openSubagent != nil)
             .accessibilityHidden(model.openSubagent != nil)
             .overlay {
@@ -325,6 +319,12 @@ struct ConversationView: View {
 
     private func findable(_ content: some View) -> some View {
         content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if store.conversationFind != nil, model.openSubagent == nil {
+                    ConversationFindBar()
+                        .padding(.vertical, 8)
+                }
+            }
             .onChange(of: store.conversationFind?.query) { runFind() }
             .onChange(of: store.conversationFind?.steps) { old, new in if let old, let new { runFind(steps: new - old) } }
             .onChange(of: store.conversationFind == nil) { if store.conversationFind == nil { selection.endFind() } }
