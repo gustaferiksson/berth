@@ -4,12 +4,15 @@ import Foundation
 public enum PushAlert: String, Sendable {
     case needsYou
     case finished
+    case browserAccess
+    case simulatorAccess
     case test
 
     public var status: String {
         switch self {
         case .needsYou: "waiting"
         case .finished: "idle"
+        case .browserAccess, .simulatorAccess: "access"
         case .test: "test"
         }
     }
@@ -18,6 +21,8 @@ public enum PushAlert: String, Sendable {
         switch self {
         case .needsYou: "Needs you"
         case .finished: "Finished"
+        case .browserAccess: "Wants to use the browser"
+        case .simulatorAccess: "Wants to use the simulator"
         case .test: "Test notification"
         }
     }

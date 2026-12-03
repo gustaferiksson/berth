@@ -36,7 +36,7 @@ public nonisolated struct WidgetSnapshot: Codable, Sendable, Equatable {
         let others = needsYou.filter { $0.id != sessionID }
         switch pushStatus {
         case "waiting": return Self(needsYou: [Item(id: sessionID, title: title)] + others)
-        case "test": return self
+        case "test", "access": return self
         default: return Self(needsYou: others)
         }
     }

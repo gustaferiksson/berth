@@ -545,6 +545,31 @@ public nonisolated enum RemotePushFeature {
     public static let name = "push"
 }
 
+public nonisolated enum RemoteAccessFeature {
+    public static let name = "accessRequests"
+}
+
+public struct RemoteAccessRequest: Codable, Sendable, Hashable, Identifiable {
+    public enum Subject: String, Codable, Sendable {
+        case browser
+        case simulator
+    }
+
+    public let id: String
+    public let subject: Subject
+    public let title: String
+    public let folder: String
+    public let url: String?
+
+    public init(id: String, subject: Subject, title: String, folder: String, url: String?) {
+        self.id = id
+        self.subject = subject
+        self.title = title
+        self.folder = folder
+        self.url = url
+    }
+}
+
 public nonisolated enum RemoteChangesFeature {
     public static let name = "changes"
     public static let maxFiles = 200
@@ -783,6 +808,8 @@ public enum RemoteClientMessage: Codable, Sendable {
     case liveActivityStartToken(token: String, isSandbox: Bool)
     case liveActivityUpdateToken(token: String, isSandbox: Bool)
     case liveActivityEnded
+    case accessRequests
+    case accessDecision(id: String, isAllowed: Bool)
 }
 
 public enum RemoteServerMessage: Codable, Sendable {
@@ -809,4 +836,5 @@ public enum RemoteServerMessage: Codable, Sendable {
     case launchOptions(RemoteLaunchOptions)
     case inbox(RemoteInbox)
     case subagentTranscript(sessionID: String, taskID: String, entries: [RemoteEntry]?)
+    case accessRequests([RemoteAccessRequest])
 }

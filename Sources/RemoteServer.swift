@@ -35,6 +35,7 @@ final class RemoteServer {
         var searchQuery: String?
         var wantsPlanUsage = false
         var wantsCodexUsage = false
+        var wantsAccess = false
     }
 
     private struct Upload {
@@ -57,6 +58,8 @@ final class RemoteServer {
     @ObservationIgnored private var lastSessions: Data?
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
     @ObservationIgnored private var lastCodexUsage: CodexUsage?
+    @ObservationIgnored private var lastAccess: Data?
+    @ObservationIgnored private var announcedAccess: Set<String> = []
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var token = ""
     @ObservationIgnored private var uploads: [String: Upload] = [:]
@@ -137,6 +140,7 @@ final class RemoteServer {
         updateOptionalFeatures()
         observeSessions()
         observeUsage()
+        observeAccess()
     }
 
     private func stop() {
@@ -309,6 +313,15 @@ final class RemoteServer {
 
         case .liveActivityEnded:
             push.endActivity()
+
+        case .accessRequests:
+            clients[id]?.wantsAccess = true
+            send(try? JSONEncoder().encode(RemoteServerMessage.accessRequests(accessRequests.map(\.remote))), to: connection)
+
+        case let .accessDecision(requestID, isAllowed):
+            guard let pending = accessRequests.first(where: { $0.remote.id == requestID }) else { return }
+
+            pending.access.resolve(pending.request, with: isAllowed ? .allowed : .denied)
 
         case let .commands(sessionID):
             Task { await sendCommands(of: sessionID, to: connection) }
@@ -734,7 +747,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.map(section) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name] : []))
     }
 
     #if DEBUG
@@ -783,6 +796,33 @@ final class RemoteServer {
                 for client in clients.values where client.isAuthenticated && client.wantsCodexUsage { send(data, to: client.connection) }
             }
         }
+    }
+
+    private var accessRequests: [(access: BrowserAccess, request: BrowserAccess.Request, remote: RemoteAccessRequest)] {
+        [store.browser.access, store.simulator.access].flatMap { access in
+            access.requests.map { request in
+                (access, request, RemoteAccessRequest(id: request.id.uuidString, subject: access.subject == .browser ? .browser : .simulator, title: request.title, folder: request.folder, url: request.url))
+            }
+        }
+    }
+
+    private func observeAccess() {
+        guard listener != nil else { return }
+
+        let pending = withObservationTracking {
+            accessRequests
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeAccess() }
+        }
+        let data = try? JSONEncoder().encode(RemoteServerMessage.accessRequests(pending.map(\.remote)))
+        guard data != lastAccess else { return }
+
+        lastAccess = data
+        for client in clients.values where client.isAuthenticated && client.wantsAccess { send(data, to: client.connection) }
+        for item in pending where !announcedAccess.contains(item.remote.id) {
+            push.notify(item.access.subject == .browser ? .browserAccess : .simulatorAccess, sessionID: item.request.session?.id ?? item.request.key, title: item.request.title)
+        }
+        announcedAccess = Set(pending.map(\.remote.id))
     }
 
     private func streamTranscripts() {
