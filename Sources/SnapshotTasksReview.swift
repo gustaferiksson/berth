@@ -185,6 +185,24 @@ extension Snapshot {
             print("repo rows \(label): \(rows)")
         }
         repositoryRows("at start")
+        if let refreshes = UserDefaults.standard.string(forKey: "snapshotTasksReviewRefreshes").flatMap(Int.init) {
+            let signature = {
+                (store.reviewRepositories[own] ?? []).map { repository in
+                    "\(repository.name) in \(URL(filePath: repository.folder).lastPathComponent) \(store.reviewModels[Store.reviewKey(own, root: repository.root)].map { "\(ObjectIdentifier($0).hashValue)" } ?? "-")"
+                }
+            }
+            var seen = [signature()]
+            for _ in 0..<refreshes {
+                let refresh = Task { await store.refreshReview() }
+                let end = Date.now + 2
+                while Date.now < end {
+                    if signature() != seen.last { seen.append(signature()) }
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                await refresh.value
+            }
+            print("review refreshes: \(refreshes), row or model changes \(seen.count - 1) \(seen.count == 1 ? "PASS" : "FAIL")")
+        }
         if UserDefaults.standard.bool(forKey: "snapshotTasksReviewLatePullRequests") {
             try? await Task.sleep(for: .seconds(1))
             store.injectLinkedPullRequests(tasksReviewLinkedPullRequests)
