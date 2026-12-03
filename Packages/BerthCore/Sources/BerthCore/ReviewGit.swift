@@ -112,6 +112,16 @@ public enum ReviewText: Sendable, Equatable {
     case tooLarge(bytes: Int)
 }
 
+public struct ReviewImageSides: Sendable, Equatable {
+    public let original: Data?
+    public let modified: Data?
+
+    public init(original: Data?, modified: Data?) {
+        self.original = original
+        self.modified = modified
+    }
+}
+
 public struct ReviewContents: Sendable, Equatable {
     public let original: ReviewText?
     public let modified: ReviewText?
@@ -132,6 +142,7 @@ public enum ReviewGitError: Error, Equatable {
 
 public enum ReviewGit {
     private static let maxBytes = 2 * 1024 * 1024
+    private static let maxImageBytes = 25 * 1024 * 1024
     private static let binaryProbeBytes = 8000
 
     @preconcurrency
@@ -389,20 +400,52 @@ public enum ReviewGit {
     }
 
     public static func contents(of file: ReviewFile, compare: ReviewCompare, in changes: ReviewChanges) async throws -> ReviewContents {
-        let revisions: (original: String, modified: String?)
-        switch compare {
-        case .uncommitted: revisions = (changes.head, nil)
+        if case let .range(base, head) = compare { return try await contents(of: file, base: base, head: head, in: changes.root) }
 
-        case .committed: revisions = (changes.mergeBase, changes.head)
+        return try await contents(of: file, revisions: revisions(of: compare, in: changes), in: changes.root)
+    }
+
+    public static func imageSides(of file: ReviewFile, compare: ReviewCompare, in changes: ReviewChanges) async throws -> ReviewImageSides {
+        if case let .range(base, head) = compare { return try await imageSides(of: file, base: base, head: head, in: changes.root) }
+
+        return try await imageSides(of: file, revisions: revisions(of: compare, in: changes), in: changes.root)
+    }
+
+    public static func imageSides(of file: ReviewFile, base: String, head: String, in root: String) async throws -> ReviewImageSides {
+        try validateCommitSHA(base)
+        try validateCommitSHA(head)
+        return try await imageSides(of: file, revisions: (base, head), in: root)
+    }
+
+    private static func revisions(of compare: ReviewCompare, in changes: ReviewChanges) throws -> (original: String, modified: String?) {
+        switch compare {
+        case .uncommitted: return (changes.head, nil)
+
+        case .committed: return (changes.mergeBase, changes.head)
 
         case let .commit(sha):
             try validateCommitSHA(sha)
-            revisions = ("\(sha)^", sha)
+            return ("\(sha)^", sha)
 
-        case let .range(base, head):
-            return try await contents(of: file, base: base, head: head, in: changes.root)
+        case let .range(base, head): return (base, head)
         }
-        return try await contents(of: file, revisions: revisions, in: changes.root)
+    }
+
+    private static func imageSides(of file: ReviewFile, revisions: (original: String, modified: String?), in root: String) async throws -> ReviewImageSides {
+        let original = try await (file.status.hasOriginal ? imageBlob(revisions.original, path: file.oldPath ?? file.path, in: root) : nil)
+        if file.status == .deleted { return ReviewImageSides(original: original, modified: nil) }
+        if let modified = revisions.modified { return try await ReviewImageSides(original: original, modified: imageBlob(modified, path: file.path, in: root)) }
+
+        let url = try contained(file.path, in: root)
+        let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
+        return try ReviewImageSides(original: original, modified: size <= maxImageBytes ? Data(contentsOf: url) : nil)
+    }
+
+    private static func imageBlob(_ revision: String, path: String, in root: String) async throws -> Data? {
+        let object = "\(revision):\(path)"
+        guard try await Int(line(["cat-file", "-s", object], in: root)) ?? 0 <= maxImageBytes else { return nil }
+
+        return try await git(["cat-file", "blob", object], in: root)
     }
 
     public static func contents(of file: ReviewFile, base: String, head: String, in root: String) async throws -> ReviewContents {

@@ -195,6 +195,13 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   Scrolling either side (text, gutter, minimap or ruler) scrolls both, for added and deleted
   files too. Added and deleted files show the missing side as filler; a binary or too large
   side is a `ContentUnavailableView`.
+- Images: a changed PNG, JPEG, GIF, WebP, HEIC, PDF or SVG with a compare shows `ReviewImageDiff`
+  (`Sources/ReviewImageDiff.swift`) instead of the text diff: Old and New side by side (one pane
+  for an added or deleted file), each with pixel size and file size, on a checkerboard, fitted to
+  the column, nearest-neighbour scaling up to 256 px. Bytes come from `ReviewGit.imageSides`
+  (base through git, working tree from disk, 25 MB cap). An SVG gets a Preview / Source switch in
+  the path bar (default Preview; `ReviewModel.svgSourceDocuments`), Source being the text diff.
+  Files mode renders SVG through `FilesImageView`.
 - Layout: `@AppStorage` `reviewDiffLayout` is `auto` (default), `sideBySide` or `inline`. A
   toggle at the tab strip's trailing edge (`rectangle.split.2x1` "Show Side by Side"
   while unified, `rectangle` "Show Inline" while side by side, hidden for a plain file and for an
