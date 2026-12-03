@@ -27,6 +27,77 @@ struct Attachment: Identifiable, Equatable {
     }
 }
 
+struct AttachmentTile: View {
+    let attachment: Attachment
+    let state: RemoteClient.UploadState?
+    let open: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        let status = switch state {
+        case .done: ""
+        case let .failed(message): message
+        case .uploading, nil: String(localized: "Uploading")
+        }
+        let isUploading = state == nil || state == .uploading
+
+        Group {
+            if let image = attachment.thumbnail.flatMap(UIImage.init(data:)) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "photo.fill")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.fill.quaternary)
+            }
+        }
+        .frame(width: 60, height: 60)
+        .clipShape(.rect(cornerRadius: ComposerLayout.tileRadius))
+        .overlay(alignment: .bottomLeading) {
+            if let number = attachment.number {
+                PromptImageTag(number: number)
+                    .padding(4)
+            }
+        }
+        .opacity(isUploading ? 0.45 : 1)
+        .overlay {
+            if isUploading {
+                ProgressView()
+            } else if case .failed = state {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.red)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(attachment.name)
+        .accessibilityValue(status)
+        .overlay {
+            Button(action: open) { Color.clear.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(attachment.name)")
+        }
+        .overlay(alignment: .topTrailing) {
+            Button(action: remove) {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 22, height: 22)
+                    .background(Color(.systemBackground).opacity(0.7), in: .circle)
+                    .overlay(Circle().strokeBorder(.primary.opacity(0.6), lineWidth: 1))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .environment(\.colorScheme, .dark)
+            .accessibilityLabel("Remove \(attachment.name)")
+            .offset(x: 16, y: -16)
+        }
+    }
+}
+
 struct AttachmentChip: View {
     let attachment: Attachment
     let state: RemoteClient.UploadState?
@@ -42,7 +113,7 @@ struct AttachmentChip: View {
         HStack(spacing: 6) {
             switch state {
             case .done:
-                Image(systemName: attachment.number == nil ? "doc.fill" : "photo.fill")
+                Image(systemName: "doc.fill")
                     .foregroundStyle(.secondary)
 
             case .failed:
