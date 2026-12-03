@@ -3,7 +3,7 @@ import AppKit
 final class ReviewInlineComment: NSView {
     enum Kind {
         case draft(onAdd: (String) -> Void, onCancel: () -> Void, onResize: () -> Void)
-        case note(onChange: (String) -> Void, onDone: () -> Void, onDelete: () -> Void)
+        case note(onChange: (String) -> Void, onDone: () -> Void, onSend: () -> Void, onDelete: () -> Void)
         case card(onEdit: () -> Void, onDelete: () -> Void, onToggle: (Bool) -> Void)
     }
 
@@ -44,7 +44,7 @@ final class ReviewInlineComment: NSView {
         if case .draft = kind {
             buttons = [NSButton(title: "Cancel", target: nil, action: #selector(cancel)), NSButton(title: "Send Reply", target: nil, action: #selector(add))]
             buttons[1].isEnabled = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            buttons[1].toolTip = "Add to your pending review, then submit the review on GitHub"
+            buttons[1].toolTip = "Add to your pending review, then submit the review on GitHub (⌘↩)"
         } else {
             let delete = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Delete Comment") ?? NSImage(), target: nil, action: #selector(delete))
             delete.isBordered = false
@@ -81,6 +81,12 @@ final class ReviewInlineComment: NSView {
         field.textContainer?.widthTracksTextView = false
         field.onSubmit = { [weak self] in self?.add() }
         if case .draft = kind { field.submitsOnReturn = false }
+        switch kind {
+        case .note: field.toolTip = "Return adds the comment, ⌘↩ adds it and sends every pending comment"
+        case .draft: field.toolTip = "⌘↩ sends the reply"
+        case .card: break
+        }
+        field.onSendNow = { [weak self] in self?.sendNow() }
         field.onCancel = { [weak self] in self?.cancel() }
         if case .note = kind { field.onBlur = { [weak self] in self?.cancel() } }
         field.onChange = { [weak self] in self?.fieldDidChange() }
@@ -241,7 +247,7 @@ final class ReviewInlineComment: NSView {
     }
 
     private func fieldDidChange() {
-        if case let .note(onChange, _, _) = kind { return onChange(field.string) }
+        if case let .note(onChange, _, _, _) = kind { return onChange(field.string) }
         guard case let .draft(_, _, onResize) = kind else { return }
 
         buttons[1].isEnabled = !isSubmitting && !field.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -249,14 +255,23 @@ final class ReviewInlineComment: NSView {
     }
 
     @objc private func add() {
-        if case let .note(_, onDone, _) = kind { return onDone() }
+        if case let .note(_, onDone, _, _) = kind { return onDone() }
         guard !isSubmitting, case let .draft(onAdd, _, _) = kind else { return }
 
         onAdd(field.string.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    private func sendNow() {
+        if case let .note(_, _, onSend, _) = kind {
+            guard !field.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+            return onSend()
+        }
+        add()
+    }
+
     @objc private func cancel() {
-        if case let .note(_, onDone, _) = kind { return onDone() }
+        if case let .note(_, onDone, _, _) = kind { return onDone() }
         guard !isSubmitting, case let .draft(_, onCancel, _) = kind else { return }
 
         onCancel()
@@ -272,7 +287,7 @@ final class ReviewInlineComment: NSView {
 
     @objc private func delete() {
         switch kind {
-        case let .card(_, onDelete, _), let .note(_, _, onDelete): onDelete()
+        case let .card(_, onDelete, _), let .note(_, _, _, onDelete): onDelete()
         case .draft: break
         }
     }
@@ -281,6 +296,7 @@ final class ReviewInlineComment: NSView {
 final class ReviewCommentField: NSTextView {
     var placeholder: NSAttributedString?
     var onSubmit: () -> Void = {}
+    var onSendNow: () -> Void = {}
     var onCancel: () -> Void = {}
     var onChange: () -> Void = {}
     var onClick: () -> Void = {}
@@ -314,7 +330,9 @@ final class ReviewCommentField: NSTextView {
         guard isEditable, !hasMarkedText() else { return super.keyDown(with: event) }
 
         let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
-        if submitsOnReturn, [36, 76].contains(event.keyCode), flags.isEmpty {
+        if [36, 76].contains(event.keyCode), flags == .command {
+            onSendNow()
+        } else if submitsOnReturn, [36, 76].contains(event.keyCode), flags.isEmpty {
             onSubmit()
         } else if event.keyCode == 53, flags.isEmpty {
             onCancel()
