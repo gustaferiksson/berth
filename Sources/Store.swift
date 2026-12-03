@@ -1841,7 +1841,7 @@ final class Store {
     func refreshReview() async {
         refresh()
         await waitForScan()
-        reviewWorktrees = [:]
+        reloadReviewWorktrees()
         prepareReviewModel()
         for model in sessionReviewModels { await model.load() }
     }
