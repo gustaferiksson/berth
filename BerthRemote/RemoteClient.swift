@@ -136,6 +136,7 @@ final class RemoteClient {
     private(set) var features: [String] = []
     private(set) var slashCommands: [String: [SlashCommand]] = [:]
     private(set) var usage: PlanUsage?
+    private(set) var accessRequests: [RemoteAccessRequest] = []
     private(set) var codexUsage: CodexUsage?
     private(set) var images: [ImageKey: ImageLoad] = [:]
     private(set) var transcriptSearch: (query: String, hits: [RemoteSearchHit], isIndexing: Bool)?
@@ -568,6 +569,7 @@ final class RemoteClient {
         retry?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
+        accessRequests = []
         liveActivities.pause()
         state = .reconnecting
     }
@@ -657,6 +659,18 @@ final class RemoteClient {
         guard features.contains(RemotePullRequestDiffFeature.name) else { return }
 
         send(.pullRequestCommits(sessionID: key.sessionID, number: key.number))
+    }
+
+    func answer(_ request: RemoteAccessRequest, isAllowed: Bool) {
+        guard send(.accessDecision(id: request.id, isAllowed: isAllowed)) else { return }
+
+        accessRequests.removeAll { $0.id == request.id }
+    }
+
+    private func loadAccessRequests() {
+        guard features.contains(RemoteAccessFeature.name) else { return }
+
+        send(.accessRequests)
     }
 
     func loadUsage() {
@@ -859,6 +873,7 @@ final class RemoteClient {
 
             log.info("closed, code \(task.closeCode.rawValue), \(error.localizedDescription)")
             self.task = nil
+            accessRequests = []
             if task.closeCode == .policyViolation {
                 state = .disconnected("Berth rejected the token.")
                 return
@@ -901,12 +916,14 @@ final class RemoteClient {
                     loadUsage()
                 }
                 if self.features.contains(RemotePushFeature.name), !previousFeatures.contains(RemotePushFeature.name) { enablePush() }
+                if !previousFeatures.contains(RemoteAccessFeature.name) { loadAccessRequests() }
                 return
             }
 
             state = .connected
             failures = 0
             loadUsage()
+            loadAccessRequests()
             if self.features.contains(RemotePushFeature.name) { enablePush() }
             if let subscribedSessionID { send(.subscribe(sessionID: subscribedSessionID)) }
 
@@ -924,6 +941,9 @@ final class RemoteClient {
 
         case let .opened(sessionID):
             openedSessionID = sessionID
+
+        case let .accessRequests(requests):
+            accessRequests = requests
 
         case let .notice(message):
             notice = message
