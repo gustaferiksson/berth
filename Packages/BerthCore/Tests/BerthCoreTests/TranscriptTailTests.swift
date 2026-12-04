@@ -98,7 +98,7 @@ struct TranscriptTailTests {
 
         #expect(calls.map(\.kind) == [.read, .advisor, .command])
         #expect(calls[1].result?.date?.timeIntervalSince(calls[1].use.date ?? .distantFuture) == 12)
-        #expect(ToolCall.summary(of: calls) == "Read 1 file, consulted the advisor, and ran 1 command")
+        #expect(ToolCall.summary(of: calls) == "Read 1 file, consulted the advisor, and ran 1 shell command")
     }
 
     @Test func resolvesTheAdvisorModelFromSettingsAndTheCatalog() {
@@ -276,7 +276,7 @@ struct TranscriptTailTests {
             guard case let .work(calls) = part, calls[0].result?.isError != true else { return [] }
 
             return calls
-        }) == "Ran 2 commands")
+        }) == "Ran 2 shell commands")
     }
 
     @Test func showsSlashCommandsAndFoldsLateLocalOutput() throws {

@@ -34,11 +34,20 @@ public extension ToolCall {
 
     var resultSummary: ToolResultSummary? { details.summary }
 
+    var scriptCode: String? {
+        if use.name == "Script" { return use.text.isEmpty ? nil : use.text }
+        guard use.name == "REPL", let object = try? JSONSerialization.jsonObject(with: Data(use.text.utf8)) as? [String: Any], let code = object["code"] as? String, !code.isEmpty else { return nil }
+
+        return code
+    }
+
     private func resultSummary(rows: [ToolDiffRow]) -> ToolResultSummary? {
         guard let result else { return nil }
 
         let lines = result.text.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }
         let first = lines.first.map { String($0.prefix(200)) } ?? ""
+        if let task = movedToBackgroundTask { return ToolResultSummary(text: "Moved to background (task \(task))", moreLines: 0, isError: false) }
+
         if result.isError { return ToolResultSummary(text: first.isEmpty ? "Failed" : first, moreLines: max(0, lines.count - 1), isError: true) }
 
         if use.name == "REPL" { return nil }
@@ -71,7 +80,7 @@ public extension ToolCall {
 
         if name == "advisor" { return "Advisor" }
 
-        if name == "REPL" { return use.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Script" }
+        if name == "REPL" || name == "Script" { return use.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Script" }
 
         if let renamed = renamed[name] { return renamed }
 
