@@ -47,7 +47,7 @@ struct SessionView: View {
         let headerAction = HeaderAction(pullRequest: session?.pullRequest, context: activity?.context)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            LazyVStack(alignment: .leading, spacing: 32) {
                 ForEach(turns) { turn in
                     let isLast = turn.id == turns.last?.id
                     let openCall = isLast ? turn.openCall : nil
