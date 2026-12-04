@@ -634,6 +634,7 @@ final class RemoteClient {
         guard state == .connected || state == .reconnecting else { return }
 
         log.info("suspending")
+        failures = 0
         retry?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
@@ -998,7 +999,7 @@ final class RemoteClient {
 
             liveActivities.pause()
             state = .reconnecting
-            let delay = [1, 2, 5, 10][min(failures, 3)]
+            let delay = [1, 2, 3][min(failures, 2)]
             failures += 1
             log.notice("retrying in \(delay) s")
             retry = Task {
