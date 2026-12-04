@@ -134,9 +134,6 @@ struct ReviewRepoRows<RowMenu: View>: View {
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
-        #if DEBUG
-        _ = Snapshot.recordRepoRows(rows, isSelected: isSelected)
-        #endif
         VStack(spacing: 2) {
             ForEach(rows) { row in
                 HStack(spacing: 8) {
@@ -175,6 +172,9 @@ struct ReviewRepoRows<RowMenu: View>: View {
             }
         }
         .padding(.horizontal, 4)
+        #if DEBUG
+        .onChange(of: rows.map { "\($0.id) \(isSelected($0.id))" }, initial: true) { Snapshot.recordRepoRows(rows, isSelected: isSelected) }
+        #endif
     }
 }
 
