@@ -8,6 +8,7 @@ final class RemotePush {
     static let keyIDKey = "remotePushKeyID"
     static let teamIDKey = "remotePushTeamID"
     static let devicesKey = "remotePushDevices"
+    static let mutesKey = "remotePushMutes"
     private static let logsInsteadOfSending = Snapshot.output != nil
 
     struct Device: Codable, Equatable {
@@ -16,6 +17,7 @@ final class RemotePush {
     }
 
     private(set) var devices: [Device]
+    @ObservationIgnored private var mutes: PushMutes
     @ObservationIgnored private var startDevice: Device?
     @ObservationIgnored private var updateDevice: Device?
     @ObservationIgnored private var tracker = LiveActivityTracker()
@@ -28,6 +30,14 @@ final class RemotePush {
     init(store: Store) {
         self.store = store
         devices = UserDefaults.standard.data(forKey: Self.devicesKey).flatMap { try? JSONDecoder().decode([Device].self, from: $0) } ?? []
+        mutes = UserDefaults.standard.data(forKey: Self.mutesKey).flatMap { try? JSONDecoder().decode(PushMutes.self, from: $0) } ?? PushMutes()
+    }
+
+    func setMuted(_ muted: [String], for token: String) {
+        guard APNs.isValidDeviceToken(token) else { return }
+
+        mutes.set(muted, for: token)
+        save()
     }
 
     var isConfigured: Bool {
@@ -123,7 +133,7 @@ final class RemotePush {
         guard let jwt = providerToken() else { return [.rejected("The key file can’t be read")] }
 
         var outcomes: [APNsOutcome] = []
-        for device in devices {
+        for device in devices where mutes.allows(alert, for: device.token) {
             let outcome = await send(alert, sessionID: sessionID, title: title, jwt: jwt, to: device)
             if outcome == .unregistered { forget(device) }
             if case let .rejected(reason) = outcome, reason.hasSuffix("ProviderToken") { cachedJWT = nil }
@@ -178,12 +188,14 @@ final class RemotePush {
 
     private func forget(_ device: Device) {
         devices.removeAll { $0 == device }
+        mutes.forget(device.token)
         save()
     }
 
     private func save() {
-        guard store.persistsTabs, let data = try? JSONEncoder().encode(devices) else { return }
+        guard store.persistsTabs, let data = try? JSONEncoder().encode(devices), let mutesData = try? JSONEncoder().encode(mutes) else { return }
 
         UserDefaults.standard.set(data, forKey: Self.devicesKey)
+        UserDefaults.standard.set(mutesData, forKey: Self.mutesKey)
     }
 }

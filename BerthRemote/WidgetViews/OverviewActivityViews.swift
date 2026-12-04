@@ -66,7 +66,7 @@ struct OverviewRowView: View {
 
         HStack(spacing: 8) {
             Image(systemName: row.phase.symbol)
-                .font(row.phase == .working ? .caption2 : .subheadline)
+                .font(.subheadline)
                 .foregroundStyle(row.phase.color)
                 .frame(width: glyphWidth)
                 .accessibilityHidden(true)
