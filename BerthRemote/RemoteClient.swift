@@ -80,11 +80,31 @@ final class RemoteClient {
 
     private static let tokenQuery: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.gustaf.berth.remote", kSecAttrAccount as String: "token"]
 
-    static var savedToken: String? {
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(tokenQuery.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+    private enum TokenLookup: Equatable {
+        case found(String)
+        case missing
+        case unreadable
+    }
 
-        return String(decoding: data, as: UTF8.self)
+    private static let launchedAt = ProcessInfo.processInfo.systemUptime
+
+    // A push can launch the app while the phone is locked, when the Keychain refuses reads: that is not an unpaired phone.
+    private static func lookUpToken() -> TokenLookup {
+        #if DEBUG
+        if ProcessInfo.processInfo.systemUptime - launchedAt < UserDefaults.standard.double(forKey: "snapshotKeychainLockedFor") { return .unreadable }
+        #endif
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(tokenQuery.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result)
+        if status == errSecItemNotFound { return .missing }
+        guard status == errSecSuccess, let data = result as? Data else { return .unreadable }
+
+        return .found(String(decoding: data, as: UTF8.self))
+    }
+
+    static var savedToken: String? {
+        guard case let .found(token) = lookUpToken() else { return nil }
+
+        return token
     }
 
     private(set) var state = State.disconnected(nil) {
@@ -174,7 +194,8 @@ final class RemoteClient {
         if let legacy = UserDefaults.standard.string(forKey: "remoteToken"), legacy.isEmpty || Self.save(token: legacy) {
             UserDefaults.standard.removeObject(forKey: "remoteToken")
         }
-        if UserDefaults.standard.string(forKey: "remoteURL").flatMap(Self.url(from:)) != nil, Self.savedToken != nil { state = .reconnecting }
+        SecItemUpdate(Self.tokenQuery as CFDictionary, [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary)
+        if UserDefaults.standard.string(forKey: "remoteURL").flatMap(Self.url(from:)) != nil, Self.lookUpToken() != .missing { state = .reconnecting }
     }
 
     static func url(from address: String) -> URL? {
@@ -198,12 +219,27 @@ final class RemoteClient {
     }
 
     func resume() {
-        guard state == .reconnecting, task == nil, let url = UserDefaults.standard.string(forKey: "remoteURL").flatMap(Self.url(from:)), let token = Self.savedToken else {
+        guard state == .reconnecting, task == nil, let url = UserDefaults.standard.string(forKey: "remoteURL").flatMap(Self.url(from:)) else {
             log.info("resume skipped, state \(String(describing: self.state)), task \(self.task == nil ? "none" : "open")")
             return
         }
 
-        open(url, token: token)
+        switch Self.lookUpToken() {
+        case let .found(token):
+            open(url, token: token)
+
+        case .missing:
+            state = .disconnected(nil)
+
+        case .unreadable:
+            log.info("keychain unreadable, retrying")
+            retry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+
+                self?.resume()
+            }
+        }
     }
 
     #if DEBUG
@@ -898,7 +934,7 @@ final class RemoteClient {
 
     private static func save(token: String) -> Bool {
         SecItemDelete(tokenQuery as CFDictionary)
-        let item = tokenQuery.merging([kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 }
+        let item = tokenQuery.merging([kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 
