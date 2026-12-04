@@ -317,6 +317,7 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     override func draw(_ dirtyRect: NSRect) {
         let tint = NSColor(theme.foreground).withAlphaComponent(0.06)
         drawInlineCode()
+        drawQuoteBars()
         for (index, block) in blocks().enumerated() where block.rect.intersects(dirtyRect) {
             let path = NSBezierPath(roundedRect: block.rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
             guard let language = block.language else {
@@ -370,6 +371,28 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
                 NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5).fill()
                 return true
             }
+        }
+    }
+
+    private func drawQuoteBars() {
+        guard let storage = textContentStorage, let manager = textLayoutManager, let textStorage else { return }
+
+        NSColor(theme.foreground).withAlphaComponent(0.25).setFill()
+        textStorage.enumerateAttribute(.markdownQuote, in: NSRange(location: 0, length: textStorage.length)) { value, range, _ in
+            guard value != nil,
+                  let start = storage.location(storage.documentRange.location, offsetBy: range.location),
+                  let end = storage.location(start, offsetBy: range.length),
+                  let textRange = NSTextRange(location: start, end: end)
+            else { return }
+
+            var union = NSRect.null
+            manager.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+                union = union.union(frame)
+                return true
+            }
+            guard !union.isNull else { return }
+
+            NSBezierPath(roundedRect: NSRect(x: union.minX - MarkdownAttributedString.quoteIndent, y: union.minY, width: 3, height: union.height), xRadius: 1.5, yRadius: 1.5).fill()
         }
     }
 
