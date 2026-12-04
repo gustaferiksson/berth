@@ -62,34 +62,26 @@ extension Color {
     static let overviewBackground = Color(uiColor: .systemGray5)
 }
 
-enum OverviewDensity {
-    case compact, roomy
-}
-
 struct OverviewRowView: View {
     let row: LiveActivityState.Row
-    var density = OverviewDensity.compact
-    @ScaledMetric(relativeTo: .body) private var roomyGlyphWidth = 24
-    @ScaledMetric(relativeTo: .subheadline) private var compactGlyphWidth = 18
+    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = 18
     var body: some View {
         let needsYou = row.phase == .approval || row.phase == .input
         let titleColor = row.phase == .done ? Color.secondary : Color.primary
 
-        let isRoomy = density == .roomy
-
-        HStack(spacing: isRoomy ? 10 : 8) {
+        HStack(spacing: 8) {
             Image(systemName: row.phase.symbol)
-                .font(isRoomy ? .body : .subheadline)
+                .font(.subheadline)
                 .foregroundStyle(row.phase.color)
-                .frame(width: isRoomy ? roomyGlyphWidth : compactGlyphWidth)
+                .frame(width: glyphWidth)
                 .accessibilityHidden(true)
             HStack(spacing: 6) {
                 Text(verbatim: row.title)
-                    .font((isRoomy ? Font.body : .subheadline).weight(needsYou ? .medium : .regular))
+                    .font(.subheadline.weight(needsYou ? .medium : .regular))
                     .foregroundStyle(titleColor)
                     .lineLimit(1)
                 Text(verbatim: row.repo)
-                    .font(isRoomy ? .footnote : .caption)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -105,13 +97,13 @@ struct OverviewRowView: View {
 struct OverviewRows: View {
     let state: LiveActivityState
     var isStale = false
-    var density = OverviewDensity.compact
+    var spacing: CGFloat = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: density == .roomy ? 8 : 4) {
+        VStack(alignment: .leading, spacing: spacing) {
             ForEach(state.rows) { row in
                 Link(destination: RemoteSessionLink.url(for: row.id)) {
-                    OverviewRowView(row: row, density: density)
+                    OverviewRowView(row: row)
                 }
             }
         }
@@ -139,7 +131,6 @@ struct OverviewUpdatedCaption: View {
 struct OverviewHeader: View {
     let state: LiveActivityState
     var isStale = false
-    var density = OverviewDensity.compact
 
     var body: some View {
         HStack(spacing: 6) {
@@ -148,7 +139,7 @@ struct OverviewHeader: View {
                 .foregroundStyle(state.headerTint)
                 .accessibilityHidden(true)
             OverviewHeadline(state: state)
-                .font((density == .roomy ? Font.headline : .subheadline).weight(.semibold))
+                .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
             Spacer(minLength: 8)
             if isStale, let updatedAt = state.updatedAt {
@@ -171,8 +162,8 @@ struct OverviewLockScreenView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            OverviewHeader(state: state, isStale: isStale, density: .roomy)
-            OverviewRows(state: state, isStale: isStale, density: .roomy)
+            OverviewHeader(state: state, isStale: isStale)
+            OverviewRows(state: state, isStale: isStale, spacing: 8)
         }
         .padding(16)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
