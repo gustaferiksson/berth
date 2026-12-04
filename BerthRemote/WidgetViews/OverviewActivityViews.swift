@@ -59,9 +59,7 @@ extension LiveActivityState {
 }
 
 extension Color {
-    static let overviewBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.17, blue: 0.19, alpha: 1) : .systemGray5
-    })
+    static let overviewBackground = Color(uiColor: .systemGray5)
 }
 
 enum OverviewDensity {
