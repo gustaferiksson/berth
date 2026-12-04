@@ -267,6 +267,12 @@ final class RemoteClient {
             Finally, reload the feed from an empty state and confirm that the first page appears at the top. If the entry you were reading has been deleted, the feed should restore the nearest remaining entry.
             """),
         ]
+        #if DEBUG
+        if let count = UserDefaults.standard.string(forKey: "snapshotDemoLongSession").flatMap(Int.init) {
+            entries[session.id] = Self.longSessionFixture(count: count, now: now)
+            SessionTiming.mark("entries set (\(count))")
+        }
+        #endif
         if UserDefaults.standard.bool(forKey: "snapshotDemoCode") {
             let path = String(repeating: "/Users/x/Repos/berth/git/refs/heads/browser-read-access", count: 3)
             let command = "cd /tmp && for i in 408 409 410 412 325; do gh issue close $i -R gustaferiksson/berth -r completed; done; gh pr close 381 -R gustaferiksson/berth; gh pr close 382 -R gustaferiksson/berth; gh api -X DELETE repos/gustaferiksson/berth/git/refs/heads/browser-read-access"
@@ -351,6 +357,22 @@ final class RemoteClient {
             continueHandoff(activity)
         }
     }
+
+    #if DEBUG
+    private static func longSessionFixture(count: Int, now: Date) -> [RemoteEntry] {
+        let prose = "The feed keys every row by its **entry ID**, so inserting at the top no longer rebuilds the visible rows. See `FeedRow.swift` for the anchor logic and check the empty state too."
+        return (0..<max(count / 5, 1)).flatMap { index -> [RemoteEntry] in
+            let date = now.addingTimeInterval(Double(index - count) * 60)
+            return [
+                RemoteEntry(id: "p\(index)", kind: .prompt, text: "Turn \(index): check the feed after the last change and tell me what still jumps.", date: date),
+                RemoteEntry(id: "u\(index)", kind: .toolUse, text: "", toolID: "t\(index)", name: "Bash", command: "swift test --filter FeedTests\(index)", date: date.addingTimeInterval(5)),
+                RemoteEntry(id: "r\(index)", kind: .toolResult, text: "Test run with 12 tests passed", toolID: "t\(index)", name: "Bash", date: date.addingTimeInterval(9)),
+                RemoteEntry(id: "e\(index)", kind: .toolUse, text: "", toolID: "e\(index)", name: "Edit", filePath: "/Projects/fieldnotes/Sources/Feed/FeedRow.swift", oldText: "let id = index", newText: "let id = entry.id", date: date.addingTimeInterval(20)),
+                RemoteEntry(id: "a\(index)", kind: .reply, text: "\(prose)\n\n- First check\n- Second check\n\n```swift\nlet id = entry.id\n```", date: date.addingTimeInterval(40)),
+            ]
+        }
+    }
+    #endif
 
     private func seedDemoChanges(for sessionID: String) {
         let demo = [
