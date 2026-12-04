@@ -258,6 +258,13 @@ struct SessionView: View {
                             Button("Running Tasks", systemImage: "list.bullet.rectangle") { isShowingRunning = true }
                         }
                     }
+                    if let tabs = client.browserTabs[sessionID], !tabs.isEmpty {
+                        Section("Browser Tabs") {
+                            ForEach(tabs) { tab in
+                                Button(tab.title.isEmpty ? tab.url : tab.title, systemImage: "globe") { client.signInOnPhone(sessionID: sessionID, tab: tab) }
+                            }
+                        }
+                    }
                     Section {
                         Button("Open on Mac", systemImage: "macbook", action: openOnMac)
                         Button("Mark as Unread", systemImage: "circle.fill", action: markUnread)
@@ -265,6 +272,7 @@ struct SessionView: View {
                 }
             }
         }
+        .task(id: client.features) { client.loadBrowserTabs(sessionID: sessionID) }
         .task(id: turns.isEmpty) {
             guard let jump = client.searchJump, jump.sessionID == sessionID, !turns.isEmpty else { return }
 
