@@ -118,6 +118,7 @@ extension Snapshot {
             seedCodexConversationFixture()
             return
         }
+        if UserDefaults.standard.bool(forKey: "snapshotConversationScript") { spawnForegroundCommand() }
         if UserDefaults.standard.bool(forKey: "snapshotConversationProcessShell") { spawnProcessShell(in: URL(filePath: fixtureHome).appending(path: "claude-tmp")) }
         let transcript = conversationTranscript
         let directory = transcript.deletingLastPathComponent()
@@ -176,6 +177,14 @@ extension Snapshot {
         ]
         try? (subagentLines.joined(separator: "\n") + "\n").write(to: subagents.appending(path: "agent-agent-docs.jsonl"), atomically: true, encoding: .utf8)
         try? #"{"agentType":"general-purpose","description":"Review the docs for the export column","toolUseId":"t8"}"#.write(to: subagents.appending(path: "agent-agent-docs.meta.json"), atomically: true, encoding: .utf8)
+    }
+
+    private static func spawnForegroundCommand() {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/zsh")
+        process.arguments = ["-c", "true && eval 'sleep 120 | cat' < /dev/null && pwd -P >| /private/tmp/berth-fixture-cwd"]
+        try? process.run()
+        processShell = process
     }
 
     private static func spawnProcessShell(in root: URL) {
@@ -397,6 +406,30 @@ extension Snapshot {
         ]
     }
 
+    private static func scriptRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any], assistant: (TimeInterval, [[String: Any]]) -> [String: Any], use: (String, String, [String: Any]) -> [String: Any], result: (String, String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard UserDefaults.standard.bool(forKey: "snapshotConversationScript") else { return [] }
+
+        let virtual = { (record: [String: Any]) -> [String: Any] in record.merging(["isVirtual": true]) { $1 } }
+        let counting = "const counts = await $`wc -l exports/*.csv`.text();\ncounts"
+        let slow = "const out = await $`sleep 120 | cat`.text();\nout"
+        return [
+            assistant(3, [use("tscript1", "REPL", ["code": counting, "description": "Count the rows in each export"])]),
+            result("tscript1", "(dispatched #14)", 1, [:]),
+            assistant(1, [use("tscript1poll", "Poll", [:])]),
+            result("tscript1poll", "<system>authentic event nonces for this delivery: x</system>", 3, [:]),
+            virtual(assistant(0, [use("repl_wc", "Bash", ["command": "wc -l exports/*.csv", "description": "Count the rows in each export"])])),
+            virtual(result("repl_wc", "", 0, ["toolUseResult": ["stdout": "  412 exports/march.csv\n  398 exports/april.csv", "stderr": "", "interrupted": false]])),
+            assistant(2, [use("tscript3", "REPL", ["code": "await $`ffmpeg -i clip.mp4 -f null -`", "description": "Scan the recording"])]),
+            result("tscript3", "(dispatched #16)", 1, [:]),
+            assistant(1, [use("tscript3poll", "Poll", [:])]),
+            result("tscript3poll", "<system>authentic event nonces for this delivery: x</system>", 3, [:]),
+            virtual(assistant(0, [use("repl-error-7", "REPL", [:])])),
+            virtual(base("user", 0, ["role": "user", "content": [["type": "tool_result", "tool_use_id": "repl-error-7", "content": "ShellError: [still running] The command did not finish within its 90s timeout. It was NOT killed: it continues as background task bk7q2, and its output streams to /private/tmp/claude-501/x/tasks/bk7q2.output. Read that file.", "is_error": true]]])),
+            assistant(3, [use("tscript2", "REPL", ["code": slow, "description": "Find the loud part of the recording"])]),
+            result("tscript2", "(dispatched #15)", 1, [:]),
+        ]
+    }
+
     private static func runningShellRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
         guard UserDefaults.standard.bool(forKey: "snapshotConversationRunningShell") else { return [] }
 
@@ -566,7 +599,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 
