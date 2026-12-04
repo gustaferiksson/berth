@@ -64,7 +64,7 @@ struct LiveActivityTests {
         #expect(data.count < 2000)
     }
 
-    @Test func startRequestCarriesTheAttributesTypeAlertAndContentState() throws {
+    @Test func startRequestCarriesTheAttributesTypeAndContentStateButNoAlert() throws {
         let state = LiveActivityState(rows: [.init(id: "a", title: "Repair the import checks", repo: "fieldnotes", phase: .approval)], active: 1, attention: 1)
         let request = try APNs.liveActivityRequest(deviceToken: token, isSandbox: true, jwt: "jwt", event: .start, state: state, now: now)
         let aps = try aps(request)
@@ -77,7 +77,7 @@ struct LiveActivityTests {
         #expect(aps["attributes-type"] as? String == "OverviewActivityAttributes")
         #expect((aps["attributes"] as? [String: Any])?.isEmpty == true)
         #expect(aps["input-push-token"] as? Int == 1)
-        #expect((aps["alert"] as? [String: Any])?["body"] as? String == "1 needs attention")
+        #expect(aps["alert"] == nil && aps["sound"] == nil)
         #expect(try JSONDecoder().decode(LiveActivityState.self, from: JSONSerialization.data(withJSONObject: contentState)) == state)
     }
 
@@ -94,6 +94,39 @@ struct LiveActivityTests {
         #expect(endAPS["dismissal-date"] as? Int == 1_700_000_000 + LiveActivityState.dismissAfter)
         #expect(endAPS["stale-date"] == nil)
         #expect(throws: URLError.self) { try APNs.liveActivityRequest(deviceToken: "../x", isSandbox: false, jwt: "j", event: .end, state: state, now: now) }
+    }
+
+    @Test func aSequenceOfChangesStartsOnceThenUpdatesAndNeverCarriesAnAlert() throws {
+        var tracker = LiveActivityTracker()
+        var planner = LiveActivityPushPlanner()
+        var sent: [(event: String, hasAlert: Bool)] = []
+        let steps: [(sources: [LiveActivityState.Source], hasUpdateToken: Bool)] = [
+            ([source("a", "busy")], false),
+            ([source("a", "waiting", waitingFor: "needs input")], false),
+            ([source("a", "busy"), source("b", "busy")], true),
+            ([source("a", "waiting"), source("b", "busy")], true),
+            ([source("a", "waiting"), source("b", "busy")], true),
+            ([], true),
+        ]
+        for (index, step) in steps.enumerated() {
+            let when = now.addingTimeInterval(Double(index) * 20)
+            guard let state = tracker.state(from: step.sources, now: when) else { continue }
+
+            if step.hasUpdateToken { planner.updateTokenArrived() }
+            let event: LiveActivityEvent
+            if state.active == 0 {
+                event = .end
+            } else if let action = planner.action(for: state, hasUpdateToken: step.hasUpdateToken, hasStartToken: true, now: when) {
+                event = action == .start ? .start : .update
+            } else {
+                continue
+            }
+            let aps = try aps(APNs.liveActivityRequest(deviceToken: token, isSandbox: true, jwt: "jwt", event: event, state: state, now: when))
+            sent.append((event.rawValue, aps["alert"] != nil))
+        }
+
+        #expect(sent.map(\.event) == ["start", "update", "update", "end"])
+        #expect(sent.allSatisfy { !$0.hasAlert })
     }
 
     @Test func sessionLinkRoundTripsAndRejectsOtherURLs() throws {

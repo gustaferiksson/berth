@@ -89,7 +89,6 @@ public enum APNs {
             aps["attributes-type"] = "OverviewActivityAttributes"
             aps["attributes"] = [String: String]()
             aps["input-push-token"] = 1
-            aps["alert"] = ["title": "Berth", "body": state.attention > 0 ? "\(state.attention) needs attention" : "\(state.active) working"]
 
         case .update: aps["stale-date"] = timestamp + LiveActivityState.staleAfter
 
