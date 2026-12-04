@@ -14,6 +14,7 @@ struct RemoteSettings: View {
     @State private var pushTestResult: String?
     @AppStorage("remotePairAddress") private var pairAddress = ""
     @State private var isPairing = Self.startsPairing
+    @State private var tailscale: TailscaleDetection.Result?
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -82,15 +83,21 @@ struct RemoteSettings: View {
             isPairing = false
             store.remote.update()
         }
+        .task(id: isRemoteEnabled) {
+            guard isRemoteEnabled else { return }
+
+            tailscale = await TailscaleDetection.detect(port: RemoteServer.port)
+        }
         .onDisappear { isPairing = false }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in isPairing = false }
     }
 
     @ViewBuilder private var pairing: some View {
-        TextField("Address", text: $pairAddress, prompt: Text("wss://mac.tailnet.ts.net"))
+        let detected: String? = if case let .address(address) = tailscale { address } else { nil }
+        TextField("Address", text: $pairAddress, prompt: Text(detected ?? "wss://mac.tailnet.ts.net"))
             .autocorrectionDisabled()
             .monospaced()
-        if let payload = RemotePairing.payload(address: pairAddress, token: remoteToken), let code = Self.qrCode(payload) {
+        if let payload = RemotePairing.payload(address: pairAddress.isEmpty ? detected ?? "" : pairAddress, token: remoteToken), let code = Self.qrCode(payload) {
             Image(nsImage: code)
                 .interpolation(.none)
                 .resizable()
@@ -105,7 +112,32 @@ struct RemoteSettings: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        if pairAddress.isEmpty, detected != nil {
+            Text("Using the address Tailscale serves Berth on. Type another to replace it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        if tailscale == .notServing {
+            LabeledContent("Tailscale is not serving Berth") {
+                Text(Self.serveCommand)
+                    .monospaced()
+                    .textSelection(.enabled)
+                Button("Copy", systemImage: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Self.serveCommand, forType: .string)
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+            }
+        }
+        if tailscale == .notInstalled {
+            Text("Tailscale is not installed. Install it to reach Berth from your phone.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
+
+    private static let serveCommand = "tailscale serve --bg \(String(RemoteServer.port))"
 
     private static func qrCode(_ payload: String) -> NSImage? {
         let filter = CIFilter.qrCodeGenerator()
