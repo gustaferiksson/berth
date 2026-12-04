@@ -4,6 +4,47 @@ import BerthCore
 import GhosttyTerminal
 
 extension Snapshot {
+    @MainActor static var issueCardRows: [String: [(id: String, text: String)]] = [:]
+    @MainActor static var shownChangeOrder: [String] = []
+
+    @MainActor
+    static func recordRepoRows(_ rows: [ReviewRepoRow], isSelected: (String) -> Bool) {
+        let key = rows.flatMap(\.pullRequests).map { "#\($0.number)" }.sorted().joined(separator: ",")
+        guard !key.isEmpty else { return }
+
+        issueCardRows[key] = rows.map { ($0.id, "\($0.name) \($0.branch ?? "-") → \($0.base ?? "-") \($0.pullRequests.map { "#\($0.number)" })\(isSelected($0.id) ? " [selected]" : "")") }
+    }
+
+    static func probeStackedIssueRows(store: Store, own: String, save: (String) -> Void) async {
+        guard let task = store.task(containing: own) else { return }
+
+        try? await Task.sleep(for: .seconds(3))
+        let cards = { await MainActor.run { issueCardRows.sorted { $0.key < $1.key } } }
+        for (key, rows) in await cards() { print("stacked rows \(key): \(rows.map(\.text))") }
+        let stacked = await cards().first { $0.key.contains("#20") }
+        let earlier = await cards().first { !$0.key.contains("#20") && $0.key.contains("#31") }
+        guard let stacked, let earlier, let pick = stacked.value.first(where: { $0.text.hasPrefix("auth ") }) else { return print("stacked rows: FAIL, cards missing") }
+
+        let rowText = pick.text.replacing(" [selected]", with: "")
+        let isRowRight = rowText.hasPrefix("auth chore/pre-node-26 → main ")
+        print("stacked rows: the #644 auth row reads \(rowText), \(isRowRight ? "ok" : "MISMATCH")")
+        store.reviewScopes[own] = "changes"
+        store.reviewRepoTabs[task.id] = pick.id
+        try? await Task.sleep(for: .seconds(4))
+        save(".stacked.png")
+        let after = await cards()
+        let selected = after.flatMap { card in card.value.filter { $0.text.hasSuffix("[selected]") }.map { "\(card.key): \($0.text)" } }
+        print("stacked rows: selected \(selected)")
+        let isOnlyOneSelected = selected.count == 1 && selected[0].hasPrefix(stacked.key + ":")
+        print("stacked rows: only the #644 auth row is highlighted, \(isOnlyOneSelected ? "ok" : "MISMATCH")")
+        let order = await MainActor.run { shownChangeOrder }
+        let isDiffRight = Set(order) == Set(stackedPullRequestFixture.files.map(\.path)) && order.count == stackedPullRequestFixture.files.count
+        print("stacked rows: shown files \(order), \(isDiffRight ? "the PR's changes ok" : "MISMATCH, not the PR's changes")")
+        let isEarlierRight = after.first { $0.key == earlier.key }?.value.first { $0.text.hasPrefix("auth ") }?.text.hasPrefix("auth chore/node-26 → chore/pre-node-26 ") == true
+        print("stacked rows: the #642 auth row keeps its checkout, \(isEarlierRight ? "ok" : "MISMATCH")")
+        print("stacked rows: \([isRowRight, isOnlyOneSelected, isDiffRight, isEarlierRight].allSatisfy(\.self) ? "PASS" : "FAIL")")
+    }
+
     static func focusReviewList(in window: NSWindow) {
         let tables = descendantViews(window.contentView ?? NSView()).compactMap { $0 as? NSTableView }
         guard let table = tables.max(by: { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }) else { return }
@@ -73,6 +114,7 @@ extension Snapshot {
       git add . && git commit -q -m init
       git remote add origin "https://github.com/acme/$name.git"
     done
+    for name in $2; do git -C "$1/$name" checkout -q -b chore/node-26; done
     if [ -n "$3" ]; then
       repository "$1" scratch
       printf 'notes\\n' > notes.txt
@@ -115,13 +157,27 @@ extension Snapshot {
         if reviewSections == "single" {
             rows += tasksReviewExtraRepositories.enumerated().map { index, name in ("acme/\(name)", 31 + index * 10, "Move \(name) to Node 26", index.isMultiple(of: 2) ? .open : .draft, "chore/node-26") }
         }
-        return Dictionary(uniqueKeysWithValues: rows.map { row in
+        var pullRequests = Dictionary(uniqueKeysWithValues: rows.map { row in
             let link = PullRequestLink(repository: row.repository, number: row.number)
             let url = URL(string: "https://github.com/\(row.repository)/pull/\(row.number)")!
             let closing = sectionClosing(repository: row.repository, number: row.number, usage: [ClosingIssue(ref: IssueRef(repository: "acme/core", number: 642), title: "Update the runtime to Node 26 from 22", state: .open)])
-            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state, headRefName: row.head, closingIssues: closing))
+            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state, baseRefName: row.head == "chore/node-26" ? "chore/pre-node-26" : nil, headRefName: row.head, closingIssues: closing))
         })
+        for (index, name) in tasksReviewExtraRepositories.prefix(2).enumerated() {
+            let number = stackedPullRequestNumbers[index]
+            let url = URL(string: "https://github.com/acme/\(name)/pull/\(number)")!
+            let closing = [ClosingIssue(ref: IssueRef(repository: "acme/core", number: 644), title: "Prepare the code for Node 26", state: .open)]
+            pullRequests[PullRequestLink(repository: "acme/\(name)", number: number)] = PullRequest(number: number, url: url, title: "Prepare \(name) for Node 26", state: .open, baseRefName: "main", headRefName: "chore/pre-node-26", closingIssues: closing)
+        }
+        return pullRequests
     }()
+
+    static let stackedPullRequestNumbers = [20, 30]
+
+    static let stackedPullRequestFixture = ReviewPullRequestFiles(
+        compare: .range(base: String(repeating: "2", count: 40), head: String(repeating: "3", count: 40)),
+        files: [ReviewFile(path: "package.json", oldPath: nil, status: .modified, additions: 2, deletions: 1), ReviewFile(path: "src/runtime.ts", oldPath: nil, status: .added, additions: 14, deletions: nil)]
+    )
 
     static let tasksReviewExtraRepositories = reviewSections == "single" ? ["auth", "gateway", "portal", "reports", "search"] : []
 
@@ -200,6 +256,10 @@ extension Snapshot {
         }
         describeRepositories("at start")
         save(".stack.png")
+        if reviewSections == "single", UserDefaults.standard.bool(forKey: "snapshotReviewStackedRows") {
+            await probeStackedIssueRows(store: store, own: own, save: save)
+            return
+        }
         let repositoryRows = { (label: String) in
             let rows = (store.reviewRepositories[own] ?? []).map { "\($0.name) in \(URL(filePath: $0.folder).lastPathComponent) \(store.reviewModels[Store.reviewKey(own, root: $0.root)]?.changes?.branch ?? "-")" }
             print("repo rows \(label): \(rows)")

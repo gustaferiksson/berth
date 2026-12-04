@@ -16,8 +16,10 @@ struct ReviewRepositorySource {
         PullRequestLink(repository: repository.lowercased(), number: pullRequest.number)
     }
 
-    func row(showing numbers: Set<Int>? = nil) -> ReviewRepoRow {
-        ReviewRepoRow(id: id, name: name, branch: branch, base: base, pullRequests: openPullRequests.filter { numbers?.contains($0.number) ?? true })
+    func row(showing numbers: Set<Int>? = nil, issue: String? = nil) -> ReviewRepoRow {
+        let shown = openPullRequests.filter { numbers?.contains($0.number) ?? true }
+        let stacked = shown.first.flatMap { $0.headRefName != nil && branch != nil && $0.headRefName != branch ? $0 : nil }
+        return ReviewRepoRow(id: ReviewRepoSelection.id(root: id, issue: issue, pullRequest: stacked?.number), name: name, branch: stacked?.headRefName ?? branch, base: stacked == nil ? shown.first?.baseRefName ?? base : stacked?.baseRefName, pullRequests: shown)
     }
 }
 
@@ -52,7 +54,10 @@ extension ReviewFileList {
         )
         let known = knownIssues
         let all = ReviewRepoRow(id: "all", name: "All repos", branch: nil, base: nil, pullRequests: [])
-        let selection = Binding(get: { shownRepo ?? "all" }, set: { store.reviewRepoTabs[task.id] = $0 })
+        let picked = store.reviewRepoTabs[task.id] ?? ownRoot
+        let firstCard = Dictionary(layout.sections.flatMap { section in section.rows.map { ($0.id, section.id) } }, uniquingKeysWith: { first, _ in first })
+        let select = { (id: String) in store.reviewRepoTabs[task.id] = id }
+        let menu = { (id: String) in repositoryMenu(ReviewRepoSelection(id).root) }
         VStack(spacing: 6) {
             if showsRepositoryList, !layout.sections.isEmpty {
                 ForEach(Array(layout.sections.enumerated()), id: \.element.id) { index, section in
@@ -69,8 +74,16 @@ extension ReviewFileList {
                             isExpanded: expansionBinding(index == 0 ? task.id : "\(task.id)|\(section.id)"),
                             activate: { store.activate(.session($0)) }
                         )
-                        ReviewRepoRows(rows: section.rows.compactMap { row in sources.first { $0.id == row.id }?.row(showing: Set(row.pullRequests.map(\.number))) }, selection: selection, menu: repositoryMenu)
-                            .padding(.bottom, 4)
+                        ReviewRepoRows(
+                            rows: section.rows.compactMap { row in sources.first { $0.id == row.id }?.row(showing: Set(row.pullRequests.map(\.number)), issue: section.id) },
+                            isSelected: { id in
+                                let row = ReviewRepoSelection(id)
+                                return id == picked || (ReviewRepoSelection(picked).issue == nil && row.root == picked && firstCard[row.root] == section.id)
+                            },
+                            select: select,
+                            menu: menu
+                        )
+                        .padding(.bottom, 4)
                     }
                     .modifier(ReviewIssueCardChrome())
                 }
@@ -84,7 +97,7 @@ extension ReviewFileList {
                             .padding(.top, 8)
                             .padding(.bottom, 4)
                     }
-                    ReviewRepoRows(rows: layout.loose.compactMap { row in sources.first { $0.id == row.id }?.row() } + [all], selection: selection, menu: repositoryMenu)
+                    ReviewRepoRows(rows: layout.loose.compactMap { row in sources.first { $0.id == row.id }?.row() } + [all], isSelected: { $0 == (shownRepo ?? "all") && ReviewRepoSelection(picked).issue == nil }, select: select, menu: menu)
                         .padding(.top, layout.loose.isEmpty ? 4 : 0)
                     ReviewAddFolderMenu { addFolderItems }
                 }
@@ -93,7 +106,7 @@ extension ReviewFileList {
                 VStack(spacing: 0) {
                     taskCard(task)
                     if showsRepositoryList {
-                        ReviewRepoRows(rows: sources.map { $0.row() } + [all], selection: selection, menu: repositoryMenu)
+                        ReviewRepoRows(rows: sources.map { $0.row() } + [all], isSelected: { $0 == (shownRepo ?? "all") }, select: select, menu: menu)
                         ReviewAddFolderMenu { addFolderItems }
                     }
                 }

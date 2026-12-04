@@ -107,9 +107,29 @@ struct ReviewRepoRow: Identifiable {
     let pullRequests: [PullRequest]
 }
 
+struct ReviewRepoSelection: Equatable {
+    private static let separator = "\u{1F}"
+
+    let root: String
+    let issue: String?
+    let pullRequest: Int?
+
+    init(_ raw: String) {
+        let parts = raw.components(separatedBy: Self.separator)
+        root = parts[0]
+        issue = parts.count > 1 ? parts[1] : nil
+        pullRequest = parts.count > 2 ? Int(parts[2]) : nil
+    }
+
+    static func id(root: String, issue: String?, pullRequest: Int?) -> String {
+        [root, issue, pullRequest.map(String.init)].compactMap(\.self).joined(separator: separator)
+    }
+}
+
 struct ReviewRepoRows<RowMenu: View>: View {
     let rows: [ReviewRepoRow]
-    @Binding var selection: String
+    let isSelected: (String) -> Bool
+    let select: (String) -> Void
     @ViewBuilder let menu: (String) -> RowMenu
     @Environment(\.ghosttyTheme) private var theme
 
@@ -117,7 +137,7 @@ struct ReviewRepoRows<RowMenu: View>: View {
         VStack(spacing: 2) {
             ForEach(rows) { row in
                 HStack(spacing: 8) {
-                    Button { selection = row.id } label: {
+                    Button { select(row.id) } label: {
                         HStack(spacing: 8) {
                             Image(systemName: row.id == "all" ? "square.stack.3d.up" : "folder")
                                 .foregroundStyle(theme.secondary)
@@ -146,12 +166,15 @@ struct ReviewRepoRows<RowMenu: View>: View {
                 .font(.callout)
                 .padding(.horizontal, 4)
                 .frame(height: 28)
-                .background(theme.foreground.opacity(row.id == selection ? 0.09 : 0), in: .rect(cornerRadius: 8))
+                .background(theme.foreground.opacity(isSelected(row.id) ? 0.09 : 0), in: .rect(cornerRadius: 8))
                 .help(row.id == "all" ? "Show every repository" : "Show \(row.name)")
                 .contextMenu { menu(row.id) }
             }
         }
         .padding(.horizontal, 4)
+        #if DEBUG
+        .onChange(of: rows.map { "\($0.id) \(isSelected($0.id))" }, initial: true) { Snapshot.recordRepoRows(rows, isSelected: isSelected) }
+        #endif
     }
 }
 
