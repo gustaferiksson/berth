@@ -26,7 +26,7 @@ Verified on CLI 2.1.325 in manual permission mode, also while a turn runs.
 
 ## Activity
 
-Activity (`TranscriptActivity`, sent as `activity` on `transcript`): each client scans the whole transcript once (raw-byte prefilter, 0.35 s Release on a 92 MB file), then only appended bytes. Launches are keyed on `toolUseResult`, never on `run_in_background` (shells get backgrounded without it): Bash `backgroundTaskId`, Agent `isAsync` + `agentId`, Monitor `taskId` (`timeoutMs` unless `persistent`), SendMessage `resumedAgentId` (runs again). A pending Agent `tool_use` is a foreground agent while the session is `busy` or `waiting`.
+Activity (`TranscriptActivity`, sent as `activity` on `transcript`): the first scan of a file starts at its last `compact_boundary` (at most 64 MB back, like the Conversation view) and is cached per file in `RemoteServer.activities` even when the phone has moved on, then only appended bytes are read. A new `subscribe` never waits behind another session's scan (`Client.readingSessionID`). Launches are keyed on `toolUseResult`, never on `run_in_background` (shells get backgrounded without it): Bash `backgroundTaskId`, Agent `isAsync` + `agentId`, Monitor `taskId` (`timeoutMs` unless `persistent`), SendMessage `resumedAgentId` (runs again). A pending Agent `tool_use` is a foreground agent while the session is `busy` or `waiting`.
 
 Ends: a `<task-notification>` with any `<status>` (completed, failed, killed, stopped; one can list several `<task-id>`s) in a queue-operation enqueue, a user record with origin `task-notification` or a `queued_command` attachment; a `<event>[Monitor expired` or `[Monitor timed out` event; a non-error TaskStop result (`toolUseResult.task_id`; stopping a shell writes no notification); `subagents/agent-<id>.meta.json` `finished` or `stoppedByUser` (a user stop writes nothing to the main transcript; older agents have neither key). The flags stay in the meta file when an agent is resumed from its transcript view, so they are ignored once the agent's `.jsonl` was written more than 5 s after the meta file.
 
@@ -37,6 +37,10 @@ Nested subagents' tasks are not counted. Context is the last non-sidechain, non-
 Agent and background-shell calls render as cards (`TaskCards.swift`, matched to running `RemoteTask`s by tool use id, else start time and title) that stay outside the folded turn; the header capsule holds Changes and Pull Request; elapsed times use `ElapsedText` ("5m 8s", never a `.timer` colon); typing while a session waits sends Esc, then the draft once it leaves waiting. The transcript is a plain `VStack`: a `LazyVStack` re-placed its items forever (main thread at 100%) when the keyboard came up or a turn expanded while scrolled up.
 
 Sessions can also carry an optional `pullRequestWatch` with the PR number and repository when known and the date watching began. The phone shows an eye on idle session rows and the number and expiry in the row's context menu. Older session payloads decode without the field.
+
+## Timing logs
+
+Both sides log the open path at default level so a slow open can be read afterwards. Mac: `log show --info --last 10m --predicate 'subsystem == "dev.gustaf.berth" AND category == "remote"'` lists `subscribe received`, `transcript <id> read in N ms, scanned N bytes of N` (the scan and the activity pass), `... sent, N bytes in N ms`, the sessions list build time on the main actor and its size, and `changes` request and reply times. Only ids, sizes and durations are logged. Phone (`dev.gustaf.berth.remote`, category `remote`): `open <id> tapped` with the connection state, `request sent` or `deferred until connected`, `response received`, `first rows rendered` (each with ms after the tap), `connect started`, `connected N ms after connect started`, `closed` and `retrying in N s`. Reconnects retry after 1, 2, then every 3 s, and suspending resets the count.
 
 ## Queued prompts
 

@@ -27,10 +27,10 @@ final class RemoteServer {
         var transcript: URL?
         var end: Int?
         var queue: [String] = []
-        var activity = TranscriptActivity()
+        var activity = TranscriptActivity(scope: .sinceLastCompaction)
         var agentLogs: [String: AgentLog] = [:]
         var sentActivity: RemoteActivity?
-        var isReading = false
+        var readingSessionID: String?
         var needsRead = false
         var searchQuery: String?
         var wantsPlanUsage = false
@@ -884,7 +884,7 @@ final class RemoteServer {
 
     private func streamTranscript(to id: ObjectIdentifier) async {
         guard let client = clients[id], let sessionID = client.sessionID else { return }
-        guard !client.isReading else {
+        guard client.readingSessionID != sessionID else {
             clients[id]?.needsRead = true
             return
         }
@@ -902,13 +902,13 @@ final class RemoteServer {
         let began = ContinuousClock.now
         let root = index.root
         let after = url == client.transcript ? client.end : nil
-        clients[id]?.isReading = true
+        clients[id]?.readingSessionID = sessionID
         clients[id]?.needsRead = false
         let queue = client.queue
         let live = store.liveBySession[sessionID]
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         let modeCycle = store.permissionModeCycle
-        let previous = url == client.transcript ? client.activity : activities[url]?.activity ?? TranscriptActivity()
+        let previous = url == client.transcript ? client.activity : activities[url]?.activity ?? TranscriptActivity(scope: .sinceLastCompaction)
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
         let (chunk, activity, logs, report) = await Task.detached { () -> (TranscriptTail.Chunk?, TranscriptActivity, [String: AgentLog], RemoteActivity?) in
@@ -934,7 +934,10 @@ final class RemoteServer {
         if let chunk {
             remoteLog.info("transcript \(sessionID, privacy: .public) read in \(readMilliseconds) ms, scanned \(chunk.end - chunk.start) bytes of \(chunk.end), \(chunk.entries.count) entries, \(chunk.isContinuation ? "continuation" : "cold", privacy: .public)")
         }
-        clients[id]?.isReading = false
+        if current.readingSessionID == sessionID { clients[id]?.readingSessionID = nil }
+        if report != nil { activities[url] = (activity, logs) }
+        guard current.sessionID == sessionID else { return }
+
         if let chunk, current.sessionID == sessionID, current.transcript == client.transcript, current.end == client.end {
             clients[id]?.transcript = url
             clients[id]?.end = chunk.end
@@ -944,7 +947,6 @@ final class RemoteServer {
             clients[id]?.agentLogs = logs
             if let report {
                 clients[id]?.sentActivity = report
-                activities[url] = (activity, logs)
             }
             if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
                 send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report)), to: current.connection, as: "transcript \(sessionID)")
