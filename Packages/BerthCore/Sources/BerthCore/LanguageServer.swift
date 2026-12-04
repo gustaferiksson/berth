@@ -141,6 +141,7 @@ public actor LanguageServer {
     private var pullsDiagnostics = false
     private var completionTriggers: Set<String> = []
     private var hasCompletion = false
+    private var resolvesCompletions = false
     private var hasCodeActions = false
     private var applyEdit: (@Sendable (LanguageServerWorkspaceEdit) async -> Bool)?
 
@@ -194,7 +195,7 @@ public actor LanguageServer {
                 "definition": ["linkSupport": true],
                 "references": ["dynamicRegistration": false],
                 "hover": ["contentFormat": ["markdown", "plaintext"]],
-                "completion": ["contextSupport": true, "completionItem": ["snippetSupport": false]],
+                "completion": ["contextSupport": true, "completionItem": ["snippetSupport": false, "labelDetailsSupport": true]],
                 "codeAction": [
                     "codeActionLiteralSupport": ["codeActionKind": ["valueSet": ["quickfix", "refactor", "source"]]],
                     "isPreferredSupport": true,
@@ -222,6 +223,7 @@ public actor LanguageServer {
         pullsDiagnostics = provided?["diagnosticProvider"] != nil
         let completion = provided?["completionProvider"] as? [String: Any]
         hasCompletion = completion != nil
+        resolvesCompletions = completion?["resolveProvider"] as? Bool ?? false
         completionTriggers = Set(completion?["triggerCharacters"] as? [String] ?? [])
         hasCodeActions = provided?["codeActionProvider"] as? Bool ?? (provided?["codeActionProvider"] != nil)
         try send(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()])
@@ -307,7 +309,7 @@ public actor LanguageServer {
         return LanguageServerHover(markdown: markdown, range: LanguageServerRange(json: hover["range"]))
     }
 
-    public func completion(in url: URL, at position: LanguageServerPosition, typed: String?) async throws -> [LanguageServerCompletionItem]? {
+    public func completion(in url: URL, at position: LanguageServerPosition, typed: String?) async throws -> LanguageServerCompletionList? {
         guard hasCompletion else { return nil }
 
         var context: [String: Any] = ["triggerKind": 1]
@@ -324,8 +326,15 @@ public actor LanguageServer {
             "context": context,
         ])
 
-        let items = result as? [[String: Any]] ?? (result as? [String: Any])?["items"] as? [[String: Any]] ?? []
-        return items.compactMap(LanguageServerCompletionItem.init(json:)).sorted { ($0.sortText, $0.label) < ($1.sortText, $1.label) }.prefix(200).map(\.self)
+        let object = result as? [String: Any]
+        let items = result as? [[String: Any]] ?? object?["items"] as? [[String: Any]] ?? []
+        return LanguageServerCompletionList(items: items.compactMap(LanguageServerCompletionItem.init(json:)), isIncomplete: object?["isIncomplete"] as? Bool ?? false)
+    }
+
+    public func resolve(_ item: LanguageServerCompletionItem) async throws -> LanguageServerCompletionItem? {
+        guard resolvesCompletions, let data = item.json, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+
+        return try await (request("completionItem/resolve", json) as? [String: Any]).flatMap(LanguageServerCompletionItem.init(json:))
     }
 
     @preconcurrency
