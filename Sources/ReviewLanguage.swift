@@ -65,12 +65,16 @@ final class ReviewLanguage {
         }
     }
 
-    func completions(_ path: String, text: String, at position: LanguageServerPosition, typed: String?) async -> [LanguageServerCompletionItem]? {
+    func completions(_ path: String, text: String, at position: LanguageServerPosition, typed: String?) async -> LanguageServerCompletionList? {
         await ask(path, text: text, base: nil) { server, url in
-            guard let items = try await server.completion(in: url, at: position, typed: typed), !items.isEmpty else { return nil }
+            guard let list = try await server.completion(in: url, at: position, typed: typed), !list.items.isEmpty else { return nil }
 
-            return items
+            return list
         }
+    }
+
+    func resolveCompletion(_ path: String, text: String, item: LanguageServerCompletionItem) async -> LanguageServerCompletionItem? {
+        await ask(path, text: text, base: nil) { server, _ in try await server.resolve(item) }
     }
 
     func codeActions(_ path: String, text: String, range: LanguageServerRange, diagnostics: [LanguageServerDiagnostic]) async -> [CodeAction] {

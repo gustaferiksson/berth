@@ -28,14 +28,36 @@ extension Snapshot {
         let marker = text.range(of: "// here")
         right.setSelectedRange(NSRange(location: NSMaxRange(marker), length: 0))
         var results: [Bool] = []
+        var requests = 0
+        let original = right.onComplete
+        right.onComplete = { offset, typed in
+            requests += 1
+            return await original?(offset, typed)
+        }
 
         type("\ntenantI")
         await waitForPopup()
         let tenant = right.completion.popup.map { $0.rows.first?.title } ?? nil
         print("completion: typed tenantI, first rows \(rows()), selected \(right.completion.popup?.selected ?? -1), total \(right.completion.popup?.rows.count ?? 0)")
         save(".tenant.png")
-        results.append(tenant == "tenantId" && right.completion.popup?.selected == 0)
+        let symbols = Set(right.completion.popup?.rows.map(\.symbol) ?? [])
+        let details = right.completion.popup?.rows.count(where: { $0.detail != nil || $0.labelDetail != nil }) ?? 0
+        print("completion: \(symbols.count) distinct symbols \(symbols.sorted()), \(details) rows with detail, requests \(requests)")
+        results.append(tenant == "tenantId" && right.completion.popup?.selected == 0 && symbols.count > 1)
         print("completion: tenantId first and preselected, \(results.last == true ? "ok" : "MISMATCH")")
+        let before = requests
+        key("\u{7F}", 51)
+        try? await Task.sleep(for: .milliseconds(500))
+        print("completion: backspace refilters to \(right.completion.popup?.rows.count ?? 0) rows with \(requests - before) new requests")
+        results.append(right.completion.popup != nil && requests == before)
+        type("I")
+        try? await Task.sleep(for: .milliseconds(500))
+        results.append(right.completion.popup?.rows.first?.title == "tenantId" && requests == before)
+        print("completion: retyping I needs no new request, \(results.last == true ? "ok" : "MISMATCH")")
+        type("zzz")
+        try? await Task.sleep(for: .milliseconds(500))
+        results.append(right.completion.popup == nil)
+        print("completion: popup dismissed when nothing matches, \(results.last == true ? "ok" : "MISMATCH")")
         key("\u{1B}", 53)
         try? await Task.sleep(for: .milliseconds(300))
 
