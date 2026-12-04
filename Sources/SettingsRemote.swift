@@ -97,16 +97,23 @@ struct RemoteSettings: View {
         TextField("Address", text: $pairAddress, prompt: Text(detected ?? "wss://mac.tailnet.ts.net"))
             .autocorrectionDisabled()
             .monospaced()
-        if let payload = RemotePairing.payload(address: pairAddress.isEmpty ? detected ?? "" : pairAddress, token: remoteToken), let code = Self.qrCode(payload) {
-            Image(nsImage: code)
-                .interpolation(.none)
-                .resizable()
-                .frame(width: 220, height: 220)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Pairing QR code")
-            Text("Scan it with Berth Remote on your iPhone. Anyone who sees this code can control your sessions, so hide it when you are done.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        let address = pairAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let payload = RemotePairing.payload(address: address.isEmpty ? detected ?? "" : address, token: remoteToken) {
+            if let code = Self.qrCode(payload) {
+                Image(nsImage: code)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 220, height: 220)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Pairing QR code")
+                Text("Scan it with Berth Remote on your iPhone. Anyone who sees this code can control your sessions, so hide it when you are done.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Berth could not draw the QR code.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
         } else {
             Text("Enter the wss:// address from tailscale serve to show the code.")
                 .font(.caption)
@@ -143,12 +150,9 @@ struct RemoteSettings: View {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(payload.utf8)
         filter.correctionLevel = "M"
-        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
+        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let bitmap = CIContext().createCGImage(output, from: output.extent) else { return nil }
 
-        let rep = NSCIImageRep(ciImage: output)
-        let image = NSImage(size: rep.size)
-        image.addRepresentation(rep)
-        return image
+        return NSImage(cgImage: bitmap, size: output.extent.size)
     }
 
     private static var startsPairing: Bool {
