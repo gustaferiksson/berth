@@ -35,11 +35,9 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         [.banner, .list]
     }
 
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let userInfo = response.notification.request.content.userInfo
-        let sessionID = userInfo["sessionID"] as? String
-        let status = userInfo["status"] as? String
-        await MainActor.run { Self.open(sessionID: sessionID, status: status) }
+        Self.open(sessionID: userInfo["sessionID"] as? String, status: userInfo["status"] as? String)
     }
 
     static func open(sessionID: String?, status: String?) {
