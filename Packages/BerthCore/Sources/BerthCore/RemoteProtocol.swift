@@ -549,6 +549,44 @@ public nonisolated enum RemoteAccessFeature {
     public static let name = "accessRequests"
 }
 
+public nonisolated enum RemoteBrowserHandoffFeature {
+    public static let name = "browserHandoff"
+}
+
+public struct RemoteBrowserTab: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let title: String
+    public let url: String
+
+    public init(id: String, title: String, url: String) {
+        self.id = id
+        self.title = title
+        self.url = url
+    }
+}
+
+public struct RemoteCookie: Codable, Sendable, Hashable {
+    public let name: String
+    public let value: String
+    public let domain: String
+    public let path: String
+    public let expires: Double?
+    public let isSecure: Bool
+    public let isHTTPOnly: Bool
+    public let sameSite: String?
+
+    public init(name: String, value: String, domain: String, path: String, expires: Double?, isSecure: Bool, isHTTPOnly: Bool, sameSite: String?) {
+        self.name = name
+        self.value = value
+        self.domain = domain
+        self.path = path
+        self.expires = expires
+        self.isSecure = isSecure
+        self.isHTTPOnly = isHTTPOnly
+        self.sameSite = sameSite
+    }
+}
+
 public struct RemoteAccessRequest: Codable, Sendable, Hashable, Identifiable {
     public enum Subject: String, Codable, Sendable {
         case browser
@@ -560,13 +598,15 @@ public struct RemoteAccessRequest: Codable, Sendable, Hashable, Identifiable {
     public let title: String
     public let folder: String
     public let url: String?
+    public let sessionID: String?
 
-    public init(id: String, subject: Subject, title: String, folder: String, url: String?) {
+    public init(id: String, subject: Subject, title: String, folder: String, url: String?, sessionID: String? = nil) {
         self.id = id
         self.subject = subject
         self.title = title
         self.folder = folder
         self.url = url
+        self.sessionID = sessionID
     }
 }
 
@@ -810,6 +850,8 @@ public enum RemoteClientMessage: Codable, Sendable {
     case liveActivityEnded
     case accessRequests
     case accessDecision(id: String, isAllowed: Bool)
+    case browserTabs(sessionID: String)
+    case browserCookies(sessionID: String, tabID: String?, hosts: [String], cookies: [RemoteCookie])
 }
 
 public enum RemoteServerMessage: Codable, Sendable {
@@ -837,4 +879,6 @@ public enum RemoteServerMessage: Codable, Sendable {
     case inbox(RemoteInbox)
     case subagentTranscript(sessionID: String, taskID: String, entries: [RemoteEntry]?)
     case accessRequests([RemoteAccessRequest])
+    case browserTabs(sessionID: String, tabs: [RemoteBrowserTab])
+    case browserCookiesApplied(sessionID: String, applied: Int, refused: Int)
 }

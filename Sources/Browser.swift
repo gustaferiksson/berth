@@ -695,7 +695,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         return defaults.object(forKey: "persistsTabs") == nil || defaults.bool(forKey: "persistsTabs")
     }
 
-    private var websiteDataStore: WKWebsiteDataStore {
+    var websiteDataStore: WKWebsiteDataStore {
         !isSnapshot && UserDefaults.standard.bool(forKey: Self.persistentDataKey) ? .default() : Self.ephemeralStore
     }
 
