@@ -52,6 +52,14 @@ public enum ReviewIssueSections {
         public let loose: [Row]
     }
 
+    public static func combinedChecks(_ states: [PullRequestChecks.State?]) -> PullRequestChecks.State? {
+        let known = states.compactMap(\.self)
+        if known.contains(.failed) { return .failed }
+        if known.contains(.running) { return .running }
+
+        return known.isEmpty ? nil : .passed
+    }
+
     public struct Group: Hashable, Sendable {
         public let issue: IssueRef?
         public let pullRequests: [PullRequestLink]
