@@ -1693,6 +1693,7 @@ struct ReviewDiffColumn: View {
                             editsComment: model.editingComment,
                             onEditing: { model.editingComment = nil },
                             onDefinition: model.goToDefinition,
+                            onCaret: { position, isEdit in model.noteCaret(position, in: tab.id, document: document, isEdit: isEdit) },
                             onReply: { threadID, body in
                                 guard let target, let number else { return false }
 
@@ -1793,14 +1794,14 @@ struct ReviewDiffColumn: View {
     private func strip(_ model: ReviewModel, tab: ReviewTab?, style: ReviewStyle) -> some View {
         GlassEffectContainer {
             HStack {
-                if let tab {
+                if tab != nil {
                     GlassCapsule {
                         Button(AppAction.goBack.title, systemImage: AppAction.goBack.symbol) { model.go(by: -1) }
-                            .disabled(tab.index == 0)
-                            .help("\(AppAction.goBack.title) (⌃-)")
+                            .disabled(!model.canGoBack)
+                            .help("\(AppAction.goBack.title) (⌘-)")
                         Button(AppAction.goForward.title, systemImage: AppAction.goForward.symbol) { model.go(by: 1) }
-                            .disabled(tab.index == tab.history.count - 1)
-                            .help("\(AppAction.goForward.title) (⌃⇧-)")
+                            .disabled(!model.canGoForward)
+                            .help("\(AppAction.goForward.title) (⌘⇧-)")
                     }
                     .padding(.leading, 10)
                 }

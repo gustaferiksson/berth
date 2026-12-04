@@ -53,7 +53,7 @@ extension ReviewModel {
     }
 
     func releasePullRequestCopies() {
-        for (link, copy) in pullRequestCopies where !tabs.contains(where: { $0.history.contains { $0.document.pullRequestLink == link } }) {
+        for (link, copy) in pullRequestCopies where !tabs.contains(where: { $0.history.contains { $0.pullRequestLink == link } }) {
             copy.language.stop()
             Self.openCopyFolders.remove(copy.folder)
             pullRequestCopies[link] = nil

@@ -352,6 +352,14 @@ enum AppAction: Hashable {
         }
     }
 
+    var alternateShortcut: KeyboardShortcut? {
+        switch self {
+        case .goBack: KeyboardShortcut("-", modifiers: .control)
+        case .goForward: KeyboardShortcut("-", modifiers: [.control, .shift])
+        default: nil
+        }
+    }
+
     var shortcut: KeyboardShortcut? {
         switch self {
         case .commandPalette: KeyboardShortcut("k")
@@ -396,8 +404,8 @@ enum AppAction: Hashable {
         case .showConversation, .showTerminal: KeyboardShortcut("j", modifiers: [.command, .option])
         case .save: KeyboardShortcut("s")
         case .settings: KeyboardShortcut(",")
-        case .goBack: KeyboardShortcut("-", modifiers: .control)
-        case .goForward: KeyboardShortcut("-", modifiers: [.control, .shift])
+        case .goBack: KeyboardShortcut("-", modifiers: .command)
+        case .goForward: KeyboardShortcut("-", modifiers: [.command, .shift])
         case .previousChange: KeyboardShortcut(.upArrow, modifiers: [.control, .option])
         case .nextChange: KeyboardShortcut(.downArrow, modifiers: [.control, .option])
         case .closeTerminal: KeyboardShortcut("w")
@@ -513,7 +521,7 @@ enum AppAction: Hashable {
 
         case .save: Self.hideChanges.isAvailable(in: store) && store.reviewModel.flatMap { model in model.selectedDocument.flatMap { $0.compare?.isHistorical == true ? nil : model.drafts[$0.path] } } != nil
 
-        case .goBack, .goForward: canNavigateReview(in: store) && store.reviewModel?.selectedTab.map { $0.history.indices.contains($0.index + (self == .goBack ? -1 : 1)) } == true
+        case .goBack, .goForward: canNavigateReview(in: store) && (self == .goBack ? store.reviewModel?.canGoBack : store.reviewModel?.canGoForward) == true
 
         case .previousChange, .nextChange: canNavigateReview(in: store) && store.reviewModel?.selectedDocument?.compare != nil
 
@@ -786,7 +794,7 @@ enum AppAction: Hashable {
     }
 
     private func canNavigateReview(in store: Store) -> Bool {
-        store.isReviewTextFocused || store.launcherMode == .palette && (store.shownPane == .changes || store.shownPane == .files)
+        store.isReviewTextFocused || NSApp.keyWindow?.firstResponder is ReviewTextView || store.isReviewPanelFocused || store.launcherMode == .palette && (store.shownPane == .changes || store.shownPane == .files)
     }
 
     func currentFiles(in store: Store) -> FilesModel? {

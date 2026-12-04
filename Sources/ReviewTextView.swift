@@ -282,7 +282,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         let line = lineStarts.partitioningIndex { $0 > range.location } - 1
         let row = side.map { $0.rows.indices.contains(line) ? $0.rows[line] : line } ?? line
         window?.makeFirstResponder(self)
-        setSelectedRange(range.length > 0 ? range : identifierRange(at: range.location) ?? range)
+        setSelectedRange(range)
         scrollVertically(to: top(ofRow: row) - (enclosingScrollView?.contentView.bounds.height ?? 0) / 3)
     }
 

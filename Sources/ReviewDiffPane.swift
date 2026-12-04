@@ -31,6 +31,7 @@ struct ReviewDiffPane: View {
     let editsComment: String?
     let onEditing: () -> Void
     let onDefinition: (LanguageServerLocation, LanguageServerRange) -> Void
+    let onCaret: (LanguageServerPosition, Bool) -> Void
     let onReply: (String, String) async -> Bool
     let onSendThread: (ReviewThread) -> Void
     let onSendComment: ((ReviewComment) -> Void)?
@@ -96,6 +97,7 @@ struct ReviewDiffPane: View {
                 editsComment: editsComment,
                 onEditing: onEditing,
                 onDefinition: onDefinition,
+                onCaret: onCaret,
                 onReply: onReply,
                 onSendThread: onSendThread,
                 onSendComment: onSendComment,
@@ -200,6 +202,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
     let editsComment: String?
     let onEditing: () -> Void
     let onDefinition: (LanguageServerLocation, LanguageServerRange) -> Void
+    let onCaret: (LanguageServerPosition, Bool) -> Void
     let onReply: (String, String) async -> Bool
     let onSendThread: (ReviewThread) -> Void
     let onSendComment: ((ReviewComment) -> Void)?
@@ -282,6 +285,9 @@ private struct ReviewDiffViews: NSViewRepresentable {
         private var loadedOriginal: String?
         private var loadedModified: String?
         private var applied: ReviewDiffAnalysis?
+        private var lastLength = 0
+        private var reportsCaret = true
+        private var hasCurrentLines: Bool { right.side.map { $0.lineCount == right.lineStarts.count } ?? true }
         var isDismantled = false
         var cards: [String: ReviewInlineComment] = [:]
         var threadCards: [String: ReviewThreadCard] = [:]
@@ -291,6 +297,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
         init(right: ReviewTextView) {
             self.right = right
             loadedModified = right.string
+            lastLength = right.textStorage?.length ?? 0
             super.init()
             split.isVertical = true
             split.dividerStyle = .thin
@@ -440,8 +447,13 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 Task { await language.perform(action) }
             }
             if let reveal = view.reveal, applied?.modified == loadedModified {
+                reportsCaret = false
                 right.reveal(NSRange(location: right.offset(of: reveal.start), length: max(right.offset(of: reveal.end) - right.offset(of: reveal.start), 0)))
                 Task { view.onRevealed() }
+            }
+            if reportsCaret, applied != nil, hasCurrentLines {
+                reportsCaret = false
+                view.onCaret(right.position(ofOffset: right.selectedRange().location), true)
             }
             if let reveal = view.revealLine, applied != nil {
                 let numbered = reveal.side == .original ? left : right
@@ -471,6 +483,11 @@ private struct ReviewDiffViews: NSViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
+            if let textView = notification.object as? ReviewTextView, textView === right, hasCurrentLines {
+                let length = textView.textStorage?.length ?? 0
+                parent?.onCaret(textView.position(ofOffset: textView.selectedRange().location), length != lastLength)
+                lastLength = length
+            }
             (notification.object as? ReviewTextView)?.selectionDidChange { [weak self] in
                 self?.ruler.needsDisplay = true
                 self?.minimap.needsDisplay = true
