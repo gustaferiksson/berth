@@ -275,6 +275,7 @@ struct SessionView: View {
         }
         .task(id: client.features) { client.loadBrowserTabs(sessionID: sessionID) }
         .task(id: turns.isEmpty) {
+            if !turns.isEmpty { client.rendered(sessionID, turns: turns.count) }
             guard let jump = client.searchJump, jump.sessionID == sessionID, !turns.isEmpty else { return }
 
             client.searchJump = nil
