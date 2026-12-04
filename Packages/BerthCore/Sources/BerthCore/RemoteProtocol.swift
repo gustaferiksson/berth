@@ -545,6 +545,11 @@ public nonisolated enum RemotePushFeature {
     public static let name = "push"
 }
 
+public nonisolated enum RemotePushPreferencesFeature {
+    public static let name = "pushPreferences"
+    public static let kinds = ["needsYou", "finished", "browserAccess", "simulatorAccess"]
+}
+
 public nonisolated enum RemoteAccessFeature {
     public static let name = "accessRequests"
 }
@@ -848,6 +853,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case liveActivityStartToken(token: String, isSandbox: Bool)
     case liveActivityUpdateToken(token: String, isSandbox: Bool)
     case liveActivityEnded
+    case pushPreferences(token: String, muted: [String])
     case accessRequests
     case accessDecision(id: String, isAllowed: Bool)
     case browserTabs(sessionID: String)
