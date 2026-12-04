@@ -42,8 +42,15 @@ struct BerthRemoteApp: App {
                     ConnectionStatus()
                 }
             }
+            .sheet(item: $client.signIn) { BrowserSignInSheet(signIn: $0) }
             .alert(accessTitle, isPresented: Binding { client.accessRequests.first != nil } set: { _ in }, presenting: client.accessRequests.first) { request in
                 Button("Allow for This Session") { client.answer(request, isAllowed: true) }
+                if request.subject == .browser, request.url != nil, request.sessionID != nil, client.features.contains(RemoteBrowserHandoffFeature.name) {
+                    Button("Allow and Sign In on iPhone") {
+                        client.answer(request, isAllowed: true)
+                        client.signInOnPhone(request)
+                    }
+                }
                 Button("Deny", role: .cancel) { client.answer(request, isAllowed: false) }
             } message: { request in
                 Text(accessMessage(for: request))

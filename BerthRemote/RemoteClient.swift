@@ -137,6 +137,8 @@ final class RemoteClient {
     private(set) var slashCommands: [String: [SlashCommand]] = [:]
     private(set) var usage: PlanUsage?
     private(set) var accessRequests: [RemoteAccessRequest] = []
+    private(set) var browserTabs: [String: [RemoteBrowserTab]] = [:]
+    var signIn: BrowserSignIn?
     private(set) var codexUsage: CodexUsage?
     private(set) var images: [ImageKey: ImageLoad] = [:]
     private(set) var transcriptSearch: (query: String, hits: [RemoteSearchHit], isIndexing: Bool)?
@@ -214,6 +216,11 @@ final class RemoteClient {
     func seedDemo() {
         state = .connected
         features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name]
+        if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
+            features.append(RemoteBrowserHandoffFeature.name)
+            browserTabs["demo"] = [RemoteBrowserTab(id: "tab1", title: "Sign in to Acme", url: "https://example.com/login")]
+            signIn = BrowserSignIn(sessionID: "demo", tabID: "tab1", url: URL(string: "https://example.com/login")!, title: "Sign in to Acme")
+        }
         if Self.showsDemoNewSession {
             let folders = ["/Projects/fieldnotes", "/Projects/atlas-api", "/Projects/tidewater"]
             self.folders = folders
@@ -592,6 +599,7 @@ final class RemoteClient {
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         accessRequests = []
+        browserTabs = [:]
         liveActivities.pause()
         state = .reconnecting
     }
@@ -687,6 +695,28 @@ final class RemoteClient {
         guard send(.accessDecision(id: request.id, isAllowed: isAllowed)) else { return }
 
         accessRequests.removeAll { $0.id == request.id }
+    }
+
+    func loadBrowserTabs(sessionID: String) {
+        guard features.contains(RemoteBrowserHandoffFeature.name) else { return }
+
+        send(.browserTabs(sessionID: sessionID))
+    }
+
+    func signInOnPhone(sessionID: String, tab: RemoteBrowserTab) {
+        guard let url = URL(string: tab.url) else { return }
+
+        signIn = BrowserSignIn(sessionID: sessionID, tabID: tab.id, url: url, title: tab.title)
+    }
+
+    func signInOnPhone(_ request: RemoteAccessRequest) {
+        guard features.contains(RemoteBrowserHandoffFeature.name), let sessionID = request.sessionID, let url = request.url.flatMap(URL.init(string:)) else { return }
+
+        signIn = BrowserSignIn(sessionID: sessionID, tabID: nil, url: url, title: request.title)
+    }
+
+    func sendCookies(_ cookies: [RemoteCookie], hosts: [String], from signIn: BrowserSignIn) {
+        send(.browserCookies(sessionID: signIn.sessionID, tabID: signIn.tabID, hosts: hosts, cookies: cookies))
     }
 
     private func loadAccessRequests() {
@@ -896,6 +926,7 @@ final class RemoteClient {
             log.info("closed, code \(task.closeCode.rawValue), \(error.localizedDescription)")
             self.task = nil
             accessRequests = []
+            browserTabs = [:]
             if task.closeCode == .policyViolation {
                 state = .disconnected("Berth rejected the token.")
                 return
@@ -966,6 +997,12 @@ final class RemoteClient {
 
         case let .accessRequests(requests):
             accessRequests = requests
+
+        case let .browserTabs(sessionID, tabs):
+            browserTabs[sessionID] = tabs
+
+        case let .browserCookiesApplied(_, applied, _):
+            notice = applied > 0 ? "Sent your sign-in to the Mac." : "The Mac didn’t accept any sign-in cookies."
 
         case let .notice(message):
             notice = message
