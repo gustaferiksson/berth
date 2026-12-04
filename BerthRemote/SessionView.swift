@@ -1,5 +1,20 @@
 import SwiftUI
 
+#if DEBUG
+enum SessionTiming {
+    nonisolated(unsafe) static var start = ContinuousClock.now
+
+    static func mark(_ label: String) {
+        let elapsed = ContinuousClock.now - start
+        NSLog("SESSIONTIMING %@ at %.0f ms", label, Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
+        Task { @MainActor in
+            let later = ContinuousClock.now - start
+            NSLog("SESSIONTIMING main thread free after %@ at %.0f ms", label, Double(later.components.seconds) * 1000 + Double(later.components.attoseconds) / 1e15)
+        }
+    }
+}
+#endif
+
 struct SessionView: View {
     let sessionID: String
 
@@ -32,7 +47,7 @@ struct SessionView: View {
         let headerAction = HeaderAction(pullRequest: session?.pullRequest, context: activity?.context)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            LazyVStack(alignment: .leading, spacing: 32) {
                 ForEach(turns) { turn in
                     let isLast = turn.id == turns.last?.id
                     let openCall = isLast ? turn.openCall : nil
@@ -78,6 +93,10 @@ struct SessionView: View {
             isAtBottom = atBottom
             if atBottom { hasNewMessages = false }
         }
+        #if DEBUG
+        .onAppear { SessionTiming.mark("onAppear, \(turns.count) turns") }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in SessionTiming.mark("content height \(Int(height))") }
+        #endif
         .onChange(of: entries?.last?.id) {
             guard client.searchJump?.sessionID != sessionID else { return }
             guard isAtBottom else {
