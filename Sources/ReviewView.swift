@@ -68,7 +68,7 @@ struct ReviewFileList: View {
                 await model.load()
             }
             .onChange(of: store.activeReviewRoots[sessionID]) { _, root in
-                guard let task = store.task(containing: sessionID), shownRepo != nil else { return }
+                guard let task = store.task(containing: sessionID), shownRepo != nil, shownRepo != (root ?? ownRoot) else { return }
 
                 store.reviewRepoTabs[task.id] = root ?? ownRoot
             }
@@ -262,6 +262,12 @@ struct ReviewFileList: View {
     }
 
     private func repositoryOrder(_ changes: ReviewChanges?) -> [ReviewDocument] {
+        if let entry = shownStackedPullRequest {
+            guard shownModel.expandedPullRequests.contains(entry.id), let loaded = shownModel.pullRequestFiles[entry.location] else { return [] }
+
+            return documents(loaded.files, compare: loaded.compare, in: shownModel, root: entry.location.root, pullRequestLink: entry.id)
+        }
+
         if !isStacked || shownRepo != nil {
             let extra = extras.first { $0.repository.root == shownRepo }
             let root = extra?.repository.root
@@ -532,10 +538,20 @@ struct ReviewFileList: View {
     var shownRepo: String? {
         guard let task = store.task(containing: sessionID), !extras.isEmpty else { return nil }
 
-        let picked = store.reviewRepoTabs[task.id] ?? ownRoot
+        let picked = ReviewRepoSelection(store.reviewRepoTabs[task.id] ?? ownRoot).root
         guard picked != "all" else { return nil }
 
         return extras.contains { $0.repository.root == picked } ? picked : ownRoot
+    }
+
+    var shownStackedPullRequest: ReviewPullRequest? {
+        guard let task = store.task(containing: sessionID), let root = shownRepo,
+              let number = ReviewRepoSelection(store.reviewRepoTabs[task.id] ?? ownRoot).pullRequest,
+              let source = repositorySources.first(where: { $0.id == root }),
+              let pullRequest = source.openPullRequests.first(where: { $0.number == number })
+        else { return nil }
+
+        return ReviewPullRequest(pullRequest: pullRequest, repository: source.repository, root: source.model.changes?.root ?? source.id)
     }
 
     func pullRequestBase(_ changes: ReviewChanges, root: String?) -> String? {
@@ -705,8 +721,13 @@ struct ReviewFileList: View {
         let changeFolders = changesAsTree ? ((changes.map { [$0] } ?? []) + extras.compactMap(\.model.changes)).flatMap { changes in
             [changes.uncommitted, changes.committed].map { ReviewFileTree.compactNodes($0.map(\.path)).flatMap(\.folderPaths) }
         } + pullRequests.map { ReviewFileTree.compactNodes($0.loaded.files.map(\.path)).flatMap(\.folderPaths) }
-            + [ReviewFileTree.compactNodes(sessionFiles).flatMap(\.folderPaths)] : nil
-        return list(name: "review", order: changeOrder(changes, pullRequests: pullRequests)) {
+            + [ReviewFileTree.compactNodes(sessionFiles).flatMap(\.folderPaths)]
+            + (shownStackedPullRequest.flatMap { shownModel.pullRequestFiles[$0.location] }.map { [ReviewFileTree.compactNodes($0.files.map(\.path)).flatMap(\.folderPaths)] } ?? []) : nil
+        let order = changeOrder(changes, pullRequests: pullRequests)
+        #if DEBUG
+        Snapshot.shownChangeOrder = order.map(\.path)
+        #endif
+        return list(name: "review", order: order) {
             scopeRows(changes)
         }
         .id(changeFolders)
@@ -737,6 +758,9 @@ struct ReviewFileList: View {
             filteredSections
         } else if isStacked, shownRepo == nil {
             stackedSections(changes)
+        } else if let entry = shownStackedPullRequest {
+            ReviewOtherPullRequests(entries: [entry], model: shownModel, changesAsTree: changesAsTree) { _ in .constant(true) }
+                .task(id: entry.id) { await shownModel.expandPullRequest(entry) }
         } else if changeCount == 0 {
             let detail = shownModel.changes.flatMap { shown in shown.isDefaultBranch ? nil : shown.base.map { "\(shown.branch) matches \($0)" } }
             ReviewScopeEmpty(title: "No changes", detail: detail, symbol: "plus.forwardslash.minus")
@@ -762,7 +786,7 @@ struct ReviewFileList: View {
             if let changes { branchPullRequestArea(changes) }
             threadSection(in: model, root: nil)
         } else if !isFiltering, let shownRepo {
-            pullRequestCard(changes)
+            if shownStackedPullRequest == nil { pullRequestCard(changes) }
             threadSection(in: shownModel, root: shownRepo == ownRoot ? nil : shownRepo)
         }
         if groupsPullRequests {

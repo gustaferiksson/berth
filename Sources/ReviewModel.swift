@@ -339,6 +339,10 @@ final class ReviewModel {
         let task = Task {
             defer { loadingPullRequests[location] = nil }
             #if DEBUG
+            if Snapshot.output != nil, Snapshot.reviewSections == "single", Snapshot.stackedPullRequestNumbers.contains(link.number) {
+                pullRequestFiles[location] = Snapshot.stackedPullRequestFixture
+                return Snapshot.stackedPullRequestFixture
+            }
             if Snapshot.output != nil, Snapshot.reviewSelectedPullRequestNumber == link.number {
                 pullRequestFiles[location] = Snapshot.reviewDiffFixture
                 return Snapshot.reviewDiffFixture
