@@ -215,7 +215,7 @@ final class RemoteClient {
 
     func seedDemo() {
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
-        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name]
+        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name]
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
             features.append(RemoteBrowserHandoffFeature.name)
             browserTabs["demo"] = [RemoteBrowserTab(id: "tab1", title: "Sign in to Acme", url: "https://example.com/login")]
@@ -616,6 +616,14 @@ final class RemoteClient {
         guard features.contains(RemotePushFeature.name), let pushToken else { return }
 
         send(.pushToken(token: pushToken, isSandbox: Self.isSandboxBuild))
+        sendPushPreferences()
+    }
+
+    func sendPushPreferences() {
+        guard features.contains(RemotePushPreferencesFeature.name), let pushToken else { return }
+
+        let muted = RemotePushPreferencesFeature.kinds.filter { UserDefaults.standard.object(forKey: "notify.\($0)") as? Bool == false }
+        send(.pushPreferences(token: pushToken, muted: muted))
     }
 
     #if DEBUG

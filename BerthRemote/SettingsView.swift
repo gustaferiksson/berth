@@ -26,6 +26,10 @@ struct SettingsView: View {
     @AppStorage("conversationLineSpacing") private var lineSpacing = 2.0
     @AppStorage("colorScheme") private var colorScheme = "system"
     @AppStorage("remoteURL") private var address = ""
+    @AppStorage("notify.needsYou") private var notifiesNeedsYou = true
+    @AppStorage("notify.finished") private var notifiesFinished = true
+    @AppStorage("notify.browserAccess") private var notifiesBrowserAccess = true
+    @AppStorage("notify.simulatorAccess") private var notifiesSimulatorAccess = true
 
     private static let preview = Turn(
         id: "preview",
@@ -47,6 +51,19 @@ struct SettingsView: View {
                     Text("Connection")
                 } footer: {
                     Text("To revoke this phone’s access, use Regenerate Token in Berth’s General settings on your Mac, then connect again with the new token.")
+                }
+                if client.features.contains(RemotePushPreferencesFeature.name) {
+                    Section {
+                        Toggle("Needs your input", isOn: $notifiesNeedsYou)
+                        Toggle("Finished", isOn: $notifiesFinished)
+                        Toggle("Browser access requests", isOn: $notifiesBrowserAccess)
+                        Toggle("Simulator access requests", isOn: $notifiesSimulatorAccess)
+                    } header: {
+                        Text("Notifications")
+                    } footer: {
+                        Text("Choose what your Mac notifies this phone about. The Lock Screen activity keeps updating.")
+                    }
+                    .onChange(of: [notifiesNeedsYou, notifiesFinished, notifiesBrowserAccess, notifiesSimulatorAccess]) { client.sendPushPreferences() }
                 }
                 Section("Preview") {
                     TurnView(sessionID: "preview", turn: Self.preview, isFinished: true, isWorking: false, turnStartedAt: nil, liveCall: nil, openChanges: nil)
