@@ -132,6 +132,8 @@ struct ConversationView: View {
             .environment(\.conversationWorkingLabel, model.workingLabel)
             .environment(\.conversationBackgroundWait, model.backgroundWait(with: live))
             .environment(\.conversationAdvisorModel, model.advisorModel)
+            .environment(\.conversationForeground, model.foreground)
+            .environment(\.conversationBackgroundTasks, store.backgroundTasks)
             .environment(\.openURL, OpenURLAction { url in
                 store.openLink(url, from: .conversation)
                 return .handled
@@ -420,10 +422,12 @@ struct ConversationTurnView: View {
     let reviewChanges: (([String]) -> Void)?
 
     @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.conversationForeground) private var foreground
 
     var body: some View {
         let workCount = turn.parts.count { $0.isWork }
         let openCall = isFinished ? nil : turn.openCall
+        let liveScript = isFinished || foreground == nil ? nil : turn.liveScript
 
         VStack(alignment: .leading, spacing: 14) {
             if turn.isCompaction {
@@ -441,12 +445,12 @@ struct ConversationTurnView: View {
             }
             ForEach(turn.parts) { part in
                 if case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true {
-                    let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
+                    let live = calls.last.flatMap { $0.id == (openCall ?? liveScript)?.id ? $0 : nil }
                     ConversationFold(label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running) {
-                        ConversationPartView(part: part, tasks: tasks, details: details, openCall: openCall, isWaiting: waitingFor != nil)
+                        ConversationPartView(part: part, tasks: tasks, details: details, openCall: openCall, isWaiting: waitingFor != nil, liveScriptID: liveScript?.id)
                     }
                 } else {
-                    ConversationPartView(part: part, tasks: tasks, details: details, openCall: openCall, isWaiting: waitingFor != nil)
+                    ConversationPartView(part: part, tasks: tasks, details: details, openCall: openCall, isWaiting: waitingFor != nil, liveScriptID: liveScript?.id)
                 }
             }
             if isFinished, !turn.isInterrupted, let changes = turn.fileChanges {
@@ -464,6 +468,9 @@ struct ConversationTurnView: View {
     }
 
     private func foldLabel(calls: [ToolCall], live: ToolCall?, workCount: Int) -> String {
+        if let live, live.use.name == "REPL", let foreground {
+            return "Running \(foreground.command.prefix { $0 != "\n" })"
+        }
         if let live {
             return waitingFor != nil ? (live.use.name == "AskUserQuestion" ? "Waiting for your answer" : "Waiting for approval") : "\(live.verb.present) \(live.subject)"
         }
@@ -510,6 +517,7 @@ private struct ConversationPartView: View {
     let details: [String: ToolCallDetails]
     let openCall: ToolCall?
     let isWaiting: Bool
+    var liveScriptID: String?
 
     var body: some View {
         switch part {
@@ -519,7 +527,7 @@ private struct ConversationPartView: View {
         case let .work(calls):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(calls) { call in
-                    ConversationToolRow(call: call, details: details[call.id] ?? call.details, state: call.id == openCall?.id ? (isWaiting ? .waiting : .running) : .finished)
+                    ConversationToolRow(call: call, details: details[call.id] ?? call.details, state: call.id == openCall?.id ? (isWaiting ? .waiting : .running) : call.id == liveScriptID ? .running : .finished)
                 }
             }
 

@@ -25,6 +25,8 @@ extension EnvironmentValues {
     @Entry var conversationWorkingLabel = "Working"
     @Entry var conversationBackgroundWait: BackgroundWait?
     @Entry var conversationAdvisorModel: String?
+    @Entry var conversationForeground: ProcessShells.Foreground?
+    @Entry var conversationBackgroundTasks: [SessionBackgroundTask] = []
     @Entry var promptImageLoader = PromptImageLoader { _, _ in nil }
 }
 
@@ -628,15 +630,18 @@ struct ConversationToolRow: View {
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.conversationFolder) private var folder
     @Environment(\.conversationAdvisorModel) private var advisorModel
+    @Environment(\.conversationForeground) private var foreground
+    @Environment(\.conversationBackgroundTasks) private var backgroundTasks
     @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
-        let summary = call.kind == .advisor ? advisorSummary : details.summary
+        let summary = call.kind == .advisor ? advisorSummary : backgroundOutcome ?? details.summary
         let isError = summary?.isError == true
         let arguments = details.arguments.replacing("\(folder)/", with: "")
         let diff = details.diff
-        let output = call.result?.text ?? ""
-        let hasDetail = !output.isEmpty || call.use.command?.contains("\n") == true
+        let output = call.result?.text.hasPrefix("(dispatched") == true && call.scriptCode != nil ? "" : call.result?.text ?? ""
+        let scriptCode = call.scriptCode
+        let hasDetail = !output.isEmpty || call.use.command?.contains("\n") == true || scriptCode != nil
 
         VStack(alignment: .leading, spacing: 4) {
             Button {
@@ -656,6 +661,7 @@ struct ConversationToolRow: View {
             if isExpanded, hasDetail {
                 VStack(alignment: .leading, spacing: 6) {
                     if let command = call.use.command, command.contains("\n") { ConversationCodeBlock(text: command, syntax: "bash", maxHeight: 200) }
+                    if let scriptCode { ConversationCodeBlock(text: scriptCode, syntax: "javascript", maxHeight: 280) }
                     if !output.isEmpty, diff.isEmpty || isError { ConversationCodeBlock(text: output, tint: isError ? theme.closed : nil, maxHeight: 280) }
                 }
                 .padding(.leading, markerWidth)
@@ -667,6 +673,18 @@ struct ConversationToolRow: View {
             if let command = call.use.command { Button("Copy Command") { copyToPasteboard(command) } }
             if let path = call.use.filePath { Button("Copy Path") { copyToPasteboard(path) } }
             if let result = call.result, !result.text.isEmpty { Button("Copy Output") { copyToPasteboard(result.text) } }
+        }
+    }
+
+    private var backgroundOutcome: ToolResultSummary? {
+        guard let id = call.movedToBackgroundTask, let task = backgroundTasks.first(where: { $0.id == id }) else { return nil }
+
+        switch task.status {
+        case .exit(0), .completed: return ToolResultSummary(text: task.status == .completed ? "Completed" : "Completed (exit code 0)", moreLines: 0, isError: false)
+        case let .exit(code): return ToolResultSummary(text: "Failed (exit code \(code))", moreLines: 0, isError: true)
+        case .failed: return ToolResultSummary(text: "Failed", moreLines: 0, isError: true)
+        case .stopped: return ToolResultSummary(text: "Stopped", moreLines: 0, isError: false)
+        case .running, .finished: return nil
         }
     }
 
@@ -697,7 +715,13 @@ struct ConversationToolRow: View {
                 } else {
                     HStack(spacing: 4) {
                         Text("Running")
-                        if let started = call.use.date {
+                        if call.use.name == "REPL", let foreground {
+                            Text(verbatim: foreground.command.prefix { $0 != "\n" }.description)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(verbatim: "·")
+                            ConversationElapsed(since: foreground.started)
+                        } else if let started = call.use.date {
                             Text(verbatim: "·")
                             ConversationElapsed(since: started)
                         }
