@@ -2,7 +2,7 @@ import Foundation
 
 public struct MarkdownBlock: Sendable {
     public enum Kind: Equatable, Sendable {
-        case paragraph, table
+        case paragraph, table, quote
         case heading(Int)
         case item(String, depth: Int)
         case code(String)
@@ -22,7 +22,7 @@ public struct MarkdownBlock: Sendable {
     public static func compact(_ text: String) -> AttributedString {
         let lines = blocks(in: text.replacing(/!\[[^\]]*\]\([^)]*\)/, with: "")).flatMap { block -> [String] in
             if case let .item(marker, depth) = block.kind { return [String(repeating: "  ", count: depth) + marker + " " + block.lines.joined(separator: " ")] }
-            if block.kind == .paragraph { return [block.lines.joined(separator: " ")] }
+            if block.kind == .paragraph || block.kind == .quote { return [block.lines.joined(separator: " ")] }
             return block.lines
         }
         return inline(lines.joined(separator: "\n"))
@@ -32,8 +32,11 @@ public struct MarkdownBlock: Sendable {
         var blocks: [Self] = []
         var isInFence = false
         var continues = false
+        var isQuoting = false
         for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let wasQuoting = isQuoting
+            isQuoting = false
             if trimmed.hasPrefix("```") {
                 isInFence.toggle()
                 if isInFence { blocks.append(Self(kind: .code(String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)), lines: [])) }
@@ -46,6 +49,11 @@ public struct MarkdownBlock: Sendable {
             }
 
             if trimmed.isEmpty {
+                continues = false
+            } else if trimmed.hasPrefix(">") {
+                let quoted = trimmed.dropFirst().drop { $0 == " " }.description
+                if wasQuoting { blocks[blocks.count - 1].lines.append(quoted) } else { blocks.append(Self(kind: .quote, lines: [quoted])) }
+                isQuoting = true
                 continues = false
             } else if let heading = trimmed.prefixMatch(of: /(#{1,6})\s+/) {
                 blocks.append(Self(kind: .heading(heading.output.1.count), lines: [String(trimmed[heading.range.upperBound...])]))

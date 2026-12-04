@@ -5,11 +5,13 @@ import SwiftUI
 extension NSAttributedString.Key {
     static let markdownCodeBlock = NSAttributedString.Key("berth.markdownCodeBlock")
     static let markdownTable = NSAttributedString.Key("berth.markdownTable")
+    static let markdownQuote = NSAttributedString.Key("berth.markdownQuote")
     static let markdownInlineCode = NSAttributedString.Key("berth.markdownInlineCode")
 }
 
 enum MarkdownAttributedString {
     static let blockPadding = 12.0
+    static let quoteIndent = 14.0
     static let codeLabelHeight = 16.0
 
     static let codeLineLimit = 12
@@ -113,6 +115,12 @@ enum MarkdownAttributedString {
             style.headIndent = prefix.size().width
             content = prefix
             content.append(inline(source, font: base, theme: theme))
+
+        case .quote:
+            style.firstLineHeadIndent = quoteIndent
+            style.headIndent = quoteIndent
+            content = inline(source, font: base, theme: theme)
+            content.addAttribute(.markdownQuote, value: true, range: NSRange(location: 0, length: content.length))
 
         default:
             content = inline(source, font: base, theme: theme)

@@ -24,6 +24,7 @@ extension Snapshot {
     private static var advisorFixture: String? { UserDefaults.standard.string(forKey: "snapshotConversationAdvisor") }
     private static var showsWorktrees: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationWorktrees") }
     private static var showsApiError: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationApiError") }
+    private static var showsQuotes: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationQuotes") }
     private static var showsLongCode: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationLongCode") }
     private static var showsCodexApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexApproval") }
     private static var showsCodexTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexTasks") }
@@ -522,6 +523,13 @@ extension Snapshot {
                 call("s3", "Bash", ["command": "ls exports/archive"]), outcome("s3", "2025.csv", false),
                 bareSkill,
                 assistant(2, [text("Export previews are now enabled for this workspace.")]),
+            ]
+        }
+        if showsQuotes {
+            let draft = "> Hi Sam,\n>\n> The nightly export now finishes before the Stockholm office opens, so Monday's numbers are ready when you are.\n>\n> Does Tuesday at ten work for a walkthrough?\n>\n> Best,\n> Alex"
+            return [
+                prompt("Draft a short reply to Sam about the export.", 0),
+                assistant(2, [text("Here is a draft you can send:\n\n\(draft)\n\nIt keeps the ask to a single question.\n\nTwo variants without a blank line before the quote:\nQuoted right after text\n> Short note\n> second line\n\n- A bullet\n  > A quote under the bullet\n- Another bullet")]),
             ]
         }
         if showsLongCode {
@@ -1060,7 +1068,7 @@ extension Snapshot {
 
             try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + suffix))
         }
-        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsLongCode || showsWatching || showsSlashCommands || showsSlashRows || showsShellCompletions ? "idle" : "busy")
+        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsLongCode || showsWatching || showsSlashCommands || showsSlashRows || showsShellCompletions ? "idle" : "busy")
         let rawLog = UserDefaults.standard.string(forKey: "snapshotConversationRawLog")
         let title = UserDefaults.standard.string(forKey: "snapshotTerminalTitle") ?? (showsCodexApproval ? "[ ! ] Action Required" : showsCodexTasks ? "Ready" : "")
         let command = rawLog.map { "/bin/zsh -c 'stty raw -echo; printf \"\\033[?2004h\"; exec cat >> \"\($0)\"'" } ?? "/bin/zsh -c 'printf \"\\033]0;\(title)\\007\"; echo the terminal is still running; sleep 600'"

@@ -457,6 +457,17 @@ private struct MarkdownBlockView: View {
 
         case .table:
             MarkdownTable(lines: block.lines)
+
+        case .quote:
+            text
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(.secondary.opacity(0.5))
+                        .frame(width: 3)
+                }
         }
     }
 }
