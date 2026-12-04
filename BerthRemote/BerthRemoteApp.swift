@@ -37,11 +37,6 @@ struct BerthRemoteApp: App {
                     ConnectView()
                 }
             }
-            .safeAreaInset(edge: .top) {
-                if client.state == .reconnecting {
-                    ConnectionStatus()
-                }
-            }
             .sheet(item: $client.signIn) { BrowserSignInSheet(signIn: $0) }
             .alert(accessTitle, isPresented: Binding { client.accessRequests.first != nil } set: { _ in }, presenting: client.accessRequests.first) { request in
                 Button("Allow for This Session") { client.answer(request, isAllowed: true) }
