@@ -76,7 +76,7 @@ import Testing
 
     #expect(calls.map(\.use.name) == ["Bash", "Read", "REPL"])
     #expect(calls.map(\.kind) == [.command, .read, .other])
-    #expect(ToolCall.summary(of: Array(calls.prefix(2))) == "Ran 1 command and read 1 file")
+    #expect(ToolCall.summary(of: Array(calls.prefix(2))) == "Ran 1 shell command and read 1 file")
 }
 
 @Test func skillCallsAreCountedAsLoadedSkills() {
@@ -89,7 +89,7 @@ import Testing
 
     #expect(calls.map(\.kind) == [.skill, .skill, .command])
     #expect(calls[0].subject == "acme:review")
-    #expect(ToolCall.summary(of: calls) == "Loaded 2 skills and ran 1 command")
+    #expect(ToolCall.summary(of: calls) == "Loaded 2 skills and ran 1 shell command")
     #expect(ToolCall.summary(of: [calls[0]]) == "Loaded 1 skill")
 }
 

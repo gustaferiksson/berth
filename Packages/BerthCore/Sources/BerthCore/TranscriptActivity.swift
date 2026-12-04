@@ -411,7 +411,7 @@ public struct TranscriptActivity: Sendable {
             end(id, at: date)
             if keepsTaskHistory { finishTask(id, completion: TaskCompletion(status: .stopped, path: nil, result: nil, command: nil), at: date) }
         }
-        for shell in text.matches(of: /went on as task ([A-Za-z0-9_-]+), writing to (\/[^\s,]+?\.output)/) {
+        for shell in text.matches(of: /(?:went on as task|continues as background task) ([A-Za-z0-9_-]+), (?:writing to|and its output streams to) (\/[^\s,]+?\.output)/) {
             start(String(shell.1), Launch(tool: "Bash", title: "Background shell", started: date, output: String(shell.2), endsWithProcess: true, detached: true))
         }
     }

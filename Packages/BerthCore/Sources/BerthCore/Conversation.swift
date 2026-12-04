@@ -78,7 +78,13 @@ public struct ToolCall: Identifiable, Sendable {
 
     public var isCard: Bool { kind == .agent || isBackgroundShell }
 
-    public var isFailed: Bool { result?.isError == true && kind != .command }
+    public var isFailed: Bool { result?.isError == true && kind != .command && movedToBackgroundTask == nil }
+
+    public var movedToBackgroundTask: String? {
+        guard result?.isError == true, let text = result?.text else { return nil }
+
+        return text.firstMatch(of: /\[still running\] The command did not finish within its \d+s timeout\. It was NOT killed: it continues as background task ([A-Za-z0-9_-]+)/)?.1.description
+    }
 
     public var isAsyncLaunch: Bool { result?.text.hasPrefix("Async agent launched") == true }
 
@@ -176,7 +182,7 @@ public enum ToolKind: Sendable {
     public func phrase(for calls: [ToolCall]) -> String {
         let count = self == .edit ? Set(calls.map { $0.use.filePath ?? $0.id }).count : calls.count
         return switch self {
-        case .command: "ran \(count) \(count == 1 ? "command" : "commands")"
+        case .command: "ran \(count) shell \(count == 1 ? "command" : "commands")"
         case .read: "read \(count) \(count == 1 ? "file" : "files")"
         case .edit: "edited \(count) \(count == 1 ? "file" : "files")"
         case .search: "searched code \(count == 1 ? "once" : "\(count) times")"
@@ -255,6 +261,12 @@ public struct Turn: Identifiable, Sendable {
         default: []
         }
         guard let call = calls.last, call.result == nil else { return nil }
+
+        return call
+    }
+
+    public var liveScript: ToolCall? {
+        guard case let .work(calls) = parts.last, let call = calls.last, call.use.name == "REPL", call.result?.text.hasPrefix("(dispatched") == true else { return nil }
 
         return call
     }

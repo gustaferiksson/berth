@@ -10,6 +10,54 @@ public enum ProcessShells {
         return tasks.filter { recorded.contains($0.id) }
     }
 
+    public struct Foreground: Equatable, Sendable {
+        public let command: String
+        public let started: Date
+
+        public init(command: String, started: Date) {
+            self.command = command
+            self.started = started
+        }
+    }
+
+    public static func foreground(under claude: Int32, session: String) -> Foreground? {
+        guard session.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { return nil }
+
+        var children = [Int32](repeating: 0, count: 256)
+        _ = proc_listchildpids(claude, &children, Int32(children.count * MemoryLayout<Int32>.stride))
+        return children.filter { $0 > 0 }.compactMap { pid -> Foreground? in
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_status != UInt32(SZOMB), output(of: pid, session: session) == nil else { return nil }
+
+            let words = arguments(of: pid)
+            guard words.count >= 3, words.dropFirst().prefix(2).contains("-c"), let command = evalCommand(in: words[words.count - 1]) else { return nil }
+
+            return Foreground(command: command, started: Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000))
+        }.min { $0.started < $1.started }
+    }
+
+    // Claude Code wraps a foreground command as `... && eval '<command>' < /dev/null && pwd -P >| <file>`
+    public static func evalCommand(in script: String) -> String? {
+        guard let marker = script.range(of: "&& eval '", options: .backwards) else { return nil }
+
+        var command = ""
+        var rest = script[script.index(before: marker.upperBound)...]
+        while rest.first == "'" {
+            rest = rest.dropFirst()
+            guard let close = rest.firstIndex(of: "'") else { return nil }
+
+            command += rest[..<close]
+            rest = rest[rest.index(after: close)...]
+            if rest.hasPrefix("\\'") {
+                command += "'"
+                rest = rest.dropFirst(2)
+            }
+        }
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     public static func stop(id: String, under claude: Int32, session: String) async -> Bool {
         guard let root = shells(under: claude, session: session).first(where: { $0.task.id == id })?.root else { return false }
 

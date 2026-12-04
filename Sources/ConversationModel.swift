@@ -59,6 +59,7 @@ final class ConversationModel {
     private var transcriptTasks: [RemoteTask] = []
     private var shellTasks: [RemoteTask] = []
     private var processShells: [RemoteTask] = []
+    private(set) var foreground: ProcessShells.Foreground?
     private var rolloutApproval: (live: LiveSession, approval: PendingApproval)?
     private var reportedContext: RemoteContext?
     private(set) var isTurnOpen = false
@@ -98,6 +99,7 @@ final class ConversationModel {
     @ObservationIgnored private var needsRead = false
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var shellPolling: Task<Void, Never>?
+    @ObservationIgnored private var foregroundPolling: Task<Void, Never>?
 
     init(tabID: Tab.ID, store: Store) {
         self.tabID = tabID
@@ -511,6 +513,14 @@ final class ConversationModel {
                 }
             }
         }
+        if harness.usesTranscriptActivity {
+            foregroundPolling = Task { [weak self] in
+                while !Task.isCancelled, let self {
+                    await refreshForeground()
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+        }
         refresh()
     }
 
@@ -518,17 +528,31 @@ final class ConversationModel {
         watcher = nil
         shellPolling?.cancel()
         shellPolling = nil
+        foregroundPolling?.cancel()
+        foregroundPolling = nil
         needsRead = false
         openSubagent = nil
         notice = nil
         pending.removeAll { $0.shellCommand == nil }
         shellTasks.removeAll()
         processShells.removeAll()
+        foreground = nil
         pickedModel = nil
         pickedEffort = nil
         pickedMode = nil
         modeClicks = 0
         rolloutApproval = nil
+    }
+
+    private func refreshForeground() async {
+        guard let sessionID, let live = store.liveBySession[sessionID], live.status == "busy" else {
+            if foreground != nil { foreground = nil }
+            return
+        }
+
+        let pid = live.pid
+        let found = await Task.detached { ProcessShells.foreground(under: pid, session: sessionID) }.value
+        if found != foreground { foreground = found }
     }
 
     private func refreshShellTasks() async {
