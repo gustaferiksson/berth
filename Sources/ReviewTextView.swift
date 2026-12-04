@@ -77,7 +77,8 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     var onHover: ((Int) async -> String?)?
     var onDefinition: ((Int) -> Void)?
     var onReferences: ((Int) -> Void)?
-    var onComplete: ((Int, String?) async -> [LanguageServerCompletionItem]?)?
+    var onComplete: ((Int, String?) async -> LanguageServerCompletionList?)?
+    var onResolveCompletion: ((LanguageServerCompletionItem) async -> LanguageServerCompletionItem?)?
     var onCodeActions: ((LanguageServerRange, [LanguageServerDiagnostic]) async -> [ReviewLanguage.CodeAction])?
     var onPerformCodeAction: ((ReviewLanguage.CodeAction) -> Void)?
     var completion = ReviewCompletion()
@@ -316,6 +317,8 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     private func pointerMoved(to point: NSPoint, event: NSEvent) {
+        guard completion.popup == nil else { return }
+
         let annotation = blameAnnotation(in: NSRect(origin: point, size: NSSize(width: 1, height: 1)))
         let entry = annotation?.entry
         let target = onHover == nil || entry != nil ? nil : pointerTarget(at: point)

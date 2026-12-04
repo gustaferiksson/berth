@@ -1715,6 +1715,7 @@ enum Snapshot {
             }
         }
         if UserDefaults.standard.bool(forKey: "snapshotReviewCodeActions"), sides.count == 2 { await probeCodeActions(store: store, window: window, sides: sides, save: save) }
+        if UserDefaults.standard.bool(forKey: "snapshotReviewCompletionRanking"), sides.count == 2 { await probeCompletionRanking(window: window, sides: sides, save: save) }
         if UserDefaults.standard.bool(forKey: "snapshotReviewCompletion"), sides.count == 2 { await probeLanguageActions(window: window, model: model, sides: sides, save: save) }
         if UserDefaults.standard.bool(forKey: "snapshotReviewNavigation"), sides.count == 2 { await probeNavigation(window: window, model: model) }
         if UserDefaults.standard.bool(forKey: "snapshotReviewCommentSend"), sides.count == 2 { await probeCommentSend(store: store, window: window, model: model, sides: sides, save: save) }

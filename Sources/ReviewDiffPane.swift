@@ -268,6 +268,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
         coordinator.right.onDefinition = nil
         coordinator.right.onReferences = nil
         coordinator.right.onComplete = nil
+        coordinator.right.onResolveCompletion = nil
         coordinator.right.onCodeActions = nil
         coordinator.right.onPerformCodeAction = nil
         coordinator.right.dismissCompletion()
@@ -440,6 +441,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
                 }
             }
             right.onComplete = view.language == nil ? nil : { [weak self] offset, typed in await self?.complete(at: offset, typed: typed) }
+            right.onResolveCompletion = view.language == nil ? nil : { [weak self] item in await self?.resolveCompletion(item) }
             right.onCodeActions = view.language == nil ? nil : { [weak self] range, diagnostics in await self?.codeActions(in: range, diagnostics: diagnostics) ?? [] }
             right.onPerformCodeAction = view.language == nil ? nil : { [weak self] action in
                 guard let language = self?.parent?.language else { return }
@@ -893,10 +895,16 @@ extension ReviewDiffViews.Coordinator {
         return await question.language.hover(question.path, text: question.working, base: question.base, at: question.position)
     }
 
-    func complete(at offset: Int, typed: String?) async -> [LanguageServerCompletionItem]? {
+    func complete(at offset: Int, typed: String?) async -> LanguageServerCompletionList? {
         guard let parent, let language = parent.language, right.isEditable else { return nil }
 
         return await language.completions(parent.path, text: right.string, at: right.position(ofOffset: offset), typed: typed)
+    }
+
+    func resolveCompletion(_ item: LanguageServerCompletionItem) async -> LanguageServerCompletionItem? {
+        guard let parent, let language = parent.language, right.isEditable else { return nil }
+
+        return await language.resolveCompletion(parent.path, text: right.string, item: item)
     }
 
     func codeActions(in range: LanguageServerRange, diagnostics: [LanguageServerDiagnostic]) async -> [ReviewLanguage.CodeAction] {

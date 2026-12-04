@@ -4,31 +4,36 @@ final class ReviewPopupList: NSView {
     struct Row {
         let symbol: String
         let title: String
-        let detail: String?
+        var detail: String?
+        var labelDetail: String?
+        var tint: NSColor?
     }
 
     static let rowHeight: CGFloat = 22
     static let visibleRows = 8
     private static let inset: CGFloat = 4
 
-    let rows: [Row]
+    private(set) var rows: [Row]
     private let style: ReviewStyle
     private let titleAttributes: [NSAttributedString.Key: Any]
     private let detailAttributes: [NSAttributedString.Key: Any]
     private var first = 0
     var onChoose: (Int) -> Void = { _ in }
-    private(set) var selected = 0
+    var onSelect: (Int) -> Void = { _ in }
+    private(set) var selected: Int
 
-    init(rows: [Row], style: ReviewStyle, label: String, maxWidth: CGFloat) {
+    init(rows: [Row], style: ReviewStyle, label: String, maxWidth: CGFloat, selected: Int = 0) {
         self.rows = rows
+        self.selected = selected
+        first = max(selected - Self.visibleRows + 1, 0)
         self.style = style
         let title: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: style.foreground]
         let detail: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: style.secondary]
         titleAttributes = title
         detailAttributes = detail
-        let titleWidth = rows.map { ($0.title as NSString).size(withAttributes: title).width }.max() ?? 0
+        let titleWidth = rows.map { ($0.title as NSString).size(withAttributes: title).width + ($0.labelDetail.map { ($0 as NSString).size(withAttributes: detail).width } ?? 0) }.max() ?? 0
         let detailWidth = rows.map { $0.detail.map { ($0 as NSString).size(withAttributes: detail).width } ?? 0 }.max() ?? 0
-        let width = min(max(titleWidth + detailWidth + 70, 200), 520, maxWidth)
+        let width = min(max(titleWidth + min(detailWidth, 220) + 70, 200), 640, maxWidth)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(min(rows.count, Self.visibleRows)) * Self.rowHeight + 2 * Self.inset))
         wantsLayer = true
         layer?.backgroundColor = (style.background.blended(withFraction: 0.08, of: style.foreground) ?? style.background).cgColor
@@ -53,6 +58,14 @@ final class ReviewPopupList: NSView {
         first = min(max(first, selected - Self.visibleRows + 1), selected)
         updateAccessibilityValue()
         needsDisplay = true
+        onSelect(selected)
+    }
+
+    func setDetail(_ detail: String?, at index: Int) {
+        guard rows.indices.contains(index) else { return }
+
+        rows[index].detail = detail
+        needsDisplay = true
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -76,11 +89,16 @@ final class ReviewPopupList: NSView {
                 NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4).fill()
             }
             if let image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .regular)) {
-                let tinted = image.tinted(style.secondary)
+                let tinted = image.tinted(row.tint ?? style.secondary)
                 tinted.draw(in: NSRect(x: frame.minX + 6, y: frame.midY - 8, width: 16, height: 16))
             }
-            let detailWidth = row.detail.map { min(($0 as NSString).size(withAttributes: detailAttributes).width, frame.width / 2) } ?? 0
-            (row.title as NSString).draw(in: NSRect(x: frame.minX + 28, y: frame.midY - 8, width: frame.width - 28 - detailWidth - 14, height: 16), withAttributes: titleAttributes.merging([.paragraphStyle: Self.truncating]) { _, new in new })
+            let detailWidth = row.detail.map { min(($0 as NSString).size(withAttributes: detailAttributes).width, frame.width / 3) } ?? 0
+            let available = frame.width - 28 - detailWidth - 14
+            let titleWidth = min((row.title as NSString).size(withAttributes: titleAttributes).width, available)
+            (row.title as NSString).draw(in: NSRect(x: frame.minX + 28, y: frame.midY - 8, width: available, height: 16), withAttributes: titleAttributes.merging([.paragraphStyle: Self.truncating]) { _, new in new })
+            if let labelDetail = row.labelDetail, available - titleWidth > 20 {
+                (labelDetail as NSString).draw(in: NSRect(x: frame.minX + 28 + titleWidth, y: frame.midY - 7, width: available - titleWidth, height: 14), withAttributes: detailAttributes.merging([.paragraphStyle: Self.truncating]) { _, new in new })
+            }
             if let detail = row.detail {
                 (detail as NSString).draw(in: NSRect(x: frame.maxX - detailWidth - 6, y: frame.midY - 7, width: detailWidth, height: 14), withAttributes: detailAttributes.merging([.paragraphStyle: Self.truncating]) { _, new in new })
             }

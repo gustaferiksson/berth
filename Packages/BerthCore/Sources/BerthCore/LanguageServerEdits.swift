@@ -17,14 +17,54 @@ public struct LanguageServerTextEdit: Sendable, Hashable {
     }
 }
 
+public struct LanguageServerCompletionList: Sendable, Hashable {
+    public let items: [LanguageServerCompletionItem]
+    public let isIncomplete: Bool
+
+    public init(items: [LanguageServerCompletionItem], isIncomplete: Bool) {
+        self.items = items
+        self.isIncomplete = isIncomplete
+    }
+}
+
 public struct LanguageServerCompletionItem: Sendable, Hashable {
     public let label: String
     public let kind: Int?
-    public let detail: String?
+    public private(set) var detail: String?
+    public private(set) var labelDetail: String?
+    public private(set) var description: String?
+    public let filterText: String?
+    public let isPreselected: Bool
     public let sortText: String
     public let edit: LanguageServerTextEdit?
     public let insertText: String
     public let additionalEdits: [LanguageServerTextEdit]
+    let json: Data?
+
+    public var shownDetail: String? { detail ?? description }
+
+    public init(label: String, kind: Int? = nil, detail: String? = nil, labelDetail: String? = nil, description: String? = nil, filterText: String? = nil, isPreselected: Bool = false, sortText: String? = nil) {
+        self.label = label
+        self.kind = kind
+        self.detail = detail
+        self.labelDetail = labelDetail
+        self.description = description
+        self.filterText = filterText
+        self.isPreselected = isPreselected
+        self.sortText = sortText ?? label
+        edit = nil
+        insertText = label
+        additionalEdits = []
+        json = nil
+    }
+
+    public func resolved(with other: Self) -> Self {
+        var copy = self
+        copy.detail = other.detail ?? detail
+        copy.labelDetail = other.labelDetail ?? labelDetail
+        copy.description = other.description ?? description
+        return copy
+    }
 
     init?(json: [String: Any]) {
         guard let label = json["label"] as? String else { return nil }
@@ -38,7 +78,12 @@ public struct LanguageServerCompletionItem: Sendable, Hashable {
         let labelDetails = json["labelDetails"] as? [String: Any]
         self.label = label
         kind = json["kind"] as? Int
-        detail = (json["detail"] as? String) ?? (labelDetails?["detail"] as? String) ?? (labelDetails?["description"] as? String)
+        detail = json["detail"] as? String
+        labelDetail = labelDetails?["detail"] as? String
+        description = labelDetails?["description"] as? String
+        filterText = json["filterText"] as? String
+        isPreselected = json["preselect"] as? Bool ?? false
+        self.json = try? JSONSerialization.data(withJSONObject: json)
         sortText = (json["sortText"] as? String) ?? label
         edit = replaced
         insertText = replaced?.newText ?? plain((json["insertText"] as? String) ?? label)

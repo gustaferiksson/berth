@@ -4,6 +4,11 @@ import BerthCore
 struct ReviewCompletion {
     var popup: ReviewPopupList?
     var items: [LanguageServerCompletionItem] = []
+    var all: [LanguageServerCompletionItem] = []
+    var isIncomplete = false
+    var wordStart = 0
+    var requestCaret = 0
+    var resolveTask: Task<Void, Never>?
     var actions: [ReviewLanguage.CodeAction] = []
     var task: Task<Void, Never>?
     var typed: String?
@@ -55,6 +60,15 @@ extension ReviewTextView {
         if !completion.actions.isEmpty { dismissCompletion() }
         guard completion.popup != nil || typed != nil else { return }
 
+        let caret = selectedRange().location
+        let start = caret > 0 ? identifierRange(at: caret - 1)?.location ?? caret : caret
+        if completion.popup != nil, !completion.isIncomplete, !completion.all.isEmpty, carets.ranges.count == 1, selectedRange().length == 0, start == completion.wordStart {
+            completion.task?.cancel()
+            completion.text = string
+            completion.caret = caret
+            return refilterCompletion()
+        }
+
         completion.isStale = true
         guard let typed else { return dismissCompletion() }
 
@@ -72,20 +86,29 @@ extension ReviewTextView {
             if typed != nil { try? await Task.sleep(for: .milliseconds(150)) }
             guard !Task.isCancelled else { return }
 
-            let items = await onComplete(caret, typed)
+            let list = await onComplete(caret, typed)
             guard !Task.isCancelled, let self, string == text, selectedRange().location == caret else { return }
-            guard let items, !items.isEmpty else { return dismissCompletion() }
+            guard let list, !list.items.isEmpty else { return dismissCompletion() }
 
-            showCompletion(items, text: text, caret: caret)
+            completion.all = list.items
+            completion.isIncomplete = list.isIncomplete
+            completion.requestCaret = caret
+            completion.wordStart = caret > 0 ? identifierRange(at: caret - 1)?.location ?? caret : caret
+            completion.text = text
+            completion.caret = caret
+            refilterCompletion()
         }
     }
 
     func dismissCompletion() {
         completion.task?.cancel()
         completion.task = nil
+        completion.resolveTask?.cancel()
+        completion.resolveTask = nil
         completion.popup?.removeFromSuperview()
         completion.popup = nil
         completion.items = []
+        completion.all = []
         completion.actions = []
     }
 
@@ -121,19 +144,49 @@ extension ReviewTextView {
         didChangeText()
     }
 
-    private func showCompletion(_ items: [LanguageServerCompletionItem], text: String, caret: Int) {
-        let prefix = caret > 0 ? identifierRange(at: caret - 1)?.location ?? caret : caret
-        showPopup(rows: items.map { ReviewPopupList.Row(symbol: Self.completionSymbol(forKind: $0.kind), title: $0.label, detail: $0.detail) }, label: "Completions", at: prefix)
-        completion.items = items
-        completion.text = text
-        completion.caret = caret
+    private func refilterCompletion() {
+        let text = string as NSString
+        let word = text.substring(with: NSRange(location: completion.wordStart, length: max(completion.caret - completion.wordStart, 0)))
+        let ranked = LanguageServerCompletionRanking.rank(completion.all, word: word)
+        guard !ranked.items.isEmpty else { return dismissCompletion() }
+
+        completion.items = ranked.items
         completion.isStale = false
+        showPopup(rows: ranked.items.map(completionRow), label: "Completions", at: completion.wordStart, selected: ranked.selected)
+        resolveSelectedCompletion()
     }
 
-    private func showPopup(rows: [ReviewPopupList.Row], label: String, at offset: Int) {
+    private func completionRow(_ item: LanguageServerCompletionItem) -> ReviewPopupList.Row {
+        let (symbol, tint) = Self.completionAppearance(forKind: item.kind)
+        return ReviewPopupList.Row(symbol: symbol, title: item.label, detail: item.shownDetail?.split(separator: "\n").first.map(String.init), labelDetail: item.labelDetail, tint: tint)
+    }
+
+    private func resolveSelectedCompletion() {
+        completion.resolveTask?.cancel()
+        guard let popup = completion.popup, completion.items.indices.contains(popup.selected), let onResolveCompletion else { return }
+
+        let item = completion.items[popup.selected]
+        guard item.shownDetail == nil else { return }
+
+        completion.resolveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let resolved = await onResolveCompletion(item), !Task.isCancelled, let self else { return }
+
+            let merged = item.resolved(with: resolved)
+            guard let index = completion.items.firstIndex(where: { $0.label == item.label && $0.sortText == item.sortText }) else { return }
+
+            completion.items[index] = merged
+            if let all = completion.all.firstIndex(where: { $0.label == item.label && $0.sortText == item.sortText }) { completion.all[all] = merged }
+            completion.popup?.setDetail(merged.shownDetail?.split(separator: "\n").first.map(String.init), at: index)
+        }
+    }
+
+    private func showPopup(rows: [ReviewPopupList.Row], label: String, at offset: Int, selected: Int = 0) {
+        dismissHover()
         completion.popup?.removeFromSuperview()
-        let popup = ReviewPopupList(rows: rows, style: style, label: label, maxWidth: visibleRect.width - 16)
+        let popup = ReviewPopupList(rows: rows, style: style, label: label, maxWidth: visibleRect.width - 16, selected: selected)
         popup.onChoose = { [weak self] index in self?.acceptCompletion(index) }
+        popup.onSelect = { [weak self] _ in self?.resolveSelectedCompletion() }
         completion.popup = popup
         guard let anchor = segments(of: NSRange(location: offset, length: 0)).first?.rect else { return dismissCompletion() }
 
@@ -158,8 +211,9 @@ extension ReviewTextView {
 
         let item = completion.items[index]
         let caret = completion.caret
-        let prefix = caret > 0 ? identifierRange(at: caret - 1)?.location ?? caret : caret
-        let primary = item.edit.map { NSRange(location: offset(of: $0.range.start), length: max(offset(of: $0.range.end) - offset(of: $0.range.start), 0)) } ?? NSRange(location: prefix, length: caret - prefix)
+        let prefix = completion.wordStart
+        let shifted = caret - completion.requestCaret
+        let primary = item.edit.map { NSRange(location: offset(of: $0.range.start), length: max(offset(of: $0.range.end) + shifted, caret) - offset(of: $0.range.start)) } ?? NSRange(location: prefix, length: caret - prefix)
         let extra = item.additionalEdits.map { (range: NSRange(location: offset(of: $0.range.start), length: max(offset(of: $0.range.end) - offset(of: $0.range.start), 0)), text: $0.newText) }
         let shift = extra.filter { NSMaxRange($0.range) <= primary.location }.reduce(0) { $0 + ($1.text as NSString).length - $1.range.length }
         dismissCompletion()
@@ -168,8 +222,33 @@ extension ReviewTextView {
         return true
     }
 
-    private static func completionSymbol(forKind kind: Int?) -> String {
-        let letters = [1: "t", 2: "m", 3: "f", 4: "m", 5: "v", 6: "v", 7: "c", 8: "i", 9: "m", 10: "p", 11: "u", 12: "v", 13: "e", 14: "k", 15: "s", 16: "c", 20: "e", 21: "c", 22: "s", 23: "e", 24: "o", 25: "t"]
-        return "\(kind.flatMap { letters[$0] } ?? "t").square"
+    private static func completionAppearance(forKind kind: Int?) -> (symbol: String, tint: NSColor?) {
+        switch kind {
+        case 2: ("cube", .systemPurple)
+        case 3: ("function", .systemPurple)
+        case 4: ("hammer", .systemPurple)
+        case 5: ("tag", .systemBlue)
+        case 6: ("x.squareroot", .systemBlue)
+        case 7: ("c.circle", .systemOrange)
+        case 8: ("i.circle", .systemTeal)
+        case 9: ("shippingbox", nil)
+        case 10: ("wrench", .systemBlue)
+        case 11: ("ruler", nil)
+        case 12: ("number", .systemBlue)
+        case 13: ("e.circle", .systemOrange)
+        case 14: ("textformat.abc", .systemGray)
+        case 15: ("doc.text", .systemGray)
+        case 16: ("paintpalette", .systemPink)
+        case 17: ("doc", nil)
+        case 18: ("link", nil)
+        case 19: ("folder", nil)
+        case 20: ("e.square", .systemTeal)
+        case 21: ("c.square", .systemBlue)
+        case 22: ("s.circle", .systemOrange)
+        case 23: ("bolt", .systemYellow)
+        case 24: ("plusminus", nil)
+        case 25: ("t.circle", .systemTeal)
+        default: ("textformat", nil)
+        }
     }
 }
