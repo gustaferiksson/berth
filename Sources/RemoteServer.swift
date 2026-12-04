@@ -6,7 +6,7 @@ import Network
 import Observation
 import os
 
-let remoteLog = Logger(subsystem: "dev.gustaf.berth", category: "remote")
+nonisolated let remoteLog = Logger(subsystem: "dev.gustaf.berth", category: "remote")
 
 @Observable
 final class RemoteServer {
@@ -209,7 +209,10 @@ final class RemoteServer {
             }
 
             clients[id]?.isAuthenticated = true
-            return send(try? JSONEncoder().encode(sessionsMessage), to: connection)
+            let began = ContinuousClock.now
+            let data = try? JSONEncoder().encode(sessionsMessage)
+            remoteLog.info("sessions list for new client built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms, \(data?.count ?? 0) bytes")
+            return send(data, to: connection, as: "sessions list")
         }
         guard let message = try? JSONDecoder().decode(RemoteClientMessage.self, from: data) else { return connection.cancel() }
 
@@ -218,6 +221,7 @@ final class RemoteServer {
             return
 
         case let .subscribe(sessionID):
+            remoteLog.info("subscribe received for \(sessionID, privacy: .public)")
             clients[id]?.sessionID = sessionID
             clients[id]?.transcript = nil
             clients[id]?.end = nil
@@ -256,7 +260,7 @@ final class RemoteServer {
         case .refresh:
             store.refresh()
             store.refreshPullRequests()
-            send(try? JSONEncoder().encode(sessionsMessage), to: connection)
+            send(try? JSONEncoder().encode(sessionsMessage), to: connection, as: "sessions list")
 
         case let .upload(uploadID, name, offset, chunk, isLast):
             receiveUpload(uploadID, name: name, offset: offset, chunk: chunk, isLast: isLast, from: connection)
@@ -441,7 +445,12 @@ final class RemoteServer {
     }
 
     private func sendChanges(of sessionID: String, to connection: NWConnection) async {
-        let reply = { (changes: RemoteChanges?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.changes(sessionID: sessionID, changes: changes)), to: connection) }
+        let began = ContinuousClock.now
+        remoteLog.info("changes received for \(sessionID, privacy: .public)")
+        let reply = { (changes: RemoteChanges?) in
+            remoteLog.info("changes for \(sessionID, privacy: .public) ready in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms")
+            self.send(try? JSONEncoder().encode(RemoteServerMessage.changes(sessionID: sessionID, changes: changes)), to: connection, as: "changes \(sessionID)")
+        }
         if let shown = store.reviewModels[sessionID]?.changes, shown.since == nil {
             reviewChanges[sessionID] = shown
             return reply(remoteChanges(shown, sessionID: sessionID))
@@ -778,6 +787,7 @@ final class RemoteServer {
     private func observeSessions() {
         guard listener != nil else { return }
 
+        let began = ContinuousClock.now
         let data = withObservationTracking {
             try? JSONEncoder().encode(sessionsMessage)
         } onChange: { [weak self] in
@@ -786,7 +796,9 @@ final class RemoteServer {
         guard let data, data != lastSessions else { return }
 
         lastSessions = data
-        for client in clients.values where client.isAuthenticated { send(data, to: client.connection) }
+        let recipients = clients.values.filter(\.isAuthenticated)
+        remoteLog.info("sessions list changed, built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms on the main actor, \(data.count) bytes, \(recipients.count) clients")
+        for client in recipients { send(data, to: client.connection, as: "sessions list") }
         streamTranscripts()
     }
 
@@ -887,6 +899,7 @@ final class RemoteServer {
             return
         }
 
+        let began = ContinuousClock.now
         let root = index.root
         let after = url == client.transcript ? client.end : nil
         clients[id]?.isReading = true
@@ -917,6 +930,10 @@ final class RemoteServer {
         }.value
         guard let current = clients[id] else { return }
 
+        let readMilliseconds = Int((ContinuousClock.now - began) / .milliseconds(1))
+        if let chunk {
+            remoteLog.info("transcript \(sessionID, privacy: .public) read in \(readMilliseconds) ms, scanned \(chunk.end - chunk.start) bytes of \(chunk.end), \(chunk.entries.count) entries, \(chunk.isContinuation ? "continuation" : "cold", privacy: .public)")
+        }
         clients[id]?.isReading = false
         if let chunk, current.sessionID == sessionID, current.transcript == client.transcript, current.end == client.end {
             clients[id]?.transcript = url
@@ -930,7 +947,7 @@ final class RemoteServer {
                 activities[url] = (activity, logs)
             }
             if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report)), to: current.connection)
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report)), to: current.connection, as: "transcript \(sessionID)")
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }
@@ -1126,11 +1143,16 @@ final class RemoteServer {
         await submit(start.prompt, attachments: [], in: sessionID, from: connection)
     }
 
-    private func send(_ data: Data?, to connection: NWConnection) {
+    private func send(_ data: Data?, to connection: NWConnection, as label: String? = nil) {
         guard let data else { return }
 
         let context = NWConnection.ContentContext(identifier: "message", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
-        connection.send(content: data, contentContext: context, isComplete: true, completion: .idempotent)
+        guard let label else { return connection.send(content: data, contentContext: context, isComplete: true, completion: .idempotent) }
+
+        let began = ContinuousClock.now
+        connection.send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { error in
+            remoteLog.info("\(label, privacy: .public) sent, \(data.count) bytes in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms\(error == nil ? "" : ", failed", privacy: .public)")
+        })
     }
 }
 

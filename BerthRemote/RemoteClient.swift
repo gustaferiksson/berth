@@ -187,6 +187,9 @@ final class RemoteClient {
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var sessionsReceived = 0
     @ObservationIgnored private var subscribedSessionID: String?
+    @ObservationIgnored private var connectStartedAt = ContinuousClock.now
+    @ObservationIgnored private var changesRequestedAt: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var openTiming: (sessionID: String, tappedAt: ContinuousClock.Instant, hasResponse: Bool)?
     @ObservationIgnored private var requestedSlashCommands: Set<String> = []
     @ObservationIgnored private var lastSent: (sessionID: String, date: Date)?
 
@@ -686,7 +689,17 @@ final class RemoteClient {
             reconcilePending(in: subscribedSessionID, queued: [])
         }
         subscribedSessionID = sessionID
-        send(.subscribe(sessionID: sessionID))
+        openTiming = (sessionID, .now, false)
+        log.notice("open \(sessionID, privacy: .public) tapped, state \(String(describing: self.state), privacy: .public), socket \(self.task == nil ? "none" : "open", privacy: .public)")
+        let isSent = send(.subscribe(sessionID: sessionID))
+        log.notice("open \(sessionID, privacy: .public) request \(isSent ? "sent" : "deferred until connected", privacy: .public)")
+    }
+
+    func rendered(_ sessionID: String, turns: Int) {
+        guard let timing = openTiming, timing.sessionID == sessionID, timing.hasResponse else { return }
+
+        openTiming = nil
+        log.notice("open \(sessionID, privacy: .public) first rows rendered, \(turns) turns, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
     }
 
     func openSession(from url: URL) {
@@ -777,6 +790,8 @@ final class RemoteClient {
     }
 
     func loadChanges(of sessionID: String) {
+        changesRequestedAt[sessionID] = .now
+        log.notice("changes \(sessionID, privacy: .public) requested, state \(String(describing: self.state), privacy: .public)")
         send(.changes(sessionID: sessionID))
     }
 
@@ -939,7 +954,8 @@ final class RemoteClient {
     }
 
     private func open(_ url: URL, token: String) {
-        log.info("opening \(url.host() ?? "?")")
+        connectStartedAt = .now
+        log.notice("connect started, \(self.failures) earlier failures, state \(String(describing: self.state), privacy: .public)")
         retry?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         let task = URLSession.shared.webSocketTask(with: url)
@@ -967,7 +983,7 @@ final class RemoteClient {
         } catch {
             guard self.task === task else { return }
 
-            log.info("closed, code \(task.closeCode.rawValue), \(error.localizedDescription)")
+            log.notice("closed, code \(task.closeCode.rawValue), \(error.localizedDescription)")
             self.task = nil
             accessRequests = []
             browserTabs = [:]
@@ -984,7 +1000,7 @@ final class RemoteClient {
             state = .reconnecting
             let delay = [1, 2, 5, 10][min(failures, 3)]
             failures += 1
-            log.info("retrying in \(delay) s")
+            log.notice("retrying in \(delay) s")
             retry = Task {
                 try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled else { return }
@@ -1018,13 +1034,21 @@ final class RemoteClient {
             }
 
             state = .connected
+            log.notice("connected \(Int((ContinuousClock.now - self.connectStartedAt) / .milliseconds(1))) ms after connect started, \(groups.count) groups")
             failures = 0
             loadUsage()
             loadAccessRequests()
             if self.features.contains(RemotePushFeature.name) { enablePush() }
-            if let subscribedSessionID { send(.subscribe(sessionID: subscribedSessionID)) }
+            if let subscribedSessionID {
+                log.notice("open \(subscribedSessionID, privacy: .public) request sent after connecting, \(self.openTiming.map { Int((ContinuousClock.now - $0.tappedAt) / .milliseconds(1)) } ?? 0) ms after tap")
+                send(.subscribe(sessionID: subscribedSessionID))
+            }
 
         case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity):
+            if let timing = openTiming, timing.sessionID == sessionID, !timing.hasResponse {
+                openTiming?.hasResponse = true
+                log.notice("open \(sessionID, privacy: .public) response received, \(chunk.count) entries, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
+            }
             entries[sessionID] = (isContinuation ? entries[sessionID] ?? [] : []) + chunk
             self.queued[sessionID] = queued ?? []
             self.activity[sessionID] = activity
@@ -1091,6 +1115,7 @@ final class RemoteClient {
 
         case let .changes(sessionID, changes):
             self.changes[sessionID] = changes.map(ChangesLoad.loaded) ?? .failed
+            log.notice("changes \(sessionID, privacy: .public) received, \(self.changesRequestedAt[sessionID].map { Int((ContinuousClock.now - $0) / .milliseconds(1)) } ?? 0) ms after request")
 
         case let .image(_, id, variant, data):
             images[ImageKey(id: id, variant: variant)] = data.map(ImageLoad.loaded) ?? .failed
