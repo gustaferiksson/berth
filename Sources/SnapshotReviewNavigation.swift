@@ -62,7 +62,7 @@ extension Snapshot {
         await back(forward: true)
         results.append(caret() == "\(first) line 100")
         print("navigation: a jump after going back drops forward entries, \(results.last == true ? "ok" : "MISMATCH")")
-        print("navigation: \(results.allSatisfy { $0 } ? "PASS" : "FAIL")")
+        print("navigation: \(results.allSatisfy(\.self) ? "PASS" : "FAIL")")
     }
 }
 #endif

@@ -30,18 +30,12 @@ extension ReviewModel {
     func goToDefinition(_ location: LanguageServerLocation, from origin: LanguageServerRange) {
         guard let current = tabs.firstIndex(where: { $0.id == selectedTabID }), let document = definitionDocument(for: location.url.resolvingSymlinksInPath().path, from: tabs[current].document) else { return }
 
-        tabs[current].history[tabs[current].index].range = origin
+        noteCaret(origin.start, in: tabs[current].id, document: tabs[current].document, isEdit: false)
         reveal = (document, location.range)
-        if document == tabs[current].document {
-            guard location.range.start != origin.start else { return }
-
-            tabs[current].history = Array(tabs[current].history.prefix(tabs[current].index + 1)) + [(document, location.range)]
-            tabs[current].index += 1
-            return
-        }
+        guard document != tabs[current].document else { return recordJump(to: ReviewLocation(tabID: tabs[current].id, document: document, position: location.range.start)) }
 
         open(document)
-        if let landed = tabs.firstIndex(where: { $0.id == selectedTabID }) { tabs[landed].history[tabs[landed].index].range = location.range }
+        if let landed = selectedTabID { recordJump(to: ReviewLocation(tabID: landed, document: document, position: location.range.start)) }
     }
 
     private func definitionDocument(for target: String, from selected: ReviewDocument) -> ReviewDocument? {

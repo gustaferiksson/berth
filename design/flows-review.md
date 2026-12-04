@@ -168,13 +168,26 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   has Copy Path, Copy Relative Path, Reveal in Files (selects it, expands Files and its parent
   folders and scrolls to the row), Close and Close Others. A click on a row (or a ⌘-clicked definition) opens a preview tab,
   title in italics: at most one exists, and the next open replaces its document in place,
-  dropping its forward history, so back and forward walk that tab's history. A document already
+  dropping its forward history. A document already
   open in a tab selects that tab. Double-clicking the row or the tab, or editing the file, keeps
   it (regular title); opening from a kept tab then starts a new preview tab after it. Closing a
   tab selects its neighbour and, when it was the current tab, focuses the neighbour's right side;
   closing the last leaves "No File Open" and focuses the terminal. Refresh keeps each history
   entry still listed in its compare, turns one that isn't into the plain file while the file
   exists, else drops it; a tab whose current entry is dropped closes.
+- Go Back and Go Forward (⌘- and ⌘⇧-, ⌃- and ⌃⇧- too, View menu, palette and the tab strip's chevrons) walk one history per
+  Review model across tabs and files, like VS Code's. An entry is a tab, a document and a caret position
+  (`ReviewLocation`, `ReviewModel+Navigation.swift`). A new entry is recorded when a tab is selected or a file is
+  opened, on a definition or reference jump, and when the caret lands 10 or more lines from the current entry
+  (a click, the keyboard, Find, next and previous change and the minimap all end as caret moves). A smaller move,
+  or any edit (typing, a paste), updates the current entry in place. A new entry after going back drops the
+  forward entries (at most 100 are kept). Back selects the entry's tab, or reopens its document in the preview
+  tab when the tab is closed (an entry whose file is gone is skipped), puts the caret on its line and column,
+  scrolls it into view and focuses the editor; while it restores, caret moves in other documents and the
+  editor's initial caret are ignored for up to a second. ⌘- and ⌘⇧- are routed past a focused Ghostty surface
+  (whose font decrease they would be) only while a Review text view or the Review panel has focus and the
+  history has somewhere to go, so a terminal keeps ⌘- otherwise. Files mode uses the same model, so the history
+  covers its files too, but each repository's Review model (and the session-files model) has its own.
 - A document is a path and a compare (`ReviewDocument`, `nil` for the plain file). Uncommitted
   compares and plain files are the working tree: they share the path's editor
   (`ReviewModel.editors`), undo history, draft and diagnostics, sync to the language servers,

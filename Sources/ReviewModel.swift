@@ -30,11 +30,11 @@ struct ReviewPullRequestOrigin: Hashable {
 
 struct ReviewTab: Identifiable {
     let id: UUID
-    var history: [(document: ReviewDocument, range: LanguageServerRange?)]
+    var history: [ReviewDocument]
     var index: Int
     var isPreview: Bool
 
-    var document: ReviewDocument { history[index].document }
+    var document: ReviewDocument { history[index] }
 }
 
 nonisolated struct ReviewBlameSnapshot: Sendable {
@@ -98,8 +98,19 @@ final class ReviewModel {
     var svgSourceDocuments: Set<ReviewDocument> = []
     var expansionOverrides: [String: Bool] = [:]
     var selectedTabID: UUID? {
-        didSet { if selectedTabID != nil { isPreviewSelected = false } }
+        didSet {
+            guard selectedTabID != nil else { return }
+
+            isPreviewSelected = false
+            recordTabSelection()
+        }
     }
+
+    var canGoBack = false
+    var canGoForward = false
+    @ObservationIgnored var locations: [ReviewLocation] = []
+    @ObservationIgnored var locationIndex = -1
+    @ObservationIgnored var restoringLocation: ReviewLocation?
 
     var isPreviewOpen = false
     var isPreviewSelected = false
@@ -215,22 +226,17 @@ final class ReviewModel {
             }
             contents = contents.filter { $0.key == selectedDocument }
 
-            let existing = { (document: ReviewDocument) -> ReviewDocument? in
-                if document.pullRequestTab != nil || document.compare?.isHistorical == true || self.listedFile(for: document) != nil { return document }
-                return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
-            }
             tabs = tabs.compactMap { tab in
                 guard existing(tab.document) != nil else { return nil }
 
-                let history = tab.history.compactMap { entry in existing(entry.document).map { (document: $0, range: entry.range) } }
-                return ReviewTab(id: tab.id, history: history, index: tab.history[..<tab.index].compactMap { existing($0.document) }.count, isPreview: tab.isPreview)
+                return ReviewTab(id: tab.id, history: tab.history.compactMap(existing), index: tab.history[..<tab.index].compactMap(existing).count, isPreview: tab.isPreview)
             }
             for index in tabs.indices {
                 let document = tabs[index].document
                 guard document.compare == .committed, savedFromCommitted.contains(document.path), changes.uncommitted.contains(where: { $0.path == document.path }) else { continue }
 
                 if tabs[index].id == selectedTabID, let editor = editors[document.path], editor.window?.firstResponder === editor { focusesEditor = true }
-                tabs[index].history[tabs[index].index].document = ReviewDocument(path: document.path, compare: .uncommitted)
+                tabs[index].history[tabs[index].index] = ReviewDocument(path: document.path, compare: .uncommitted)
             }
             savedFromCommitted.subtract(changes.uncommitted.map(\.path))
             if selectedTab == nil { selectedTabID = tabs.last?.id }
@@ -387,7 +393,7 @@ final class ReviewModel {
         guard document == selectedDocument, let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
 
         let fileDocument = ReviewDocument(path: file.path, compare: document.compare, root: document.root, pullRequestLink: document.pullRequestLink, pullRequestTab: .diff)
-        tabs[index].history[tabs[index].index] = (fileDocument, nil)
+        tabs[index].history[tabs[index].index] = fileDocument
         reveal = nil
         revealLine = nil
     }
@@ -427,13 +433,13 @@ final class ReviewModel {
             return
         }
         guard let preview = tabs.firstIndex(where: \.isPreview) else {
-            let tab = ReviewTab(id: UUID(), history: [(document, nil)], index: 0, isPreview: true)
+            let tab = ReviewTab(id: UUID(), history: [document], index: 0, isPreview: true)
             tabs.insert(tab, at: tabs.firstIndex { $0.id == selectedTabID }.map { $0 + 1 } ?? tabs.count)
             selectedTabID = tab.id
             return
         }
 
-        tabs[preview].history = Array(tabs[preview].history.prefix(tabs[preview].index + 1)) + [(document, nil)]
+        tabs[preview].history = Array(tabs[preview].history.prefix(tabs[preview].index + 1)) + [document]
         tabs[preview].index += 1
         selectedTabID = tabs[preview].id
     }
@@ -454,12 +460,12 @@ final class ReviewModel {
         tabs[index].isPreview = false
     }
 
-    func go(by offset: Int) {
-        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }), tabs[index].history.indices.contains(tabs[index].index + offset) else { return }
+    func existing(_ document: ReviewDocument) -> ReviewDocument? {
+        guard let changes else { return nil }
 
-        tabs[index].index += offset
-        reveal = tabs[index].history[tabs[index].index].range.map { (tabs[index].document, $0) }
-        focusesEditor = true
+        if document.pullRequestTab != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
+
+        return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
     }
 
     func close(_ id: ReviewTab.ID) {
