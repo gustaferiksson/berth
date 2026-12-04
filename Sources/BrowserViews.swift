@@ -857,11 +857,7 @@ private struct BrowserAddressField: View {
                     .textContentType(.URL)
                     .focused($isFocused)
                     .onSubmit { go() }
-                    .onKeyPress(keys: [.downArrow, .upArrow]) { press in
-                        guard press.modifiers.isEmpty else { return .ignored }
-
-                        return moveHighlight(by: press.key == .downArrow ? 1 : -1)
-                    }
+                    .background { BrowserArrowKeys(isActive: isEditing && !suggestions.isEmpty) { moveHighlight(by: $0) } }
                     .onKeyPress(.tab, phases: .down) { press in
                         guard press.modifiers.isEmpty else { return .ignored }
 

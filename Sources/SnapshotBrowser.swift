@@ -241,6 +241,7 @@ extension Snapshot {
             case nil: "-"
             }
             print("browser suggest: \(items.count) rows, completion \(completion), first \(first)")
+            if UserDefaults.standard.bool(forKey: "snapshotBrowserSuggestKeys") { await probeSuggestionKeys(store: store, window: window, items: items) }
         }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserNewTab") { await probeNewTabKeyViewLoop(store: store, window: window) }
         if let spec = UserDefaults.standard.string(forKey: "snapshotBrowserTabClick") { await probeTabClick(spec: spec, store: store, window: window) }
@@ -675,6 +676,42 @@ extension Snapshot {
         }
 
         print("browser address editor frame \(editor.frame), selection \(editor.selectedRange()), text length \(editor.string.utf16.count)")
+    }
+
+    private static func probeSuggestionKeys(store: Store, window: NSWindow, items: [BrowserSuggestions.Item]) async {
+        let press = { (code: UInt16, character: Int) async in
+            let characters = String(UnicodeScalar(character).map(Character.init) ?? " ")
+            let flags: NSEvent.ModifierFlags = character >= 0xF700 ? [.numericPad, .function] : []
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return }
+
+                NSApp.sendEvent(event)
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        let highlight = { BrowserSuggestionList.snapshotHighlight.map(String.init) ?? "-" }
+        var steps = ["start \(highlight())"]
+        await press(125, 0xF701)
+        steps.append("down \(highlight())")
+        await press(125, 0xF701)
+        steps.append("down \(highlight())")
+        await press(126, 0xF700)
+        steps.append("up \(highlight())")
+        let isMoving = steps == ["start -", "down 0", "down \(min(1, items.count - 1))", "up 0"]
+        print("browser suggest keys: \(steps.joined(separator: ", ")), \(isMoving ? "ok" : "MISMATCH")")
+        guard items.count > 1 else { return }
+
+        await press(125, 0xF701)
+        let target = BrowserSuggestionList.snapshotHighlight.flatMap { items.indices.contains($0) ? items[$0] : nil }
+        try? await Task.sleep(for: .milliseconds(300))
+        if let image = image(of: window), let output {
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + ".highlight.png"))
+        }
+        (window.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        let opened = store.browser.shownTab?.url
+        let isOpened = target.map { item in if case .openTab = item.kind { true } else { opened?.host == item.url.host } } ?? false
+        print("browser suggest keys: Return opened \(opened?.absoluteString ?? "-") for highlighted \(target?.url.absoluteString ?? "-"), \(isOpened ? "ok" : "MISMATCH")")
+        print("browser suggest keys: \(isMoving && isOpened ? "PASS" : "FAIL")")
     }
 }
 #endif
