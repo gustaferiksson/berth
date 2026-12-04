@@ -7,7 +7,8 @@ private let log = Logger(subsystem: "dev.gustaf.berth.remote", category: "liveAc
 final class OverviewLiveActivity {
     private var tracker = LiveActivityTracker()
     private var startToken: String?
-    private var updateToken: String?
+    private var updateTokens: [String: String] = [:]
+    private var keptID: String?
     private var lastState: LiveActivityState?
     private var isDismissed = false
     private var staleAfter = LiveActivityState.staleAfterWithoutPush
@@ -24,10 +25,14 @@ final class OverviewLiveActivity {
                 for await token in Activity<OverviewActivityAttributes>.pushToStartTokenUpdates { self?.register(startToken: token.hex) }
             },
             Task { [weak self] in
-                for await activity in Activity<OverviewActivityAttributes>.activityUpdates { self?.follow(activity) }
+                for await activity in Activity<OverviewActivityAttributes>.activityUpdates {
+                    self?.follow(activity)
+                    self?.endExtras(keeping: activity.id)
+                }
             },
         ]
         Activity<OverviewActivityAttributes>.activities.forEach(follow)
+        endExtras()
     }
 
     func sync(groups: [RemoteGroup], hasPush: Bool) {
@@ -36,7 +41,8 @@ final class OverviewLiveActivity {
         let sources = sessions.values.map { LiveActivityState.Source(id: $0.id, title: $0.title, folder: $0.folder, status: $0.status, waitingFor: $0.waitingFor) }
         let state = tracker.state(from: sources, now: .now)?.updated(at: .now)
         let all = Self.liveActivities()
-        let live = all.first
+        endExtras(keeping: keptID)
+        let live = all.first { $0.id == keptID } ?? all.first
         guard let state, state.active > 0 else {
             isDismissed = false
             guard live != nil else { return }
@@ -49,12 +55,6 @@ final class OverviewLiveActivity {
                 Task { await Self.end(id: id, with: final) }
             }
             return
-        }
-
-        for extra in all.dropFirst() {
-            let id = extra.id
-            followed.remove(id)
-            Task { await Self.endNow(id: id) }
         }
 
         lastState = state
@@ -83,7 +83,7 @@ final class OverviewLiveActivity {
 
                 try? await Task.sleep(for: .seconds(interval / 2))
                 guard !Task.isCancelled, let self else { return }
-                guard let state = lastState, let id = Self.liveActivities().first?.id else { return pause() }
+                guard let state = lastState, let id = keptID ?? Self.liveActivities().first?.id else { return pause() }
 
                 await Self.update(id: id, to: state.updated(at: .now), staleAfter: staleAfter)
             }
@@ -92,7 +92,7 @@ final class OverviewLiveActivity {
 
     func resendTokens() {
         if let startToken { send(.liveActivityStartToken(token: startToken, isSandbox: RemoteClient.isSandboxBuild)) }
-        if let updateToken { send(.liveActivityUpdateToken(token: updateToken, isSandbox: RemoteClient.isSandboxBuild)) }
+        reportUpdateToken()
     }
 
     func start(_ state: LiveActivityState) {
@@ -100,6 +100,7 @@ final class OverviewLiveActivity {
             let activity = try Activity.request(attributes: OverviewActivityAttributes(), content: .init(state: state, staleDate: .now + staleAfter), pushType: .token)
             log.info("started \(activity.id, privacy: .public)")
             follow(activity)
+            keptID = activity.id
             startHeartbeat()
         } catch {
             log.error("request failed \(error.localizedDescription, privacy: .public)")
@@ -111,7 +112,7 @@ final class OverviewLiveActivity {
 
         let id = activity.id
         observers.append(Task { [weak self] in
-            await Self.observeTokens(of: id) { self?.register(updateToken: $0) }
+            await Self.observeTokens(of: id) { self?.register(updateToken: $0, of: id) }
         })
         observers.append(Task { [weak self] in
             await Self.observeEnd(of: id) { self?.finished(id, byUser: $0) }
@@ -123,15 +124,46 @@ final class OverviewLiveActivity {
         send(.liveActivityStartToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
     }
 
-    private func register(updateToken token: String) {
-        updateToken = token
+    private func register(updateToken token: String, of id: String) {
+        updateTokens[id] = token
+        if keptID == nil { keptID = id }
+        if keptID == id { reportUpdateToken() }
+    }
+
+    private func reportUpdateToken() {
+        guard let keptID, let token = updateTokens[keptID] else { return }
+
         send(.liveActivityUpdateToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
+    }
+
+    // The Mac pushes updates to one token and starts a new activity when it has none, so at most one activity may exist and its token is the one reported.
+    private func endExtras(keeping preferred: String? = nil) {
+        let live = Self.liveActivities()
+        guard let kept = live.first(where: { $0.id == preferred }) ?? live.first else { return }
+
+        for extra in live where extra.id != kept.id {
+            let id = extra.id
+            followed.remove(id)
+            updateTokens[id] = nil
+            Task { await Self.endNow(id: id) }
+        }
+        let changed = keptID != kept.id
+        keptID = kept.id
+        if changed || live.count > 1 { reportUpdateToken() }
     }
 
     private func finished(_ id: String, byUser: Bool) {
         guard followed.remove(id) != nil else { return }
 
-        updateToken = nil
+        updateTokens[id] = nil
+        guard keptID == id else { return }
+
+        keptID = nil
+        if let next = Self.liveActivities().first(where: { $0.id != id }) {
+            keptID = next.id
+            reportUpdateToken()
+            return
+        }
         if byUser, (lastState?.active ?? 0) > 0 { isDismissed = true }
         send(.liveActivityEnded)
     }
