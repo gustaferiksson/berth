@@ -88,7 +88,6 @@ extension Snapshot {
 
         let after = await signedInNames()
         guard after == ["sid@.acme.test"] else { fail("the Mac store should hold only the visited-domain cookie, got \(after)") }
-
         guard BrowserModel.snapshotReloads.map(\.uuidString) == [tabs[0].id] else { fail("the Mac should reload the handed-off tab, reloaded \(BrowserModel.snapshotReloads)") }
 
         print("remote browser handoff PASS Mac store now has \(after), refused \(result?.refused ?? 0), reloaded the tab")

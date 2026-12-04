@@ -43,14 +43,14 @@ struct RemoteBrowserHandoffTests {
         let huge = cookie(value: String(repeating: "a", count: RemoteBrowserHandoff.maxValueBytes + 1))
         #expect(RemoteBrowserHandoff.accepted([huge], visitedHosts: ["acme.test"]).accepted.isEmpty)
 
-        let many = (0 ... RemoteBrowserHandoff.maxCookies).map { cookie("c\($0)") }
+        let many = (0...RemoteBrowserHandoff.maxCookies).map { cookie("c\($0)") }
         let outcome = RemoteBrowserHandoff.accepted(many, visitedHosts: ["acme.test"])
         #expect(outcome.accepted.isEmpty)
         #expect(outcome.refused == many.count)
     }
 
     @Test func ignoresVisitedHostsBeyondTheCapAndNonPublicOnes() {
-        let outcome = RemoteBrowserHandoff.accepted([cookie(domain: "late.test")], visitedHosts: (0 ..< RemoteBrowserHandoff.maxHosts).map { "h\($0).test" } + ["late.test"])
+        let outcome = RemoteBrowserHandoff.accepted([cookie(domain: "late.test")], visitedHosts: (0..<RemoteBrowserHandoff.maxHosts).map { "h\($0).test" } + ["late.test"])
         #expect(outcome.accepted.isEmpty)
 
         #expect(RemoteBrowserHandoff.accepted([cookie(domain: "acme.test")], visitedHosts: ["10.0.0.1"]).accepted.isEmpty)
@@ -59,7 +59,7 @@ struct RemoteBrowserHandoffTests {
     @Test func hidesTabsThePhoneCannotOpen() throws {
         let urls = ["https://acme.test/login": true, "http://localhost:3000": false, "http://127.0.0.1:8080": false, "http://192.168.1.20/x": false, "http://10.1.2.3": false, "http://[::1]:3000": false, "https://8.8.8.8/": true, "file:///tmp/a.html": false, "http://nas.local/": false]
         for (text, expected) in urls {
-            #expect(RemoteBrowserHandoff.isPhoneReachable(try #require(URL(string: text))) == expected, "\(text)")
+            #expect(try RemoteBrowserHandoff.isPhoneReachable(#require(URL(string: text))) == expected, "\(text)")
         }
     }
 

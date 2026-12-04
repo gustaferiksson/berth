@@ -33,13 +33,7 @@ public nonisolated enum RemoteBrowserHandoff {
 
     private static func isValid(_ cookie: RemoteCookie, hosts: [String], now: Date) -> Bool {
         let domain = cookie.domain.lowercased().drop { $0 == "." }.description
-        guard isPublicName(domain), hosts.contains(where: { $0 == domain || $0.hasSuffix("." + domain) }) else { return false }
-
-        guard !cookie.name.isEmpty, cookie.name.utf8.count <= maxNameBytes, cookie.value.utf8.count <= maxValueBytes else { return false }
-
-        guard cookie.name.allSatisfy(isTokenCharacter), cookie.value.allSatisfy({ isCookieValueCharacter($0) }) else { return false }
-
-        guard cookie.path.hasPrefix("/"), cookie.path.utf8.count <= 1024, cookie.path.allSatisfy(isCookieValueCharacter) else { return false }
+        guard isPublicName(domain), hosts.contains(where: { $0 == domain || $0.hasSuffix("." + domain) }), !cookie.name.isEmpty, cookie.name.utf8.count <= maxNameBytes, cookie.value.utf8.count <= maxValueBytes, cookie.name.allSatisfy(isTokenCharacter), cookie.value.allSatisfy({ isCookieValueCharacter($0) }), cookie.path.hasPrefix("/"), cookie.path.utf8.count <= 1024, cookie.path.allSatisfy(isCookieValueCharacter) else { return false }
 
         return cookie.expires.map { Date(timeIntervalSince1970: $0) > now } ?? true
     }
@@ -55,9 +49,7 @@ public nonisolated enum RemoteBrowserHandoff {
     private static func isPublicName(_ host: String) -> Bool {
         let name = host.hasSuffix(".") ? String(host.dropLast()) : host
         let labels = name.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count >= 2, name != "localhost", !localSuffixes.contains(where: name.hasSuffix) else { return false }
-
-        guard labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } }) else { return false }
+        guard labels.count >= 2, name != "localhost", !localSuffixes.contains(where: name.hasSuffix), labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } }) else { return false }
 
         return !labels.allSatisfy { $0.allSatisfy(\.isNumber) }
     }
@@ -69,8 +61,8 @@ public nonisolated enum RemoteBrowserHandoff {
         let octets = withUnsafeBytes(of: address.s_addr) { Array($0) }
         switch (octets[0], octets[1]) {
         case (0, _), (10, _), (127, _), (169, 254), (192, 168): return false
-        case (172, 16 ... 31), (100, 64 ... 127): return false
-        case (224 ... 255, _): return false
+        case (172, 16...31), (100, 64...127): return false
+        case (224...255, _): return false
         default: return true
         }
     }
