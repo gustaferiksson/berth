@@ -21,8 +21,7 @@ final class RemotePush {
     @ObservationIgnored private var startDevice: Device?
     @ObservationIgnored private var updateDevice: Device?
     @ObservationIgnored private var tracker = LiveActivityTracker()
-    @ObservationIgnored private var lastSent: LiveActivityState?
-    @ObservationIgnored private var lastStartAt: Date?
+    @ObservationIgnored private var planner = LiveActivityPushPlanner()
     @ObservationIgnored private var isDismissed = false
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var cachedJWT: (value: String, identity: String, issuedAt: Date)?
@@ -69,13 +68,14 @@ final class RemotePush {
         guard APNs.isValidDeviceToken(token) else { return }
 
         updateDevice = Device(token: token.lowercased(), isSandbox: isSandbox)
+        planner.updateTokenArrived()
         syncActivities()
     }
 
     func endActivity() {
-        if (lastSent?.active ?? 0) > 0 { isDismissed = true }
+        if (planner.lastSent?.active ?? 0) > 0 { isDismissed = true }
         updateDevice = nil
-        lastSent = nil
+        planner.activityEnded()
     }
 
     func syncActivities() {
@@ -87,22 +87,19 @@ final class RemotePush {
         let state = tracker.state(from: sources, now: .now)
         guard let state, state.active > 0 else {
             isDismissed = false
+            let final = state ?? planner.lastSent ?? .init(rows: [], active: 0, attention: 0)
+            planner.activityEnded()
             guard let updateDevice else { return }
 
-            sendActivity(.end, state ?? lastSent ?? .init(rows: [], active: 0, attention: 0), to: updateDevice)
+            sendActivity(.end, final, to: updateDevice)
             self.updateDevice = nil
-            lastSent = nil
             return
         }
-        guard !isDismissed, state != lastSent else { return }
+        guard !isDismissed, let action = planner.action(for: state, hasUpdateToken: updateDevice != nil, hasStartToken: startDevice != nil, now: .now) else { return }
 
-        if let updateDevice {
-            lastSent = state
-            sendActivity(.update, state, to: updateDevice)
-        } else if let startDevice, Date.now.timeIntervalSince(lastStartAt ?? .distantPast) > LiveActivityState.startGrace {
-            lastSent = state
-            lastStartAt = .now
-            sendActivity(.start, state, to: startDevice)
+        switch action {
+        case .update: updateDevice.map { sendActivity(.update, state, to: $0) }
+        case .start: startDevice.map { sendActivity(.start, state, to: $0) }
         }
     }
 

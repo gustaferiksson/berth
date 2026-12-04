@@ -6,8 +6,8 @@ struct OverviewLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: OverviewActivityAttributes.self) { context in
             OverviewLockScreenView(state: context.state, isStale: context.isStale)
-                .activityBackgroundTint(.clear)
-                .activitySystemActionForegroundColor(.primary)
+                .activityBackgroundTint(.overviewBackground)
+                .activitySystemActionForegroundColor(Color(uiColor: .label))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {

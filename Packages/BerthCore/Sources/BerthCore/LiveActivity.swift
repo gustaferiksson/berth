@@ -48,7 +48,7 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
         }
     }
 
-    public static let startGrace: TimeInterval = 30
+    public static let startRetryAfter: TimeInterval = 10 * 60
     public static let maxRows = 4
     public static let maxTitle = 60
     public static let doneVisible: TimeInterval = 120
@@ -109,6 +109,41 @@ public nonisolated struct LiveActivityTracker: Sendable {
         guard !rows.isEmpty else { return nil }
 
         return LiveActivityState(rows: rows, active: active.count, attention: active.count { $0.phase == .approval || $0.phase == .input })
+    }
+}
+
+public nonisolated struct LiveActivityPushPlanner: Sendable {
+    public enum Action: Equatable, Sendable {
+        case start, update
+    }
+
+    public private(set) var lastSent: LiveActivityState?
+    private var startedAt: Date?
+
+    public init() {}
+
+    public mutating func action(for state: LiveActivityState, hasUpdateToken: Bool, hasStartToken: Bool, now: Date) -> Action? {
+        guard state != lastSent else { return nil }
+
+        if hasUpdateToken {
+            lastSent = state
+            startedAt = nil
+            return .update
+        }
+        guard hasStartToken, now.timeIntervalSince(startedAt ?? .distantPast) > LiveActivityState.startRetryAfter else { return nil }
+
+        lastSent = state
+        startedAt = now
+        return .start
+    }
+
+    public mutating func updateTokenArrived() {
+        startedAt = nil
+    }
+
+    public mutating func activityEnded() {
+        startedAt = nil
+        lastSent = nil
     }
 }
 
