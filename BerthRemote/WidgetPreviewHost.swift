@@ -57,7 +57,7 @@ private struct WidgetPreviewHost: View {
 
     private func activity(_ state: LiveActivityState, isStale: Bool = false) -> some View {
         OverviewLockScreenView(state: state, isStale: isStale)
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 22))
+            .background(Color.overviewBackground, in: RoundedRectangle(cornerRadius: 22))
     }
 
     private func island(_ state: LiveActivityState, isStale: Bool = false) -> some View {
