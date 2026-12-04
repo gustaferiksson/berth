@@ -12,22 +12,20 @@ struct ReviewTaskHeader: View {
     let showsRepositories: Bool
     @Binding var isExpanded: Bool
     let activate: (String) -> Void
+    var card: Binding<Bool>?
+    var checks: PullRequestChecks.State?
     @State private var preview: ItemPreview?
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if let issue { IssueStatePill(issue: issue) }
-            let shownTitle = title.isEmpty ? preview?.title ?? "" : title
-            Text(shownTitle)
-                .font(.headline)
-                .lineLimit(2)
-                .help(shownTitle)
-            if let issue {
-                Text(verbatim: issue.repository)
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
+            if let card {
+                Button { card.wrappedValue.toggle() } label: { heading(isCollapsed: !card.wrappedValue) }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(card.wrappedValue ? "Expanded" : "Collapsed")
+            } else {
+                heading(isCollapsed: nil)
             }
             Button { isExpanded.toggle() } label: {
                 HStack(spacing: 4) {
@@ -41,7 +39,7 @@ struct ReviewTaskHeader: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            if isExpanded {
+            if isExpanded, card?.wrappedValue ?? true {
                 ForEach(members.prefix(6)) { member in
                     let activity = store.liveBySession[member.id]?.activity
                     Button { activate(member.id) } label: {
@@ -86,6 +84,57 @@ struct ReviewTaskHeader: View {
             let loaded = await ItemPreviewCache.shared.preview(for: reference)
             if !Task.isCancelled { preview = loaded }
         }
+    }
+}
+
+private extension ReviewTaskHeader {
+    func heading(isCollapsed: Bool?) -> some View {
+        let shownTitle = title.isEmpty ? preview?.title ?? "" : title
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                if let issue { IssueStatePill(issue: issue) }
+                Spacer(minLength: 0)
+                if let isCollapsed {
+                    if isCollapsed, let checks { ReviewChecksIndicator(state: checks) }
+                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            Text(shownTitle)
+                .font(.headline)
+                .multilineTextAlignment(.leading)
+                .lineLimit(2)
+                .help(shownTitle)
+            if let issue {
+                Text(verbatim: issue.repository)
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+    }
+}
+
+struct ReviewChecksIndicator: View {
+    let state: PullRequestChecks.State
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        Group {
+            if state == .running {
+                Circle().frame(width: 7, height: 7)
+            } else {
+                Image(systemName: state == .passed ? "checkmark" : "xmark")
+                    .imageScale(.small)
+                    .fontWeight(.bold)
+            }
+        }
+        .foregroundStyle(state == .passed ? theme.working : state == .failed ? theme.closed : theme.needsYou)
+        .accessibilityLabel("Checks \(state.rawValue)")
+        .help("Checks \(state.rawValue) on every pull request in this card")
     }
 }
 

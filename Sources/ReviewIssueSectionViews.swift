@@ -57,6 +57,8 @@ extension ReviewFileList {
             if showsRepositoryList, !layout.sections.isEmpty {
                 ForEach(Array(layout.sections.enumerated()), id: \.element.id) { index, section in
                     let touching = members.filter { section.sessionIDs.contains($0.id) }
+                    let cardRows = section.rows.compactMap { row in sources.first { $0.id == row.id }?.row(showing: Set(row.pullRequests.map(\.number))) }
+                    let isOpen = expansion(of: section.id)
                     VStack(spacing: 0) {
                         ReviewTaskHeader(
                             title: section.issue == task.issue ? store.title(of: task) : known[section.issue]?.title ?? "",
@@ -67,26 +69,44 @@ extension ReviewFileList {
                             repositoryCount: section.repositoryCount,
                             showsRepositories: false,
                             isExpanded: expansionBinding(index == 0 ? task.id : "\(task.id)|\(section.id)"),
-                            activate: { store.activate(.session($0)) }
+                            activate: { store.activate(.session($0)) },
+                            card: isOpen,
+                            checks: ReviewIssueSections.combinedChecks(cardRows.flatMap(\.pullRequests).map(\.checks))
                         )
-                        ReviewRepoRows(rows: section.rows.compactMap { row in sources.first { $0.id == row.id }?.row(showing: Set(row.pullRequests.map(\.number))) }, selection: selection, menu: repositoryMenu)
-                            .padding(.bottom, 4)
+                        if isOpen.wrappedValue {
+                            ReviewRepoRows(rows: cardRows, selection: selection, menu: repositoryMenu)
+                                .padding(.bottom, 4)
+                        }
                     }
                     .modifier(ReviewIssueCardChrome())
                 }
                 ForEach(layout.withoutPullRequests, id: \.key) { ReviewCompactIssueCard(issue: $0, known: known[$0]) }
+                let otherFolders = expansion(of: "otherFolders")
                 VStack(alignment: .leading, spacing: 0) {
                     if !layout.loose.isEmpty {
-                        Text("Other folders")
+                        Button { otherFolders.wrappedValue.toggle() } label: {
+                            HStack(spacing: 6) {
+                                Text("Other folders")
+                                Spacer(minLength: 0)
+                                Image(systemName: otherFolders.wrappedValue ? "chevron.down" : "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .accessibilityHidden(true)
+                            }
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.secondary)
                             .padding(.horizontal, 12)
                             .padding(.top, 8)
-                            .padding(.bottom, 4)
+                            .padding(.bottom, otherFolders.wrappedValue ? 4 : 8)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(otherFolders.wrappedValue ? "Expanded" : "Collapsed")
                     }
-                    ReviewRepoRows(rows: layout.loose.compactMap { row in sources.first { $0.id == row.id }?.row() } + [all], selection: selection, menu: repositoryMenu)
-                        .padding(.top, layout.loose.isEmpty ? 4 : 0)
-                    ReviewAddFolderMenu { addFolderItems }
+                    if layout.loose.isEmpty || otherFolders.wrappedValue {
+                        ReviewRepoRows(rows: layout.loose.compactMap { row in sources.first { $0.id == row.id }?.row() } + [all], selection: selection, menu: repositoryMenu)
+                            .padding(.top, layout.loose.isEmpty ? 4 : 0)
+                        ReviewAddFolderMenu { addFolderItems }
+                    }
                 }
                 .modifier(ReviewIssueCardChrome())
             } else {
