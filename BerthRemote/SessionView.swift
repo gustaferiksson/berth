@@ -130,6 +130,7 @@ struct SessionView: View {
                 if let tasks = activity?.tasks, !tasks.isEmpty {
                     RunningStrip(tasks: tasks) { isShowingRunning = true }
                 }
+                ConnectionStatus()
                 SessionControls(
                     session: session,
                     sessionID: sessionID,

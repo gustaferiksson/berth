@@ -214,7 +214,7 @@ final class RemoteClient {
     static let showsDemoList = UserDefaults.standard.bool(forKey: "snapshotDemoList") || demoSectionsFile != nil
 
     func seedDemo() {
-        state = .connected
+        state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
         features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name]
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
             features.append(RemoteBrowserHandoffFeature.name)

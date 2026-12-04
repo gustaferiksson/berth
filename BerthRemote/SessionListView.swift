@@ -128,6 +128,7 @@ struct SessionListView: View {
             .searchable(text: $query, prompt: "Search Sessions")
             .searchFocused($isSearching)
             .refreshable { await client.refresh() }
+            .safeAreaInset(edge: .bottom) { ConnectionStatus() }
             .navigationTitle("Sessions")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -303,20 +304,43 @@ private struct ActionFeedback: Equatable {
 }
 
 struct ConnectionStatus: View {
+    private static let delay = Duration.seconds(2)
+
     @Environment(RemoteClient.self) private var client
+    @State private var isDown = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-            Text("Reconnecting…")
-                .font(.footnote.weight(.medium))
-            Button("Retry Now") { client.retryNow() }
-                .font(.footnote.weight(.semibold))
+        ZStack {
+            if isDown {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Reconnecting")
+                    Button("Retry") { client.retryNow() }
+                        .fontWeight(.semibold)
+                }
+                .font(.footnote)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .contain)
+                .transition(.opacity)
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .glassEffect(.regular, in: .capsule)
-        .accessibilityElement(children: .contain)
+        .animation(.smooth(duration: 0.2), value: isDown)
+        .task(id: client.state == .reconnecting) {
+            guard client.state == .reconnecting else {
+                isDown = false
+                return
+            }
+
+            try? await Task.sleep(for: Self.delay)
+            guard !Task.isCancelled else { return }
+
+            isDown = true
+            AccessibilityNotification.Announcement("Reconnecting").post()
+        }
     }
 }
 
