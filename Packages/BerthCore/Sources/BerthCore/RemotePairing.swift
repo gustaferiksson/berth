@@ -1,9 +1,9 @@
 import Foundation
 
-public enum RemotePairing {
+public nonisolated enum RemotePairing {
     public static let scheme = "berthremote"
 
-    public enum Failure: Error, Equatable, CustomStringConvertible {
+    public nonisolated enum Failure: Error, Equatable, CustomStringConvertible {
         case unparseableAddress
         case notSecureWebSocket(scheme: String?)
         case noHost
