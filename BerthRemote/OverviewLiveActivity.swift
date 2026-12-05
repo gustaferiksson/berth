@@ -219,10 +219,12 @@ extension LiveActivityState {
         let approval = Row(id: "demo-waiting", title: "Repair the import checks", repo: "fieldnotes", phase: .approval)
         let working = Row(id: "demo-busy-index", title: "Rebuild the index", repo: "atlas-api", phase: .working)
         let tides = Row(id: "demo-busy-charts", title: "Update the tide charts", repo: "tidewater", phase: .working)
+        let compacting = Row(id: "demo-compacting", title: "Rebuild the index", repo: "atlas-api", phase: .working, isCompacting: true)
         let shell = Row(id: "demo-shell", title: "Export the tide archive", repo: "tidewater", phase: .shell)
         let done = Row(id: "demo-done", title: "Ship the harbor log export", repo: "harbor-log", phase: .done)
         switch preset {
         case "working": return .init(rows: [working], active: 1, attention: 0)
+        case "compacting": return .init(rows: [compacting, working], active: 2, attention: 0)
         case "done": return .init(rows: [done, .init(id: "demo-pinned", title: "Add a printable harbor log", repo: "harbor-log", phase: .done)], active: 0, attention: 0)
         case "shell": return .init(rows: [shell], active: 1, attention: 0)
         case "attention": return .init(rows: [approval], active: 1, attention: 1)

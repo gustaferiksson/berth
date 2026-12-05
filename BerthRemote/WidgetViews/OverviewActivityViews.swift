@@ -43,6 +43,8 @@ extension LiveActivityState {
 
     var topPhase: Phase { rows.first?.phase ?? .done }
 
+    var isTopCompacting: Bool { rows.first?.isCompacting == true }
+
     var firstLink: URL? {
         (rows.first { $0.phase != .done } ?? rows.first).map { RemoteSessionLink.url(for: $0.id) }
     }
@@ -68,7 +70,7 @@ struct OverviewStatusGlyph: View {
                 HStack(spacing: 1) {
                     ForEach(0..<3) { index in
                         Circle()
-                            .fill((isCompacting ? Color.blue : Color.green).opacity(index == 1 ? 1 : 0.35))
+                            .fill(isCompacting ? Color.blue : Color.green)
                             .frame(width: dotSize, height: dotSize)
                     }
                 }
@@ -155,7 +157,7 @@ struct OverviewHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            OverviewStatusGlyph(phase: state.topPhase)
+            OverviewStatusGlyph(phase: state.topPhase, isCompacting: state.isTopCompacting)
             OverviewHeadline(state: state)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
@@ -192,7 +194,7 @@ struct OverviewCompactLeading: View {
     let state: LiveActivityState
 
     var body: some View {
-        OverviewStatusGlyph(phase: state.topPhase)
+        OverviewStatusGlyph(phase: state.topPhase, isCompacting: state.isTopCompacting)
     }
 }
 
@@ -238,7 +240,7 @@ struct OverviewExpandedLeading: View {
     let state: LiveActivityState
 
     var body: some View {
-        OverviewStatusGlyph(phase: state.topPhase)
+        OverviewStatusGlyph(phase: state.topPhase, isCompacting: state.isTopCompacting)
             .padding(.leading, 8)
     }
 }
