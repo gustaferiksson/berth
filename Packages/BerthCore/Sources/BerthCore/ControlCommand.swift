@@ -44,6 +44,7 @@ public enum ControlCommand {
            berth sim swipe <x1> <y1> <x2> <y2> [--json]
            berth sim button home|lock|side-button|siri [--json]
            berth show-pr <number|url> [--repo <path>] [--json]
+           berth compacting
            berth review mark <path>:<start>[-<end>] [--note <text>] ... [--base <ref>] [--json]
            berth review marks clear [--json]
            berth review add <folder> [--base <ref>] [--json]
@@ -83,7 +84,7 @@ public enum ControlCommand {
 
             operation = namespaced
         } else {
-            guard let name = arguments.first, let command = [ControlOp.list, .openSession, .openURL, .showPullRequest, .send, .capture, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
+            guard let name = arguments.first, let command = [ControlOp.list, .compacting, .openSession, .openURL, .showPullRequest, .send, .capture, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
                 throw UsageError(message: usage)
             }
 
@@ -319,7 +320,7 @@ public enum ControlCommand {
         case .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders:
             throw UsageError(message: usage)
 
-        case .simDevices, .simShutdown, .simDelete, .simSnapshot:
+        case .compacting, .simDevices, .simShutdown, .simDelete, .simSnapshot:
             guard positional.isEmpty else { throw UsageError(message: usage) }
 
         case .simLog:

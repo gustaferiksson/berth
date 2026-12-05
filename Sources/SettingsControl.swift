@@ -86,7 +86,7 @@ private struct ControlSkillSheet: View {
             Text("Nothing is written until you click Install. Berth will:")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Write the skill to \(ControlInstaller.skillFile.path(percentEncoded: false)).")
-                Text("Add this SessionStart hook to \(ControlInstaller.settingsFile.path(percentEncoded: false)), keeping the rest of the file and a backup beside it:")
+                Text("Add these SessionStart and PreCompact hooks to \(ControlInstaller.settingsFile.path(percentEncoded: false)), keeping the rest of the file and a backup beside it:")
             }
             ScrollView {
                 Text(ControlInstall.hookPreview)
