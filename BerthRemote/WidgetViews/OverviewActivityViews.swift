@@ -54,6 +54,7 @@ extension Color {
 
 struct OverviewStatusGlyph: View {
     let phase: LiveActivityState.Phase
+    var isCompacting = false
     @ScaledMetric(relativeTo: .subheadline) private var dotSize = 4
     @ScaledMetric(relativeTo: .subheadline) private var width = 18
 
@@ -62,6 +63,9 @@ struct OverviewStatusGlyph: View {
             switch phase {
             case .approval, .input:
                 Image(systemName: "exclamationmark.circle")
+
+            case .working where isCompacting:
+                Image(systemName: "rectangle.compress.vertical")
 
             case .working:
                 HStack(spacing: 1) {
@@ -94,7 +98,7 @@ struct OverviewRowView: View {
         let titleColor = row.phase == .done ? Color.secondary : Color.primary
 
         HStack(spacing: 8) {
-            OverviewStatusGlyph(phase: row.phase)
+            OverviewStatusGlyph(phase: row.phase, isCompacting: row.isCompacting == true)
             HStack(spacing: 6) {
                 Text(verbatim: row.title)
                     .font(.subheadline.weight(needsYou ? .medium : .regular))
@@ -110,7 +114,7 @@ struct OverviewRowView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(row.title), \(row.repo)"))
-        .accessibilityValue(Text(row.phase.label))
+        .accessibilityValue(row.isCompacting == true ? Text("Compacting") : Text(row.phase.label))
     }
 }
 

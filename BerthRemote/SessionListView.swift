@@ -568,6 +568,10 @@ private struct SessionStatusSlot: View {
                 Image(systemName: "exclamationmark.circle")
                     .foregroundStyle(.orange)
                     .accessibilityLabel("Needs you")
+            } else if session.status == "busy", session.isCompacting == true {
+                Image(systemName: "rectangle.compress.vertical")
+                    .foregroundStyle(.green)
+                    .accessibilityLabel("Compacting")
             } else if session.status == "busy" {
                 SessionWorkingDots()
             } else if session.status == "shell" {

@@ -743,7 +743,8 @@ final class RemoteServer {
                     agent: RemoteAgent(harness: session.agent.harness),
                     pullRequestWatch: store.pullRequestWatch(for: id),
                     isPinned: pinned.contains(id),
-                    isFlagged: flagged.contains(id)
+                    isFlagged: flagged.contains(id),
+                    isCompacting: live?.isCompacting == true ? true : nil
                 )
             }
         }
@@ -753,7 +754,7 @@ final class RemoteServer {
                       let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
 
                 let live = store.liveBySession[id]
-                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id))
+                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil)
             }
             let entries = group.entries.map { entry in
                 switch entry {
