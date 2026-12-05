@@ -68,7 +68,7 @@ struct OverviewStatusGlyph: View {
 
             case .working:
                 HStack(spacing: 1) {
-                    ForEach(0..<3) { index in
+                    ForEach(0..<3) { _ in
                         Circle()
                             .fill(isCompacting ? Color.blue : Color.green)
                             .frame(width: dotSize, height: dotSize)
