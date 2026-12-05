@@ -78,6 +78,11 @@ final class ControlService {
 
         if request.operation == .list { return list(for: caller) }
 
+        if request.operation == .compacting {
+            store.markCompacting(tab: caller)
+            return ControlResponse()
+        }
+
         if request.operation == .open || request.operation == .openSession { return open(request, for: caller) }
 
         if request.operation == .openPath { return openPath(request, for: caller) }

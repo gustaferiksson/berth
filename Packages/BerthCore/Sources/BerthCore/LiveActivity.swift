@@ -24,12 +24,14 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
         public let title: String
         public let repo: String
         public let phase: Phase
+        public let isCompacting: Bool?
 
-        public init(id: String, title: String, repo: String, phase: Phase) {
+        public init(id: String, title: String, repo: String, phase: Phase, isCompacting: Bool? = nil) {
             self.id = id
             self.title = title
             self.repo = repo
             self.phase = phase
+            self.isCompacting = isCompacting
         }
     }
 
@@ -39,13 +41,15 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
         public let folder: String
         public let status: String?
         public let waitingFor: String?
+        public let isCompacting: Bool
 
-        public init(id: String, title: String, folder: String, status: String?, waitingFor: String?) {
+        public init(id: String, title: String, folder: String, status: String?, waitingFor: String?, isCompacting: Bool = false) {
             self.id = id
             self.title = title
             self.folder = folder
             self.status = status
             self.waitingFor = waitingFor
+            self.isCompacting = isCompacting
         }
     }
 
@@ -95,7 +99,7 @@ public nonisolated struct LiveActivityTracker: Sendable {
             case "waiting": phase = source.waitingFor == "needs input" ? .input : .approval
             default: return nil
             }
-            return (source.id, .init(id: source.id, title: String(source.title.prefix(LiveActivityState.maxTitle)), repo: URL(filePath: source.folder).lastPathComponent, phase: phase))
+            return (source.id, .init(id: source.id, title: String(source.title.prefix(LiveActivityState.maxTitle)), repo: URL(filePath: source.folder).lastPathComponent, phase: phase, isCompacting: phase == .working && source.isCompacting ? true : nil))
         }) { first, _ in first }
 
         for (id, row) in lastActive where current[id] == nil {

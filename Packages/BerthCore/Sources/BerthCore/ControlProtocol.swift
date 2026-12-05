@@ -3,7 +3,7 @@ import Foundation
 
 public enum ControlOp: String, Codable, Sendable {
     case list = "ls", open, openSession = "open-session", openPath = "open-path", openURL = "open-url", send, capture, close, wait, showPullRequest = "show-pr"
-    case reviewMark = "review-mark", reviewClearMarks = "review-marks-clear"
+    case compacting, reviewMark = "review-mark", reviewClearMarks = "review-marks-clear"
     case reviewAddFolder = "review-add", reviewRemoveFolder = "review-remove", reviewFolders = "review-folders"
     case browserTabs = "browser-tabs", browserScreenshot = "browser-screenshot", browserConsole = "browser-console", browserURL = "browser-url"
     case browserReload = "browser-reload", browserNavigate = "browser-navigate", browserText = "browser-text"

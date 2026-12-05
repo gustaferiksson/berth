@@ -1111,6 +1111,7 @@ struct RowFill: View {
 
 enum RowState: Equatable {
     case working
+    case compacting
     case waitingOnTasks
     case runningShell
     case needsYou(String?)
@@ -1119,7 +1120,7 @@ enum RowState: Equatable {
         guard let live else { return nil }
 
         switch live.activity {
-        case .working: self = isWaitingOnTasks ? .waitingOnTasks : .working
+        case .working: self = live.isCompacting ? .compacting : isWaitingOnTasks ? .waitingOnTasks : .working
         case let .needsInput(reason): self = .needsYou(reason)
         case .shell: self = .runningShell
         case .idle: return nil
@@ -1233,6 +1234,8 @@ struct MemberDot: View {
     var body: some View {
         if state == .working {
             WorkingDots(label: "Working")
+        } else if state == .compacting {
+            CompactingGlyph()
         } else if state == .waitingOnTasks {
             WaitingDot()
         } else if state == .runningShell {
@@ -1282,6 +1285,8 @@ struct StatusSlot: View {
             } else if state == .working {
                 WorkingDots(label: "Working")
                     .scaleEffect(0.875)
+            } else if state == .compacting {
+                CompactingGlyph()
             } else if state == .waitingOnTasks {
                 WaitingDot()
             } else if state == .runningShell, !isUnread {

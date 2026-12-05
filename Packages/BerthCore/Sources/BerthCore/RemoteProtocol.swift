@@ -48,8 +48,9 @@ public struct RemoteSession: Codable, Sendable, Hashable, Identifiable {
     public let pullRequestWatch: PullRequestWatch?
     public let isPinned: Bool?
     public let isFlagged: Bool?
+    public let isCompacting: Bool?
 
-    public init(id: String, title: String, folder: String, branch: String?, lastActivity: Date, status: String?, waitingFor: String?, waitingSince: Double?, isOpen: Bool, isLocked: Bool, lastPrompt: Date? = nil, pullRequest: RemotePullRequest? = nil, isUnread: Bool? = nil, turnStartedAt: Date? = nil, agent: RemoteAgent? = nil, pullRequestWatch: PullRequestWatch? = nil, isPinned: Bool? = nil, isFlagged: Bool? = nil) {
+    public init(id: String, title: String, folder: String, branch: String?, lastActivity: Date, status: String?, waitingFor: String?, waitingSince: Double?, isOpen: Bool, isLocked: Bool, lastPrompt: Date? = nil, pullRequest: RemotePullRequest? = nil, isUnread: Bool? = nil, turnStartedAt: Date? = nil, agent: RemoteAgent? = nil, pullRequestWatch: PullRequestWatch? = nil, isPinned: Bool? = nil, isFlagged: Bool? = nil, isCompacting: Bool? = nil) {
         self.id = id
         self.title = title
         self.folder = folder
@@ -68,6 +69,7 @@ public struct RemoteSession: Codable, Sendable, Hashable, Identifiable {
         self.pullRequestWatch = pullRequestWatch
         self.isPinned = isPinned
         self.isFlagged = isFlagged
+        self.isCompacting = isCompacting
     }
 }
 

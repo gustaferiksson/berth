@@ -76,9 +76,13 @@ public enum ControlInstall {
     You can only send to and close terminal and session tabs you opened. Close them when you are done with them. Output of a command that has exited is gone, so redirect it to a file if you need it.
     """
 
+    public static let compactHookCommand = #"[ -z "$BERTH_TAB_ID" ] || berth compacting >/dev/null 2>&1; true"#
+
     private static let hookSignature = #"[ -z "$BERTH_TAB_ID" ] ||"#
 
-    /// Brings a skill and hook that Berth installed earlier up to date. Installs nothing that is absent.
+    private static let hooks = [("SessionStart", hookCommand), ("PreCompact", compactHookCommand)]
+
+    /// Brings a skill and hooks that Berth installed earlier up to date, adding the PreCompact hook beside an installed SessionStart one. Installs nothing else that is absent.
     public static func refreshInstalled(skillFile: URL, settingsFile: URL) throws {
         if let installed = try? String(contentsOf: skillFile, encoding: .utf8), installed.contains("\nname: berth\n"), installed.contains("BERTH_TAB_ID"), installed != skill {
             try Data(skill.utf8).write(to: skillFile, options: .atomic)
@@ -92,25 +96,38 @@ public enum ControlInstall {
     }
 
     private static func refreshedHook(in settings: Data) -> Data? {
-        guard var root = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any], var hooks = root["hooks"] as? [String: Any], var groups = hooks["SessionStart"] as? [[String: Any]] else { return nil }
+        guard var root = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any], var hooks = root["hooks"] as? [String: Any], hooks["SessionStart"] is [[String: Any]] else { return nil }
 
         var isChanged = false
-        for group in groups.indices {
-            guard var entries = groups[group]["hooks"] as? [[String: Any]] else { continue }
+        for (event, current) in Self.hooks {
+            guard var groups = hooks[event] as? [[String: Any]] else { continue }
 
-            for entry in entries.indices {
-                guard let command = entries[entry]["command"] as? String, command.hasPrefix(hookSignature), command != hookCommand else { continue }
+            for group in groups.indices {
+                guard var entries = groups[group]["hooks"] as? [[String: Any]] else { continue }
 
-                entries[entry]["command"] = hookCommand
-                isChanged = true
+                for entry in entries.indices {
+                    guard let command = entries[entry]["command"] as? String, command.hasPrefix(hookSignature), command != current else { continue }
+
+                    entries[entry]["command"] = current
+                    isChanged = true
+                }
+                groups[group]["hooks"] = entries
             }
-            groups[group]["hooks"] = entries
+            hooks[event] = groups
+        }
+        let installsSessionStart = (hooks["SessionStart"] as? [[String: Any]])?.contains { ($0["hooks"] as? [[String: Any]])?.contains { ($0["command"] as? String)?.hasPrefix(hookSignature) == true } == true } == true
+        if installsSessionStart, hooks["PreCompact"] == nil || hooks["PreCompact"] is [[String: Any]], !contains(compactHookCommand, in: hooks["PreCompact"]) {
+            hooks["PreCompact"] = (hooks["PreCompact"] as? [[String: Any]] ?? []) + [["hooks": [["type": "command", "command": compactHookCommand]]]]
+            isChanged = true
         }
         guard isChanged else { return nil }
 
-        hooks["SessionStart"] = groups
         root["hooks"] = hooks
         return try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
+    private static func contains(_ command: String, in groups: Any?) -> Bool {
+        (groups as? [[String: Any]])?.contains { ($0["hooks"] as? [[String: Any]])?.contains { $0["command"] as? String == command } == true } == true
     }
 
     public static func settings(adding existing: Data?) throws -> Data {
@@ -127,28 +144,31 @@ public enum ControlInstall {
         }
 
         var hooks = root["hooks"] as? [String: Any] ?? [:]
-        guard hooks["SessionStart"] == nil || hooks["SessionStart"] is [[String: Any]] else {
-            throw SettingsError(message: "settings.json has hooks in a shape Berth doesn't recognise, so it left them alone")
+        for (event, _) in Self.hooks {
+            guard hooks[event] == nil || hooks[event] is [[String: Any]] else {
+                throw SettingsError(message: "settings.json has hooks in a shape Berth doesn't recognise, so it left them alone")
+            }
         }
 
-        var groups = hooks["SessionStart"] as? [[String: Any]] ?? []
-        guard !groups.contains(where: { ($0["hooks"] as? [[String: Any]])?.contains { $0["command"] as? String == hookCommand } == true }) else { return existing ?? Data() }
+        let missing = Self.hooks.filter { !contains($0.1, in: hooks[$0.0]) }
+        guard !missing.isEmpty else { return existing ?? Data() }
 
-        groups.append(["hooks": [["type": "command", "command": hookCommand]]])
-        hooks["SessionStart"] = groups
+        for (event, command) in missing {
+            hooks[event] = (hooks[event] as? [[String: Any]] ?? []) + [["hooks": [["type": "command", "command": command]]]]
+        }
         root["hooks"] = hooks
         return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }
 
     public static func hasHook(in settings: Data?) -> Bool {
-        guard let settings, let root = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any], let groups = (root["hooks"] as? [String: Any])?["SessionStart"] as? [[String: Any]] else { return false }
+        guard let settings, let root = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any], let hooks = root["hooks"] as? [String: Any] else { return false }
 
-        return groups.contains { ($0["hooks"] as? [[String: Any]])?.contains { $0["command"] as? String == hookCommand } == true }
+        return Self.hooks.allSatisfy { contains($0.1, in: hooks[$0.0]) }
     }
 
     /// What the install adds to settings.json, for the confirmation.
     public static var hookPreview: String {
-        let entry: [String: Any] = ["hooks": ["SessionStart": [["hooks": [["type": "command", "command": hookCommand]]]]]]
+        let entry: [String: Any] = ["hooks": Dictionary(uniqueKeysWithValues: hooks.map { ($0.0, [["hooks": [["type": "command", "command": $0.1]]]]) })]
         let data = try? JSONSerialization.data(withJSONObject: entry, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return data.map { String(decoding: $0, as: UTF8.self) } ?? ""
     }

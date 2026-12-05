@@ -20,6 +20,11 @@ public struct LiveSession: Sendable, Hashable, Decodable {
     public let observesWaiting: Bool?
     public let version: String?
     public let procStart: String?
+    public var isCompacting = false
+
+    private enum CodingKeys: String, CodingKey {
+        case pid, sessionId, cwd, kind, jobId, status, waitingFor, statusUpdatedAt, startedAt, observesWaiting, version, procStart
+    }
 
     public init(pid: Int32, sessionId: String, cwd: String, kind: String? = nil, jobId: String? = nil, status: String? = nil, waitingFor: String? = nil, statusUpdatedAt: Double? = nil, startedAt: Double? = nil, observesWaiting: Bool? = nil, version: String? = nil, procStart: String? = nil) {
         self.pid = pid

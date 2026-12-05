@@ -23,6 +23,7 @@ private let collapsedDiffRows = 14
 extension EnvironmentValues {
     @Entry var conversationFolder = ""
     @Entry var conversationWorkingLabel = "Working"
+    @Entry var conversationIsCompacting = false
     @Entry var conversationBackgroundWait: BackgroundWait?
     @Entry var conversationAdvisorModel: String?
     @Entry var conversationForeground: ProcessShells.Foreground?

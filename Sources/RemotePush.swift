@@ -82,7 +82,7 @@ final class RemotePush {
         let sources = store.liveBySession.compactMap { id, live -> LiveActivityState.Source? in
             guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote) else { return nil }
 
-            return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor)
+            return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor, isCompacting: live.isCompacting)
         }
         let state = tracker.state(from: sources, now: .now)
         guard let state, state.active > 0 else {
