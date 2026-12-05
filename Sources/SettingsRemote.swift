@@ -60,7 +60,7 @@ struct RemoteSettings: View {
                 } header: {
                     Text("Push Notifications")
                 } footer: {
-                    Text("Needs an APNs auth key (.p8) from the Apple developer portal. The key stays on this Mac, only its location is stored. \(store.remote.push.devices.count) registered \(store.remote.push.devices.count == 1 ? "phone" : "phones"). Notifications carry the session title and status, never transcript text.")
+                    Text("Needs an APNs auth key (.p8) from the Apple developer portal. Choose it yourself, since a secret can't ship in Berth. The key stays on this Mac, only its location is stored. \(store.remote.push.devices.count) registered \(store.remote.push.devices.count == 1 ? "phone" : "phones"). Notifications carry the session title and status, never transcript text.")
                 }
             }
         }
@@ -68,7 +68,12 @@ struct RemoteSettings: View {
         .frame(height: isRemoteEnabled ? 600 : 280)
         .sheet(isPresented: $isPairing) { PairIPhoneSheet(token: remoteToken) }
         .fileImporter(isPresented: $isChoosingPushKey, allowedContentTypes: [.data]) { result in
-            if case let .success(url) = result { pushKeyPath = url.path }
+            guard case let .success(url) = result else { return }
+
+            pushKeyPath = url.path
+            let name = url.deletingPathExtension().lastPathComponent
+            if url.pathExtension == "p8", name.hasPrefix("AuthKey_"), name.count == 18 { pushKeyID = String(name.dropFirst(8)) }
+            if pushTeamID.isEmpty, let team = CodeSigningTeam.current { pushTeamID = team }
         }
         .onChange(of: isRemoteEnabled) {
             if remoteToken.isEmpty { remoteToken = Data((0..<24).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString() }
