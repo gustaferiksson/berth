@@ -3,15 +3,40 @@ import Foundation
 public enum RemotePairing {
     public static let scheme = "berthremote"
 
-    private static let tokenCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=_-")
+    public enum Failure: Error, Equatable, CustomStringConvertible {
+        case unparseableAddress
+        case notSecureWebSocket(scheme: String?)
+        case noHost
+        case invalidToken(length: Int, hasDisallowedCharacters: Bool)
+
+        public var description: String {
+            switch self {
+            case .unparseableAddress:
+                "The address is not a valid URL."
+            case let .notSecureWebSocket(scheme):
+                "The address must start with wss://, it starts with \(scheme.map { $0 + "://" } ?? "no scheme")."
+            case .noHost:
+                "The address has no host name."
+            case let .invalidToken(length, hasDisallowedCharacters):
+                "The token is \(length) characters\(hasDisallowedCharacters ? " and contains characters that are not allowed" : ""), it must be \(tokenLengths.lowerBound) to \(tokenLengths.upperBound) base64 characters."
+            }
+        }
+    }
+
+    private static let tokenLengths = 16...128
+    private static let tokenBytes = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=_-".utf8)
     private static let queryAllowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
-    public static func payload(address: String, token: String) -> String? {
-        guard let url = URL(string: address), url.scheme == "wss", url.host()?.isEmpty == false, isValid(token: token) else { return nil }
+    public static func payload(address: String, token: String) -> Result<String, Failure> {
+        guard let url = URL(string: address) else { return .failure(.unparseableAddress) }
+        guard url.scheme == "wss" else { return .failure(.notSecureWebSocket(scheme: url.scheme)) }
+        guard url.host()?.isEmpty == false else { return .failure(.noHost) }
+
+        if let failure = tokenFailure(token) { return .failure(failure) }
 
         let encodedAddress = url.absoluteString.addingPercentEncoding(withAllowedCharacters: queryAllowed) ?? ""
         let encodedToken = token.addingPercentEncoding(withAllowedCharacters: queryAllowed) ?? ""
-        return "\(scheme)://pair?url=\(encodedAddress)&token=\(encodedToken)"
+        return .success("\(scheme)://pair?url=\(encodedAddress)&token=\(encodedToken)")
     }
 
     public static func parse(_ payload: String) -> (url: URL, token: String)? {
@@ -23,7 +48,7 @@ public enum RemotePairing {
               items.count == 2,
               let address = items.first(where: { $0.name == "url" })?.value,
               let token = items.first(where: { $0.name == "token" })?.value,
-              isValid(token: token),
+              tokenFailure(token) == nil,
               let url = URL(string: address),
               url.scheme == "wss",
               url.host()?.isEmpty == false,
@@ -34,7 +59,18 @@ public enum RemotePairing {
         return (url, token)
     }
 
-    private static func isValid(token: String) -> Bool {
-        (16...128).contains(token.utf8.count) && token.unicodeScalars.allSatisfy(tokenCharacters.contains)
+    // A plain loop: Xcode 27.1's release build compiled allSatisfy over a CharacterSet.contains reference to always reject.
+    private static func tokenFailure(_ token: String) -> Failure? {
+        var hasDisallowedCharacters = false
+        for byte in token.utf8 where !tokenBytes.contains(byte) {
+            hasDisallowedCharacters = true
+            break
+        }
+        let length = token.utf8.count
+        guard tokenLengths.contains(length), !hasDisallowedCharacters else {
+            return .invalidToken(length: length, hasDisallowedCharacters: hasDisallowedCharacters)
+        }
+
+        return nil
     }
 }
