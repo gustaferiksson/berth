@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WorkingDots: View {
     let label: String
+    var tint: Color?
     @Environment(\.ghosttyTheme) private var theme
     @State private var offset = Double.random(in: 0..<1.2)
 
@@ -11,25 +12,13 @@ struct WorkingDots: View {
             HStack(spacing: 2) {
                 ForEach(0..<3) { index in
                     Circle()
-                        .fill(theme.working.opacity(index == phase ? 1 : 0.35))
+                        .fill((tint ?? theme.working).opacity(index == phase ? 1 : 0.35))
                         .frame(width: 4, height: 4)
                 }
             }
         }
         .help(label)
         .accessibilityLabel(label)
-    }
-}
-
-struct CompactingGlyph: View {
-    @Environment(\.ghosttyTheme) private var theme
-
-    var body: some View {
-        Image(systemName: "rectangle.compress.vertical")
-            .font(.system(size: 9, weight: .medium))
-            .foregroundStyle(theme.working.opacity(0.8))
-            .help("Compacting")
-            .accessibilityLabel("Compacting")
     }
 }
 

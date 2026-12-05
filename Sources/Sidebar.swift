@@ -1235,7 +1235,7 @@ struct MemberDot: View {
         if state == .working {
             WorkingDots(label: "Working")
         } else if state == .compacting {
-            CompactingGlyph()
+            WorkingDots(label: "Compacting", tint: .blue)
         } else if state == .waitingOnTasks {
             WaitingDot()
         } else if state == .runningShell {
@@ -1286,7 +1286,8 @@ struct StatusSlot: View {
                 WorkingDots(label: "Working")
                     .scaleEffect(0.875)
             } else if state == .compacting {
-                CompactingGlyph()
+                WorkingDots(label: "Compacting", tint: .blue)
+                    .scaleEffect(0.875)
             } else if state == .waitingOnTasks {
                 WaitingDot()
             } else if state == .runningShell, !isUnread {
