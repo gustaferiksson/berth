@@ -62,6 +62,7 @@ struct OverviewStatusGlyph: View {
             switch phase {
             case .approval, .input:
                 Image(systemName: "exclamationmark.circle")
+
             case .working:
                 HStack(spacing: 1) {
                     ForEach(0..<3) { index in
@@ -70,8 +71,10 @@ struct OverviewStatusGlyph: View {
                             .frame(width: dotSize, height: dotSize)
                     }
                 }
+
             case .shell:
                 Image(systemName: "terminal")
+
             case .done:
                 Image(systemName: "checkmark")
                     .fontWeight(.semibold)
