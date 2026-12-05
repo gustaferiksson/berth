@@ -33,6 +33,10 @@ enum SettingsSnapshot {
         }
         if UserDefaults.standard.bool(forKey: "snapshotRowLayoutProbe") { probeRowLayout() }
         print("terminal overrides: issue \(GhosttyConfig.overrideIssue ?? "none"), font-size \(GhosttyConfig.appliedValues["font-size"] ?? "unset"), theme \(GhosttyConfig.themeName ?? "unset")")
+        if let sheet = window.attachedSheet, let sheetImage = image(of: sheet) {
+            let sheetOutput = output.deletingPathExtension().appendingPathExtension("sheet.png")
+            try? NSBitmapImageRep(cgImage: sheetImage).representation(using: .png, properties: [:])?.write(to: sheetOutput)
+        }
         guard let image = image(of: window) else { exit(1) }
 
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: output)
