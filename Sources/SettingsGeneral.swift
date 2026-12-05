@@ -3,6 +3,10 @@ import SwiftUI
 
 struct GeneralSettings: View {
     static let unloadIdleKey = "unloadIdleSessionsAfter"
+    static var unloadIdleThreshold: TimeInterval {
+        UserDefaults.standard.object(forKey: unloadIdleKey) == nil ? 14_400 : UserDefaults.standard.double(forKey: unloadIdleKey)
+    }
+
     static let reviewKey = "reviewEnabled"
     static let conversationKey = "conversationEnabled"
     static let conversationViewKey = "conversationDefaultView"

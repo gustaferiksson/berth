@@ -315,6 +315,7 @@ final class Store {
     var backgroundWaits: [String: BackgroundWait] = [:]
 
     private(set) var turnStarts = TurnStarts()
+    @ObservationIgnored var compactions = CompactionTracker()
     private(set) var seenAt = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
         didSet { if persistsTabs { UserDefaults.standard.set(seenAt, forKey: "seenSessions") } }
     }
@@ -1132,7 +1133,7 @@ final class Store {
             } : []
             return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs))
         }
-        let byID = Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }
+        let byID = compactions.marking(Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }) { index.url(ofSession: $0) }
         if byID != liveBySession {
             let previous = liveBySession
             liveBySession = byID
@@ -1166,13 +1167,9 @@ final class Store {
         NeedsYouAlerts.update(entered: needsYou.entered, live: Array(liveBySession.values), needsYouCount: needsYou.needsYou.count, store: self)
     }
 
-    private var unloadIdleThreshold: TimeInterval {
-        UserDefaults.standard.object(forKey: GeneralSettings.unloadIdleKey) == nil ? 14_400 : UserDefaults.standard.double(forKey: GeneralSettings.unloadIdleKey)
-    }
-
     func unloadIdleTabs() {
         refreshLive()
-        let threshold = unloadIdleThreshold
+        let threshold = GeneralSettings.unloadIdleThreshold
         let lastClaude = recentTabIDs.first { id in tabs.contains { $0.id == id && $0.kind == .claude && $0.agent.harness.supports(.idleUnload) } }
         let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
         let lastActivity = Dictionary(activeSessions.map { ($0.id, $0.lastActivity) }) { first, _ in first }
@@ -2392,7 +2389,7 @@ final class Store {
               let saved = try? JSONDecoder().decode([SavedTab].self, from: data)
         else { return }
 
-        let threshold = unloadIdleThreshold
+        let threshold = GeneralSettings.unloadIdleThreshold
         var selected: Tab.ID?
         var restored: [Tab.ID: Tab.ID] = [:]
         for tab in saved {
