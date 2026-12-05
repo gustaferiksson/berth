@@ -46,11 +46,12 @@ struct AppearanceSettings: View {
                     Text("Match Sidebar and Window")
                     Text("Fills the sidebar and Review panel with the terminal theme’s background. Glass keeps both glass.")
                 }
-                Toggle(isOn: $continuousGlass) {
-                    Text("Continuous Glass")
-                    Text("With Glass, one glass layer runs behind the sidebar, the cards and the Review panel instead of each column drawing its own.")
+                if windowBackground == .glass {
+                    Toggle(isOn: $continuousGlass) {
+                        Text("Continuous Glass")
+                        Text("One glass layer runs behind the sidebar, the cards and the Review panel instead of each column drawing its own.")
+                    }
                 }
-                .disabled(windowBackground != .glass)
                 Slider(value: $windowTransparency, in: 0...WindowBackdrop.maxTransparency) {
                     Text("Window Transparency")
                     Text("Lets the desktop show through behind the sidebar and Review panel, and through the gaps around the cards with Theme or Darker.")

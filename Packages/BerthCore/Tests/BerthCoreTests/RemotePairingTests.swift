@@ -6,17 +6,27 @@ struct RemotePairingTests {
     private let token = "q3Zx+8/Lw0aKp9TnV2mR5cYb7HdEoFgJ="
 
     @Test func payloadRoundTripsAddressAndToken() throws {
-        let payload = try #require(RemotePairing.payload(address: "wss://mac.acme.example.invalid", token: token))
+        let payload = try RemotePairing.payload(address: "wss://mac.acme.example.invalid", token: token).get()
         let parsed = try #require(RemotePairing.parse(payload))
 
         #expect(parsed.url.absoluteString == "wss://mac.acme.example.invalid")
         #expect(parsed.token == token)
     }
 
-    @Test func payloadRefusesAnythingButWssAndAWellFormedToken() {
-        #expect(RemotePairing.payload(address: "ws://mac.acme.example.invalid", token: token) == nil)
-        #expect(RemotePairing.payload(address: "mac.acme.example.invalid", token: token) == nil)
-        #expect(RemotePairing.payload(address: "wss://mac.acme.example.invalid", token: "short") == nil)
+    @Test func payloadSaysWhyItRefusesAnAddressOrToken() {
+        #expect(RemotePairing.payload(address: "ws://mac.acme.example.invalid", token: token) == .failure(.notSecureWebSocket(scheme: "ws")))
+        #expect(RemotePairing.payload(address: "mac.acme.example.invalid", token: token) == .failure(.notSecureWebSocket(scheme: nil)))
+        #expect(RemotePairing.payload(address: "wss://", token: token) == .failure(.noHost))
+        #expect(RemotePairing.payload(address: "wss://exa mple", token: token) == .failure(.unparseableAddress))
+        #expect(RemotePairing.payload(address: "wss://mac.acme.example.invalid", token: "short") == .failure(.invalidToken(length: 5, hasDisallowedCharacters: false)))
+        #expect(RemotePairing.payload(address: "wss://mac.acme.example.invalid", token: "q3Zx 8/Lw0aKp9TnV2mR5cYb7HdEoFgJ=") == .failure(.invalidToken(length: 33, hasDisallowedCharacters: true)))
+    }
+
+    @Test func failureNamesTheTokenLengthButNeverTheToken() {
+        let text = RemotePairing.Failure.invalidToken(length: 5, hasDisallowedCharacters: true).description
+
+        #expect(text.contains("5 characters"))
+        #expect(text.contains("not allowed"))
     }
 
     @Test func parseRejectsForeignOrMalformedPayloads() {
