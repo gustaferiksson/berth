@@ -718,7 +718,10 @@ extension Snapshot {
         let started = Int(conversationStart.timeIntervalSince1970 * 1000) - 60_000
         let updated = Int((Date.now.timeIntervalSince1970 - updatedSecondsAgo) * 1000)
         let waiting = waitingFor.map { #","waitingFor":"\#($0)""# } ?? ""
-        return try? JSONDecoder().decode(LiveSession.self, from: Data(#"{"pid":\#(getpid()),"sessionId":"\#(conversationSession)","cwd":"\#(conversationFolder)","status":"\#(status)"\#(waiting),"statusUpdatedAt":\#(updated),"startedAt":\#(started),"version":"2.1.332"}"#.utf8))
+        let isCompacting = status == "compacting"
+        var live = try? JSONDecoder().decode(LiveSession.self, from: Data(#"{"pid":\#(getpid()),"sessionId":"\#(conversationSession)","cwd":"\#(conversationFolder)","status":"\#(isCompacting ? "busy" : status)"\#(waiting),"statusUpdatedAt":\#(updated),"startedAt":\#(started),"version":"2.1.332"}"#.utf8))
+        live?.isCompacting = isCompacting
+        return live
     }
 
     private static var conversationComposer: ComposerTextView? {

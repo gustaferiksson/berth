@@ -330,7 +330,7 @@ struct TaskRow: View {
 
     var body: some View {
         let states = isExpanded ? [] : task.sessions.compactMap { store.rowState(of: store.liveBySession[$0.id]) }
-        let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .waitingOnTasks } ?? states.first
+        let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
         let isUnread = !isExpanded && state == nil && task.sessions.contains(where: store.isUnread)
         HStack(spacing: 6) {
             if state != nil || isUnread {

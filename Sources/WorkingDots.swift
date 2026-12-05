@@ -21,6 +21,18 @@ struct WorkingDots: View {
     }
 }
 
+struct CompactingGlyph: View {
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        Image(systemName: "rectangle.compress.vertical")
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(theme.working.opacity(0.8))
+            .help("Compacting")
+            .accessibilityLabel("Compacting")
+    }
+}
+
 struct WaitingDot: View {
     @Environment(\.ghosttyTheme) private var theme
 

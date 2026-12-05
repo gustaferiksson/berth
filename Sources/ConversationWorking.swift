@@ -8,6 +8,7 @@ struct ConversationWorking: View {
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.conversationWorkingLabel) private var workingLabel
     @Environment(\.conversationBackgroundWait) private var wait
+    @Environment(\.conversationIsCompacting) private var isCompacting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let claudeFrames = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"]
@@ -15,14 +16,21 @@ struct ConversationWorking: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if wait == nil {
+            if isCompacting {
+                Image(systemName: "rectangle.compress.vertical")
+                    .foregroundStyle(theme.working.opacity(0.8))
+                    .frame(width: 14)
+                    .accessibilityHidden(true)
+                Text(verbatim: "Compacting")
+                    .foregroundStyle(theme.secondary)
+            } else if wait == nil {
                 glyph(color: agent == .claude ? Color.orange.mix(with: .brown, by: theme.isDark ? 0.4 : 0.55) : theme.secondary)
                 label
             } else {
                 glyph(color: .primary)
                 waitingLabel
             }
-            if let since = wait?.since ?? since {
+            if !isCompacting, let since = wait?.since ?? since {
                 Text(verbatim: "·")
                 ConversationElapsed(since: since)
             }

@@ -125,11 +125,13 @@ struct ConversationView: View {
                     ConversationSubagentView(model: subagent) { model.openSubagent = nil }
                         .id(subagent.subagent.id)
                         .environment(\.conversationBackgroundWait, nil)
+                        .environment(\.conversationIsCompacting, false)
                 }
             }
             .environment(\.openAgentConversation, OpenAgentConversation(open: model.openAgent))
             .environment(\.conversationFolder, tab.cwd)
             .environment(\.conversationWorkingLabel, model.workingLabel)
+            .environment(\.conversationIsCompacting, live?.isCompacting == true)
             .environment(\.conversationBackgroundWait, model.backgroundWait(with: live))
             .environment(\.conversationAdvisorModel, model.advisorModel)
             .environment(\.conversationForeground, model.foreground)
