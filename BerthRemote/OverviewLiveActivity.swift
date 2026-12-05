@@ -216,15 +216,17 @@ func runSnapshotLiveActivity() async {
 
 extension LiveActivityState {
     static func fixture(_ preset: String) -> Self {
-        let approval = Row(id: "demo-waiting", title: "Put the command center in your pocket", repo: "fieldnotes", phase: .approval)
-        let input = Row(id: "demo-input", title: "Make boot logs oddly beautiful", repo: "harbor-log", phase: .input)
-        let working = Row(id: "demo-busy-index", title: "Make Suspense transitions buttery", repo: "atlas-api", phase: .working)
-        let done = Row(id: "demo-busy-charts", title: "Make remote coding feel local", repo: "tidewater", phase: .done)
+        let approval = Row(id: "demo-waiting", title: "Repair the import checks", repo: "fieldnotes", phase: .approval)
+        let working = Row(id: "demo-busy-index", title: "Rebuild the index", repo: "atlas-api", phase: .working)
+        let tides = Row(id: "demo-busy-charts", title: "Update the tide charts", repo: "tidewater", phase: .working)
+        let shell = Row(id: "demo-shell", title: "Export the tide archive", repo: "tidewater", phase: .shell)
+        let done = Row(id: "demo-done", title: "Ship the harbor log export", repo: "harbor-log", phase: .done)
         switch preset {
         case "working": return .init(rows: [working], active: 1, attention: 0)
         case "done": return .init(rows: [done, .init(id: "demo-pinned", title: "Add a printable harbor log", repo: "harbor-log", phase: .done)], active: 0, attention: 0)
+        case "shell": return .init(rows: [shell], active: 1, attention: 0)
         case "attention": return .init(rows: [approval], active: 1, attention: 1)
-        default: return .init(rows: [approval, input, working, done], active: 3, attention: 2)
+        default: return .init(rows: [approval, working, tides, shell], active: 4, attention: 1)
         }
     }
 }

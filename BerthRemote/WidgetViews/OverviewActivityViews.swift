@@ -9,19 +9,10 @@ nonisolated struct OverviewActivityAttributes: ActivityAttributes {
 extension LiveActivityState.Phase {
     var label: LocalizedStringKey {
         switch self {
-        case .approval: "Approval"
-        case .input: "Input"
+        case .approval, .input: "Needs you"
         case .working: "Working"
+        case .shell: "Shell"
         case .done: "Done"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .approval: "exclamationmark.circle.fill"
-        case .input: "ellipsis.bubble.fill"
-        case .working: "circle.fill"
-        case .done: "checkmark.circle.fill"
         }
     }
 
@@ -29,6 +20,7 @@ extension LiveActivityState.Phase {
         switch self {
         case .approval, .input: .orange
         case .working: .green
+        case .shell: .pink
         case .done: .secondary
         }
     }
@@ -49,9 +41,7 @@ extension LiveActivityState {
 
     var summary: String { [headline, detail].compactMap(\.self).joined(separator: ", ") }
 
-    var tint: Color { active == 0 ? .secondary : attention > 0 ? .orange : .green }
-
-    var headerTint: Color { attention > 0 ? .orange : .secondary }
+    var topPhase: Phase { rows.first?.phase ?? .done }
 
     var firstLink: URL? {
         (rows.first { $0.phase != .done } ?? rows.first).map { RemoteSessionLink.url(for: $0.id) }
@@ -62,19 +52,49 @@ extension Color {
     static let overviewBackground = Color(uiColor: .systemGray5)
 }
 
+struct OverviewStatusGlyph: View {
+    let phase: LiveActivityState.Phase
+    @ScaledMetric(relativeTo: .subheadline) private var dotSize = 4
+    @ScaledMetric(relativeTo: .subheadline) private var width = 18
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .approval, .input:
+                Image(systemName: "exclamationmark.circle")
+
+            case .working:
+                HStack(spacing: 1) {
+                    ForEach(0..<3) { index in
+                        Circle()
+                            .fill(Color.green.opacity(index == 1 ? 1 : 0.35))
+                            .frame(width: dotSize, height: dotSize)
+                    }
+                }
+
+            case .shell:
+                Image(systemName: "terminal")
+
+            case .done:
+                Image(systemName: "checkmark")
+                    .fontWeight(.semibold)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(phase.color)
+        .frame(width: width)
+        .accessibilityHidden(true)
+    }
+}
+
 struct OverviewRowView: View {
     let row: LiveActivityState.Row
-    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = 18
     var body: some View {
         let needsYou = row.phase == .approval || row.phase == .input
         let titleColor = row.phase == .done ? Color.secondary : Color.primary
 
         HStack(spacing: 8) {
-            Image(systemName: row.phase.symbol)
-                .font(.subheadline)
-                .foregroundStyle(row.phase.color)
-                .frame(width: glyphWidth)
-                .accessibilityHidden(true)
+            OverviewStatusGlyph(phase: row.phase)
             HStack(spacing: 6) {
                 Text(verbatim: row.title)
                     .font(.subheadline.weight(needsYou ? .medium : .regular))
@@ -133,11 +153,8 @@ struct OverviewHeader: View {
     var isStale = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "terminal.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(state.headerTint)
-                .accessibilityHidden(true)
+        HStack(spacing: 8) {
+            OverviewStatusGlyph(phase: state.topPhase)
             OverviewHeadline(state: state)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
@@ -174,9 +191,7 @@ struct OverviewCompactLeading: View {
     let state: LiveActivityState
 
     var body: some View {
-        Image(systemName: "terminal.fill")
-            .foregroundStyle(state.headerTint)
-            .accessibilityHidden(true)
+        OverviewStatusGlyph(phase: state.topPhase)
     }
 }
 
@@ -188,16 +203,12 @@ struct OverviewCompactTrailing: View {
             if state.active == 0 {
                 Image(systemName: "checkmark")
             } else {
-                if state.attention > 0 {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .imageScale(.small)
-                }
                 Text(String(state.attention > 0 ? state.attention : state.active))
                     .monospacedDigit()
             }
         }
         .font(.body.weight(.semibold))
-        .foregroundStyle(state.tint)
+        .foregroundStyle(state.topPhase.color)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: state.summary))
     }
@@ -216,7 +227,7 @@ struct OverviewMinimal: View {
             }
         }
         .font(.body.weight(.bold))
-        .foregroundStyle(state.tint)
+        .foregroundStyle(state.topPhase.color)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: state.summary))
     }
@@ -226,11 +237,8 @@ struct OverviewExpandedLeading: View {
     let state: LiveActivityState
 
     var body: some View {
-        Image(systemName: "terminal.fill")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(state.headerTint)
+        OverviewStatusGlyph(phase: state.topPhase)
             .padding(.leading, 8)
-            .accessibilityLabel("Berth")
     }
 }
 

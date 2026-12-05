@@ -6,14 +6,15 @@ public nonisolated enum RemoteLiveActivityFeature {
 
 public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
     public enum Phase: String, Codable, Sendable {
-        case approval, input, working, done
+        case approval, input, working, shell, done
 
         var rank: Int {
             switch self {
             case .approval: 0
             case .input: 1
             case .working: 2
-            case .done: 3
+            case .shell: 3
+            case .done: 4
             }
         }
     }
@@ -90,6 +91,7 @@ public nonisolated struct LiveActivityTracker: Sendable {
             let phase: LiveActivityState.Phase
             switch source.status {
             case "busy": phase = .working
+            case "shell": phase = .shell
             case "waiting": phase = source.waitingFor == "needs input" ? .input : .approval
             default: return nil
             }

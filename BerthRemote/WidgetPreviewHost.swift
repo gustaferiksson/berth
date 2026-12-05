@@ -5,7 +5,7 @@ import WidgetKit
 struct WidgetsSnapshot: ViewModifier {
     func body(content: Content) -> some View {
         if let kind = UserDefaults.standard.string(forKey: "snapshotWidgets") {
-            WidgetPreviewHost(showsActivities: kind == "activity")
+            WidgetPreviewHost(kind: kind)
         } else {
             content
         }
@@ -13,7 +13,7 @@ struct WidgetsSnapshot: ViewModifier {
 }
 
 private struct WidgetPreviewHost: View {
-    let showsActivities: Bool
+    let kind: String
 
     private let full = WidgetSnapshot(needsYou: [
         .init(id: "1", title: "Repair the import checks"),
@@ -26,17 +26,17 @@ private struct WidgetPreviewHost: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if showsActivities {
+                if kind == "activity" {
                     activity(.fixture("all"))
                     activity(.fixture("attention"))
                     activity(.fixture("working"))
+                    activity(.fixture("shell"))
                     activity(.fixture("done"))
                     activity(.fixture("all").updated(at: .now.addingTimeInterval(-900)), isStale: true)
-                    activity(.fixture("working").updated(at: .now.addingTimeInterval(-900)), isStale: true)
+                } else if kind == "island" {
                     island(.fixture("all"))
-                    island(.fixture("working"))
+                    island(.fixture("shell"))
                     island(.fixture("done"))
-                    island(.fixture("all").updated(at: .now.addingTimeInterval(-900)), isStale: true)
                 } else {
                     HStack(alignment: .top, spacing: 16) {
                         tile(.systemSmall, full, size: CGSize(width: 158, height: 158))

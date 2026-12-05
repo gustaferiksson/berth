@@ -572,7 +572,7 @@ private struct SessionStatusSlot: View {
                 SessionWorkingDots()
             } else if session.status == "shell" {
                 Image(systemName: "terminal")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.pink)
                     .accessibilityLabel("Background task running")
             } else if session.isUnread == true {
                 Circle()

@@ -16,6 +16,15 @@ struct LiveActivityTests {
         return try #require(body["aps"] as? [String: Any])
     }
 
+    @Test func backgroundShellsAreActiveRowsBelowWorkingSessions() {
+        var tracker = LiveActivityTracker()
+        let state = tracker.state(from: [source("a", "shell"), source("b", "busy")], now: now)
+
+        #expect(state?.rows.map(\.phase) == [.working, .shell])
+        #expect(state?.active == 2)
+        #expect(state?.attention == 0)
+    }
+
     @Test func aggregateOrdersAttentionFirstCapsAtFourRowsAndCountsAll() {
         var tracker = LiveActivityTracker()
         let state = tracker.state(from: [
