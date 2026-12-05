@@ -568,12 +568,8 @@ private struct SessionStatusSlot: View {
                 Image(systemName: "exclamationmark.circle")
                     .foregroundStyle(.orange)
                     .accessibilityLabel("Needs you")
-            } else if session.status == "busy", session.isCompacting == true {
-                Image(systemName: "rectangle.compress.vertical")
-                    .foregroundStyle(.green)
-                    .accessibilityLabel("Compacting")
             } else if session.status == "busy" {
-                SessionWorkingDots()
+                SessionWorkingDots(isCompacting: session.isCompacting == true)
             } else if session.status == "shell" {
                 Image(systemName: "terminal")
                     .foregroundStyle(.pink)
@@ -590,6 +586,7 @@ private struct SessionStatusSlot: View {
 }
 
 private struct SessionWorkingDots: View {
+    let isCompacting: Bool
     @ScaledMetric(relativeTo: .body) private var dotSize = 4.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var offset = Double.random(in: 0..<1.2)
@@ -605,14 +602,14 @@ private struct SessionWorkingDots: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Working")
+        .accessibilityLabel(isCompacting ? "Compacting" : "Working")
     }
 
     private func dots(phase: Int) -> some View {
         HStack(spacing: 1) {
             ForEach(0..<3) { index in
                 Circle()
-                    .fill(Color.green.opacity(index == phase ? 1 : 0.35))
+                    .fill((isCompacting ? Color.blue : Color.green).opacity(index == phase ? 1 : 0.35))
                     .frame(width: dotSize, height: dotSize)
             }
         }

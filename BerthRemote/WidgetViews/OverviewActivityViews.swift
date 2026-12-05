@@ -64,14 +64,11 @@ struct OverviewStatusGlyph: View {
             case .approval, .input:
                 Image(systemName: "exclamationmark.circle")
 
-            case .working where isCompacting:
-                Image(systemName: "rectangle.compress.vertical")
-
             case .working:
                 HStack(spacing: 1) {
                     ForEach(0..<3) { index in
                         Circle()
-                            .fill(Color.green.opacity(index == 1 ? 1 : 0.35))
+                            .fill((isCompacting ? Color.blue : Color.green).opacity(index == 1 ? 1 : 0.35))
                             .frame(width: dotSize, height: dotSize)
                     }
                 }
