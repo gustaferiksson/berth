@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 #if DEBUG
 let expandsWork = UserDefaults.standard.bool(forKey: "snapshotExpanded")
@@ -222,6 +223,7 @@ private struct PromptBubble: View {
     @State private var viewerStart: ViewerImage?
     @ScaledMetric(relativeTo: .subheadline) private var markerWidth = 16
     @ScaledMetric(relativeTo: .caption2) private var imageTagDescent = 2.0
+    @ScaledMetric(relativeTo: .subheadline) private var mentionTagDescent = 4.0
 
     var body: some View {
         if entry.name == "bash" { shell } else { promptBubble }
@@ -322,13 +324,25 @@ private struct PromptBubble: View {
             let args = Text(verbatim: String(text.dropFirst(command.count)))
             return Text("\(name)\(args)")
         }
-        return parts.reduce(Text(verbatim: "")) { result, part in
-            let text = switch part {
-            case let .text(value): Text(verbatim: String(value))
-            case let .image(token, number): inlineImageTag(token: token, number: number)
-            case let .pasted(value): Text(verbatim: String(value)).font(.subheadline.monospaced()).foregroundStyle(.secondary)
+        var pending = (entry.mentions ?? [])[...]
+        return parts.reduce(into: Text(verbatim: "")) { result, part in
+            switch part {
+            case let .text(value):
+                var rest = value
+                while let mention = pending.first, !mention.token.isEmpty, let range = rest.range(of: mention.token) {
+                    result = Text("\(result)\(Text(verbatim: String(rest[..<range.lowerBound])))\(inlineMentionTag(mention))")
+                    rest = rest[range.upperBound...]
+                    pending.removeFirst()
+                }
+                result = Text("\(result)\(Text(verbatim: String(rest)))")
+
+            case let .image(token, number):
+                result = Text("\(result)\(inlineImageTag(token: token, number: number))")
+
+            case let .pasted(value):
+                let pasted = Text(verbatim: String(value)).font(.subheadline.monospaced()).foregroundStyle(.secondary)
+                result = Text("\(result)\(pasted)")
             }
-            return Text("\(result)\(text)")
         }
     }
 
@@ -342,6 +356,19 @@ private struct PromptBubble: View {
         return Text(Image(uiImage: image).renderingMode(.original))
             .baselineOffset(-imageTagDescent - 2)
             .accessibilityLabel(Text("Image \(String(number))"))
+    }
+
+    private func inlineMentionTag(_ mention: RemoteMention) -> Text {
+        let renderer = ImageRenderer(content: PromptMentionTag(mention: mention)
+            .environment(\.colorScheme, colorScheme)
+            .environment(\.dynamicTypeSize, dynamicTypeSize))
+        renderer.proposedSize = ProposedViewSize(width: 200, height: nil)
+        renderer.scale = displayScale
+        guard let image = renderer.uiImage else { return Text(verbatim: mention.token) }
+
+        return Text(Image(uiImage: image).renderingMode(.original))
+            .baselineOffset(-mentionTagDescent)
+            .accessibilityLabel(Text(verbatim: mention.name))
     }
 
     private var shell: some View {
@@ -410,6 +437,40 @@ struct PromptImageTag: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Color(.systemBackground).opacity(0.85), in: .capsule)
+    }
+}
+
+private struct PromptMentionTag: View {
+    let mention: RemoteMention
+
+    var body: some View {
+        let fileExtension = URL(filePath: mention.name).pathExtension
+        let type = UTType(filenameExtension: fileExtension)
+        let symbol = if !mention.exists {
+            "doc.questionmark"
+        } else if mention.isDirectory {
+            "folder"
+        } else if type?.conforms(to: .image) == true {
+            "photo"
+        } else if type?.conforms(to: .pdf) == true {
+            "doc.richtext"
+        } else {
+            "doc.text"
+        }
+
+        return HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .accessibilityHidden(true)
+            Text(verbatim: mention.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .font(.subheadline)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Color.accentColor.opacity(0.14), in: .capsule)
+        .opacity(mention.exists ? 1 : 0.55)
     }
 }
 

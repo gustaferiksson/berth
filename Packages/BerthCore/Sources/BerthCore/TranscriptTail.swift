@@ -2,7 +2,7 @@ import Foundation
 
 public enum TranscriptTail {
     public struct Chunk: Sendable {
-        public let entries: [RemoteEntry]
+        public var entries: [RemoteEntry]
         public let end: Int
         public let isContinuation: Bool
         public let queue: [String]

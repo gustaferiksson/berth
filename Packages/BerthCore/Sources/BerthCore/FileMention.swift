@@ -21,6 +21,29 @@ public enum FileMentions {
     private static let pathPrefixes = ["/", "~/", "./", "../"]
     private static let maxWords = 32
 
+    public static func resolve(_ entry: RemoteEntry, folder: String, exists: (String) -> (exists: Bool, isDirectory: Bool) = { path in
+        var isDirectory = ObjCBool(false)
+        let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+        return (exists, isDirectory.boolValue)
+    }) -> RemoteEntry {
+        guard entry.kind == .prompt, entry.name != "bash", entry.name != "slash", entry.text.contains("@") else { return entry }
+
+        var directories: Set<String> = []
+        let mentions = PromptTextPart.prose(in: entry.text).flatMap { prose in
+            extract(from: prose, folder: folder) { path in
+                let status = exists(path)
+                if status.exists, status.isDirectory { directories.insert(path) }
+                return status.exists
+            }.occurrences.map { occurrence in
+                let mention = occurrence.mention
+                return RemoteMention(token: String(occurrence.token), name: mention.name, exists: mention.exists, isDirectory: directories.contains(mention.path))
+            }
+        }
+        var entry = entry
+        entry.mentions = mentions.isEmpty ? nil : mentions
+        return entry
+    }
+
     public static func extract<Source: StringProtocol>(from source: Source, folder: String, exists: (String) -> Bool) -> (text: String, occurrences: [Occurrence]) where Source.SubSequence == Substring {
         let text = source[...]
         let base = text.base

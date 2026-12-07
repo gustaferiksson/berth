@@ -639,7 +639,10 @@ final class RemoteServer {
     private func sendSubagentTranscript(_ taskID: String, in sessionID: String, to id: ObjectIdentifier) async {
         guard let client = clients[id], client.sessionID == sessionID, let transcript = client.transcript else { return }
 
-        let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        let session = store.sessionsByID[sessionID]
+        let tab = store.tab(forSession: sessionID)
+        let folder = session?.cwd ?? tab?.cwd
+        let agent = session?.agent ?? tab?.agent ?? .claude
         let harness = agent.harness
         let root = store.sessionIndex(for: agent).root
         let entries = await Task.detached { () -> [RemoteEntry]? in
@@ -647,11 +650,11 @@ final class RemoteServer {
                   let chunk = harness.readSubagentTranscript(subagent.url, nil, [])
             else { return nil }
 
-            return RemoteSubagentTranscriptFeature.fitting(chunk.entries.map { entry in
-                var entry = entry
+            return RemoteSubagentTranscriptFeature.fitting(chunk.entries).map { entry in
+                var entry = folder.map { FileMentions.resolve(entry, folder: $0) } ?? entry
                 entry.imageRefs = nil
                 return entry
-            })
+            }
         }.value
         guard let connection = clients[id]?.connection else { return }
 
@@ -891,7 +894,9 @@ final class RemoteServer {
         }
 
         let session = store.sessionsByID[sessionID]
-        let agent = session?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        let tab = store.tab(forSession: sessionID)
+        let folder = session?.cwd ?? tab?.cwd
+        let agent = session?.agent ?? tab?.agent ?? .claude
         let harness = agent.harness
         let index = store.sessionIndex(for: agent)
         guard let readTranscript = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
@@ -913,7 +918,13 @@ final class RemoteServer {
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
         let (chunk, activity, logs, report) = await Task.detached { () -> (TranscriptTail.Chunk?, TranscriptActivity, [String: AgentLog], RemoteActivity?) in
-            let chunk = readTranscript(url, after, queue)
+            let chunk = readTranscript(url, after, queue).map { chunk in
+                guard let folder else { return chunk }
+
+                var chunk = chunk
+                chunk.entries = chunk.entries.map { FileMentions.resolve($0, folder: folder) }
+                return chunk
+            }
             guard !defersActivity else { return (chunk, previous, previousLogs, nil) }
             guard harness.usesTranscriptActivity else {
                 let context = session.flatMap { harness.summaryContext?($0) }
