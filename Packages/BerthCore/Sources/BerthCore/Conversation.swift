@@ -7,6 +7,19 @@ public enum PromptTextPart: Sendable {
 
     public static var imageToken: Regex<(Substring, Substring)> { /\[Image #(\d+)\]/ }
     public static var pastedBlock: Regex<(Substring, Substring)> { /<pasted_content(?: id="[^"]*")?>(?s:(.*?))<\/pasted_content(?: id="[^"]*")?>/ }
+    public static var fence: Regex<(Substring, Substring, Substring, Substring?)> {
+        /(?m)^[\t ]*```([^\r\n]*)(?:\R|\z)((?s:.*?))(?:(^[\t ]*```[\t ]*(?:\R|\z))|\z)/
+    }
+
+    public static func prose(in text: String) -> [Substring] {
+        text.split(separator: fence).flatMap { prose in
+            split(prose).compactMap { part in
+                guard case let .text(value) = part else { return nil }
+
+                return value
+            }
+        }
+    }
 
     public static func join(_ blocks: [String]) -> String {
         let isTag = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: imageToken) != nil }

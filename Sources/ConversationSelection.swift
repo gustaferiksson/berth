@@ -21,7 +21,7 @@ final class ConversationExpansion {
             if let prompt = turn.prompt {
                 let id = "prompt:\(turn.id)"
                 keys.insert(id + "#bubble")
-                for index in prompt.text.matches(of: ConversationPrompt.fence).indices { keys.insert(id + "#code\(index)") }
+                for index in prompt.text.matches(of: PromptTextPart.fence).indices { keys.insert(id + "#code\(index)") }
             }
             for part in turn.parts {
                 guard case let .reply(entry) = part else { continue }
