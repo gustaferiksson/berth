@@ -63,19 +63,31 @@ extension Snapshot {
 
     @MainActor
     static func scrollSidebarToEnd(window: NSWindow) async {
-        guard UserDefaults.standard.bool(forKey: "snapshotSidebarScrollEnd") else { return }
+        let defaults = UserDefaults.standard
+        let fraction = CGFloat(min(defaults.double(forKey: "snapshotSidebarScrollFraction"), 1))
+        guard fraction > 0 || defaults.bool(forKey: "snapshotSidebarScrollEnd") else { return }
 
         try? await Task.sleep(for: .seconds(2))
         guard let scroll = tallestScrollView(in: window) else { return }
 
         for _ in 0..<3 {
             let clip = scroll.contentView
-            let end = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: 1_000_000), size: clip.bounds.size))
-            clip.scroll(to: end.origin)
+            let travel = max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
+            let y = fraction > 0 ? travel * fraction : 1_000_000
+            let target = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: y), size: clip.bounds.size))
+            clip.scroll(to: target.origin)
             scroll.reflectScrolledClipView(scroll.contentView)
             try? await Task.sleep(for: .milliseconds(400))
         }
+
+        let backdropFrames = scroll.subviews.filter { view in
+            guard String(describing: type(of: view)) == "BackdropView" else { return false }
+
+            let frame = view.frame
+            return scroll.isFlipped ? frame.maxY == scroll.bounds.height : frame.minY == 0
+        }.map(\.frame)
         print("sidebar scroll end: bottom inset \(scroll.contentView.contentInsets.bottom), document height \(scroll.documentView?.frame.height ?? 0), clip height \(scroll.contentView.bounds.height)")
+        print("sidebar footer backdrop: \(backdropFrames.isEmpty ? "PASS" : "FAIL"), \(backdropFrames.count) bottom backdrop views \(backdropFrames)")
         try? await Task.sleep(for: .milliseconds(500))
     }
 
