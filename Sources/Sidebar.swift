@@ -90,7 +90,7 @@ struct Sidebar: View, Equatable {
                     proxy.scrollTo(cursor)
                 }
         }
-        .safeAreaBar(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             GlassEffectContainer(spacing: 4) {
                 VStack(spacing: 8) {
                     UsageBar()
