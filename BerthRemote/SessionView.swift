@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 #if DEBUG
@@ -14,6 +15,42 @@ enum SessionTiming {
     }
 }
 #endif
+
+private let scrollLog = Logger(subsystem: "dev.gustaf.berth.remote", category: "transcript-scroll")
+
+private struct ScrollMetrics: Equatable {
+    let offset: Int
+    let content: Int
+    let container: Int
+}
+
+private struct TranscriptScrollLog: ViewModifier {
+    let sessionID: String
+    let turnCount: Int
+    let lastTurnID: String?
+    let lastEntryID: String?
+    let queuedCount: Int
+    let pendingCount: Int
+    let isAtBottom: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+                ScrollMetrics(offset: Int(geometry.contentOffset.y), content: Int(geometry.contentSize.height), container: Int(geometry.containerSize.height))
+            } action: { _, metrics in
+                if metrics.content > 0, metrics.offset >= metrics.content {
+                    scrollLog.error("blank viewport: offset \(metrics.offset) content \(metrics.content) container \(metrics.container) session \(sessionID, privacy: .public) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) queued \(queuedCount) pending \(pendingCount)")
+                } else {
+                    scrollLog.debug("scroll: offset \(metrics.offset) content \(metrics.content) container \(metrics.container) atBottom \(isAtBottom)")
+                }
+            }
+            .onChange(of: lastEntryID) { scrollLog.info("last entry \(lastEntryID ?? "-", privacy: .public) turns \(turnCount) atBottom \(isAtBottom)") }
+            .onChange(of: queuedCount) { scrollLog.info("queued \(queuedCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
+            .onChange(of: pendingCount) { scrollLog.info("pending \(pendingCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in scrollLog.info("keyboard will show, turns \(turnCount) atBottom \(isAtBottom)") }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in scrollLog.info("keyboard will hide, turns \(turnCount) atBottom \(isAtBottom)") }
+    }
+}
 
 struct SessionView: View {
     let sessionID: String
@@ -86,6 +123,7 @@ struct SessionView: View {
             activity.userInfo = [SessionHandoff.sessionIDKey: sessionID]
             activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
         }
+        .modifier(TranscriptScrollLog(sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, lastEntryID: entries?.last?.id, queuedCount: queued.count, pendingCount: pending.count, isAtBottom: isAtBottom))
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
