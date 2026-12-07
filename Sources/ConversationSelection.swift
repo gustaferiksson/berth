@@ -115,7 +115,7 @@ final class ConversationSelection {
         refresh()
         guard let id = view.selectionID, order[id] != nil else { return }
 
-        let range = view.selectedRange()
+        let range = view.sourceRange(for: view.selectedRange())
         anchor = Position(item: id, offset: range.location)
         focus = Position(item: id, offset: NSMaxRange(range))
         apply()
@@ -247,7 +247,7 @@ final class ConversationSelection {
               (first...last).contains(index)
         else { return nil }
 
-        let length = (view.string as NSString).length
+        let length = view.sourceLength
         let lower = min(index == first ? start.offset : 0, length)
         let upper = min(index == last ? end.offset : length, length)
         return NSRange(location: lower, length: max(0, upper - lower))
@@ -268,7 +268,7 @@ final class ConversationSelection {
             if point.y > frame.maxY { return Position(item: id, offset: 0) }
             if point.y >= frame.minY { return Position(item: id, offset: view.characterOffset(at: view.convert(point, from: nil))) }
         }
-        return live.last.map { Position(item: $0.id, offset: ($0.view.string as NSString).length) }
+        return live.last.map { Position(item: $0.id, offset: $0.view.sourceLength) }
     }
 }
 

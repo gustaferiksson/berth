@@ -57,6 +57,7 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     weak var selection: ConversationSelection?
 
     private var source: NSAttributedString?
+    private var tableLayout: MarkdownAttributedString.TableLayout?
     private var hoveredBlock: Int?
     private var copiedBlock: Int?
     private var linkMonitor: Any?
@@ -89,6 +90,8 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
         fitted?.used ?? bounds.width
     }
 
+    var sourceLength: Int { source?.length ?? 0 }
+
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         guard resigned else { return false }
@@ -98,8 +101,8 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     }
 
     override func writeSelection(to pasteboard: NSPasteboard, types _: [NSPasteboard.PasteboardType]) -> Bool {
-        let range = selectedRange()
-        let text = selection.flatMap { $0.hasSelection ? $0.copiedText() : nil } ?? textStorage.map { ConversationSelection.plainText($0, in: range) } ?? ""
+        let text = selection.flatMap { $0.hasSelection ? $0.copiedText() : nil }
+            ?? source.map { ConversationSelection.plainText($0, in: sourceRange(for: selectedRange())) } ?? ""
         guard !text.isEmpty else { return false }
 
         pasteboard.declareTypes([.string], owner: nil)
@@ -129,19 +132,26 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     }
 
     func rect(of range: NSRange) -> NSRect? {
-        guard let storage = textContentStorage,
-              let manager = textLayoutManager,
-              let start = storage.location(storage.documentRange.location, offsetBy: range.location),
-              let end = storage.location(start, offsetBy: range.length),
-              let textRange = NSTextRange(location: start, end: end)
-        else { return nil }
-
-        var union = NSRect.null
-        manager.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
-            union = union.union(frame)
-            return true
-        }
+        let union = textRects(in: range, type: .standard).reduce(NSRect.null) { $0.union($1) }
         return union.isNull ? nil : union
+    }
+
+    private func textRects(in range: NSRange, type: NSTextLayoutManager.SegmentType) -> [NSRect] {
+        guard let storage = textContentStorage, let manager = textLayoutManager else { return [] }
+
+        var rects: [NSRect] = []
+        for display in tableLayout?.displayRanges(for: range) ?? [range] {
+            guard let start = storage.location(storage.documentRange.location, offsetBy: display.location),
+                  let end = storage.location(start, offsetBy: display.length),
+                  let textRange = NSTextRange(location: start, end: end)
+            else { continue }
+
+            manager.enumerateTextSegments(in: textRange, type: type, options: []) { _, frame, _, _ in
+                rects.append(frame)
+                return true
+            }
+        }
+        return rects
     }
 
     func showSelection(_ range: NSRange?) {
@@ -155,7 +165,9 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     private func position(in line: NSTextLineFragment, at point: CGPoint) -> (offset: Int, hit: Int?) {
         let range = line.characterRange
         let text = line.attributedString.string as NSString
-        let end = NSMaxRange(range) > range.location && text.character(at: NSMaxRange(range) - 1) == 0x0A ? NSMaxRange(range) - 1 : NSMaxRange(range)
+        let last = NSMaxRange(range)
+        let terminator = last > range.location ? text.character(at: last - 1) : 0
+        let end = terminator == 0x0A || terminator == 0x2028 ? last - 1 : last
         let hit = line.characterIndex(for: point)
         guard hit != NSNotFound else { return (point.x <= 0 ? range.location : end, nil) }
         guard hit < end else { return (end, nil) }
@@ -187,15 +199,22 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     }
 
     func characterOffset(at point: NSPoint) -> Int {
-        hitTest(text: point).offset
+        let offset = hitTest(text: point).offset
+        return tableLayout?.sourceOffset(for: offset) ?? offset
+    }
+
+    func sourceRange(for range: NSRange) -> NSRange {
+        tableLayout?.sourceRange(for: range) ?? range
     }
 
     func show(_ text: NSAttributedString) {
         guard source !== text else { return }
 
+        let previous = source
         source = text
-        guard textStorage?.isEqual(to: text) != true else { return }
+        guard previous?.isEqual(to: text) != true else { return }
 
+        tableLayout = nil
         textStorage?.setAttributedString(text)
         highlight = nil
         findRanges = []
@@ -215,16 +234,22 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
         if let fitted, fitted.width == width { return fitted.height }
         guard let textContainer, let manager = textLayoutManager else { return 0 }
 
+        textContainer.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        let layout = source.flatMap { MarkdownAttributedString.fitTables(in: $0, width: width) }
+        let reflowsTables = tableLayout != nil || layout != nil
+        if reflowsTables, let source {
+            tableLayout = layout
+            textStorage?.setAttributedString(layout?.text ?? source)
+            needsDisplay = true
+        }
+        cachedBlocks = nil
         if let source, let known = Self.fits.object(forKey: source)?[width] as? [CGFloat] {
-            textContainer.size = NSSize(width: width, height: .greatestFiniteMagnitude)
-            cachedBlocks = nil
+            if reflowsTables { manager.ensureLayout(for: manager.documentRange) }
             fitted = (width, known[0], known[1])
             return known[0]
         }
 
-        textContainer.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         manager.ensureLayout(for: manager.documentRange)
-        cachedBlocks = nil
         let blocks = blocks()
         let height = ceil(max(manager.usageBoundsForTextContainer.maxY, blocks.map(\.rect.maxY).max() ?? 0))
         var used = 0.0
@@ -399,24 +424,15 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     private func drawFindMatches() {
         for range in findRanges {
             (range == currentFind ? NSColor.systemOrange.withAlphaComponent(0.7) : NSColor.findHighlightColor.withAlphaComponent(0.55)).setFill()
-            rect(of: range)?.fill()
+            for rect in textRects(in: range, type: .standard) { rect.fill() }
         }
     }
 
     private func drawHighlight() {
-        guard let highlight,
-              let storage = textContentStorage,
-              let manager = textLayoutManager,
-              let start = storage.location(storage.documentRange.location, offsetBy: highlight.location),
-              let end = storage.location(start, offsetBy: highlight.length),
-              let range = NSTextRange(location: start, end: end)
-        else { return }
+        guard let highlight else { return }
 
         (window?.isKeyWindow == true ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor).setFill()
-        manager.enumerateTextSegments(in: range, type: .selection, options: []) { _, frame, _, _ in
-            frame.fill()
-            return true
-        }
+        for rect in textRects(in: highlight, type: .selection) { rect.fill() }
     }
 
     override func updateTrackingAreas() {
@@ -498,7 +514,8 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     private static let dragThreshold = 4.0
 
     private func select(with event: NSEvent, at point: NSPoint) {
-        let (offset, hit) = hitTest(text: point)
+        let (displayOffset, hit) = hitTest(text: point)
+        let offset = tableLayout?.sourceOffset(for: displayOffset) ?? displayOffset
         let link = hit.flatMap { textStorage?.attribute(.link, at: $0, effectiveRange: nil) }
         if let selection, let hit, let link, event.clickCount == 1, !event.modifierFlags.contains(.shift) {
             followLink(link, at: hit, from: event, selecting: selection, offset: offset)
