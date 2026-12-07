@@ -331,6 +331,18 @@ final class RemoteClient {
                 RemoteEntry(id: "output-shell-long", kind: .toolResult, text: output.joined(separator: "\n"), name: "bash-output"),
             ])
         }
+        if UserDefaults.standard.bool(forKey: "snapshotDemoMentions") {
+            let document = "/Users/x/Library/Mobile Documents/com~apple~CloudDocs/Folder/Option Agreement 20260526.pdf"
+            let mentions = [
+                RemoteMention(token: "@\(document)", name: "Option Agreement 20260526.pdf", exists: true, isDirectory: false),
+                RemoteMention(token: "@/Users/x/Screenshots/Screenshot 2026-05-26.png", name: "Screenshot 2026-05-26.png", exists: true, isDirectory: false),
+                RemoteMention(token: "@./Reports", name: "Reports", exists: true, isDirectory: true),
+                RemoteMention(token: "@./notes.md", name: "notes.md", exists: false, isDirectory: false),
+            ]
+            var prompt = RemoteEntry(id: "prompt-mentions", kind: .prompt, text: "\(mentions.map(\.token).joined(separator: " ")) reason I ask is that the option dates differ between these.")
+            prompt.mentions = mentions
+            entries[session.id]?.append(prompt)
+        }
         if UserDefaults.standard.bool(forKey: "snapshotDemoImageOnly") {
             let image = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 160)).pngData { context in
                 UIColor.systemTeal.setFill()

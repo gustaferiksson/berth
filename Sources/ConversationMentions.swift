@@ -32,12 +32,8 @@ enum PromptMentions {
         let key = "\(folder)\u{0}\(text)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
 
-        let occurrences = text.contains("@") ? text.split(separator: ConversationPrompt.fence).flatMap { prose in
-            PromptTextPart.split(prose).flatMap { part -> [FileMentions.Occurrence] in
-                guard case let .text(value) = part else { return [] }
-
-                return FileMentions.extract(from: value, folder: folder) { FileManager.default.fileExists(atPath: $0) }.occurrences
-            }
+        let occurrences = text.contains("@") ? PromptTextPart.prose(in: text).flatMap { prose in
+            FileMentions.extract(from: prose, folder: folder) { FileManager.default.fileExists(atPath: $0) }.occurrences
         } : []
         let result = Result(text: text, occurrences: occurrences)
         cache.setObject(result, forKey: key)

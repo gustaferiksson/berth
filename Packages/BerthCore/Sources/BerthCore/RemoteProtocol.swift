@@ -219,6 +219,20 @@ public struct RemoteGroup: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+public struct RemoteMention: Codable, Sendable, Hashable {
+    public let token: String
+    public let name: String
+    public let exists: Bool
+    public let isDirectory: Bool
+
+    public init(token: String, name: String, exists: Bool, isDirectory: Bool) {
+        self.token = token
+        self.name = name
+        self.exists = exists
+        self.isDirectory = isDirectory
+    }
+}
+
 public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case prompt, reply, toolUse, toolResult
@@ -239,6 +253,7 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
     public let images: [Data]?
     public let imageNumbers: [Int]?
     public var imageRefs: [RemoteImageRef]?
+    public var mentions: [RemoteMention]?
     public var shellOutput: String?
     public var shellError: String?
     public var parentID: String?

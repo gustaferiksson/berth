@@ -126,10 +126,6 @@ struct ConversationPrompt: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    static var fence: Regex<(Substring, Substring, Substring, Substring?)> {
-        /(?m)^[\t ]*```([^\r\n]*)(?:\R|\z)((?s:.*?))(?:(^[\t ]*```[\t ]*(?:\R|\z))|\z)/
-    }
-
     private struct Segment {
         let raw: Substring
         let rendered: NSAttributedString
@@ -151,7 +147,7 @@ struct ConversationPrompt: View {
         }
         var segments: [Segment] = []
         var start = text.startIndex
-        for (index, match) in text.matches(of: fence).enumerated() {
+        for (index, match) in text.matches(of: PromptTextPart.fence).enumerated() {
             if start < match.range.lowerBound { segments.append(prose(text[start..<match.range.lowerBound])) }
             let language = match.output.1.trimmingCharacters(in: .whitespaces)
             let body = match.output.2
