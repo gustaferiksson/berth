@@ -193,6 +193,7 @@ targets:
       - path: Packages/BerthCore/Sources/BerthCore/UsageGroups.swift
       - path: Packages/BerthCore/Sources/BerthCore/Conversation.swift
       - path: Packages/BerthCore/Sources/BerthCore/PendingPrompts.swift
+      - path: Packages/BerthCore/Sources/BerthCore/TranscriptScroll.swift
       - path: Packages/BerthCore/Sources/BerthCore/MarkdownBlock.swift
       - path: Shared
       - path: Resources/AppIcon.icon
