@@ -1,5 +1,6 @@
 import AppKit
 import BerthCore
+import CoreText
 import SwiftUI
 
 extension NSAttributedString.Key {
@@ -19,6 +20,132 @@ enum MarkdownAttributedString {
     struct Unit {
         var content: NSAttributedString
         var terminator: [NSAttributedString.Key: Any]
+    }
+
+    struct TableLayout {
+        let text = NSMutableAttributedString()
+        private var spans: [(source: NSRange, display: NSRange)] = []
+
+        mutating func append(_ source: NSAttributedString, range: NSRange) {
+            guard range.length > 0 else { return }
+
+            spans.append((range, NSRange(location: text.length, length: range.length)))
+            text.append(source.attributedSubstring(from: range))
+        }
+
+        func sourceOffset(for offset: Int) -> Int {
+            guard let span = spans.first(where: { offset <= NSMaxRange($0.display) }) else {
+                return spans.last.map { NSMaxRange($0.source) } ?? 0
+            }
+
+            return span.source.location + max(0, offset - span.display.location)
+        }
+
+        func sourceRange(for range: NSRange) -> NSRange {
+            var start: Int?
+            var end = 0
+            for span in spans {
+                let overlap = NSIntersectionRange(range, span.display)
+                guard overlap.length > 0 else { continue }
+
+                let location = span.source.location + overlap.location - span.display.location
+                start = min(start ?? location, location)
+                end = max(end, location + overlap.length)
+            }
+            guard let start else { return NSRange(location: sourceOffset(for: range.location), length: 0) }
+
+            return NSRange(location: start, length: end - start)
+        }
+
+        func displayRanges(for range: NSRange) -> [NSRange] {
+            var ranges: [NSRange] = []
+            for span in spans {
+                let overlap = NSIntersectionRange(range, span.source)
+                guard overlap.length > 0 else { continue }
+
+                let display = NSRange(location: span.display.location + overlap.location - span.source.location, length: overlap.length)
+                if let last = ranges.last, NSMaxRange(last) == display.location {
+                    ranges[ranges.count - 1].length += display.length
+                } else {
+                    ranges.append(display)
+                }
+            }
+            return ranges
+        }
+    }
+
+    private final class Table: NSObject {
+        let rows: [[NSAttributedString]]
+        let font: NSFont
+        let natural: [CGFloat]
+        static let gutter = 20.0
+
+        init(rows: [[NSAttributedString]], font: NSFont) {
+            self.rows = rows
+            self.font = font
+            let columns = rows.map(\.count).max() ?? 0
+            natural = (0..<columns).map { column in rows.map { column < $0.count ? $0[column].size().width : 0 }.max() ?? 0 }
+        }
+
+        func columns(fitting width: CGFloat) -> (widths: [CGFloat], gutter: CGFloat)? {
+            let gaps = Double(max(0, natural.count - 1))
+            let available = width - 2 * blockPadding
+            guard available > 1, natural.reduce(0, +) + Self.gutter * gaps > available else { return nil }
+
+            var minimums = Array(repeating: CGFloat.zero, count: natural.count)
+            for row in rows {
+                for (column, cell) in row.enumerated() {
+                    let string = cell.string
+                    for word in string.matches(of: /\S+/) {
+                        let width = cell.attributedSubstring(from: NSRange(word.range, in: string)).size().width
+                        minimums[column] = max(minimums[column], width)
+                    }
+                }
+            }
+
+            let minimum = minimums.reduce(0, +)
+            let usable = available - 1
+            let gutter = if gaps > 0 {
+                min(Self.gutter, max((usable - minimum) / gaps, min(2, usable / (2 * gaps))))
+            } else {
+                0.0
+            }
+            let budget = usable - gutter * gaps
+            if minimum > budget { return (minimums.map { $0 * budget / minimum }, gutter) }
+
+            var widths = minimums
+            var remaining = budget - minimum
+            var flexible = natural.indices.filter { widths[$0] < natural[$0] }
+            while remaining > 0.001, !flexible.isEmpty {
+                let share = remaining / flexible.reduce(0) { $0 + natural[$1] }
+                for column in flexible {
+                    let extra = min(natural[column] - widths[column], natural[column] * share)
+                    widths[column] += extra
+                    remaining -= extra
+                }
+                flexible.removeAll { widths[$0] >= natural[$0] }
+            }
+
+            return (widths, gutter)
+        }
+
+        func lineRanges(in cell: NSAttributedString, width: CGFloat) -> [NSRange] {
+            guard cell.length > 0 else { return [] }
+
+            let string = cell.string as NSString
+            let typesetter = CTTypesetterCreateWithAttributedString(cell)
+            var lines: [NSRange] = []
+            var start = 0
+            while start < cell.length {
+                let count = CTTypesetterSuggestLineBreak(typesetter, start, width)
+                let length = count > 0 ? count : string.rangeOfComposedCharacterSequence(at: start).length
+                let line = NSRange(location: start, length: length)
+                let last = string.rangeOfCharacter(from: .whitespaces.inverted, options: .backwards, range: line)
+                if last.location != NSNotFound { lines.append(NSRange(location: start, length: NSMaxRange(last) - start)) }
+                start = NSMaxRange(line)
+            }
+            return lines
+        }
     }
 
     static func codeBlocks(in blocks: [MarkdownBlock]) -> [(language: String, code: String)] {
@@ -197,15 +324,17 @@ enum MarkdownAttributedString {
 
     private static func tableUnits(_ lines: [String], theme: GhosttyTheme) -> [Unit] {
         let rows = lines
-            .map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "|")).components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) } }
-            .filter { row in !row.allSatisfy { $0.allSatisfy { "-: ".contains($0) } } }
+            .map { line in
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                return trimmed.dropFirst(trimmed.hasPrefix("|") ? 1 : 0).dropLast(trimmed.hasSuffix("|") ? 1 : 0)
+                    .components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            }
+            .filter { row in !row.allSatisfy { !$0.isEmpty && $0.allSatisfy { "-: ".contains($0) } } }
         let base = theme.conversationNSFont(0)
         let cells = rows.enumerated().map { index, row in row.map { inline($0, font: base, theme: theme, traits: index == 0 ? .bold : []) } }
-        let columns = cells.map(\.count).max() ?? 0
-        let widths = (0..<columns).map { column in cells.map { column < $0.count ? $0[column].size().width : 0 }.max() ?? 0 }
-        let gutter = 20.0
-        let stops = widths.indices.dropFirst().map { column in
-            NSTextTab(textAlignment: .left, location: blockPadding + widths[..<column].reduce(0, +) + gutter * Double(column), options: [:])
+        let table = Table(rows: cells, font: base)
+        let stops = table.natural.indices.dropFirst().map { column in
+            NSTextTab(textAlignment: .left, location: blockPadding + table.natural[..<column].reduce(0, +) + Table.gutter * Double(column), options: [:])
         }
         return cells.enumerated().map { index, row in
             let style = NSMutableParagraphStyle()
@@ -222,9 +351,67 @@ enum MarkdownAttributedString {
                 if column > 0 { content.append(NSAttributedString(string: "\t", attributes: [.font: base])) }
                 content.append(cell)
             }
-            let attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: style, .markdownTable: true]
+            let attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: style, .markdownTable: table]
             content.addAttributes(attributes, range: NSRange(location: 0, length: content.length))
             return Unit(content: content, terminator: attributes.merging([.font: base]) { $1 })
         }
+    }
+
+    static func fitTables(in source: NSAttributedString, width: CGFloat) -> TableLayout? {
+        var layout = TableLayout()
+        var cursor = 0
+        source.enumerateAttribute(.markdownTable, in: NSRange(location: 0, length: source.length)) { value, range, _ in
+            guard let table = value as? Table, let (widths, gutter) = table.columns(fitting: width) else { return }
+
+            layout.append(source, range: NSRange(location: cursor, length: range.location - cursor))
+            let stops = widths.indices.dropFirst().map { column in
+                NSTextTab(textAlignment: .left, location: blockPadding + widths[..<column].reduce(0, +) + gutter * Double(column), options: [:])
+            }
+            let separator: [NSAttributedString.Key: Any] = [.font: table.font]
+            var rowStart = range.location
+            for row in table.rows {
+                guard rowStart < NSMaxRange(range),
+                      let style = (source.attribute(.paragraphStyle, at: rowStart, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
+                else { break }
+
+                style.tabStops = stops
+                style.lineBreakMode = .byClipping
+                let displayStart = layout.text.length
+                var rowEnd = rowStart
+                var cells: [(start: Int, lines: [NSRange])] = []
+                for (column, cell) in row.enumerated() {
+                    if column > 0 { rowEnd += 1 }
+                    cells.append((rowEnd, table.lineRanges(in: cell, width: widths[column])))
+                    rowEnd += cell.length
+                }
+                let lineCount = max(1, cells.map(\.lines.count).max() ?? 0)
+                for line in 0..<lineCount {
+                    if line > 0 { layout.text.append(NSAttributedString(string: "\u{2028}", attributes: separator)) }
+                    let columnCount = line == 0 ? cells.count : (cells.lastIndex { line < $0.lines.count } ?? -1) + 1
+                    for column in 0..<columnCount {
+                        let cell = cells[column]
+                        if column > 0 {
+                            if line == 0 {
+                                layout.append(source, range: NSRange(location: cell.start - 1, length: 1))
+                            } else {
+                                layout.text.append(NSAttributedString(string: "\t", attributes: separator))
+                            }
+                        }
+                        guard line < cell.lines.count else { continue }
+
+                        let piece = cell.lines[line]
+                        layout.append(source, range: NSRange(location: cell.start + piece.location, length: piece.length))
+                    }
+                }
+                if rowEnd < NSMaxRange(range) { layout.append(source, range: NSRange(location: rowEnd, length: 1)) }
+                layout.text.addAttributes([.paragraphStyle: style, .markdownTable: table], range: NSRange(location: displayStart, length: layout.text.length - displayStart))
+                rowStart = rowEnd + 1
+            }
+            cursor = NSMaxRange(range)
+        }
+        guard cursor > 0 else { return nil }
+
+        layout.append(source, range: NSRange(location: cursor, length: source.length - cursor))
+        return layout
     }
 }

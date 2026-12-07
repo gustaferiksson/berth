@@ -26,6 +26,7 @@ extension Snapshot {
     private static var showsApiError: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationApiError") }
     private static var showsQuotes: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationQuotes") }
     private static var showsLongCode: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationLongCode") }
+    private static var showsWideTable: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationWideTable") }
     private static var showsCodexApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexApproval") }
     private static var showsCodexTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexTasks") }
     private static var showsSlashCommands: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashCommands") }
@@ -541,6 +542,21 @@ extension Snapshot {
                 prompt("How can I verify the time zone for these ledger exports?\n\n```sh\n\(input)\n```", 0),
                 assistant(2, [text("This Swift check verifies the region for each exported row.\n\n```swift\n\(output)\n```")]),
                 split,
+            ]
+        }
+        if showsWideTable {
+            let table = """
+            | Buyer or yardstick | Assumption | Company value | Per share |
+            |---|---|---|---|
+            | Serial acquirer (Visma, Vitec type) | 2-3x sales | 16-22 MSEK | 215-295 SEK |
+            | Software buyer, if most revenue is subscriptions that customers keep renewing | 4-5x | 27-33 MSEK | 360-445 SEK |
+            | Strategic buyer that wants the AI product and team | 7-10x | 44-61 MSEK | 590-815 SEK |
+            | What the 2 MSEK advisor fee hints at | fee is about 3-5% of the price | 40-65 MSEK | 535-865 SEK |
+            | Last round | | 68 MSEK | 912.5 SEK |
+            """
+            return [
+                prompt("What might different buyers pay for the company?", 0),
+                assistant(2, [text("Here are the estimated values by buyer type and yardstick.\n\n" + table)]),
             ]
         }
         let use = { (id: String, name: String, input: [String: Any]) -> [String: Any] in ["type": "tool_use", "id": id, "name": name, "input": input] }
@@ -1071,7 +1087,7 @@ extension Snapshot {
 
             try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + suffix))
         }
-        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsLongCode || showsWatching || showsSlashCommands || showsSlashRows || showsShellCompletions ? "idle" : "busy")
+        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsLongCode || showsWideTable || showsWatching || showsSlashCommands || showsSlashRows || showsShellCompletions ? "idle" : "busy")
         let rawLog = UserDefaults.standard.string(forKey: "snapshotConversationRawLog")
         let title = UserDefaults.standard.string(forKey: "snapshotTerminalTitle") ?? (showsCodexApproval ? "[ ! ] Action Required" : showsCodexTasks ? "Ready" : "")
         let command = rawLog.map { "/bin/zsh -c 'stty raw -echo; printf \"\\033[?2004h\"; exec cat >> \"\($0)\"'" } ?? "/bin/zsh -c 'printf \"\\033]0;\(title)\\007\"; echo the terminal is still running; sleep 600'"
