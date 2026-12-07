@@ -321,6 +321,8 @@ The Claude fixture includes shell-mode stdout and stderr, and `-snapshotConversa
 
 `-snapshotConversationLongCode YES` replaces the default Claude transcript with a prompt containing a 60-line shell block and a reply containing a 40-line Swift block. Both blocks start collapsed. Add `-snapshotConversationExpanded YES -snapshotConversationHeight 2400` to capture both expanded blocks in the same image. Run `-snapshotConversationSelect YES` separately against the default or heavy fixture.
 
+`-snapshotConversationWideTable YES` replaces the Claude transcript with a four-column valuation table containing long cells and an empty cell. Use `-snapshotConversationWidth <pt>` to vary the width and check that cells wrap inside their columns.
+
 `-snapshotConversationScript YES` adds Code Mode REPL rows: a finished script with an inner Bash call, one that moved to the background after its timeout (neutral row, `is_error` ignored) and a running one whose live command comes from a real `zsh -c "… eval 'sleep 120 | cat' …"` child of the fixture process (the row shows `Running sleep 120 | cat` and elapsed time). Combine with `-snapshotConversationExpanded YES` for the JavaScript.
 
 `-snapshotConversationScrolledUp <n>` scrolls so the bottom of the turn n turns before the last sits at the bottom edge of the transcript, after the first capture, and saves `<out>.scrolled.png`, to check what draws under the composer and status row.
