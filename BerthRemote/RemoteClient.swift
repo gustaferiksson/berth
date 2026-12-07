@@ -142,6 +142,7 @@ final class RemoteClient {
     private(set) var launchOptions: RemoteLaunchOptions?
     private(set) var inbox: RemoteInbox?
     private(set) var entries: [String: [RemoteEntry]] = [:]
+    private(set) var transcriptResets: [String: Int] = [:]
     private(set) var queued: [String: [String]] = [:]
     private(set) var pending: [String: [PendingPrompt]] = [:]
     @ObservationIgnored private(set) var pendingAttachments: [String: [Date: [Attachment]]] = [:]
@@ -692,6 +693,7 @@ final class RemoteClient {
         pending = [:]
         pendingAttachments = [:]
         entries = [:]
+        transcriptResets = [:]
         queued = [:]
         subscribedSessionID = nil
         state = .disconnected(nil)
@@ -1063,6 +1065,10 @@ final class RemoteClient {
                 log.notice("open \(sessionID, privacy: .public) response received, \(chunk.count) entries, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
             }
             entries[sessionID] = (isContinuation ? entries[sessionID] ?? [] : []) + chunk
+            if !isContinuation {
+                transcriptResets[sessionID, default: 0] += 1
+                log.notice("transcript replace \(sessionID, privacy: .public), \(chunk.count) entries, isContinuation \(isContinuation)")
+            }
             self.queued[sessionID] = queued ?? []
             self.activity[sessionID] = activity
             reconcilePending(in: sessionID, dequeued: dequeued ?? [])

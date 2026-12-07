@@ -19,9 +19,10 @@ enum SessionTiming {
 private let scrollLog = Logger(subsystem: "dev.gustaf.berth.remote", category: "transcript-scroll")
 
 private struct ScrollMetrics: Equatable {
-    let offset: Int
-    let content: Int
-    let container: Int
+    let offset: CGFloat
+    let content: CGFloat
+    let container: CGFloat
+    let bottomInset: CGFloat
 }
 
 private struct TranscriptScrollLog: ViewModifier {
@@ -32,21 +33,23 @@ private struct TranscriptScrollLog: ViewModifier {
     let queuedCount: Int
     let pendingCount: Int
     let isAtBottom: Bool
+    @Binding var position: ScrollPosition
 
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-                ScrollMetrics(offset: Int(geometry.contentOffset.y), content: Int(geometry.contentSize.height), container: Int(geometry.containerSize.height))
+                ScrollMetrics(offset: geometry.contentOffset.y, content: geometry.contentSize.height, container: geometry.containerSize.height, bottomInset: geometry.contentInsets.bottom)
             } action: { _, metrics in
-                if metrics.content > 0, metrics.offset >= metrics.content {
-                    scrollLog.error("blank viewport: offset \(metrics.offset) content \(metrics.content) container \(metrics.container) session \(sessionID, privacy: .public) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) queued \(queuedCount) pending \(pendingCount)")
+                if TranscriptScroll.isBlank(offset: metrics.offset, content: metrics.content, container: metrics.container, bottomInset: metrics.bottomInset) {
+                    scrollLog.notice("blank viewport, snapping to bottom: offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) bottomInset \(Int(metrics.bottomInset)) session \(sessionID, privacy: .public) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) queued \(queuedCount) pending \(pendingCount)")
+                    position.scrollTo(edge: .bottom)
                 } else {
-                    scrollLog.debug("scroll: offset \(metrics.offset) content \(metrics.content) container \(metrics.container) atBottom \(isAtBottom)")
+                    scrollLog.debug("scroll: offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) atBottom \(isAtBottom)")
                 }
             }
-            .onChange(of: lastEntryID) { scrollLog.info("last entry \(lastEntryID ?? "-", privacy: .public) turns \(turnCount) atBottom \(isAtBottom)") }
-            .onChange(of: queuedCount) { scrollLog.info("queued \(queuedCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
-            .onChange(of: pendingCount) { scrollLog.info("pending \(pendingCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
+            .onChange(of: lastEntryID) { scrollLog.notice("last entry \(lastEntryID ?? "-", privacy: .public) turns \(turnCount) atBottom \(isAtBottom)") }
+            .onChange(of: queuedCount) { scrollLog.notice("queued \(queuedCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
+            .onChange(of: pendingCount) { scrollLog.notice("pending \(pendingCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in scrollLog.info("keyboard will show, turns \(turnCount) atBottom \(isAtBottom)") }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in scrollLog.info("keyboard will hide, turns \(turnCount) atBottom \(isAtBottom)") }
     }
@@ -123,7 +126,7 @@ struct SessionView: View {
             activity.userInfo = [SessionHandoff.sessionIDKey: sessionID]
             activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
         }
-        .modifier(TranscriptScrollLog(sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, lastEntryID: entries?.last?.id, queuedCount: queued.count, pendingCount: pending.count, isAtBottom: isAtBottom))
+        .modifier(TranscriptScrollLog(sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, lastEntryID: entries?.last?.id, queuedCount: queued.count, pendingCount: pending.count, isAtBottom: isAtBottom, position: $position))
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -135,6 +138,11 @@ struct SessionView: View {
         .onAppear { SessionTiming.mark("onAppear, \(turns.count) turns") }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in SessionTiming.mark("content height \(Int(height))") }
         #endif
+        .onChange(of: client.transcriptResets[sessionID]) { _, reset in
+            guard reset != nil, isAtBottom || !pending.isEmpty, client.searchJump?.sessionID != sessionID else { return }
+
+            position.scrollTo(edge: .bottom)
+        }
         .onChange(of: entries?.last?.id) {
             guard client.searchJump?.sessionID != sessionID else { return }
             guard isAtBottom else {
@@ -149,8 +157,8 @@ struct SessionView: View {
 
             position.scrollTo(edge: .bottom)
         }
-        .onChange(of: pending) {
-            guard isAtBottom else { return }
+        .onChange(of: pending) { old, new in
+            guard isAtBottom || new.count > old.count else { return }
 
             position.scrollTo(edge: .bottom)
         }
