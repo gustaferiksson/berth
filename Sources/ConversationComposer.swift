@@ -21,6 +21,7 @@ struct ConversationComposer: View {
     @State private var width: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
     @State private var settledHeight: CGFloat = 0
+    @State private var measurement = ConversationComposerField.Measurement()
     @State private var slashPicker = ConversationSlashPicker()
     @State private var shellCompleter = ConversationShellCompleter()
     @AppStorage(ConversationShellCompleter.enabledKey) private var completesShell = false
@@ -39,7 +40,7 @@ struct ConversationComposer: View {
         let inset = ConversationComposerLayout.inset
         let controlSize = ConversationComposerLayout.controlSize
         let fieldWidth = ConversationComposerLayout.fieldBounds(in: width, isExpanded: isExpanded, canAttach: canAttach).width
-        let fieldHeight = ConversationComposerField.height(of: shownText, font: font, width: fieldWidth, rendersImageTags: !isShell)
+        let fieldHeight = measurement.height(of: shownText, font: font, width: fieldWidth, rendersImageTags: !isShell)
         let animatesHeight = abs(fieldHeight - settledHeight) > controlSize * 1.5
         let shape = RoundedRectangle(cornerRadius: controlSize / 2 + inset)
         let placeholder = hidesBang ? "Run a shell command" : model.blocksSending ? "Wait for \(harness.name) to finish, or stop it" : waiting != nil ? "Decline with a message…" : isWorking ? "Queue for after this turn…" : "Message \(harness.name)"
@@ -97,6 +98,7 @@ struct ConversationComposer: View {
                             rendersImageTags: !isShell,
                             focusRequest: focusRequest,
                             layoutWidth: fieldWidth,
+                            measurement: measurement,
                             externalWrites: model.externalWrites,
                             slashPicker: isShell ? nil : slashPicker,
                             shellCompleter: isShell && completesShell ? shellCompleter : nil,
@@ -271,8 +273,7 @@ private struct ConversationComposerLayout: Layout {
         collapsed + (expanded - collapsed) * progress
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        _ = subviews[1].sizeThatFits(.unspecified)
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 400
         let collapsed = max(fieldHeight, Self.controlSize) + 2 * Self.inset
         let expanded = Self.fieldTop + fieldHeight + Self.fieldGap + Self.controlSize + Self.inset

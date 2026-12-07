@@ -14,6 +14,7 @@ struct ConversationComposerField: NSViewRepresentable {
     let rendersImageTags: Bool
     let focusRequest: Int
     let layoutWidth: CGFloat
+    let measurement: Measurement
     let externalWrites: Int
     let slashPicker: ConversationSlashPicker?
     let shellCompleter: ConversationShellCompleter?
@@ -24,22 +25,66 @@ struct ConversationComposerField: NSViewRepresentable {
     let leaveShell: () -> Void
 
     private static let maxLines = 8.0
+    private static let fontMetrics = NSLayoutManager()
 
-    static func height(of text: String, font: NSFont, width: CGFloat, rendersImageTags: Bool) -> CGFloat {
-        let attributed = ComposerTextView.attributed(text, font: font, color: .textColor, rendersImageTags: rendersImageTags)
-        return height(of: attributed, font: font, width: width)
+    final class Measurement {
+        private struct Key: Equatable {
+            let text: String
+            let font: NSFont
+            let width: CGFloat
+            let rendersImageTags: Bool
+        }
+
+        weak var editor: ComposerTextView?
+        var editorText: String?
+        private var cached: (key: Key, height: CGFloat)?
+        private let storage = NSTextContentStorage()
+        private lazy var layout: NSTextLayoutManager = {
+            let layout = NSTextLayoutManager()
+            let container = NSTextContainer()
+            container.lineFragmentPadding = 0
+            layout.textContainer = container
+            storage.addTextLayoutManager(layout)
+            return layout
+        }()
+
+        func height(of text: String, font: NSFont, width: CGFloat, rendersImageTags: Bool) -> CGFloat {
+            if let editor, editorText == text, editor.font == font, editor.rendersImageTags == rendersImageTags,
+               editor.textContainer?.size.width == width, !editor.hasMarkedText(), let layout = editor.textLayoutManager {
+                return editor.measure(in: layout, font: font).height
+            }
+
+            let key = Key(text: text, font: font, width: width, rendersImageTags: rendersImageTags)
+            if let cached, cached.key == key { return cached.height }
+
+            let size = NSSize(width: width, height: .greatestFiniteMagnitude)
+            if layout.textContainer?.size != size { layout.textContainer?.size = size }
+            let attributed = ComposerTextView.attributed(text, font: font, color: .textColor, rendersImageTags: rendersImageTags, displayScale: editor?.window?.backingScaleFactor)
+            storage.performEditingTransaction {
+                storage.textStorage?.setAttributedString(attributed)
+            }
+            let height = ConversationComposerField.measure(in: layout, text: text as NSString, font: font).height
+            cached = (key, height)
+            return height
+        }
     }
 
-    private static func height(of text: NSAttributedString, font: NSFont, width: CGFloat) -> CGFloat {
-        let storage = NSTextStorage(attributedString: text)
-        let layout = NSLayoutManager()
-        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        layout.addTextContainer(container)
-        storage.addLayoutManager(layout)
-        layout.ensureLayout(for: container)
-        let lineHeight = ceil(layout.defaultLineHeight(for: font))
-        return min(max(ceil(layout.usedRect(for: container).height), lineHeight), lineHeight * maxLines)
+    fileprivate static func measure(in layout: NSTextLayoutManager, text: NSString, font: NSFont) -> (used: CGFloat, height: CGFloat) {
+        let lineHeight = ceil(fontMetrics.defaultLineHeight(for: font))
+        guard text.length > 0 else { return (lineHeight, lineHeight) }
+
+        layout.ensureLayout(for: layout.documentRange)
+        var used = layout.usageBoundsForTextContainer.height
+        if text.rangeOfCharacter(from: .newlines, options: [], range: NSRange(location: text.length - 1, length: 1)).location != NSNotFound {
+            layout.enumerateTextLayoutFragments(from: nil, options: [.reverse, .ensuresLayout, .ensuresExtraLineFragment]) { fragment in
+                if let line = fragment.textLineFragments.last {
+                    let lineEnd = line.characterRange.length == 0 ? line.typographicBounds.minY : line.typographicBounds.maxY
+                    used = max(used, fragment.layoutFragmentFrame.maxY, fragment.layoutFragmentFrame.minY + lineEnd + lineHeight)
+                }
+                return false
+            }
+        }
+        return (used, min(max(ceil(used), lineHeight), lineHeight * maxLines))
     }
 
     func makeCoordinator() -> Coordinator {
@@ -63,6 +108,9 @@ struct ConversationComposerField: NSViewRepresentable {
         textView.writingToolsBehavior = .none
         textView.setAccessibilityLabel("Message")
         textView.registerForDraggedTypes([.fileURL])
+        if let storage = textView.textStorage {
+            NotificationCenter.default.addObserver(textView, selector: #selector(ComposerTextView.storageDidEdit), name: NSTextStorage.didProcessEditingNotification, object: storage)
+        }
 
         let scrollView = ComposerScrollView()
         scrollView.documentView = textView
@@ -126,6 +174,8 @@ struct ConversationComposerField: NSViewRepresentable {
             composerLog.info("reset caret \(oldSelection.location, privacy: .public) to \(textView.selectedRange().location, privacy: .public), text length \(oldLength, privacy: .public) to \(attributed.length, privacy: .public), rendersImageTags changed \(imageTagsChanged, privacy: .public), text changed \(textChanged, privacy: .public)")
             textView.needsDisplay = true
         }
+        measurement.editor = textView
+        measurement.editorText = draftChanged ? target : current
         if pickerChanged || draftChanged {
             DispatchQueue.main.async { [weak textView] in
                 guard let textView else { return }
@@ -143,14 +193,13 @@ struct ConversationComposerField: NSViewRepresentable {
         guard let textView = nsView.documentView as? ComposerTextView, let layout = textView.textLayoutManager else { return nil }
 
         let width = layoutWidth > 0 ? layoutWidth : proposal.width ?? 400
-        textView.frame.size.width = width
-        layout.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude)
-        layout.ensureLayout(for: layout.documentRange)
-        let used = layout.usageBoundsForTextContainer.height
-        let height = Self.height(of: textView.attributedString(), font: font, width: width)
+        if textView.frame.width != width { textView.frame.size.width = width }
+        let containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        if layout.textContainer?.size != containerSize { layout.textContainer?.size = containerSize }
+        let (used, height) = textView.measure(in: layout, font: font)
         let heightChanged = context.coordinator.height != height
         context.coordinator.height = height
-        if heightChanged, textView.selectedRange().location == (textView.string as NSString).length {
+        if heightChanged, textView.selectedRange().location == textView.textStorage?.length {
             nsView.contentView.scroll(to: NSPoint(x: 0, y: max(0, used - height)))
         }
         return CGSize(width: proposal.width ?? width, height: min(height, proposal.height ?? height))
@@ -171,8 +220,10 @@ struct ConversationComposerField: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard !isUpdatingText, let textView = notification.object as? ComposerTextView, !textView.hasMarkedText() else { return }
 
-            emitted.append(textView.draftText)
-            parent.text = textView.draftText
+            let draft = textView.draftText
+            emitted.append(draft)
+            parent.measurement.editorText = draft
+            parent.text = draft
             textView.refreshCompletions()
         }
 
@@ -257,6 +308,28 @@ final class ComposerTextView: NSTextView {
     weak var slashPicker: ConversationSlashPicker?
     weak var shellCompleter: ConversationShellCompleter?
 
+    private var measured: (size: CGSize?, font: NSFont, used: CGFloat, height: CGFloat)?
+    private var cachedSlash: (location: Int, completion: (query: String, replacementRange: NSRange)?)?
+    private var isHandlingKey = false
+
+    @objc func storageDidEdit(_ notification: Notification) {
+        measured = nil
+        if let storage = notification.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters) {
+            cachedSlash = nil
+        }
+    }
+
+    func measure(in layout: NSTextLayoutManager, font: NSFont) -> (used: CGFloat, height: CGFloat) {
+        let size = layout.textContainer?.size
+        if let measured, measured.size == size, measured.font == font {
+            return (measured.used, measured.height)
+        }
+
+        let (used, height) = ConversationComposerField.measure(in: layout, text: textStorage?.mutableString ?? string as NSString, font: font)
+        measured = (size, font, used, height)
+        return (used, height)
+    }
+
     var draftText: String {
         guard let textStorage else { return string }
 
@@ -321,15 +394,29 @@ final class ComposerTextView: NSTextView {
 
     var slashCompletion: (query: String, replacementRange: NSRange)? {
         let selection = selectedRange()
-        let text = string.replacing(Self.attachmentCharacter, with: "\t")
-        guard !hasMarkedText(), selection.length == 0, let caret = Range(selection, in: text)?.lowerBound,
-              let token = SlashToken.find(in: text, caret: caret) else { return nil }
+        guard !hasMarkedText(), selection.length == 0 else { return nil }
 
-        return (token.query, NSRange(token.replacing, in: text))
+        if let cachedSlash, cachedSlash.location == selection.location { return cachedSlash.completion }
+
+        guard let text = textStorage?.mutableString, selection.location <= text.length else { return nil }
+
+        let lineRange = text.lineRange(for: selection)
+        let relativeSelection = NSRange(location: selection.location - lineRange.location, length: 0)
+        cachedSlash = (selection.location, nil)
+        guard relativeSelection.location > 0 else { return nil }
+
+        let line = text.substring(with: lineRange).replacing(Self.attachmentCharacter, with: "\t")
+        guard let caret = Range(relativeSelection, in: line)?.lowerBound,
+              let token = SlashToken.find(in: line, caret: caret) else { return nil }
+
+        let range = NSRange(token.replacing, in: line)
+        let completion = (query: token.query, replacementRange: NSRange(location: lineRange.location + range.location, length: range.length))
+        cachedSlash = (selection.location, completion)
+        return completion
     }
 
     func refreshCompletions() {
-        slashPicker?.update(query: slashCompletion?.query)
+        if !isHandlingKey { slashPicker?.update(query: slashCompletion?.query) }
         guard let shellCompleter, !hasMarkedText(), selectedRange().length == 0 else { return }
 
         shellCompleter.update(draft: hiddenPrefix + string, caret: selectedRange().location + hiddenPrefix.utf16.count)
@@ -344,12 +431,12 @@ final class ComposerTextView: NSTextView {
     }
 
     override func scrollRangeToVisible(_ range: NSRange) {
-        guard let scrollView = enclosingScrollView, let layout = textLayoutManager, NSMaxRange(range) == (string as NSString).length else { return super.scrollRangeToVisible(range) }
+        guard let scrollView = enclosingScrollView, let layout = textLayoutManager, let font, NSMaxRange(range) == textStorage?.length else { return super.scrollRangeToVisible(range) }
 
-        layout.ensureLayout(for: layout.documentRange)
-        let viewport = scrollView.contentView.bounds.height
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: max(0, layout.usageBoundsForTextContainer.height - viewport)))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        let used = measure(in: layout, font: font).used
+        let clip = scrollView.contentView
+        clip.scroll(to: NSPoint(x: 0, y: max(0, used - clip.bounds.height)))
+        scrollView.reflectScrolledClipView(clip)
     }
 
     override func deleteBackward(_ sender: Any?) {
@@ -383,14 +470,21 @@ final class ComposerTextView: NSTextView {
         let isUnmodified = event.modifierFlags.isDisjoint(with: [.shift, .option, .command, .control])
         let isReturn = event.keyCode == 36 || event.keyCode == 76
         let submits = isReturn && event.modifierFlags.isDisjoint(with: [.shift, .option])
-        if let slashPicker {
+        let navigatesPicker = isUnmodified && [125, 126, 53].contains(event.keyCode)
+        let acceptsPicker = submits || isUnmodified && event.keyCode == 48
+        isHandlingKey = true
+        defer {
+            isHandlingKey = false
+            slashPicker?.update(query: slashCompletion?.query)
+        }
+        if let slashPicker, navigatesPicker || acceptsPicker {
             slashPicker.update(query: slashCompletion?.query)
-            if isUnmodified {
+            if navigatesPicker {
                 if event.keyCode == 126, slashPicker.move(by: -1) { return }
                 if event.keyCode == 125, slashPicker.move(by: 1) { return }
                 if event.keyCode == 53, slashPicker.dismiss() { return }
             }
-            if submits || isUnmodified && event.keyCode == 48, slashPicker.accept() { return }
+            if acceptsPicker, slashPicker.accept() { return }
         }
         if let shellCompleter, shellCompleter.isShowing, isUnmodified {
             if event.keyCode == 126, shellCompleter.move(by: -1) { return }
