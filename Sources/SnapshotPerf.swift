@@ -80,9 +80,13 @@ extension Snapshot {
             try? await Task.sleep(for: .milliseconds(400))
         }
 
-        let backdropCount = scroll.subviews.count { String(describing: type(of: $0)) == "BackdropView" }
+        let backdropFrames = scroll.subviews.filter { view in
+            guard String(describing: type(of: view)) == "BackdropView" else { return false }
+            let frame = view.frame
+            return scroll.isFlipped ? frame.maxY == scroll.bounds.height : frame.minY == 0
+        }.map(\.frame)
         print("sidebar scroll end: bottom inset \(scroll.contentView.contentInsets.bottom), document height \(scroll.documentView?.frame.height ?? 0), clip height \(scroll.contentView.bounds.height)")
-        print("sidebar footer backdrop: \(backdropCount > 0 ? "FAIL" : "PASS"), \(backdropCount) backdrop views")
+        print("sidebar footer backdrop: \(backdropFrames.isEmpty ? "PASS" : "FAIL"), \(backdropFrames.count) bottom backdrop views \(backdropFrames)")
         try? await Task.sleep(for: .milliseconds(500))
     }
 
