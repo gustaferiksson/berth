@@ -82,6 +82,7 @@ extension Snapshot {
 
         let backdropFrames = scroll.subviews.filter { view in
             guard String(describing: type(of: view)) == "BackdropView" else { return false }
+
             let frame = view.frame
             return scroll.isFlipped ? frame.maxY == scroll.bounds.height : frame.minY == 0
         }.map(\.frame)
