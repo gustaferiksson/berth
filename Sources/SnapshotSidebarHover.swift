@@ -134,7 +134,6 @@ struct SnapshotRowHeightProbe: ViewModifier {
         if Self.isEnabled {
             content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 print("row height \(hoverID) \(height)")
-                if case .tab = item { return }
                 Self.heights[item] = height
             }
         } else {

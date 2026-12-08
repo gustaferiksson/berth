@@ -62,7 +62,7 @@ struct SnapshotTasksFirst {
         ]
         pullRequests = Dictionary(uniqueKeysWithValues: requests.map { request in
             let repository = "\(owner)/\(request.repo)"
-            let url = URL(string: "https://github.com/\(repository)/pull/\(request.number)")!
+            let url = URL(string: "https://github.com/\(owner)/\(request.number == 412 ? "web" : request.repo)/pull/\(request.number)")!
             return (PullRequestBranch(repository: repository, branch: request.branch),
                     PullRequest(number: request.number, url: url, title: request.title, state: .open, headRefName: request.branch, checks: request.checks))
         })

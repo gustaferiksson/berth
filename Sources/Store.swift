@@ -2200,15 +2200,6 @@ final class Store {
         customGroups = moved
     }
 
-    func setGroupsExpanded(_ expanded: Bool) {
-        guard persistsTabs else { return }
-
-        let current = Set(sidebarGroups.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID] + (sidebarActive.map { [$0.group.id] } ?? []))
-        let others = (UserDefaults.standard.string(forKey: "collapsedGroups") ?? "").split(separator: "\n").map(String.init).filter { !current.contains($0) }
-        let listed = expanded ? [] : current.sorted()
-        UserDefaults.standard.set((others + listed).joined(separator: "\n"), forKey: "collapsedGroups")
-    }
-
     func archive(_ sessionID: String) {
         archivedAt[sessionID] = .now
         snoozes[sessionID] = nil

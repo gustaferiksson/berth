@@ -470,18 +470,28 @@ struct TabRow: View {
 
     var body: some View {
         let state = store.rowState(of: live)
-        let usesTaskLayout = tab.kind == .claude && store.groupingMode == .tasks
-        let height = tab.kind == .shell ? SidebarRowLayout.terminalHeight : usesTaskLayout ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.height(for: layout)
-        HStack(spacing: 6) {
-            StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
-            RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let watch, state == nil {
-                Spacer(minLength: 0)
-                RowGlyph(symbol: "eye", title: watch.title)
+        let usesTaskLayout = store.groupingMode == .tasks
+        let height = usesTaskLayout ? SidebarRowLayout.twoLineHeight : tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
+                RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let watch, state == nil {
+                    Spacer(minLength: 0)
+                    RowGlyph(symbol: "eye", title: watch.title)
+                }
+            }
+            .frame(height: usesTaskLayout ? SidebarRowLayout.titleLineHeight : height)
+            if usesTaskLayout {
+                Text(verbatim: URL(filePath: tab.folder).lastPathComponent)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, StatusSlot.width + 6)
+                    .frame(height: SidebarRowLayout.extraLineHeight)
             }
         }
-        .padding(.bottom, usesTaskLayout ? SidebarRowLayout.extraLineHeight : 0)
         .frame(height: height)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }

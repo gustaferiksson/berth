@@ -39,8 +39,7 @@ struct TaskCardBackground: View {
             topTrailingRadius: position.isFirst ? radius : 0,
             style: .continuous
         )
-        .fill(.ultraThinMaterial)
-        .opacity(0.35)
+        .fill(Color.primary.opacity(0.07))
         .padding(.horizontal, 8)
         .padding(.top, position.isFirst ? TaskCardPosition.gap : 0)
         .padding(.bottom, position.isLast ? TaskCardPosition.gap : 0)
@@ -53,7 +52,7 @@ extension SessionTask {
         guard let first = sessions.first.flatMap({ store.pullRequests(of: $0).first }), sessions.dropFirst().allSatisfy({ session in
             guard let candidate = store.pullRequests(of: session).first else { return false }
 
-            return candidate.number == first.number && candidate.repository.lowercased() == first.repository.lowercased()
+            return candidate.pullRequest.url == first.pullRequest.url
         }) else { return nil }
 
         return first.pullRequest
