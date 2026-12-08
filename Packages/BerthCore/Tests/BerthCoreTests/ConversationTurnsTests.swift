@@ -60,6 +60,30 @@ import Testing
     #expect(parts[0].isWork && !parts[1].isWork && parts[2].isWork)
 }
 
+@Test func liveScriptCanOutlastItsTurnUntilAnInterruption() throws {
+    let records = [
+        #"{"type":"user","uuid":"first","timestamp":"2026-11-26T10:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Inspect the audio clip"}]}}"#,
+        #"{"type":"assistant","uuid":"script","timestamp":"2026-11-26T10:00:01.000Z","message":{"content":[{"type":"tool_use","id":"tool-repl","name":"REPL","input":{"code":"await inspectClip()"}}]}}"#,
+        #"{"type":"user","uuid":"dispatch","timestamp":"2026-11-26T10:00:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-repl","content":"(dispatched #17)"}]}}"#,
+        #"{"type":"assistant","uuid":"reply","timestamp":"2026-11-26T10:00:03.000Z","message":{"content":[{"type":"text","text":"The probe is running."}]}}"#,
+        #"{"type":"attachment","uuid":"queued","timestamp":"2026-11-26T10:00:04.000Z","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":"Let me know if you need a transcript"}}"#,
+    ]
+    let entries = TranscriptTail.entries(in: Data((records.joined(separator: "\n") + "\n").utf8), dropFirst: false, queue: []).entries
+    let turns = Turn.turns(from: entries)
+    let running = Set(["tool-repl"])
+
+    #expect(turns.map(\.id) == ["first", "queued"])
+    #expect(Turn.liveScript(in: turns, running: running)?.use.toolID == "tool-repl")
+    #expect(Turn.liveScript(in: turns, running: []) == nil)
+
+    let interrupted = try #require(Turn.continuing(turns, with: [
+        RemoteEntry(id: "stop", kind: .prompt, text: "[Request interrupted by user]"),
+        RemoteEntry(id: "next", kind: .prompt, text: "Inspect a different clip"),
+    ]))
+    #expect(interrupted.map(\.isInterrupted) == [false, true, false])
+    #expect(Turn.liveScript(in: interrupted, running: running) == nil)
+}
+
 @Test func scriptWithInnerCallsShowsThemInsteadOfTheWrapper() {
     let entries = [
         RemoteEntry(id: "p", kind: .prompt, text: "go"),
