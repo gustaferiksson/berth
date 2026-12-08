@@ -41,6 +41,16 @@ extension Store {
         }
     }
 
+    func applyCodexSetting() {
+        let paths = ["sessions", "session_index.jsonl"].map { Self.codexDirectory.appending(path: $0).path }
+        codexWatcher = isCodexEnabled ? FileWatcher(paths: paths, latency: 1) { [weak self] _ in
+            self?.refresh()
+            Task { await self?.refreshCodexUsage() }
+        } : nil
+        refresh()
+        Task { await refreshCodexUsage() }
+    }
+
     func applyAntigravitySetting() {
         let paths = ["history.jsonl", "annotations", "brain"].map { Self.antigravityDirectory.appending(path: $0).path }
         antigravityWatcher = isAntigravityEnabled ? FileWatcher(paths: paths, latency: 1) { [weak self] _ in self?.refresh() } : nil

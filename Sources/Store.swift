@@ -382,7 +382,7 @@ final class Store {
     @ObservationIgnored private(set) var codexIndex = CodexIndex(root: codexDirectory)
     @ObservationIgnored private(set) var antigravityIndex = AntigravityIndex(root: antigravityDirectory)
 
-    @ObservationIgnored private var codexWatcher: FileWatcher?
+    @ObservationIgnored var codexWatcher: FileWatcher?
     @ObservationIgnored var antigravityWatcher: FileWatcher?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private(set) var searchIndexTask: Task<Void, Never>?
@@ -1051,6 +1051,8 @@ final class Store {
                 return ((index, codex, antigravity), summaries, roots.merging(unresolved.map { ($0, RepositoryRoot.resolve($0)) }) { $1 }, checkouts, catalog)
             }.value
             (self.index, codexIndex, antigravityIndex) = indexes
+            guard claudeEnabled == Self.isEnabled(.claude), codexEnabled == Self.isEnabled(.codex), antigravityEnabled == Self.isEnabled(.antigravity) else { return }
+
             refreshConversations()
             self.checkouts = checkouts
             catalogModels = catalog
@@ -2057,7 +2059,10 @@ final class Store {
             return nil
         }
 
-        let environment = session.map { [ClaudeLaunch.sessionVariable: attachID ?? $0] } ?? [:]
+        var environment = session.map { [ClaudeLaunch.sessionVariable: attachID ?? $0] } ?? [:]
+        if let variable = harness.launchPromptVariable, let prompt, start == .new || start == .newInWorktree {
+            environment[variable] = prompt
+        }
         let options = LaunchOptions(
             model: UserDefaults.standard.string(forKey: "launchModel.\(agent.rawValue)"),
             effort: UserDefaults.standard.string(forKey: "launchEffort.\(agent.rawValue)")
@@ -2111,16 +2116,6 @@ final class Store {
             if let link = handoffClaims.removeValue(forKey: tabs[index].id) { handoffLinks[session.id] = link }
             claimed.insert(session.id)
         }
-    }
-
-    func applyCodexSetting() {
-        let paths = ["sessions", "session_index.jsonl"].map { Self.codexDirectory.appending(path: $0).path }
-        codexWatcher = isCodexEnabled ? FileWatcher(paths: paths, latency: 1) { [weak self] _ in
-            self?.refresh()
-            Task { await self?.refreshCodexUsage() }
-        } : nil
-        refresh()
-        Task { await refreshCodexUsage() }
     }
 
     private func paste(_ prompt: String, intoStartingSession sessionID: String, tab id: Tab.ID) async {
