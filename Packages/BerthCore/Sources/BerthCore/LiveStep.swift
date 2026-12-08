@@ -1,6 +1,8 @@
 import Foundation
 
 public nonisolated struct LiveStep: Sendable {
+    static let maxChars = 40
+
     public private(set) var phrase: String?
     private var end: Int?
     private var open: [RemoteEntry] = []
@@ -31,10 +33,30 @@ public nonisolated struct LiveStep: Sendable {
             }
         }
 
-        phrase = open.last.map { entry in
-            let call = ToolCall(use: entry, result: nil)
-            let text = "\(call.verb.present) \(call.subject)".trimmingCharacters(in: .whitespacesAndNewlines)
-            return String(text.prefix(LiveActivityState.maxTitle))
+        phrase = open.last.map(Self.phrase)
+    }
+
+    private static func phrase(for entry: RemoteEntry) -> String {
+        let call = ToolCall(use: entry, result: nil)
+        let description = entry.detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text: String
+        switch call.kind {
+        case .read, .edit:
+            text = [call.verb.present, entry.filePath.map { URL(filePath: $0).lastPathComponent }].compactMap(\.self).joined(separator: " ")
+
+        case .command where !description.isEmpty, .agent where !description.isEmpty, .other where !description.isEmpty:
+            text = description
+
+        case .command:
+            let program = entry.command?.split(whereSeparator: \.isWhitespace).first { !$0.contains("=") }
+            text = [call.verb.present, program.map { URL(filePath: String($0)).lastPathComponent }].compactMap(\.self).joined(separator: " ")
+
+        case .other:
+            text = "\(call.verb.present) \(call.subject)"
+
+        default:
+            text = call.verb.present
         }
+        return String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxChars))
     }
 }
