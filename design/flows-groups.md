@@ -4,7 +4,8 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
 
 ## Model
 
-- A custom group is a name plus folder rules (`path`, `includeSubfolders`). Groups are
+- Custom groups are available in Activity and Repository. A custom group is a name plus
+  folder rules (`path`, `includeSubfolders`). Groups are
   ordered; order is priority. A session goes to the first custom group whose rule matches
   its folder (the resolved session folder, so `/cd` moves it), otherwise to the mode's
   automatic group.
@@ -12,25 +13,28 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   all groups, clamped to the end when there are fewer groups; the mode's groups fill the
   other slots by recency, then Done. A group saved without a slot sits right after
   the custom group before it, so new groups land under the last one.
-- Modes: Activity (the default; day groups Today, Yesterday, This Week and Older by `lastPrompt` (`RecentBucket`, ids `recent:<bucket>`), newest first, 15 rows each before Show More) and
-  Repository (one group per git root; worktrees and subfolders merge into it, 5 rows before Show More).
-- Every mode has an Active section (id `active`) between Needs Attention and Pinned:
-  every session with a live status (waiting, busy, shell, then idle, newest activity first) plus open Claude tabs
-  without a transcript. They leave Pinned, custom groups and the main list; a task keeps only
-  its not-live members, so a task with a live member sits in Active. Reorders wait for the pointer to leave the sidebar.
+- Tasks is the default. Tasks and loose sessions share one headerless list, newest `lastPrompt`
+  first, using each task's newest member. Open Claude tabs without a transcript appear in the list too.
+  Live sessions stay in place unless they are waiting, in which case they move to Needs Attention,
+  including sessions in tasks. There is no Active section or Show More.
+- Activity uses day groups Today, Yesterday, This Week and Older by `lastPrompt`, newest first,
+  with 15 rows each before Show More. Repository uses one group per git root, merging worktrees
+  and subfolders, with 5 rows before Show More.
+- Activity and Repository put live sessions and open Claude tabs without a transcript in Active,
+  between Needs Attention and Pinned. A task with a live member sits in Active.
+  Reorders wait for the pointer to leave the sidebar.
 - The extra row line shows the repository on every row (Settings > Sidebar, Extra row lines).
-- Custom groups and the mode persist in UserDefaults; snapshots never write them. Custom groups
-  cannot be turned off; collapse one to get it out of the way.
-- Stored layout from before Activity and Repository (`SidebarLayoutMigration`, once, behind `sidebarLayoutVersion`):
-  `project` and `repository` become Repository, `recent`, `flat` and unset become Activity; a `showsCustomGroups`
-  of false collapses every custom group, then the key goes; `showsTriage` is deleted; `recent:*` and `task:*`
-  entries leave `collapsedGroups`.
+- Custom groups and the mode persist in UserDefaults. Snapshots never write them.
+- Sidebar layout version 2 moves existing Activity users to Tasks once and keeps Repository
+  (including its legacy `project` value). Unset defaults to Tasks. Upgrades from before version 1
+  still remove `showsCustomGroups` and `showsTriage`, clear obsolete collapse entries, and collapse
+  custom groups if they were previously hidden.
 
 ## Entry points
 
 | Entry point | Pointer | Keyboard | Result |
 |---|---|---|---|
-| Switch mode | View ▸ Group By, palette | ⌃⌘1 (Activity), ⌃⌘2 (Repository), View ▸ Group By | Regroups at once; collapse state per group id |
+| Switch mode | View ▸ Group By, palette | ⌃⌘1 (Tasks), ⌃⌘2 (Activity), ⌃⌘3 (Repository) | Regroups at once |
 | New Group… | File menu, palette, C2 ▸ Add to Group ▸ New Group from X… | menu bar | C3 sheet (empty, or prefilled with X's folder) |
 | Edit Group… | Custom header context menu | none | C3 sheet for that group |
 | Rename | Custom header context menu | ↩ commits, esc cancels | Inline field in the header |
@@ -86,17 +90,19 @@ Pins: `pinnedSessions` (ordered ids) feeds a Pinned section (id `pinned`) above 
 
 ### Grouping
 
-Grouping (`design/flows-groups.md`): sidebar order in every mode is Terminals, Needs Attention, Active, Pinned, the groups, Snoozed, Done. Custom groups (name + folder rules, path and subfolders; first match wins) sit among the mode's groups (Activity, `GroupingMode.flat`, is day groups by `lastPrompt`; Repository by git root) at `CustomGroup.slot` (`SessionGrouping.place`, top when unset); dragging a header (UTType `dev.gustaf.berth.group`) or Move Up/Down writes every custom group's slot (`SessionGrouping.moving`).
+Sidebar order is Terminals, Needs Attention, Active (Activity and Repository), Pinned, the groups, Snoozed, Done. `GroupingMode.tasks` is the default and uses one group with id `tasks`. `SessionTask.taskEntries` mixes tasks and loose sessions by recency, and driven task members follow their parent. The Group By shortcuts follow `GroupingMode.allCases` (Tasks, Activity, Repository).
+
+Custom groups sit among the Activity or Repository groups at `CustomGroup.slot` (`SessionGrouping.place`). The first matching folder rule wins. Dragging a header (UTType `dev.gustaf.berth.group`) or using Move Up/Down writes every custom group's slot (`SessionGrouping.moving`).
 
 Archive and pins run before grouping. Unread is the blue dot and bold title on the row, not a section. Mark as Done is `Store.archive` (row menu, E in the sidebar list, multi-selection, palette). Snooze (`Store.snooze`, `SessionSnooze`, `snoozedSessions` behind `persistsTabs`, pruned after the first scan) hides a session into a collapsed Snoozed section above Archived, keeps its tab, unpins it, and wakes it as unread when its time passes or it enters waiting.
 
-A group shows 5 sessions (15 for the day groups), then "Show N More" / "Show Less" (in-memory). Repository roots: walk up to `.git`; a `.git` file's `gitdir:` → `commondir` → its parent, resolved once per folder in the scan task and cached. Group ids: the git root path for Repository, `custom:<uuid>`, `recent:<bucket>`, `active`; every group starts expanded and `collapsedGroups` lists the collapsed ones. Open Claude tabs without a transcript yet show in Active.
+Activity day groups show 15 entries before Show More. Repository and custom groups show 5. The Tasks list has no limit. Repository roots are resolved from `.git` once per folder in the scan task and cached. Section ids include the git root path, `custom:<uuid>`, `recent:<bucket>`, and `active`. Sections start expanded and `collapsedGroups` lists the collapsed ones.
 
-Every mode puts an Active section (`SessionGrouping.active`, `Store.sidebarActive`) between Needs Attention and Pinned: every session with a live status, ordered waiting, busy, shell, idle, then newest `lastActivity`, plus open Claude tabs without a transcript. They leave Pinned, custom groups and the main list; a task keeps only its non-live members. It counts in Collapse/Expand All and in the ⌘1–9 / ⌃⇥ order.
+In Activity and Repository, `Store.sidebarActive` takes live sessions out of Pinned and the groups, and includes open Claude tabs without a transcript. Active counts in Collapse/Expand All and in the ⌘1–9 / ⌃⇥ order. In Tasks, `Store.sidebarActive` is nil and `Store.sidebarGroups` carries the tabs without transcripts.
 
 ### Needs Attention
 
-Needs Attention (`SidebarLayout.attentionIDs`, id `Sidebar.attentionID`, `Store.attentionSessions`) sits right below Terminals: sessions in no task whose live status is waiting, newest first. A failing PR never qualifies (the red mark stays on the PR tag and the hover card). Pinned (not live) sessions qualify too and leave Pinned; sessions leave Active and the groups, so a row never appears twice. Mark as Done (menu, E) archives it and removes it from the section. Unread never qualifies, so selecting a row never moves it. Its rows use the user's density like every other section and the header is tinted `theme.needsYou`.
+Needs Attention (`SidebarLayout.attentionIDs`, id `Sidebar.attentionID`) sits below Terminals and shows waiting sessions newest first. In Tasks it includes waiting task members. They leave the task's displayed members, while the full task still determines recency, heading repositories and shared PRs. Tasks with no remaining members are hidden. In Activity and Repository, waiting task members stay under their task. Standalone waiting sessions leave Pinned, Active and the groups. Mark as Done (menu, E) archives the session and removes it from Needs Attention. The header uses `theme.needsYou`.
 
 It counts in Collapse/Expand All and follows the terminals in `Store.sidebarOrderedTabs` (⌘1-9, ⌃⇥). Active shows at least 5 sessions and every one up to the last that isn't idle or is the selected session (`SidebarLayout.Group.visibleLimit`), the rest behind Show N More; a group left empty by Needs Attention is dropped. Terminal rows show their folder as a tooltip. A passed checks mark is hidden on the row's PR tag (failed and running stay; the hover card and Review show all).
 

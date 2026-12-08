@@ -73,7 +73,7 @@ struct SidebarLayoutTests {
     }
 
     @Test func liveSessionsLeaveTheListsInBothModes() {
-        for mode in GroupingMode.allCases {
+        for mode in [GroupingMode.flat, .repository] {
             let layout = sidebar(mode: mode, waiting: ["solo"], live: ["web", "solo"])
             #expect(layout.active == [.task("task:one"), .session("solo")])
             #expect(layout.attention == ["solo"])
@@ -90,10 +90,29 @@ struct SidebarLayoutTests {
         #expect(repository.groups.map(\.id) == ["custom:\(empty.id.uuidString)", "custom:\(docs.id.uuidString)", "/r/acme", "/r/infra"])
     }
 
-    @Test func storedGroupingModesMapOntoTheTwoThatRemain() {
-        #expect(SidebarLayoutMigration.groupingMode(stored: nil) == .flat)
+    @Test func tasksUseOneGroupByPromptRecencyAndIgnoreCustomGroups() throws {
+        let custom = CustomGroup(name: "Web", rules: [FolderRule(path: "/r/web", includesSubfolders: false)])
+        let grouping = SessionGrouping(mode: .tasks, customGroups: [custom], repositoryRoots: [:])
+        let older = SessionSummary(id: "older", cwd: "/r/web", title: "Older", lastActivity: now, lastPrompt: now - 60)
+        let newer = session("newer", "/r/api", minutesAgo: 0.5)
+        let groups = grouping.groups([older, newer])
+        let group = try #require(groups.first)
+        #expect(groups.count == 1)
+        #expect(group.kind == .tasks)
+        #expect(group.id == "tasks")
+        #expect(group.title == "Tasks")
+        #expect(group.sessions.map(\.id) == ["newer", "older"])
+        #expect(grouping.groups([]).isEmpty)
+    }
+
+    @Test func storedGroupingModesIncludeTheNewDefaultAndLegacyValues() {
+        #expect(GroupingMode.allCases == [.tasks, .flat, .repository])
+        #expect(SidebarLayoutMigration.version == 2)
+        #expect(SidebarLayoutMigration.groupingMode(stored: nil) == .tasks)
+        #expect(SidebarLayoutMigration.groupingMode(stored: "tasks") == .tasks)
         #expect(SidebarLayoutMigration.groupingMode(stored: "flat") == .flat)
         #expect(SidebarLayoutMigration.groupingMode(stored: "recent") == .flat)
+        #expect(SidebarLayoutMigration.groupingMode(stored: "unknown") == .flat)
         #expect(SidebarLayoutMigration.groupingMode(stored: "project") == .repository)
         #expect(SidebarLayoutMigration.groupingMode(stored: "repository") == .repository)
     }

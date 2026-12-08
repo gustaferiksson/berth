@@ -225,17 +225,17 @@ private struct SidebarList: View, Equatable {
         return Group(layout: group, entries: entries, hiddenSessions: group.entries.count - entries.count)
     }
 
-    private func rows(of entries: [SidebarLayout.Entry]) -> [Row] {
+    private func rows(of entries: [SidebarLayout.Entry], kind: SessionGroup.Kind) -> [Row] {
         entries.flatMap { entry -> [Row] in
             guard case let .task(id, memberIDs, activeIDs) = entry else { return [.session(entry.id)] }
 
             let isFiltering = !layout.filter.isEmpty || layout.status != .all
-            let active = memberIDs.filter(activeIDs.contains).map(Row.member)
-            let rest = memberIDs.filter { !activeIDs.contains($0) }.map(Row.member)
             if !isFiltering, collapsedTasks.split(separator: "\n").contains(Substring(id)) { return [.task(id)] }
-            if isFiltering || finishedMembers != .hide { return [.task(id)] + active + rest }
+            let active = memberIDs.filter(activeIDs.contains)
+            guard isFiltering || finishedMembers != .hide else { return [.task(id)] + active.map(Row.member) }
 
-            return [.task(id)] + active
+            let ordered = kind == .tasks ? memberIDs : active + memberIDs.filter { !activeIDs.contains($0) }
+            return [.task(id)] + ordered.map(Row.member)
         }
     }
 
@@ -250,7 +250,7 @@ private struct SidebarList: View, Equatable {
     private var activeItems: [SidebarItem] {
         guard let active, !isCollapsed(active.id) else { return [] }
 
-        return active.layout.tabIDs.map(SidebarItem.tab) + rows(of: active.entries).compactMap(\.item)
+        return active.layout.tabIDs.map(SidebarItem.tab) + rows(of: active.entries, kind: active.layout.source.kind).compactMap(\.item)
     }
 
     private var items: [SidebarItem] {
@@ -258,7 +258,7 @@ private struct SidebarList: View, Equatable {
             + (isCollapsed(Sidebar.attentionID) ? [] : layout.attentionIDs).map(SidebarItem.session)
             + activeItems
             + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
-            + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries).compactMap(\.item) }
+            + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).compactMap(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
             + (isArchiveExpanded ? layout.archivedIDs : []).map(SidebarItem.session)
     }
@@ -518,7 +518,7 @@ private struct SidebarList: View, Equatable {
                 TabItem(id: id, select: select)
                     .id(SidebarItem.tab(id))
             }
-            let sectionRows = rows(of: group.entries)
+            let sectionRows = rows(of: group.entries, kind: group.layout.source.kind)
             ForEach(Array(sectionRows.enumerated()), id: \.element) { index, row in
                 let card = cardPosition(at: index, in: sectionRows)
                 switch row {
