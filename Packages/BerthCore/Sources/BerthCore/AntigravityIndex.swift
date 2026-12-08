@@ -35,6 +35,7 @@ public struct AntigravityIndex: SessionIndex {
     private var history: [String: History] = [:]
     private var historyOffset = 0
     private var historySize = 0
+    private var historyInode: UInt64?
     private var titles: [String: CachedTitle] = [:]
 
     public init(root: URL) {
@@ -91,12 +92,15 @@ public struct AntigravityIndex: SessionIndex {
 
     private mutating func readHistory() {
         let url = root.appending(path: "history.jsonl")
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-        if size < historySize {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = attributes?[.size] as? Int ?? 0
+        let inode = attributes?[.systemFileNumber] as? UInt64
+        if inode != historyInode || size < historySize {
             history.removeAll()
             titles.removeAll()
             historyOffset = 0
         }
+        historyInode = inode
         historySize = size
         guard size > historyOffset, let handle = try? FileHandle(forReadingFrom: url) else { return }
 

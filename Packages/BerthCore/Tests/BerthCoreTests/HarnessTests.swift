@@ -27,6 +27,7 @@ struct HarnessTests {
         #expect(Harness.all.map(\.asset) == ["HarnessClaude", "HarnessCodex", "HarnessAntigravity"])
         #expect(Harness.all.map(\.isOptIn) == [false, true, true])
         #expect(Harness.all.map(\.liveSource) == [.sessionFiles, .tabSignals, .tabSignals])
+        #expect(Harness.all.map(\.launchPromptVariable) == [nil, nil, "BERTH_PROMPT"])
     }
 
     @Test func launchCommandsComeFromTheDescriptor() {

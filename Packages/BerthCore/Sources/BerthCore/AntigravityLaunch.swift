@@ -1,8 +1,12 @@
 import Foundation
 
 public enum AntigravityLaunch {
+    public static let promptVariable = "BERTH_PROMPT"
+
     public static func command(_ start: LaunchStart, _: LaunchOptions) -> String {
-        guard start == .resume || start == .attach else { return "/bin/zsh -ilc 'agy || exec /bin/zsh -il'" }
+        guard start == .resume || start == .attach else {
+            return "/bin/zsh -ilc 'agy ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
+        }
 
         return "/bin/zsh -ilc 'agy --conversation \"$\(ClaudeLaunch.sessionVariable)\" || exec /bin/zsh -il'"
     }

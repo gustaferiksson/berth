@@ -80,22 +80,69 @@ struct AntigravityTests {
 
         try fixture.appendHistory(#""conversationId":"\#(second)"}"#)
         #expect(Set(index.refresh().map(\.id)) == [first, second])
-        try FileManager.default.removeItem(at: fixture.history)
-        try fixture.appendHistory(#"{"display":"Reset","timestamp":4000,"workspace":"/fixture/reset","conversationId":"\#(second)"}"# + "\n")
+        let reset = #"{"display":"Reset","timestamp":4000,"workspace":"/fixture/reset","conversationId":"\#(second)"}"# + "\n"
+        try Data(reset.utf8).write(to: fixture.history)
         #expect(index.refresh().map(\.title) == ["Reset"])
+    }
+
+    @Test func refreshResetsAfterHistoryIsReplacedByALargerFile() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory(#"{"display":"First","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        var index = AntigravityIndex(root: fixture.root)
+        #expect(index.refresh().map(\.id) == [first])
+
+        let replacement = #"{"display":"A longer replacement prompt","timestamp":2000,"workspace":"/fixture/replacement","conversationId":"\#(second)"}"# + "\n"
+        try replacement.write(to: fixture.history, atomically: true, encoding: .utf8)
+        let sessions = index.refresh()
+        #expect(sessions.map(\.id) == [second])
+        #expect(sessions.map(\.title) == ["A longer replacement prompt"])
     }
 
     @Test func homeUsesTheGeminiDirectory() {
         #expect(AntigravityIndex.home(user: URL(filePath: "/Users/fixture")).path == "/Users/fixture/.gemini/antigravity-cli")
     }
 
-    @Test func launchesAllStartsWithTheSessionVariableAndIgnoresOptions() {
+    @Test func launchCommandsUseThePromptOrSessionVariableAndIgnoreOptions() {
         let options = LaunchOptions(model: "fixture", effort: "high")
         for start in [LaunchStart.new, .newInWorktree] {
-            #expect(Harness.antigravity.command(start, options) == "/bin/zsh -ilc 'agy || exec /bin/zsh -il'")
+            #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
         }
         for start in [LaunchStart.resume, .attach] {
             #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)
+        }
+    }
+
+    @Test func passesTheOpeningPromptAsOneArgumentOnlyWhenPresent() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let agy = fixture.root.appending(path: "agy")
+        try """
+        #!/bin/sh
+        printf '%s\\0' "$#"
+        for arg do printf '%s\\0' "$arg"; done
+
+        """.write(to: agy, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agy.path)
+        try #"export PATH="$ZDOTDIR:$PATH""#.write(to: fixture.root.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+
+        let prompt = "  Review \"quoted\" and 'single-quoted' text with $HOME\nThen check the next line.  "
+        for openingPrompt in [nil, prompt] {
+            var environment = ["HOME": fixture.root.path, "ZDOTDIR": fixture.root.path, "PATH": "/usr/bin:/bin"]
+            environment[AntigravityLaunch.promptVariable] = openingPrompt
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(filePath: "/bin/sh")
+            process.arguments = ["-c", Harness.antigravity.command(.new, LaunchOptions())]
+            process.environment = environment
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = output
+            try process.run()
+            let args = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+            let expected = openingPrompt.map { "2\0-i\0\($0)\0" } ?? "0\0"
+            #expect(args == Data(expected.utf8))
         }
     }
 

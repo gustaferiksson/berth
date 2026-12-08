@@ -65,6 +65,7 @@ public struct Harness: Sendable {
     public let readLive: @Sendable (LiveProbe) -> [LiveSession]
     public let isStatusTitle: @Sendable (String) -> Bool
     public let command: @Sendable (LaunchStart, LaunchOptions) -> String
+    public let launchPromptVariable: String?
     public let claim: Claim?
     public let readTranscript: ReadTranscript?
 
@@ -96,6 +97,7 @@ public struct Harness: Sendable {
         },
         isStatusTitle: { _ in false },
         command: ClaudeLaunch.command,
+        launchPromptVariable: nil,
         claim: nil,
         readTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape),
@@ -117,6 +119,7 @@ public struct Harness: Sendable {
         readLive: CodexLive.sessions,
         isStatusTitle: { CodexRunState(title: $0) != nil },
         command: CodexLaunch.command,
+        launchPromptVariable: nil,
         claim: { CodexLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: CodexTranscript.read,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit3),
@@ -138,6 +141,7 @@ public struct Harness: Sendable {
         readLive: AntigravityLive.sessions,
         isStatusTitle: { _ in false },
         command: AntigravityLaunch.command,
+        launchPromptVariable: AntigravityLaunch.promptVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: nil,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape),
