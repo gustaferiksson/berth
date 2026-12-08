@@ -17,6 +17,7 @@ struct UsageBar: View {
     @AppStorage(GeneralSettings.antigravityKey) private var isAntigravityEnabled = false
     @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.doubleRings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsPercentages = true
+    @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyDivisions = false
 
     var body: some View {
         if showsPlanUsage {
@@ -180,7 +181,7 @@ struct UsageBar: View {
         .mask {
             ZStack {
                 Circle().stroke(lineWidth: lineWidth + 2)
-                ForEach(window?.dayDividers ?? [], id: \.self) { position in
+                ForEach(showsWeeklyDivisions ? window?.dayDividers ?? [] : [], id: \.self) { position in
                     Circle()
                         .trim(from: position - halfGap, to: position + halfGap)
                         .stroke(lineWidth: lineWidth + 2)
@@ -235,6 +236,7 @@ struct UsageTrack: View {
     let now: Date
 
     @AppStorage("showsSessionUsageDivisions") private var showsSessionDivisions = false
+    @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyDivisions = false
     @State private var width = 0.0
 
     private var hours: Int { Int((window.length / 3600).rounded()) }
@@ -281,7 +283,7 @@ struct UsageTrack: View {
             .mask {
                 ZStack(alignment: .leading) {
                     Rectangle()
-                    ForEach(window.dayDividers, id: \.self) { position in
+                    ForEach(showsWeeklyDivisions ? window.dayDividers : [], id: \.self) { position in
                         Rectangle()
                             .frame(width: 1.5)
                             .offset(x: width * position - 0.75)
