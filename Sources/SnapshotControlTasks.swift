@@ -23,7 +23,6 @@ extension Snapshot {
               UserDefaults.standard.bool(forKey: ControlService.enabledKey), Store.isEnabled(.codex),
               let tool = ControlService.cliTool, let fixture = controlTasksFixture
         else { fail("FAIL: -snapshotControlTasks needs a temporary CFFIXED_USER_HOME, -controlEnabled YES, -codexEnabled YES and the embedded berth-cli") }
-
         guard !store.opensAreProbed else { fail("FAIL: -snapshotControlTasks needs real tabs. Run it on its own.") }
 
         store.control.update()
@@ -55,8 +54,9 @@ extension Snapshot {
         store.refresh()
         await store.waitForScan()
         guard store.tab(forSession: child.id)?.id == childTab.id else { fail("FAIL: the Codex tab did not claim fixture session \(child.id)") }
+        guard store.parentLinks[child.id] == parent.id else { fail("FAIL: the claimed Codex session has no link to its parent") }
 
-        print("PASS Codex tab claimed \(child.id)")
+        print("PASS Codex tab claimed \(child.id) and recorded its parent")
         let deadline = Date.now + 5
         while childTab.terminal.title != readyTitle, Date.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
@@ -71,58 +71,52 @@ extension Snapshot {
         guard let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]), !png.isEmpty else {
             fail("FAIL: could not capture the sidebar PNG")
         }
+
         do {
             try png.write(to: output, options: .atomic)
         } catch {
             fail("FAIL: could not write the sidebar PNG. \(error)")
         }
+        guard store.controlledTabs.contains(childTab.id) else { fail("FAIL: the driven child is missing its controlled state") }
+
+        print("PASS the child is controlled after send and during wait")
 
         let waitResult = await waited
         guard waitResult.status != 0, waitResult.output.contains("Timed out") else { fail("FAIL: berth wait did not time out with the child still open. \(waitResult.output)") }
 
         print("PASS drove the child with send and wait and wrote \(output.path)")
         let listed = await runControlCLI(tool, arguments: ["task", "ls", "--json"], environment: environment)
-        guard listed.status == 0, let list = try? JSONDecoder().decode(SnapshotControlTaskList.self, from: Data(listed.output.utf8)) else {
+        guard listed.status == 0, let list = try? JSONDecoder().decode(ControlResponse.self, from: Data(listed.output.utf8)),
+              let task = list.tasks?.first(where: { $0.id == fixture.task.id })
+        else {
             fail("FAIL: berth task ls --json did not list the parent's task. \(listed.output)")
         }
-
-        let childTasks = list.tasks.filter { $0.sessionIDs.contains(child.id) }
-        let membership = childTasks.map { "\($0.name) (\($0.id))" }.joined(separator: ", ")
-        print("Child task membership from berth task ls --json for \(child.id) = \(membership.isEmpty ? "ungrouped" : membership)")
-        guard let task = list.tasks.first(where: { $0.id == fixture.task.id }), task.sessionIDs.contains(parent.id) else {
-            fail("FAIL: berth task ls --json did not list \(fixture.task.id) containing parent \(parent.id)")
-        }
-
-        guard task.sessionIDs.contains(child.id) else {
-            fail("FAIL: child \(child.id) is missing from the parent's task \(task.id)")
+        guard task.sessions.contains(where: { $0.id == parent.id }), task.sessions.contains(where: { $0.id == child.id && $0.tab == tabID }) else {
+            fail("FAIL: \(task.id) does not list both sessions and the child's tab")
         }
 
         print("PASS berth task ls --json lists both sessions in \(task.name) (\(task.id))")
+        let removed = await runControlCLI(tool, arguments: ["task", "remove", child.id], environment: environment)
+        guard removed.status == 0, !store.tasks.tasks.contains(where: { $0.sessionIDs.contains(child.id) }),
+              store.tasks.tasks.first(where: { $0.id == task.id })?.excluded.contains(child.id) == true
+        else { fail("FAIL: berth task remove did not exclude the child. \(removed.output)") }
+
+        store.refresh()
+        await store.waitForScan()
+        guard !store.tasks.tasks.contains(where: { $0.sessionIDs.contains(child.id) }) else { fail("FAIL: the child rejoined a task after refresh") }
+
+        print("PASS berth task remove kept the child out after refresh")
+        if !Store.isEnabled(.antigravity) {
+            let disabled = await runControlCLI(tool, arguments: ["open-session", "--agent", "antigravity"], environment: environment)
+            guard disabled.status != 0, disabled.output.contains("Antigravity is disabled"), disabled.output.contains("Settings > General > Antigravity") else {
+                fail("FAIL: open-session did not explain how to enable Antigravity. \(disabled.output)")
+            }
+
+            print("PASS open-session refused disabled Antigravity")
+        }
         store.isTerminating = true
         ProcessAncestry.hangUpDescendants()
         exit(0)
     }
-}
-
-private struct SnapshotControlTaskList: Decodable {
-    struct Entry: Decodable {
-        struct Member: Decodable {
-            let sessionID: String?
-            let sessionId: String?
-            let session: String?
-            let id: String?
-        }
-
-        let id: String
-        let name: String
-        let members: [Member]?
-        let sessions: [Member]?
-
-        var sessionIDs: [String] {
-            (members ?? sessions ?? []).compactMap { $0.sessionID ?? $0.sessionId ?? $0.session ?? $0.id }
-        }
-    }
-
-    let tasks: [Entry]
 }
 #endif
