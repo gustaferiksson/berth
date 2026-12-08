@@ -6,14 +6,17 @@ public enum AntigravityLive {
         return probe.tabs.compactMap { tab in
             guard !tab.sessionID.isEmpty else { return nil }
 
-            let stepStatus: Int64? = if tab.sessionID.utf8.count == 36, UUID(uuidString: tab.sessionID) != nil {
-                AntigravityApproval.stepStatus(in: probe.directory.appending(path: "conversations/\(tab.sessionID).db"))?.status
+            let step: (index: Int, status: Int64)? = if tab.sessionID.utf8.count == 36, UUID(uuidString: tab.sessionID) != nil {
+                AntigravityApproval.stepStatus(in: probe.directory.appending(path: "conversations/\(tab.sessionID).db"))
             } else {
                 nil
             }
             let file = tab.transcript.flatMap(AntigravityTranscript.init)
-            let status = if stepStatus == 9 {
+            let waitingIndex = step?.status == 9 ? step?.index : nil
+            let status = if waitingIndex != nil {
                 "waiting"
+            } else if let step, [1, 2, 8].contains(step.status) {
+                "busy"
             } else if let file,
                       (0...300).contains(now.timeIntervalSince(file.modified)),
                       tab.interruptedAt.map({ file.modified > $0 }) ?? true,
@@ -29,9 +32,9 @@ public enum AntigravityLive {
                 kind: "tab",
                 status: status,
                 waitingFor: status == "waiting" ? PendingApproval.permissionPrompt : nil,
-                statusUpdatedAt: (file?.modified ?? tab.opened).timeIntervalSince1970 * 1000,
+                statusUpdatedAt: (file?.modified ?? tab.opened).timeIntervalSince1970 * 1000 + Double(waitingIndex ?? 0),
                 startedAt: tab.opened.timeIntervalSince1970 * 1000,
-                observesWaiting: stepStatus != nil
+                observesWaiting: step != nil
             )
         }
     }

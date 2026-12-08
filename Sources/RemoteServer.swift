@@ -1153,13 +1153,15 @@ final class RemoteServer {
         let agent = start.agent.map { Agent(rawValue: $0) } ?? defaultRemoteAgent
         guard let agent, Store.isEnabled(agent), agent.harness.supports(.remote) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown agent")), to: connection) }
 
+        let sendsOnLaunch = agent.harness.launchPromptVariable != nil
+        guard !sendsOnLaunch || !start.prompt.isEmpty else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) needs an opening prompt, so it wasn't started")), to: connection) }
+
         let checkout: NewSessionCheckout = switch start.checkout {
         case .main: .main
         case .worktree: .worktree
         case nil: .preferred
         }
-        let sendsOnLaunch = agent.harness.launchPromptVariable != nil
-        let launchPrompt = sendsOnLaunch && !start.prompt.isEmpty ? start.prompt : nil
+        let launchPrompt = sendsOnLaunch ? start.prompt : nil
         guard let tabID = store.openSession(agent, cwd: start.folder, checkout: checkout, pasting: launchPrompt) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
 
         var sessionID = store.tabs.first { $0.id == tabID }?.sessionID

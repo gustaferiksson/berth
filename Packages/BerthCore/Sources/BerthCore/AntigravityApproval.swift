@@ -32,7 +32,7 @@ enum AntigravityApproval {
         let waiting = waitingIndex(forTranscript: url)
         let decoder = JSONDecoder()
         var answered = 0
-        for line in transcript.completeTail().reversed() {
+        for line in transcript.completeTail(byteCount: 4 * 1024 * 1024).reversed() {
             guard let step = try? decoder.decode(AntigravityTranscript.Step.self, from: line) else { continue }
 
             if step.type == "USER_INPUT" { return nil }

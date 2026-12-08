@@ -67,7 +67,8 @@ struct AntigravityApprovalTests {
         try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
 
         let transcript = logs.appending(path: "transcript_full.jsonl")
-        let planner = #"{"step_index":14,"type":"PLANNER_RESPONSE","tool_calls":[\#(command),{"name":"read_file","args":{"Path":"/fixture/second.txt"}}]}"#
+        let content = String(repeating: "x", count: 200 * 1024)
+        let planner = #"{"step_index":14,"type":"PLANNER_RESPONSE","tool_calls":[\#(command),{"name":"write_file","args":{"Path":"/fixture/second.txt","Content":"\#(content)"}}]}"#
         try (planner + "\n").write(to: transcript, atomically: true, encoding: .utf8)
         #expect(AntigravityApproval.pending(transcript) == commandApproval)
 
@@ -82,7 +83,7 @@ struct AntigravityApprovalTests {
         """, nil, nil, nil) == SQLITE_OK)
 
         #expect(AntigravityApproval.stepStatus(in: url)?.index == 16)
-        #expect(AntigravityApproval.pending(transcript) == .permission(tool: "Read", target: "/fixture/second.txt", detail: nil, edit: nil))
+        #expect(AntigravityApproval.pending(transcript) == .permission(tool: "Write", target: "/fixture/second.txt", detail: nil, edit: .init(old: "", new: String(content.prefix(TranscriptTail.maxText)))))
 
         try #require(sqlite3_exec(database, "UPDATE steps SET status = 9 WHERE idx = 15", nil, nil, nil) == SQLITE_OK)
         #expect(AntigravityApproval.stepStatus(in: url)?.index == 15)

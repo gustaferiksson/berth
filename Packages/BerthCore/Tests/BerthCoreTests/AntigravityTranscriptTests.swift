@@ -67,8 +67,8 @@ struct AntigravityTranscriptTests {
             RemoteEntry(id: "step-10-use", kind: .toolUse, text: "", toolID: "step-10", name: "Write", filePath: "/fixture/output.txt", newText: "sample"),
             RemoteEntry(id: "step-11-use", kind: .toolUse, text: "", toolID: "step-11", name: "Edit", filePath: "/fixture/notes.txt", oldText: "before", newText: "after"),
             RemoteEntry(id: "step-9", kind: .toolResult, text: "user denied permission to read input.txt", toolID: "step-9", isError: true),
-            RemoteEntry(id: "step-10", kind: .toolResult, text: "Canceled", toolID: "step-10"),
-            RemoteEntry(id: "step-11", kind: .toolResult, text: "Canceled", toolID: "step-11"),
+            RemoteEntry(id: "step-10", kind: .toolResult, text: "Canceled", toolID: "step-10", isError: true),
+            RemoteEntry(id: "step-11", kind: .toolResult, text: "Canceled", toolID: "step-11", isError: true),
         ])
         #expect(Set(chunk.entries.map(\.id)).count == chunk.entries.count)
     }

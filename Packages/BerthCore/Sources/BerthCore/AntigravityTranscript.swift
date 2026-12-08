@@ -67,7 +67,7 @@ struct AntigravityTranscript: Equatable, Sendable {
         }
 
         var result: (text: String, isError: Bool) {
-            if status == "CANCELED" { return ("Canceled", false) }
+            if status == "CANCELED" { return ("Canceled", true) }
 
             let content = content ?? ""
             let headers = content.prefixMatch(of: /(?:Created At:[^\r\n]*\R)?(?:Completed At:[^\r\n]*\R)?/)
@@ -176,11 +176,11 @@ struct AntigravityTranscript: Equatable, Sendable {
         return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first?.endsTurn == true
     }
 
-    func completeTail() -> [Data] {
+    func completeTail(byteCount: Int = Transcript.tailBytes) -> [Data] {
         guard size > 0, let handle = try? FileHandle(forReadingFrom: url) else { return [] }
 
         defer { try? handle.close() }
-        let start = max(0, size - Transcript.tailBytes)
+        let start = max(0, size - byteCount)
         let offset = max(0, start - 1)
         let newline = UInt8(ascii: "\n")
         guard (try? handle.seek(toOffset: UInt64(offset))) != nil,

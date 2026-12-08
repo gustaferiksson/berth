@@ -269,7 +269,13 @@ private struct Composer: View {
     private let controlFill = Color.primary.opacity(0.14)
 
     private var commands: [SlashCommand] {
-        client.slashCommands[sessionID] ?? (agent.asset == "HarnessClaude" ? SlashCommand.claudeBuiltIns : [])
+        if let commands = client.slashCommands[sessionID] { return commands }
+
+        return switch agent.asset {
+        case "HarnessCodex": SlashCommand.codexBuiltIns
+        case "HarnessAntigravity": []
+        default: SlashCommand.claudeBuiltIns
+        }
     }
 
     private var slashQuery: String? {
