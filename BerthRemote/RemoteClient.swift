@@ -219,6 +219,9 @@ final class RemoteClient {
         }
 
         UserDefaults.standard.set(url.absoluteString, forKey: "remoteURL")
+        usage = nil
+        codexUsage = nil
+        antigravityUsage = nil
         state = .connecting
         open(url, token: token)
     }
@@ -705,6 +708,9 @@ final class RemoteClient {
         transcriptResets = [:]
         queued = [:]
         subscribedSessionID = nil
+        usage = nil
+        codexUsage = nil
+        antigravityUsage = nil
         state = .disconnected(nil)
     }
 
