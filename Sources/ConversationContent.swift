@@ -39,6 +39,15 @@ extension GhosttyTheme {
     func conversationFont(_ delta: Double = 0) -> Font {
         Font(conversationNSFont(delta))
     }
+
+    func conversationAgentTint(for status: SessionBackgroundTask.Status) -> Color {
+        switch status {
+        case .running: unread
+        case .failed: closed
+        case let .exit(code): code == 0 ? secondary : closed
+        default: secondary
+        }
+    }
 }
 
 func copyToPasteboard(_ text: String) {
@@ -634,17 +643,23 @@ struct ConversationToolRow: View {
     var body: some View {
         let summary = call.kind == .advisor ? advisorSummary : backgroundOutcome ?? details.summary
         let isError = summary?.isError == true
-        let arguments = details.arguments.replacing("\(folder)/", with: "")
+        let isTaskStop = call.use.name == "TaskStop"
+        let arguments = if isTaskStop {
+            backgroundTasks.first { ($0.id == details.arguments || $0.agentID == details.arguments) && !$0.title.isEmpty }?.title ?? details.arguments
+        } else {
+            details.arguments.replacing("\(folder)/", with: "")
+        }
+        let suffix = arguments.isEmpty ? "" : isTaskStop ? " \(arguments)" : "(\(arguments))"
         let diff = details.diff
         let output = call.result?.text.hasPrefix("(dispatched") == true && call.scriptCode != nil ? "" : call.result?.text ?? ""
         let scriptCode = call.scriptCode
-        let hasDetail = !output.isEmpty || call.use.command?.contains("\n") == true || scriptCode != nil
+        let hasDetail = (!isTaskStop || isError) && (!output.isEmpty || call.use.command?.contains("\n") == true || scriptCode != nil)
 
         VStack(alignment: .leading, spacing: 4) {
             Button {
                 withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
             } label: {
-                ConversationToolHeader(title: call.displayName, arguments: arguments, state: state, isError: isError, hasDetail: hasDetail, isExpanded: isExpanded)
+                ConversationToolHeader(title: call.displayName, suffix: suffix, state: state, isError: isError, hasDetail: hasDetail, isExpanded: isExpanded)
             }
             .buttonStyle(.plain)
             .disabled(!hasDetail)
@@ -733,7 +748,7 @@ struct ConversationToolRow: View {
 
 private struct ConversationToolHeader: View {
     let title: String
-    let arguments: String
+    let suffix: String
     let state: ConversationToolState
     let isError: Bool
     let hasDetail: Bool
@@ -746,7 +761,7 @@ private struct ConversationToolHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             marker(isError: isError)
-            Text("\(Text(verbatim: title).bold())\(Text(verbatim: arguments.isEmpty ? "" : "(\(arguments))").foregroundStyle(theme.secondary))")
+            Text("\(Text(verbatim: title).bold())\(Text(verbatim: suffix).foregroundStyle(theme.secondary))")
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
@@ -839,30 +854,34 @@ struct ConversationTaskRow: View {
 
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conversationBackgroundTasks) private var backgroundTasks
     @Environment(Store.self) private var store
 
     var body: some View {
-        let stoppable = task.flatMap { store.backgroundTask(matching: $0.id) }.flatMap { background in store.subagentStop(for: background).map { (background, $0) } }
         let isAgent = call.kind == .agent
-        let isError = call.result?.isError == true
-        let isRunning = task != nil
+        let status = agentStatus ?? (call.result?.isError == true ? .failed : task != nil ? .running : .completed)
+        let isError = status == .failed
+        let isStopped = status == .stopped
+        let isRunning = isAgent ? status == .running : task != nil
+        let stoppable = isRunning ? task.flatMap { store.backgroundTask(matching: $0.id) }.flatMap { background in store.subagentStop(for: background).map { (background, $0) } } : nil
         let title = task?.title ?? call.cardTitle
-        let tint = isError ? theme.closed : isAgent ? AgentTint.color(for: title) : isRunning ? theme.working : theme.secondary
+        let tint = isAgent ? theme.conversationAgentTint(for: status) : isError ? theme.closed : isRunning ? theme.working : theme.secondary
+        let symbol = isStopped ? "stop.circle" : isError ? "xmark.circle" : isAgent ? "person.2" : "terminal"
         let foreground = call.result?.date.flatMap { end in call.use.date.map { end.timeIntervalSince($0) } }.flatMap { $0 > 0 && !call.isAsyncLaunch && isAgent ? $0 : nil }
 
-        ConversationAgentButton(isAgent: isAgent, agentID: call.agentID, toolUseID: call.use.toolID, title: task?.title ?? call.cardTitle) {
+        ConversationAgentButton(isAgent: isAgent, agentID: call.agentID, toolUseID: call.use.toolID, title: title) {
             HStack(spacing: 12) {
-                Image(systemName: isError ? "xmark.circle" : isAgent ? "person.2" : "terminal")
+                Image(systemName: symbol)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(tint)
                     .frame(width: 28, height: 28)
                     .background(tint.opacity(0.14), in: .rect(cornerRadius: 6))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: task?.title ?? call.cardTitle)
+                    Text(verbatim: title)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(2)
-                    caption(foreground: foreground)
+                    caption(isStopped: isStopped, foreground: foreground)
                         .font(.caption)
                         .foregroundStyle(theme.secondary)
                         .lineLimit(1)
@@ -880,7 +899,7 @@ struct ConversationTaskRow: View {
             .accessibilityElement(children: .combine)
             .padding(.leading, markerWidth)
             .contextMenu {
-                Button("Copy Title") { copyToPasteboard(task?.title ?? call.cardTitle) }
+                Button("Copy Title") { copyToPasteboard(title) }
                 if let (background, mode) = stoppable { Button(mode.title, systemImage: "stop.fill") { store.stopSubagent(background) } }
             }
         }
@@ -895,17 +914,33 @@ struct ConversationTaskRow: View {
         }
     }
 
-    private func caption(foreground: TimeInterval?) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = task.map { Duration.seconds(max(0, context.date.timeIntervalSince($0.started)).rounded(.down)) } ?? foreground.map { Duration.seconds($0.rounded()) }
-            let parts = [
-                task?.agentType ?? call.agentType ?? (call.kind == .agent ? "Agent" : "Shell"),
-                task?.toolCount.map { "\($0) tool \($0 == 1 ? "use" : "uses")" },
-                task?.tokens.map { "\($0.formatted(.number.notation(.compactName))) tokens" },
-                elapsed?.formatted(elapsedFormat),
-            ].compactMap(\.self)
-            Text(verbatim: parts.joined(separator: " · "))
-                .monospacedDigit()
+    private var agentStatus: SessionBackgroundTask.Status? {
+        guard call.kind == .agent else { return nil }
+
+        let agentID = call.agentID
+        let toolUseID = call.use.toolID
+        return backgroundTasks.first { task in
+            (agentID != nil && task.agentID == agentID) || (toolUseID != nil && (task.toolUseID == toolUseID || task.id == toolUseID))
+        }?.status
+    }
+
+    @ViewBuilder
+    private func caption(isStopped: Bool, foreground: TimeInterval?) -> some View {
+        let type = task?.agentType ?? call.agentType ?? (call.kind == .agent ? "Agent" : "Shell")
+        if isStopped {
+            Text(verbatim: "Stopped · \(type)")
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let elapsed = task.map { Duration.seconds(max(0, context.date.timeIntervalSince($0.started)).rounded(.down)) } ?? foreground.map { Duration.seconds($0.rounded()) }
+                let parts = [
+                    type,
+                    task?.toolCount.map { "\($0) tool \($0 == 1 ? "use" : "uses")" },
+                    task?.tokens.map { "\($0.formatted(.number.notation(.compactName))) tokens" },
+                    elapsed?.formatted(elapsedFormat),
+                ].compactMap(\.self)
+                Text(verbatim: parts.joined(separator: " · "))
+                    .monospacedDigit()
+            }
         }
     }
 }

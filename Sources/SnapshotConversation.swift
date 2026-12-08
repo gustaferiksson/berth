@@ -536,6 +536,22 @@ extension Snapshot {
         ]
     }
 
+    private static func stoppedAgentRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any], assistant: (TimeInterval, [[String: Any]]) -> [String: Any], use: (String, String, [String: Any]) -> [String: Any], result: (String, String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard UserDefaults.standard.bool(forKey: "snapshotConversationStoppedAgent") else { return [] }
+
+        let title = "Audit the CSV export"
+        let stopped = "Successfully stopped task: agent-csv (\(title))"
+        return [
+            assistant(2, [use("tstop1", "Agent", ["description": title, "subagent_type": "general-purpose", "prompt": "Check the CSV headers.", "run_in_background": true])]),
+            result("tstop1", "Async agent launched successfully.\nagentId: agent-csv (internal ID, do not mention to user)", 1, ["toolUseResult": ["isAsync": true, "status": "async_launched", "agentId": "agent-csv"]]),
+            assistant(2, [use("tstop2", "TaskStop", ["task_id": "agent-csv"])]),
+            result("tstop2", stopped, 1, ["toolUseResult": ["message": stopped, "task_id": "agent-csv", "task_type": "local_agent", "command": title]]),
+            base("user", 1, ["role": "user", "content": "<task-notification><task-id>agent-csv</task-id><status>killed</status><summary>Agent \"\(title)\" was stopped by Claude</summary></task-notification>"])
+                .merging(["origin": ["kind": "task-notification"]]) { $1 },
+            assistant(1, [["type": "text", "text": "I stopped the CSV audit after confirming the headers."]]),
+        ]
+    }
+
     private static func waitingRecords(assistant: (TimeInterval, [[String: Any]]) -> [String: Any], use: (String, String, [String: Any]) -> [String: Any]) -> [[String: Any]] {
         guard UserDefaults.standard.bool(forKey: "snapshotConversationWaiting") else { return [] }
 
@@ -704,7 +720,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + stoppedAgentRecords(base: base, assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 

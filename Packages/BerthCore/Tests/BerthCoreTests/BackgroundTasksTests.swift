@@ -51,6 +51,46 @@ struct BackgroundTasksTests {
         #expect(finished.finished.last?.outputFile.flatMap { TaskOutput.tail($0) } == "Compiling worker\nCompilation failed")
     }
 
+    @Test func stoppedAgentLeavesTheRunningTasksAndStaysInHistory() throws {
+        let transcript = FileManager.default.temporaryDirectory.appending(path: "stopped-agent-\(UUID()).jsonl")
+        defer { try? FileManager.default.removeItem(at: transcript) }
+        let now = try Date("2026-11-01T10:01:00Z", strategy: .iso8601)
+        let live = LiveSession(pid: 1, sessionId: "session", cwd: "/example", status: "busy", startedAt: (now - 90).timeIntervalSince1970 * 1000)
+        let launch = [
+            #"{"type":"assistant","uuid":"launch","timestamp":"2026-11-01T10:00:00.000Z","message":{"content":[{"type":"tool_use","id":"tool-agent","name":"Agent","input":{"description":"X","run_in_background":true}}]}}"#,
+            #"{"type":"user","uuid":"launched","timestamp":"2026-11-01T10:00:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool-agent","content":"Async agent launched successfully.\nagentId: A (internal ID, do not mention to user)"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"A"}}"#,
+        ].joined(separator: "\n") + "\n"
+        let stop = [
+            #"{"type":"assistant","uuid":"stop","timestamp":"2026-11-01T10:00:02.000Z","message":{"content":[{"type":"tool_use","id":"tool-stop","name":"TaskStop","input":{"task_id":"A"}}]}}"#,
+            #"{"type":"user","uuid":"stopped","timestamp":"2026-11-01T10:00:03.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool-stop","content":"Successfully stopped task: A (X)"}]},"toolUseResult":{"message":"Successfully stopped task: A (X)","task_id":"A","task_type":"local_agent","command":"X"}}"#,
+            #"{"type":"user","uuid":"killed","timestamp":"2026-11-01T10:00:04.000Z","origin":{"kind":"task-notification"},"message":{"content":"<task-notification><task-id>A</task-id><status>killed</status><summary>Agent \"X\" was stopped by Claude</summary></task-notification>"}}"#,
+        ].joined(separator: "\n") + "\n"
+        try launch.write(to: transcript, atomically: true, encoding: .utf8)
+        var activity = TranscriptActivity(keepsTaskHistory: true)
+        activity.read(transcript)
+        #expect(activity.tasks(of: live, now: now, isFinished: { _ in false }).map(\.id) == ["A"])
+
+        try (launch + stop).write(to: transcript, atomically: true, encoding: .utf8)
+        activity.read(transcript)
+        #expect(activity.tasks(of: live, now: now, isFinished: { _ in false }).isEmpty)
+        let history = BackgroundTaskGroups(activity.backgroundTasks(of: live, in: transcript))
+        #expect(history.running.isEmpty)
+        #expect(history.finished.map(\.status) == [.stopped])
+        #expect(history.finished.first?.result == #"Agent "X" was stopped by Claude"#)
+
+        let chunk = try #require(TranscriptTail.read(transcript, after: nil))
+        let parts = Turn.turns(from: chunk.entries).flatMap(\.parts)
+        let calls = parts.flatMap { part -> [ToolCall] in
+            if case let .work(calls) = part { return calls }
+            return []
+        }
+        let call = try #require(calls.first { $0.use.toolID == "tool-stop" })
+        #expect(call.stoppedTaskID == "A")
+        #expect(call.displayName == "Stopped")
+        #expect(call.arguments == "A")
+        #expect(call.result?.text == "Successfully stopped task: A (X)")
+    }
+
     @Test func virtualShellKeepsAnEarlierCompletionAndUsesOnlyItsOwnOutputFile() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "virtual-task-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
