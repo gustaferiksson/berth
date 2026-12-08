@@ -76,7 +76,7 @@ Pass `-showsPlanUsage YES` to show the sidebar meter with usage fixtures. `-snap
 
 Pass `-snapshotAntigravityUsage YES -antigravityEnabled YES -showsPlanUsage YES` to show one Antigravity row. Claude and GPT models has the highest used window, so the row shows its 14% Session and 48% Week. The tooltip also shows Gemini Models at 27% Session and 39% Week.
 
-Add `-snapshotPlanUsageAhead YES` to show ahead-of-pace usage for every enabled usage fixture. Pass `-usageMeterStyle rings` for the experimental layout or `-usageMeterStyle grid` for the default. Add `-showsUsagePercentages NO` to show numbers only in tooltips.
+Add `-snapshotPlanUsageAhead YES` to show ahead-of-pace usage for every enabled usage fixture. Pass `-usageMeterStyle grid` for the bar grid or `-usageMeterStyle rings` to force the default ring style. Add `-showsUsagePercentages NO` to show numbers only in tooltips.
 
 Add `-snapshotHoverPullRequests N` with `-snapshotHover` to give each captured session hover card N fixture pull requests and print its measured height in points and total pull request count. With `-snapshotTasks YES -snapshotFakeStatus YES`, `-snapshotHover "Usage export for invoices"` (a task title) writes `<out>.hover-task-<taskId>.png` with the task's hover card and prints its height and member titles; `-snapshotGhosttyTheme "Builtin Tango Light"` gives the light render, dark is the default theme.
 

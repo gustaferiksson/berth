@@ -25,7 +25,7 @@ struct SettingsView: View {
     @AppStorage("conversationCodeSize") private var codeSize = "medium"
     @AppStorage("conversationLineSpacing") private var lineSpacing = 2.0
     @AppStorage("colorScheme") private var colorScheme = "system"
-    @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.grid
+    @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.rings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsUsagePercentages = true
     @AppStorage("remoteURL") private var address = ""
     @AppStorage("notify.needsYou") private var notifiesNeedsYou = true

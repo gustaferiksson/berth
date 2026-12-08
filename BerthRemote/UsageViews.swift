@@ -17,8 +17,9 @@ extension RemoteClient {
 struct UsageCard: View {
     @Environment(RemoteClient.self) private var client
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.grid
+    @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.rings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsPercentages = true
+    @ScaledMetric(relativeTo: .caption) private var percentageWidth = 32.0
 
     let open: () -> Void
 
@@ -70,20 +71,20 @@ struct UsageCard: View {
             .accessibilityHidden(true)
 
             ForEach(groups) { group in
-                GridRow(alignment: .bottom) {
-                    UsageLogo(kind: group.kind)
-                        .alignmentGuide(.bottom) { $0[VerticalAlignment.center] + UsageTrack.height / 2 }
+                GridRow(alignment: .center) {
+                    UsageLogo(kind: group.kind, size: 16)
 
                     ForEach(0..<2, id: \.self) { column in
                         if let window = column == 0 ? group.session : group.week {
-                            VStack(alignment: .trailing, spacing: 2) {
+                            HStack(spacing: 4) {
+                                UsageTrack(window: window, now: now)
                                 if showsPercentages {
                                     Text("\(window.usedPercent)%")
                                         .font(.caption)
                                         .monospacedDigit()
                                         .foregroundStyle(UsageTrack.aheadTint(window, now: now) ?? .secondary)
+                                        .frame(width: percentageWidth, alignment: .trailing)
                                 }
-                                UsageTrack(window: window, now: now)
                             }
                             .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
                             .accessibilityElement(children: .ignore)
@@ -103,11 +104,11 @@ struct UsageCard: View {
         let windows = [group.session, group.week].compactMap(\.self)
         return VStack(spacing: 5) {
             ZStack {
-                UsageRing(window: group.week, radius: 19, now: now)
-                UsageRing(window: group.session, radius: 13.5, now: now)
-                UsageLogo(kind: group.kind)
+                UsageRing(window: group.week, radius: 23.5, now: now)
+                UsageRing(window: group.session, radius: 16, now: now)
+                UsageLogo(kind: group.kind, size: 12)
             }
-            .frame(width: 44, height: 44)
+            .frame(width: 52, height: 52)
 
             if showsPercentages {
                 HStack(spacing: 4) {
@@ -132,6 +133,7 @@ struct UsageCard: View {
 
 private struct UsageLogo: View {
     let kind: UsageGroup.Kind
+    let size: CGFloat
 
     var body: some View {
         let asset = switch kind {
@@ -144,7 +146,7 @@ private struct UsageLogo: View {
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: 16, height: 16)
+            .frame(width: size, height: size)
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
@@ -157,7 +159,7 @@ private struct UsageRing: View {
 
     var body: some View {
         let pace = window?.pace(at: now) ?? 0
-        let lineWidth: CGFloat = 3.5
+        let lineWidth: CGFloat = 5
 
         ZStack {
             Circle().stroke(.primary.opacity(0.14), lineWidth: lineWidth)
@@ -167,17 +169,10 @@ private struct UsageRing: View {
                     .stroke(.primary.opacity(0.3), lineWidth: lineWidth)
             }
             if let window, window.used > 0 {
+                let fill = UsageTrack.fill(for: window, at: now, neutral: .primary.opacity(0.7))
                 Circle()
                     .trim(from: 0, to: window.used)
-                    .stroke(UsageTrack.fill(for: window, at: now), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-            }
-            if pace > 0 {
-                Capsule()
-                    .fill(.primary)
-                    .frame(width: 8, height: 1.5)
-                    .offset(x: radius)
-                    .frame(width: 2 * radius, height: 2 * radius)
-                    .rotationEffect(.degrees(pace * 360))
+                    .stroke(fill, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             }
         }
         .frame(width: 2 * radius, height: 2 * radius)
@@ -213,13 +208,11 @@ struct UsageTrack: View {
         return window.severity(at: now) == .critical ? Color(SyntaxPalette.critical) : Color(SyntaxPalette.warning)
     }
 
-    private var isOvershootOnly: Bool {
-        window.isAhead(at: now) && window.severity(at: now) == .normal
-    }
+    static func fill(for window: UsageWindow, at now: Date, neutral: Color) -> Color {
+        if let tint = aheadTint(window, now: now) { return tint }
 
-    static func fill(for window: UsageWindow, at now: Date) -> Color {
-        switch window.severity(at: now) {
-        case .normal: .primary.opacity(0.55)
+        return switch window.severity(at: now) {
+        case .normal: neutral
         case .warning: Color(SyntaxPalette.warningFill)
         case .critical: Color(SyntaxPalette.criticalFill)
         }
@@ -230,14 +223,8 @@ struct UsageTrack: View {
             ZStack(alignment: .leading) {
                 Rectangle().fill(.primary.opacity(0.14))
                 Rectangle()
-                    .fill(Self.fill(for: window, at: now))
-                    .frame(width: width * (isOvershootOnly ? window.pace(at: now) : window.used))
-                if isOvershootOnly {
-                    Rectangle()
-                        .fill(Color(SyntaxPalette.warningFill).opacity(0.7))
-                        .frame(width: width * (window.used - window.pace(at: now)))
-                        .offset(x: width * window.pace(at: now))
-                }
+                    .fill(Self.fill(for: window, at: now, neutral: .primary.opacity(0.55)))
+                    .frame(width: width * window.used)
                 if window.pace(at: now) > 0 {
                     Capsule()
                         .fill(.primary)
