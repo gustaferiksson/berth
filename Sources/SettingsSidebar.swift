@@ -7,7 +7,6 @@ struct SidebarSettings: View {
     @AppStorage("sidebarPosition") private var sidebarPosition = SidebarPosition.left
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
     @AppStorage("showsSessionUsageDivisions") private var showsSessionUsageDivisions = false
-    @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyUsageDivisions = false
     @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.doubleRings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsUsagePercentages = true
     @AppStorage(ItemPreviewSetting.key) private var richPreviews = false
@@ -38,8 +37,6 @@ struct SidebarSettings: View {
             Section {
                 Toggle("Show plan usage", isOn: $showsPlanUsage)
                 Toggle("Divide session bar into hours", isOn: $showsSessionUsageDivisions)
-                    .disabled(!showsPlanUsage)
-                Toggle("Divide weekly bar into days", isOn: $showsWeeklyUsageDivisions)
                     .disabled(!showsPlanUsage)
             } header: {
                 Text("Usage")
