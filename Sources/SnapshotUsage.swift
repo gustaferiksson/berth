@@ -16,10 +16,14 @@ extension Snapshot {
 
         if UserDefaults.standard.bool(forKey: "snapshotCodexUsage") {
             let stale = UserDefaults.standard.bool(forKey: "snapshotCodexUsageStale")
-            store.codexUsage = CodexUsage(usage: PlanUsage(windows: [
+            let monthly = UserDefaults.standard.bool(forKey: "snapshotCodexUsageMonthly")
+            let windows = monthly ? [
+                UsageWindow(id: "codex_primary", title: "Month", length: 30 * 86_400, used: 0.47, resetsAt: now.addingTimeInterval(12 * 86_400)),
+            ] : [
                 UsageWindow(id: "codex_primary", title: "Session", length: 5 * 3600, used: ahead ? 0.78 : 0.18, resetsAt: now.addingTimeInterval(3.5 * 3600)),
                 UsageWindow(id: "codex_secondary", title: "Week", length: 7 * 86_400, used: 0.47, resetsAt: now.addingTimeInterval(3.5 * 86_400)),
-            ]), recordedAt: now.addingTimeInterval(stale ? -3 * 3600 : -120))
+            ]
+            store.codexUsage = CodexUsage(usage: PlanUsage(windows: windows), recordedAt: now.addingTimeInterval(stale ? -3 * 3600 : -120))
         }
 
         if UserDefaults.standard.bool(forKey: "snapshotAntigravityUsage") {

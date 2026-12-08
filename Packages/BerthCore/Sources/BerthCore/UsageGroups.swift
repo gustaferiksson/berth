@@ -21,6 +21,11 @@ public nonisolated struct UsageGroup: Sendable, Equatable, Identifiable {
     public var session: UsageWindow? { windows.first { $0.length < 2 * 86_400 } }
     public var week: UsageWindow? { windows.first { $0.length >= 2 * 86_400 } }
 
+    public static func longWindowTitle(in groups: [Self]) -> String {
+        let titles = groups.compactMap { $0.week?.title }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        return titles.isEmpty ? "Week" : titles.joined(separator: " / ")
+    }
+
     public var id: String { name }
     public var name: String { kind.rawValue }
 

@@ -72,7 +72,7 @@ Add `-snapshotFakeStatus YES` to fake the top project's first three sessions as 
 
 Pass `-antigravityEnabled YES` with `CFFIXED_USER_HOME` pointing at a temp home to show Antigravity sessions in the sidebar. Put invented `history.jsonl`, `annotations/<uuid>.pbtxt` and `brain/<uuid>/.system_generated/logs/transcript_full.jsonl` under that home’s `.gemini/antigravity-cli`. Leave off flags that replace the session scan. [Antigravity design](../design/antigravity.md).
 
-Pass `-showsPlanUsage YES` to show the sidebar meter with usage fixtures. `-snapshotPlanUsage YES` gives Claude 42% Session and 81% Week. `-snapshotCodexUsage YES -codexEnabled YES` gives Codex 18% Session and 47% Week. Add `-snapshotCodexUsageStale YES` to record Codex usage 3 hours ago and dim it.
+Pass `-showsPlanUsage YES` to show the sidebar meter with usage fixtures. `-snapshotPlanUsage YES` gives Claude 42% Session and 81% Week. `-snapshotCodexUsage YES -codexEnabled YES` gives Codex 18% Session and 47% Week. Add `-snapshotCodexUsageStale YES` to record Codex usage 3 hours ago and dim it, or `-snapshotCodexUsageMonthly YES` for a lone monthly quota with no Session window.
 
 Pass `-snapshotAntigravityUsage YES -antigravityEnabled YES -showsPlanUsage YES` to show one Antigravity row. Claude and GPT models has the highest used window, so the row shows its 14% Session and 48% Week. The tooltip also shows Gemini Models at 27% Session and 39% Week.
 
