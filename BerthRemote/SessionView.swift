@@ -40,7 +40,7 @@ private struct TranscriptScrollLog: ViewModifier {
             .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
                 ScrollMetrics(offset: geometry.contentOffset.y, content: geometry.contentSize.height, container: geometry.containerSize.height, bottomInset: geometry.contentInsets.bottom)
             } action: { _, metrics in
-                if TranscriptScroll.isBlank(offset: metrics.offset, content: metrics.content, container: metrics.container, bottomInset: metrics.bottomInset) {
+                if TranscriptScroll.isBlank(turns: turnCount, offset: metrics.offset, content: metrics.content, container: metrics.container, bottomInset: metrics.bottomInset) {
                     scrollLog.notice("blank viewport, snapping to bottom: offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) bottomInset \(Int(metrics.bottomInset)) session \(sessionID, privacy: .public) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) queued \(queuedCount) pending \(pendingCount)")
                     position.scrollTo(edge: .bottom)
                 } else {
@@ -65,6 +65,8 @@ struct SessionView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var scrollEpoch = 0
+    @State private var visibleTranscriptRows: Set<String> = []
     @ScaledMetric(relativeTo: .subheadline) private var scrollButtonHeight: CGFloat = 36
     @State private var isAtBottom = true
     @State private var hasNewMessages = false
@@ -100,6 +102,7 @@ struct SessionView: View {
                         liveCall: openCall.flatMap { session?.status == "busy" ? .running($0.id) : isWaitingForApproval ? .waiting($0.id) : nil },
                         openChanges: isLast && client.features.contains(RemoteChangesFeature.name) ? { isShowingChanges = true } : nil
                     )
+                    .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
                 }
                 if !queued.isEmpty || !pending.isEmpty {
                     VStack(alignment: .trailing, spacing: 12) {
@@ -138,6 +141,8 @@ struct SessionView: View {
         .onAppear { SessionTiming.mark("onAppear, \(turns.count) turns") }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in SessionTiming.mark("content height \(Int(height))") }
         #endif
+        .id(scrollEpoch)
+        .modifier(TranscriptBlankRecovery(logger: scrollLog, sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, queuedCount: queued.count, pendingCount: pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
         .onChange(of: client.transcriptResets[sessionID]) { _, reset in
             guard reset != nil, isAtBottom || !pending.isEmpty, client.searchJump?.sessionID != sessionID else { return }
 

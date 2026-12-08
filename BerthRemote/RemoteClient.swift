@@ -1064,8 +1064,12 @@ final class RemoteClient {
                 openTiming?.hasResponse = true
                 log.notice("open \(sessionID, privacy: .public) response received, \(chunk.count) entries, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
             }
-            entries[sessionID] = (isContinuation ? entries[sessionID] ?? [] : []) + chunk
-            if !isContinuation {
+            if isContinuation {
+                entries[sessionID] = (entries[sessionID] ?? []) + chunk
+            } else if entries[sessionID] == chunk {
+                log.notice("transcript replace skipped, identical: \(sessionID, privacy: .public), \(chunk.count) entries")
+            } else {
+                entries[sessionID] = chunk
                 transcriptResets[sessionID, default: 0] += 1
                 log.notice("transcript replace \(sessionID, privacy: .public), \(chunk.count) entries, isContinuation \(isContinuation)")
             }
