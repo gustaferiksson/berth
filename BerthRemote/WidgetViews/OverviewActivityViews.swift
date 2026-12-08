@@ -147,7 +147,7 @@ struct OverviewUpdatedCaption: View {
     let updatedAt: Date
 
     var body: some View {
-        Text("Updated \(updatedAt, style: .relative) ago")
+        Text("Updated \(updatedAt, style: .time)")
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
