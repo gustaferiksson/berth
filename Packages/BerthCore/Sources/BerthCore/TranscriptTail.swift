@@ -185,11 +185,8 @@ public enum TranscriptTail {
                 if type == "assistant", block["type"] as? String == "tool_use", let name = block["name"] as? String {
                     let input = block["input"] as? [String: Any] ?? [:]
                     let raw = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
-                    let text = if name == "ExitPlanMode" || name == "AskUserQuestion" {
-                        raw.count <= maxApprovalInputBytes ? String(decoding: raw, as: UTF8.self) : ""
-                    } else {
-                        String(String(decoding: raw, as: UTF8.self).prefix(maxText))
-                    }
+                    let keepsWhole = (name == "ExitPlanMode" || name == "AskUserQuestion") && raw.count <= maxApprovalInputBytes
+                    let text = keepsWhole ? String(decoding: raw, as: UTF8.self) : String(String(decoding: raw, as: UTF8.self).prefix(maxText))
                     let question = ((input["questions"] as? [[String: Any]])?.first)?["question"] as? String
 
                     return RemoteEntry(
