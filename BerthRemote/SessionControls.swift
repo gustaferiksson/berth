@@ -56,7 +56,7 @@ struct SessionControls: View {
     }
 
     private func approvalCall(for session: RemoteSession) -> ToolCall? {
-        if session.waitingFor == "permission prompt" { return pendingCall }
+        if session.agent?.approvalKeys == nil, session.waitingFor == "permission prompt" { return pendingCall }
         guard let approval, approval.waitingSince == session.waitingSince else { return nil }
 
         return ToolCall(use: approval.call, result: nil)
@@ -269,7 +269,7 @@ private struct Composer: View {
     private let controlFill = Color.primary.opacity(0.14)
 
     private var commands: [SlashCommand] {
-        client.slashCommands[sessionID] ?? (agent.asset == "HarnessCodex" ? SlashCommand.codexBuiltIns : SlashCommand.claudeBuiltIns)
+        client.slashCommands[sessionID] ?? (agent.asset == "HarnessClaude" ? SlashCommand.claudeBuiltIns : [])
     }
 
     private var slashQuery: String? {
