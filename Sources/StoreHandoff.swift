@@ -48,7 +48,7 @@ extension Store {
                 if case .refused = await submit(prompt, files: [], to: sessionID) { draftPrompt(prompt, in: id) }
                 return
             }
-            if tab.agent.harness.liveSource == .tabSignals, CodexRunState(title: tab.terminal.title) == .ready {
+            if tab.agent == .codex, CodexRunState(title: tab.terminal.title) == .ready {
                 tab.terminal.paste(text: prompt)
                 try? await Task.sleep(for: .milliseconds(300))
                 tab.terminal.sendKey(.enter)

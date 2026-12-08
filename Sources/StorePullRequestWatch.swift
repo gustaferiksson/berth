@@ -7,7 +7,11 @@ extension Store {
             watchScanRequested = true
             return
         }
-        let live = liveBySession.values.filter { sessionsByID[$0.sessionId]?.agent != .codex }
+        let live = liveBySession.values.filter { live in
+            guard let harness = sessionsByID[live.sessionId]?.agent.harness else { return live.pid > 0 }
+
+            return harness.supports(.pullRequestLinks) && harness.usesTranscriptActivity
+        }
         guard !live.isEmpty || !transcriptWatches.isEmpty || !watchActivities.isEmpty else { return }
 
         watchScan = Task { [self] in

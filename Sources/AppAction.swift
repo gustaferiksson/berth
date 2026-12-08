@@ -214,7 +214,7 @@ enum AppAction: Hashable {
         case .reopenSessionTask: "sidebar unarchive reopen task"
         case .acceptTaskSuggestion: "sidebar related sessions join"
         case .dismissTaskSuggestion: "sidebar not related decline"
-        case .continueIn: "handoff handover switch move harness agent context claude codex"
+        case .continueIn: "handoff handover switch move harness agent context"
         case .stopConversation: "interrupt cancel agent turn"
         case .closeSubagentConversation: "agent transcript back"
         case .findInReview: "search diff file text"

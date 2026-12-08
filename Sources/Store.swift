@@ -90,6 +90,7 @@ final class Store {
     static let shared = Store()
     static let claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
     static let codexDirectory = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
+    static let antigravityDirectory = AntigravityIndex.home(user: FileManager.default.homeDirectoryForCurrentUser)
 
     let updater = AppUpdater()
     @ObservationIgnored var permissionModeCycle = {
@@ -379,8 +380,10 @@ final class Store {
     var transcriptWatches: [String: PullRequestWatch] = [:]
     @ObservationIgnored private(set) var index = TranscriptIndex(root: Snapshot.launcherSearchRoot ?? claudeDirectory.appending(path: "projects"))
     @ObservationIgnored private(set) var codexIndex = CodexIndex(root: codexDirectory)
+    @ObservationIgnored private(set) var antigravityIndex = AntigravityIndex(root: antigravityDirectory)
 
     @ObservationIgnored private var codexWatcher: FileWatcher?
+    @ObservationIgnored var antigravityWatcher: FileWatcher?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private(set) var searchIndexTask: Task<Void, Never>?
     @ObservationIgnored private var watcher: FileWatcher?
@@ -514,6 +517,7 @@ final class Store {
                 await refreshHostedDirectories()
             }
         }
+        applyAntigravitySetting()
         applyCodexSetting()
         refreshInbox()
         refreshIssueInbox()
@@ -1010,20 +1014,6 @@ final class Store {
         await refreshTask?.value
     }
 
-    func sessionIndex(for agent: Agent) -> any SessionIndex {
-        switch agent {
-        case .claude: index
-        case .codex: codexIndex
-        }
-    }
-
-    private func agentDirectory(for agent: Agent) -> URL {
-        switch agent {
-        case .claude: Self.claudeDirectory
-        case .codex: Self.codexDirectory
-        }
-    }
-
     func refresh() {
         #if DEBUG
         let fakeContexts = fakeContexts
@@ -1032,12 +1022,14 @@ final class Store {
         #endif
         let claudeEnabled = Self.isEnabled(.claude)
         let codexEnabled = isCodexEnabled
-        refreshTask = Task { [previous = refreshTask, index, startingCodex = codexIndex] in
+        let antigravityEnabled = isAntigravityEnabled
+        refreshTask = Task { [previous = refreshTask, index, startingCodex = codexIndex, startingAntigravity = antigravityIndex] in
             await previous?.value
-            let (updated, updatedCodex, summaries, roots, checkouts, catalog) = await Task.detached { [roots = repositoryRoots, checkouts = checkouts, known = catalogModels, fixtures = Snapshot.fixtureSessions, catalogDirectory = Self.claudeDirectory.appending(path: "cache/model-catalog")] () -> (TranscriptIndex, CodexIndex, [SessionSummary], [String: String], [String: String], [String: (window: Int?, name: String?)]) in
+            let (indexes, summaries, roots, checkouts, catalog) = await Task.detached { [roots = repositoryRoots, checkouts = checkouts, known = catalogModels, fixtures = Snapshot.fixtureSessions, catalogDirectory = Self.claudeDirectory.appending(path: "cache/model-catalog")] () -> ((TranscriptIndex, CodexIndex, AntigravityIndex), [SessionSummary], [String: String], [String: String], [String: (window: Int?, name: String?)]) in
                 var index = index
                 var codex = startingCodex
-                let refreshed = (claudeEnabled ? index.refresh() : []) + (codexEnabled ? codex.refresh() : [])
+                var antigravity = startingAntigravity
+                let refreshed = (claudeEnabled ? index.refresh() : []) + (codexEnabled ? codex.refresh() : []) + (antigravityEnabled ? antigravity.refresh() : [])
                 let unchecked = Set((fixtures ?? refreshed).map(\.cwd)).filter { checkouts[$0] == nil && FileManager.default.fileExists(atPath: $0) }
                 let checkouts = checkouts.merging(unchecked.map { ($0, RepositoryRoot.checkout($0)) }) { $1 }
                 let missing = Set(refreshed.filter { $0.agent.harness.supports(.contextSize) && $0.context?.window == nil }.compactMap(\.context?.model)).subtracting(known.keys)
@@ -1056,10 +1048,9 @@ final class Store {
                     return summary
                 }
                 let unresolved = Set(summaries.map(\.checkout)).filter { roots[$0] == nil }
-                return (index, codex, summaries, roots.merging(unresolved.map { ($0, RepositoryRoot.resolve($0)) }) { $1 }, checkouts, catalog)
+                return ((index, codex, antigravity), summaries, roots.merging(unresolved.map { ($0, RepositoryRoot.resolve($0)) }) { $1 }, checkouts, catalog)
             }.value
-            self.index = updated
-            codexIndex = updatedCodex
+            (self.index, codexIndex, antigravityIndex) = indexes
             refreshConversations()
             self.checkouts = checkouts
             catalogModels = catalog

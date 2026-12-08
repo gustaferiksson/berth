@@ -1066,7 +1066,8 @@ final class RemoteServer {
         let agents = Agent.allCases.filter { Store.isEnabled($0) && $0.harness.supports(.remote) }.map { agent in
             RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) })
         }
-        return RemoteLaunchOptions(agents: agents, defaultAgent: Store.defaultAgent.rawValue, startsInWorktree: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey))
+        let defaultAgent = agents.contains { $0.id == Store.defaultAgent.rawValue } ? Store.defaultAgent.rawValue : agents.first?.id ?? Store.defaultAgent.rawValue
+        return RemoteLaunchOptions(agents: agents, defaultAgent: defaultAgent, startsInWorktree: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey))
     }
 
     private var inboxMessage: RemoteInbox {
