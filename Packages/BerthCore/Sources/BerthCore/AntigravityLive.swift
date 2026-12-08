@@ -6,10 +6,17 @@ public enum AntigravityLive {
         return probe.tabs.compactMap { tab in
             guard !tab.sessionID.isEmpty else { return nil }
 
+            let stepStatus: Int64? = if tab.sessionID.utf8.count == 36, UUID(uuidString: tab.sessionID) != nil {
+                AntigravityApproval.newestStatus(in: probe.directory.appending(path: "conversations/\(tab.sessionID).db"))
+            } else {
+                nil
+            }
             let file = tab.transcript.flatMap(AntigravityTranscript.init)
-            let status = if let file,
-                            (0...300).contains(now.timeIntervalSince(file.modified)),
-                            !file.lastStepEndsTurn() {
+            let status = if stepStatus == 9 {
+                "waiting"
+            } else if let file,
+                      (0...300).contains(now.timeIntervalSince(file.modified)),
+                      !file.lastStepEndsTurn() {
                 "busy"
             } else {
                 "idle"
@@ -20,10 +27,10 @@ public enum AntigravityLive {
                 cwd: tab.cwd,
                 kind: "tab",
                 status: status,
-                waitingFor: nil,
+                waitingFor: status == "waiting" ? PendingApproval.permissionPrompt : nil,
                 statusUpdatedAt: (file?.modified ?? tab.opened).timeIntervalSince1970 * 1000,
                 startedAt: tab.opened.timeIntervalSince1970 * 1000,
-                observesWaiting: false
+                observesWaiting: stepStatus != nil
             )
         }
     }

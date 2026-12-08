@@ -20,6 +20,9 @@ enum NeedsYouAlerts {
         let pushes = entered.map { ($0, PushAlert.needsYou) } + turns.finished.map { ($0, PushAlert.finished) }
         for (session, alert) in pushes where isUnattended(session) {
             let summary = store.sessionsByID[session.sessionId]
+            let harness = (store.tab(forSession: session.sessionId)?.agent ?? summary?.agent ?? .claude).harness
+            guard harness.supports(.remote) else { continue }
+
             let title = summary?.title ?? URL(filePath: summary?.checkout ?? session.cwd).lastPathComponent
             store.remote.push.notify(alert, sessionID: session.sessionId, title: title)
         }
