@@ -54,6 +54,17 @@ struct SidebarLayout: Equatable {
     let hasNoMatches: Bool
 }
 
+extension Store {
+    func setGroupsExpanded(_ expanded: Bool) {
+        guard persistsTabs else { return }
+
+        let current = Set(sidebarGroups.filter { $0.group.kind != .tasks }.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID] + (sidebarActive.map { [$0.group.id] } ?? []))
+        let others = (UserDefaults.standard.string(forKey: "collapsedGroups") ?? "").split(separator: "\n").map(String.init).filter { !current.contains($0) }
+        let listed = expanded ? [] : current.sorted()
+        UserDefaults.standard.set((others + listed).joined(separator: "\n"), forKey: "collapsedGroups")
+    }
+}
+
 struct Sidebar: View, Equatable {
     @Environment(Store.self) private var store
 
@@ -184,6 +195,7 @@ private struct SidebarList: View, Equatable {
         let entries: [SidebarLayout.Entry]
         let hiddenSessions: Int
         var id: String { layout.id }
+        var isHeaderless: Bool { layout.source.kind == .tasks }
         var count: Int { layout.tabIDs.count + layout.entries.reduce(0) { $0 + $1.sessionCount } }
     }
 
@@ -220,6 +232,10 @@ private struct SidebarList: View, Equatable {
         layout.active.map(visible)
     }
 
+    private var isFiltering: Bool {
+        !layout.filter.isEmpty || layout.status != .all
+    }
+
     private func visible(_ group: SidebarLayout.Group) -> Group {
         let entries = expandedGroups.contains(group.id) || !layout.filter.isEmpty ? group.entries : Array(group.entries.prefix(group.visibleLimit))
         return Group(layout: group, entries: entries, hiddenSessions: group.entries.count - entries.count)
@@ -229,7 +245,6 @@ private struct SidebarList: View, Equatable {
         entries.flatMap { entry -> [Row] in
             guard case let .task(id, memberIDs, activeIDs) = entry else { return [.session(entry.id)] }
 
-            let isFiltering = !layout.filter.isEmpty || layout.status != .all
             if !isFiltering, collapsedTasks.split(separator: "\n").contains(Substring(id)) { return [.task(id)] }
             let active = memberIDs.filter(activeIDs.contains)
             guard isFiltering || finishedMembers != .hide else { return [.task(id)] + active.map(Row.member) }
@@ -258,7 +273,7 @@ private struct SidebarList: View, Equatable {
             + (isCollapsed(Sidebar.attentionID) ? [] : layout.attentionIDs).map(SidebarItem.session)
             + activeItems
             + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
-            + groups.filter { !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).compactMap(\.item) }
+            + groups.filter { $0.isHeaderless || !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).compactMap(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
             + (isArchiveExpanded ? layout.archivedIDs : []).map(SidebarItem.session)
     }
@@ -377,7 +392,7 @@ private struct SidebarList: View, Equatable {
             } else if layout.hasNoMatches {
                 ContentUnavailableView.search(text: layout.filter)
             } else if layout.isEmpty {
-                ContentUnavailableView("No Claude Sessions", systemImage: "bubble.left.and.text.bubble.right", description: Text("Sessions you start with claude show up here, grouped by project."))
+                ContentUnavailableView("No Claude Sessions", systemImage: "bubble.left.and.text.bubble.right", description: Text("Start a session with the launcher (⌘N)."))
             }
         }
     }
@@ -461,7 +476,7 @@ private struct SidebarList: View, Equatable {
                 case .tab: false
                 }
             }
-        }) else { return .ignored }
+        }), !group.isHeaderless else { return .ignored }
 
         expansion(of: group.id).wrappedValue = expanded
         return .handled
@@ -512,38 +527,49 @@ private struct SidebarList: View, Equatable {
         }
     }
 
+    @ViewBuilder
     private func section(_ group: Group, at index: Int, in groups: [Group]) -> some View {
-        SidebarSection(isExpanded: expansion(of: group.id)) {
-            ForEach(group.layout.tabIDs, id: \.self) { id in
-                TabItem(id: id, select: select)
-                    .id(SidebarItem.tab(id))
-            }
-            let sectionRows = rows(of: group.entries, kind: group.layout.source.kind)
-            ForEach(Array(sectionRows.enumerated()), id: \.element) { index, row in
-                let card = cardPosition(at: index, in: sectionRows)
-                switch row {
-                case let .session(id):
-                    SessionItem(id: id, place: .group, select: select)
-                        .id(SidebarItem.session(id))
-
-                case let .task(id):
-                    TaskItem(id: id, card: card, isExpanded: taskExpansion(of: id), rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
-                        .id(SidebarItem.task(id))
-
-                case let .member(id):
-                    SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, card: card, select: select)
-                        .id(SidebarItem.session(id))
+        if group.isHeaderless {
+            groupRows(group)
+        } else {
+            SidebarSection(isExpanded: expansion(of: group.id)) {
+                groupRows(group)
+                if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
+                    let isExpanded = expandedGroups.contains(group.id)
+                    let toggle = {
+                        if isExpanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
+                    }
+                    ShowMoreRow(isExpanded: isExpanded, hiddenCount: group.hiddenSessions, toggle: toggle)
                 }
+            } header: { expansion in
+                header(group, at: index, in: groups, expansion: expansion)
             }
-            if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
-                let isExpanded = expandedGroups.contains(group.id)
-                let toggle = {
-                    if isExpanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
-                }
-                ShowMoreRow(isExpanded: isExpanded, hiddenCount: group.hiddenSessions, toggle: toggle)
+        }
+    }
+
+    @ViewBuilder
+    private func groupRows(_ group: Group) -> some View {
+        ForEach(group.layout.tabIDs, id: \.self) { id in
+            TabItem(id: id, select: select)
+                .id(SidebarItem.tab(id))
+        }
+        let sectionRows = rows(of: group.entries, kind: group.layout.source.kind)
+        ForEach(Array(sectionRows.enumerated()), id: \.element) { index, row in
+            let card = cardPosition(at: index, in: sectionRows)
+            switch row {
+            case let .session(id):
+                SessionItem(id: id, place: .group, select: select)
+                    .id(SidebarItem.session(id))
+
+            case let .task(id):
+                let memberIDs = group.entries.first { $0.id == id }?.memberIDs ?? []
+                TaskItem(id: id, memberIDs: memberIDs, card: card, isExpanded: taskExpansion(of: id), rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                    .id(SidebarItem.task(id))
+
+            case let .member(id):
+                SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, card: card, select: select)
+                    .id(SidebarItem.session(id))
             }
-        } header: { expansion in
-            header(group, at: index, in: groups, expansion: expansion)
         }
     }
 
@@ -659,8 +685,10 @@ private struct SidebarList: View, Equatable {
 
     private func taskExpansion(of id: String) -> Binding<Bool> {
         Binding {
-            !collapsedTasks.split(separator: "\n").contains(Substring(id))
+            isFiltering || !collapsedTasks.split(separator: "\n").contains(Substring(id))
         } set: { expanded in
+            guard !isFiltering else { return }
+
             let others = collapsedTasks.split(separator: "\n").filter { $0 != id }.map(String.init)
             collapsedTasks = (expanded ? others : others + [id]).joined(separator: "\n")
         }
@@ -740,9 +768,11 @@ private struct SessionItem: View {
         let suggestionLabel = store.taskSuggestions[id].flatMap(suggestionText)
         let pullRequests = session.map(store.pullRequests(of:)) ?? []
         let watch = store.pullRequestWatch(for: id)
+        let task = store.task(containing: id)
         Group {
             VStack(alignment: .leading, spacing: 0) {
                 if let session {
+                    let presentation = taskPresentation(for: session, in: task, hasPullRequest: !pullRequests.isEmpty)
                     SessionRow(
                         session: session,
                         projectName: projectName(for: session),
@@ -754,20 +784,18 @@ private struct SessionItem: View {
                         isUnread: store.isUnread(session),
                         isFlagged: store.flaggedIDs.contains(id),
                         context: tab != nil || live != nil ? session.context : nil,
-                        pullRequest: pullRequests.first.map { link in
-                            var pullRequest = link.pullRequest
-                            if pullRequest.checks == .passed { pullRequest.checks = nil }
-                            return pullRequest
-                        },
-                        morePullRequests: max(store.currentPullRequests(of: session, in: store.task(containing: id)).count - 1, 0),
+                        pullRequest: pullRequests.first?.pullRequest,
+                        morePullRequests: max(store.currentPullRequests(of: session, in: task).count - 1, 0),
                         isMorePullRequestsAtLeast: store.pullRequestMemory.isFull(id),
                         suggestion: suggestionLabel,
                         issue: store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
                         isArchived: place == .archived,
                         isSnoozed: place == .snoozed,
                         handoff: store.handoffLinks[id],
+                        taskPresentation: presentation,
                         showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
                     )
+                    .padding(.leading, presentation != nil && card != nil ? 12 : 0)
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                     .opacity(isDimmed ? 0.5 : 1)
                 }
@@ -793,6 +821,33 @@ private struct SessionItem: View {
                 }
             }
         }
+    }
+
+    private func taskPresentation(for session: SessionSummary, in task: StoredTask?, hasPullRequest: Bool) -> SessionRow.TaskPresentation? {
+        guard store.groupingMode == .tasks, place == .group || place == .attention || place == .pinned else { return nil }
+
+        let heading = task.flatMap { task in store.sessionTasks.first { $0.id == task.id } }
+        let isCardMember = place == .group && card != nil
+        let members: [SessionSummary] = if isCardMember {
+            heading?.sessions ?? []
+        } else if place == .group {
+            []
+        } else {
+            task?.sessionIDs.compactMap { store.sessionsByID[$0] } ?? []
+        }
+        let detail = TaskRowDetail(
+            session: session,
+            peers: members.count > 1 ? members : [],
+            repositoryRoots: store.repositoryRoots,
+            hasPullRequest: hasPullRequest,
+            taskTitle: place == .attention ? heading?.title ?? task.map(store.title(of:)) : nil,
+            isInNeedsAttention: place == .attention
+        )
+        return SessionRow.TaskPresentation(
+            detail: detail,
+            isAgentStarted: store.parentLinks[id] != nil,
+            showsPullRequest: !isCardMember || !hasPullRequest || heading?.sharedSidebarPullRequest(in: store) == nil
+        )
     }
 
     private func projectName(for session: SessionSummary) -> String? {
@@ -1145,6 +1200,7 @@ private struct SidebarStopWatchingButton: View {
 
 private struct TaskItem: View {
     let id: String
+    let memberIDs: [String]
     let card: TaskCardPosition?
     @Binding var isExpanded: Bool
     let rename: (SessionTask) -> Void
@@ -1157,7 +1213,7 @@ private struct TaskItem: View {
         // A layout container makes the row one static view, so List builds only the visible rows.
         HStack(spacing: 0) {
             if let task {
-                TaskRow(task: task, isExpanded: $isExpanded)
+                TaskRow(task: task, memberIDs: memberIDs, isExpanded: isExpanded)
             }
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))

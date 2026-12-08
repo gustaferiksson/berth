@@ -105,7 +105,7 @@ struct SidebarRowEditor: View {
                 ElementWell(title: "Available elements", slot: nil, elements: [.space] + layout.unplaced, hoverIndex: hoverIndex(in: nil), model: wellModel(for: nil))
             }
             HStack {
-                Text("Drag elements between lines, or use their context menu. Flexible Space pushes what follows to the trailing edge. Every row is as tall as the layout, so a line with nothing to show stays blank.")
+                Text("Drag elements between lines, or use their context menu. Flexible Space pushes what follows to the trailing edge. In Tasks mode, only Snoozed and Done use this layout. Task headings always use two lines.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
