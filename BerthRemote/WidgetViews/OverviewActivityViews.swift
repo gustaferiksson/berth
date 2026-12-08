@@ -149,10 +149,11 @@ struct OverviewRows: View {
     let state: LiveActivityState
     var isStale = false
     var spacing: CGFloat = 4
+    var limit = LiveActivityState.maxRows
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
-            ForEach(state.rows) { row in
+            ForEach(state.rows.prefix(limit)) { row in
                 Link(destination: RemoteSessionLink.url(for: row.id)) {
                     OverviewRowView(row: row)
                 }
@@ -296,7 +297,7 @@ struct OverviewExpandedBottom: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            OverviewRows(state: state, isStale: isStale)
+            OverviewRows(state: state, isStale: isStale, limit: 2)
             if let updatedAt = state.updatedAt {
                 OverviewUpdatedCaption(updatedAt: updatedAt)
             }

@@ -94,7 +94,8 @@ final class RemotePush {
             return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor, isCompacting: live.isCompacting, statusSince: since, step: steps[id]?.phrase)
         }
         let busy = Set(sources.filter { $0.status == "busy" }.map(\.id))
-        steps = steps.filter { busy.contains($0.key) }
+        let known = Set(sources.map(\.id))
+        steps = steps.filter { known.contains($0.key) }
         if !Self.logsInsteadOfSending, startDevice != nil || updateDevice != nil {
             for id in busy where !readingSteps.contains(id) {
                 guard let session = store.sessionsByID[id],

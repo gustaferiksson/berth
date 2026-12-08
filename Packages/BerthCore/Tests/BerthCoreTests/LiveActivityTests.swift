@@ -83,7 +83,9 @@ struct LiveActivityTests {
 
         #expect(merged.rows[0].since == now)
         #expect(merged.rows[0].step == "Running swift test")
-        #expect(merged.rows[1...] == local.rows[1...])
+        #expect(merged.rows[1].since == now)
+        #expect(merged.rows[1].step == "Editing Ledger.swift")
+        #expect(merged.rows[2] == local.rows[2])
         #expect(merged.hasSameContent(as: local))
         #expect(merged.updatedAt == local.updatedAt)
     }

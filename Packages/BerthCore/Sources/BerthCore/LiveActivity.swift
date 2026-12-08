@@ -105,7 +105,7 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
         let rows = rows.map { row in
             guard let previous = other.rows.first(where: { $0.id == row.id && $0.phase == row.phase }) else { return row }
 
-            return Row(id: row.id, title: row.title, repo: row.repo, phase: row.phase, isCompacting: row.isCompacting, since: row.since ?? previous.since, step: row.step ?? previous.step)
+            return Row(id: row.id, title: row.title, repo: row.repo, phase: row.phase, isCompacting: row.isCompacting, since: previous.since ?? row.since, step: row.step ?? previous.step)
         }
         return Self(rows: rows, active: active, attention: attention, updatedAt: updatedAt)
     }
@@ -187,11 +187,13 @@ public nonisolated struct LiveActivityPushPlanner: Sendable {
         return hasUpdateToken ? .update : .start
     }
 
-    public func nextDue(now _: Date) -> Date? {
+    public func nextDue(now: Date) -> Date? {
         guard let lastPushAt, let lastSent, lastSent.active > 0 else { return nil }
 
         let heartbeat = lastPushAt + LiveActivityState.heartbeatInterval
-        return stepDeferred ? min(lastPushAt + LiveActivityState.stepPushInterval, heartbeat) : heartbeat
+        if stepDeferred { return min(lastPushAt + LiveActivityState.stepPushInterval, heartbeat) }
+
+        return lastSent.rows.contains { $0.phase == .working } ? min(now + LiveActivityState.stepPushInterval, heartbeat) : heartbeat
     }
 
     public mutating func updateTokenArrived() {
