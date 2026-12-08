@@ -21,8 +21,8 @@ extension Store {
         return chosen.flatMap { enabled.contains($0) ? $0 : nil } ?? enabled.first ?? .claude
     }
 
-    static var otherAgent: Agent? {
-        Agent.allCases.first { $0 != defaultAgent && isEnabled($0) }
+    static var otherAgents: [Agent] {
+        Agent.allCases.filter { $0 != defaultAgent && isEnabled($0) }
     }
 
     func sessionIndex(for agent: Agent) -> any SessionIndex {
