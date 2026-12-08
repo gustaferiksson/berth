@@ -41,7 +41,7 @@ extension Store {
         return nil
     }
 
-    private func deliver(_ prompt: String, to id: Tab.ID) async {
+    func deliver(_ prompt: String, to id: Tab.ID) async {
         let deadline = Date.now + 60
         while let tab = tabs.first(where: { $0.id == id }) {
             if let sessionID = tab.sessionID {

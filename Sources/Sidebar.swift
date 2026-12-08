@@ -749,6 +749,7 @@ private struct SessionItem: View {
                         live: live,
                         watch: watch,
                         isOpen: tab != nil,
+                        isControlled: tab.map { store.controlledTabs.contains($0.id) } ?? false,
                         isLocked: isLocked,
                         isUnread: store.isUnread(session),
                         isFlagged: store.flaggedIDs.contains(id),
@@ -1267,6 +1268,7 @@ struct StatusSlot: View {
     let isUnread: Bool
     var isOpen = false
     var isTerminal = false
+    var isControlled = false
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -1283,8 +1285,16 @@ struct StatusSlot: View {
                     .help("Needs you\(reason.map { " · \($0)" } ?? "")")
                     .accessibilityLabel("Needs you")
             } else if state == .working {
-                WorkingDots(label: "Working")
-                    .scaleEffect(0.875)
+                if isControlled {
+                    Image(systemName: "link")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Controlled by another session")
+                        .help("Controlled by another session")
+                } else {
+                    WorkingDots(label: "Working")
+                        .scaleEffect(0.875)
+                }
             } else if state == .compacting {
                 WorkingDots(label: "Compacting", tint: .blue)
                     .scaleEffect(0.875)

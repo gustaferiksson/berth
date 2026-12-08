@@ -35,6 +35,7 @@ struct SessionRow: View {
     let live: LiveSession?
     let watch: PullRequestWatch?
     let isOpen: Bool
+    var isControlled = false
     let isLocked: Bool
     let isUnread: Bool
     let isFlagged: Bool
@@ -169,7 +170,7 @@ struct SessionRow: View {
     private func view(for element: SessionRowElement, state: RowState?, in slot: SessionRowSlot) -> some View {
         switch element {
         case .status:
-            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen)
+            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
 
         case .title:
             titleContent
@@ -384,7 +385,7 @@ struct TabRow: View {
     var body: some View {
         let state = store.rowState(of: live)
         HStack(spacing: 6) {
-            StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell)
+            StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
             RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let watch, state == nil {
