@@ -28,6 +28,8 @@ extension Snapshot {
     private static var showsQuotes: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationQuotes") }
     private static var showsLongCode: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationLongCode") }
     private static var showsWideTable: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationWideTable") }
+    private static var showsQueuedScript: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationScriptQueued") }
+    private static var settlesQueuedScript: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationScriptSettled") }
     private static var showsCodexApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexApproval") }
     private static var showsCodexTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexTasks") }
     private static var showsSlashCommands: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashCommands") }
@@ -121,7 +123,7 @@ extension Snapshot {
             seedCodexConversationFixture()
             return
         }
-        if UserDefaults.standard.bool(forKey: "snapshotConversationScript") { spawnForegroundCommand() }
+        if !settlesQueuedScript, showsQueuedScript || UserDefaults.standard.bool(forKey: "snapshotConversationScript") { spawnForegroundCommand() }
         if UserDefaults.standard.bool(forKey: "snapshotConversationProcessShell") { spawnProcessShell(in: URL(filePath: fixtureHome).appending(path: "claude-tmp")) }
         let transcript = conversationTranscript
         let directory = transcript.deletingLastPathComponent()
@@ -433,6 +435,33 @@ extension Snapshot {
         ]
     }
 
+    private static func queuedScriptRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any], assistant: (TimeInterval, [[String: Any]]) -> [String: Any], use: (String, String, [String: Any]) -> [String: Any], result: (String, String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard showsQueuedScript else { return [] }
+
+        let code = "const probe = await $`sleep 120 | cat`.text();\nprobe"
+        let call = assistant(3, [use("tscriptq", "REPL", ["code": code, "description": "Probe the audio clip"])])
+        let dispatch = result("tscriptq", "(dispatched #17)", 1, [:])
+        var prompt = base("attachment", 2, [:])
+        prompt.removeValue(forKey: "message")
+        prompt["attachment"] = ["type": "queued_command", "commandMode": "prompt", "prompt": "if you need whisper, let me know", "origin": ["kind": "human"]]
+        let records = [call, dispatch, prompt]
+        guard settlesQueuedScript else { return records }
+
+        var settle = base("attachment", 3, [:])
+        settle.removeValue(forKey: "message")
+        let timestamp = settle["timestamp"] as? String ?? ""
+        let envelope = #"<event nonce="x" kind="repl-eval" at="\#(timestamp)" eval="17" status="settled"><result>Audio: pcm_s16le, 16000 Hz, mono</result></event>"#
+        settle["attachment"] = ["type": "poll_events", "envelopes": [envelope], "kinds": ["repl-eval"], "toolsUsed": ["Bash"], "endsRequest": true]
+        let toolID = "repl_ffprobe"
+        let bash = assistant(0, [use(toolID, "Bash", ["command": "ffprobe -hide_banner clip.wav", "description": "Inspect the audio format"])]).merging(["isVirtual": true]) { $1 }
+        let output = "Input #0, wav, from 'clip.wav':\n  Duration: 00:00:12.00, bitrate: 256 kb/s\n  Stream #0:0: Audio: pcm_s16le, 16000 Hz, mono, s16, 256 kb/s"
+        return records + [
+            settle, bash,
+            result(toolID, "", 0, ["isVirtual": true, "toolUseResult": ["stdout": "", "stderr": output, "interrupted": false]]),
+            assistant(2, [["type": "text", "text": "The clip is a 16 kHz mono WAV. I’ll let you know if I need Whisper to transcribe it."]]),
+        ]
+    }
+
     private static func runningShellRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
         guard UserDefaults.standard.bool(forKey: "snapshotConversationRunningShell") else { return [] }
 
@@ -624,7 +653,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 

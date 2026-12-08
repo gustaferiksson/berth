@@ -278,10 +278,21 @@ public struct Turn: Identifiable, Sendable {
         return call
     }
 
-    public var liveScript: ToolCall? {
-        guard case let .work(calls) = parts.last, let call = calls.last, call.use.name == "REPL", call.result?.text.hasPrefix("(dispatched") == true else { return nil }
+    public static func liveScript(in turns: [Self], running: Set<String>) -> ToolCall? {
+        guard !running.isEmpty else { return nil }
 
-        return call
+        for turn in turns.reversed() {
+            guard !turn.isInterrupted else { return nil }
+
+            for part in turn.parts.reversed() {
+                guard case let .work(calls) = part else { continue }
+
+                if let call = calls.last(where: { call in
+                    call.use.name == "REPL" && call.use.toolID.map(running.contains) == true && call.result?.text.hasPrefix("(dispatched") == true
+                }) { return call }
+            }
+        }
+        return nil
     }
 
     public var fileChanges: FileChanges? {

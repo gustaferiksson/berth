@@ -57,6 +57,7 @@ final class ConversationModel {
     @ObservationIgnored private(set) var details: [String: ToolCallDetails] = [:]
     @ObservationIgnored private var completedCalls: Set<String> = []
     private var transcriptTasks: [RemoteTask] = []
+    private(set) var runningScripts: Set<String> = []
     private var shellTasks: [RemoteTask] = []
     private var processShells: [RemoteTask] = []
     private(set) var foreground: ProcessShells.Foreground?
@@ -699,6 +700,8 @@ final class ConversationModel {
         }
         agentLogs = result.logs
         if transcriptTasks != result.report.tasks { transcriptTasks = result.report.tasks }
+        let scripts = result.activity.runningScripts
+        if runningScripts != scripts { runningScripts = scripts }
         if reportedContext != result.report.context {
             if reportedContext?.model != result.report.context?.model || reportedContext?.date != result.report.context?.date { pickedModel = nil }
             if reportedContext?.effort != result.report.context?.effort { pickedEffort = nil }

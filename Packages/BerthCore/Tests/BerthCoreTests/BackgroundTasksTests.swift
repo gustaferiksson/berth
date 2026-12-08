@@ -193,6 +193,54 @@ struct BackgroundTasksTests {
         #expect(try tasks(dispatch + [evalDone, notified]).isEmpty)
     }
 
+    @Test(arguments: ["settled", "late", "lost"]) func pollEventsAttachmentEndsOnlyTheMatchingScript(status: String) throws {
+        let transcript = FileManager.default.temporaryDirectory.appending(path: "repl-poll-\(UUID()).jsonl")
+        defer { try? FileManager.default.removeItem(at: transcript) }
+        let dispatch = [
+            #"{"type":"assistant","timestamp":"2026-11-26T10:00:00.000Z","message":{"content":[{"type":"tool_use","id":"tool-repl","name":"REPL","input":{"code":"await inspectClip()"}}]}}"#,
+            #"{"type":"user","timestamp":"2026-11-26T10:00:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool-repl","content":"(dispatched #17)"}]}}"#,
+        ].joined(separator: "\n") + "\n"
+        let otherEval = #"{"type":"attachment","timestamp":"2026-11-26T10:00:02.000Z","attachment":{"type":"poll_events","envelopes":["<event kind=\"repl-eval\" eval=\"18\" status=\"settled\">Done</event>"]}}"# + "\n"
+        let matchingEval = #"{"type":"attachment","timestamp":"2026-11-26T10:00:03.000Z","attachment":{"type":"poll_events","envelopes":["<event kind=\"repl-eval\" eval=\"19\" status=\"settled\">Done</event>","<event kind=\"repl-eval\" eval=\"17\" status=\"\#(status)\">Done</event>"]}}"# + "\n"
+        var activity = TranscriptActivity()
+
+        try dispatch.write(to: transcript, atomically: true, encoding: .utf8)
+        activity.read(transcript)
+        #expect(activity.runningScripts == ["tool-repl"])
+
+        try (dispatch + otherEval).write(to: transcript, atomically: true, encoding: .utf8)
+        activity.read(transcript)
+        #expect(activity.runningScripts == ["tool-repl"])
+
+        try (dispatch + otherEval + matchingEval).write(to: transcript, atomically: true, encoding: .utf8)
+        activity.read(transcript)
+        #expect(activity.runningScripts.isEmpty)
+    }
+
+    @Test func aLaterDispatchCanReuseAnEndedEvalNumber() throws {
+        let transcript = FileManager.default.temporaryDirectory.appending(path: "repl-resume-\(UUID()).jsonl")
+        defer { try? FileManager.default.removeItem(at: transcript) }
+        let first = [
+            #"{"type":"assistant","timestamp":"2026-11-26T10:00:00.000Z","message":{"content":[{"type":"tool_use","id":"tool-first","name":"REPL","input":{}}]}}"#,
+            #"{"type":"user","timestamp":"2026-11-26T10:00:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool-first","content":"(dispatched #1)"}]}}"#,
+            #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-26T10:00:02.000Z","content":"<event kind=\"repl-eval\" eval=\"1\" status=\"settled\">Done</event>"}"#,
+        ].joined(separator: "\n") + "\n"
+        let later = [
+            #"{"type":"assistant","timestamp":"2026-11-26T11:00:00.000Z","message":{"content":[{"type":"tool_use","id":"tool-later","name":"REPL","input":{}}]}}"#,
+            #"{"type":"user","timestamp":"2026-11-26T11:00:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"tool-later","content":"(dispatched #1)"}]}}"#,
+        ].joined(separator: "\n") + "\n"
+        var activity = TranscriptActivity(keepsTaskHistory: true)
+
+        try first.write(to: transcript, atomically: true, encoding: .utf8)
+        activity.read(transcript)
+        #expect(activity.runningScripts.isEmpty)
+
+        try (first + later).write(to: transcript, atomically: true, encoding: .utf8)
+        activity.read(transcript)
+        #expect(activity.runningScripts == ["tool-later"])
+        #expect(activity.backgroundTasks(of: nil, in: transcript).isEmpty)
+    }
+
     @Test func endsAScriptShellThatALaterScriptStopped() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "script-stop-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
