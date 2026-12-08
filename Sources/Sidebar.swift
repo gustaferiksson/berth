@@ -1075,7 +1075,7 @@ private struct RowChrome: ViewModifier {
             .onHover { isHovering = $0 }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
-            .modifier(SnapshotRowHeightProbe(hoverID: hoverID))
+            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID))
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)

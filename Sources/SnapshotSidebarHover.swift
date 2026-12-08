@@ -4,7 +4,7 @@ import BerthCore
 import SwiftUI
 
 extension Snapshot {
-    private static func setRowLayoutInMemory(_ json: String) {
+    static func setRowLayoutInMemory(_ json: String) {
         let defaults = UserDefaults.standard
         defaults.willChangeValue(forKey: SessionRowLayout.key)
         defaults.setVolatileDomain(defaults.volatileDomain(forName: UserDefaults.argumentDomain).merging([SessionRowLayout.key: json]) { $1 }, forName: UserDefaults.argumentDomain)
@@ -125,14 +125,38 @@ extension Snapshot {
 }
 
 struct SnapshotRowHeightProbe: ViewModifier {
+    let item: SidebarItem
     let hoverID: String
+    private static let isEnabled = UserDefaults.standard.bool(forKey: "snapshotRowHeights")
+    private static var heights: [SidebarItem: CGFloat] = [:]
 
     func body(content: Content) -> some View {
-        if UserDefaults.standard.bool(forKey: "snapshotRowHeights") {
-            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { print("row height \(hoverID) \($0)") }
+        if Self.isEnabled {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                print("row height \(hoverID) \(height)")
+                if case .tab = item { return }
+                Self.heights[item] = height
+            }
         } else {
             content
         }
+    }
+
+    static func exitStatus() -> Int32 {
+        guard isEnabled else { return 0 }
+
+        let expected = SidebarRowLayout.titleLineHeight + SidebarRowLayout.extraLineHeight + 2 * SidebarRowLayout.verticalPadding
+        guard let minimum = heights.values.min(), let maximum = heights.values.max() else {
+            print("row heights uniform FAIL: no session rows or task headings measured")
+            return 1
+        }
+        guard minimum == expected, maximum == expected else {
+            print("row heights uniform FAIL: \(minimum)-\(maximum) pt")
+            return 1
+        }
+
+        print("row heights uniform PASS (\(heights.count) rows at \(Int(expected)) pt)")
+        return 0
     }
 }
 
