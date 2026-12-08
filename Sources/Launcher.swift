@@ -375,7 +375,7 @@ struct Launcher: View {
 
     private func primaryAction(folder: Folder?, pullRequest: InboxPullRequest?, issue: InboxIssue?, openable: Int) -> LauncherAction? {
         if mode == .newSession {
-            let agent = Store.otherAgent == nil ? "" : " \(Store.defaultAgent.name)"
+            let agent = Store.otherAgents.isEmpty ? "" : " \(Store.defaultAgent.name)"
             let name = folder.map { " in \(URL(filePath: $0.path).lastPathComponent)" } ?? ""
             return LauncherAction(title: "Start\(agent)\(name)", symbol: "plus", isEnabled: folder != nil, perform: submit)
         }
@@ -484,8 +484,8 @@ struct Launcher: View {
                 start(in: folder.path, checkout: startsInWorktree ? .main : .worktree)
             },
         ]
-        if let other = Store.otherAgent {
-            actions.append(LauncherAction(title: "Start with \(other.name)", symbol: "person", key: "⌥⇧↩") { start(other, in: folder.path) })
+        for (index, other) in Store.otherAgents.enumerated() {
+            actions.append(LauncherAction(title: "Start with \(other.name)", symbol: "person", key: index == 0 ? "⌥⇧↩" : nil) { start(other, in: folder.path) })
         }
         actions.append(LauncherAction(title: "Copy Path", symbol: "document.on.document") { copy(folder.path) })
         actions.append(browse)
@@ -869,7 +869,7 @@ struct Launcher: View {
         guard mode == .newSession, matches.indices.contains(highlighted) else { return .ignored }
 
         if press.modifiers.contains(.shift) {
-            guard let other = Store.otherAgent else { return .ignored }
+            guard let other = Store.otherAgents.first else { return .ignored }
 
             start(other, in: matches[highlighted].path)
             return .handled
