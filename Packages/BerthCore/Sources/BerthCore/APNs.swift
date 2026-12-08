@@ -80,7 +80,7 @@ public enum APNs {
     public static func liveActivityRequest(deviceToken: String, isSandbox: Bool, jwt: String, event: LiveActivityEvent, state: LiveActivityState, now: Date) throws -> URLRequest {
         guard isValidDeviceToken(deviceToken), let url = URL(string: "https://\(isSandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com")/3/device/\(deviceToken)") else { throw URLError(.badURL) }
 
-        let content = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
+        let content = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state.updated(at: now)))
         let timestamp = Int(now.timeIntervalSince1970)
         var aps: [String: Any] = ["timestamp": timestamp, "event": event.rawValue, "content-state": content]
         switch event {

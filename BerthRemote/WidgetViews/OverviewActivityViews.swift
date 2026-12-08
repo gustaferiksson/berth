@@ -148,6 +148,9 @@ struct OverviewUpdatedCaption: View {
 
     var body: some View {
         Text("Updated \(updatedAt, style: .time)")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 }
 
@@ -162,9 +165,7 @@ struct OverviewHeader: View {
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
             Spacer(minLength: 8)
-            if isStale, let updatedAt = state.updatedAt {
-                OverviewUpdatedCaption(updatedAt: updatedAt)
-            } else if let detail = state.detail {
+            if let detail = state.detail {
                 Text(verbatim: detail)
             } else {
                 Text("Berth")
@@ -184,6 +185,9 @@ struct OverviewLockScreenView: View {
         VStack(alignment: .leading, spacing: 12) {
             OverviewHeader(state: state, isStale: isStale)
             OverviewRows(state: state, isStale: isStale, spacing: 8)
+            if let updatedAt = state.updatedAt {
+                OverviewUpdatedCaption(updatedAt: updatedAt)
+            }
         }
         .padding(16)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -265,10 +269,8 @@ struct OverviewExpandedBottom: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             OverviewRows(state: state, isStale: isStale)
-            if isStale, let updatedAt = state.updatedAt {
+            if let updatedAt = state.updatedAt {
                 OverviewUpdatedCaption(updatedAt: updatedAt)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 8)
