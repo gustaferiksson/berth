@@ -35,6 +35,7 @@ final class RemoteServer {
         var searchQuery: String?
         var wantsPlanUsage = false
         var wantsCodexUsage = false
+        var wantsAntigravityUsage = false
         var wantsAccess = false
         var browserSession: String?
         var browserTabs: Data?
@@ -60,6 +61,7 @@ final class RemoteServer {
     @ObservationIgnored private var lastSessions: Data?
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
     @ObservationIgnored private var lastCodexUsage: CodexUsage?
+    @ObservationIgnored private var lastAntigravityUsage: AntigravityUsage?
     @ObservationIgnored private var lastAccess: Data?
     @ObservationIgnored private var announcedAccess: Set<String> = []
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
@@ -159,6 +161,7 @@ final class RemoteServer {
         lastSessions = nil
         lastPlanUsage = nil
         lastCodexUsage = nil
+        lastAntigravityUsage = nil
         failure = nil
         for client in clients.values { client.connection.cancel() }
         clients = [:]
@@ -302,6 +305,17 @@ final class RemoteServer {
             Task {
                 await store.refreshCodexUsage()
                 send(try? JSONEncoder().encode(RemoteServerMessage.codexUsage(store.codexUsage)), to: connection)
+            }
+
+        case .antigravityUsage:
+            guard usageFeatures.contains(RemoteAntigravityUsageFeature.name) else { return }
+
+            clients[id]?.wantsAntigravityUsage = true
+            Task {
+                await store.refreshAntigravityUsage()
+                guard usageFeatures.contains(RemoteAntigravityUsageFeature.name) else { return }
+
+                send(try? JSONEncoder().encode(RemoteServerMessage.antigravityUsage(store.antigravityUsage)), to: connection)
             }
 
         case let .changeDiff(sessionID, path, isCommitted):
@@ -714,9 +728,13 @@ final class RemoteServer {
     private func updateOptionalFeatures() {
         guard listener != nil else { return }
 
-        let features = UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey)
-            ? [RemoteUsageFeature.name] + (store.isCodexEnabled ? [RemoteCodexUsageFeature.name] : [])
-            : []
+        let features = if UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey) {
+            [RemoteUsageFeature.name]
+                + (store.isCodexEnabled ? [RemoteCodexUsageFeature.name] : [])
+                + (store.isAntigravityEnabled ? [RemoteAntigravityUsageFeature.name] : [])
+        } else {
+            [String]()
+        }
         if features != usageFeatures { usageFeatures = features }
         if push.isConfigured != isPushConfigured { isPushConfigured = push.isConfigured }
     }
@@ -813,8 +831,8 @@ final class RemoteServer {
     private func observeUsage() {
         guard listener != nil else { return }
 
-        let (planUsage, codexUsage) = withObservationTracking {
-            (store.planUsage, store.codexUsage)
+        let (planUsage, codexUsage, antigravityUsage) = withObservationTracking {
+            (store.planUsage, store.codexUsage, store.antigravityUsage)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeUsage() }
         }
@@ -831,6 +849,13 @@ final class RemoteServer {
             if features.contains(RemoteCodexUsageFeature.name) {
                 let data = try? JSONEncoder().encode(RemoteServerMessage.codexUsage(codexUsage))
                 for client in clients.values where client.isAuthenticated && client.wantsCodexUsage { send(data, to: client.connection) }
+            }
+        }
+        if antigravityUsage != lastAntigravityUsage {
+            lastAntigravityUsage = antigravityUsage
+            if features.contains(RemoteAntigravityUsageFeature.name) {
+                let data = try? JSONEncoder().encode(RemoteServerMessage.antigravityUsage(antigravityUsage))
+                for client in clients.values where client.isAuthenticated && client.wantsAntigravityUsage { send(data, to: client.connection) }
             }
         }
     }

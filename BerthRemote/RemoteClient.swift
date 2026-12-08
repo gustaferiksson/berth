@@ -161,6 +161,7 @@ final class RemoteClient {
     private(set) var browserTabs: [String: [RemoteBrowserTab]] = [:]
     var signIn: BrowserSignIn?
     private(set) var codexUsage: CodexUsage?
+    private(set) var antigravityUsage: AntigravityUsage?
     private(set) var images: [ImageKey: ImageLoad] = [:]
     private(set) var transcriptSearch: (query: String, hits: [RemoteSearchHit], isIndexing: Bool)?
     var searchJump: (sessionID: String, snippet: RemoteSnippet)?
@@ -398,6 +399,14 @@ final class RemoteClient {
             UsageWindow(id: "five_hour", title: "Session", length: 5 * 3600, used: 0.18, resetsAt: resets),
             UsageWindow(id: "seven_day", title: "Week", length: 7 * 86_400, used: 0.47, resetsAt: resets.addingTimeInterval(3 * 86_400)),
         ]), recordedAt: .now.addingTimeInterval(-2 * 3600))
+        let sessionReset = resets.ISO8601Format()
+        let weekReset = resets.addingTimeInterval(3 * 86_400).ISO8601Format()
+        antigravityUsage = AntigravityUsage.parse("""
+        Gemini Models\tFive Hour Limit Remaining\t69%\t\(sessionReset)
+        Gemini Models\tWeekly Limit Remaining\t48%\t\(weekReset)
+        Claude and GPT models\tFive Hour Limit Remaining\t86%\t\(sessionReset)
+        Claude and GPT models\tWeekly Limit Remaining\t9%\t\(weekReset)
+        """, at: now)
         if UserDefaults.standard.bool(forKey: "snapshotDemoSlashCommands") {
             slashCommands[session.id] = SlashCommand.claudeBuiltIns + [
                 SlashCommand(RemoteSlashCommand(name: "/compare", summary: "Compare two revisions", source: "project", requiresArguments: false, argumentHint: "<revision>")),
@@ -802,6 +811,7 @@ final class RemoteClient {
 
         send(.usage)
         if features.contains(RemoteCodexUsageFeature.name) { send(.codexUsage) }
+        if features.contains(RemoteAntigravityUsageFeature.name) { send(.antigravityUsage) }
     }
 
     func loadChanges(of sessionID: String) {
@@ -1039,8 +1049,10 @@ final class RemoteClient {
             }
             if !self.features.contains(RemoteUsageFeature.name) { usage = nil }
             if !self.features.contains(RemoteCodexUsageFeature.name) { codexUsage = nil }
+            if !self.features.contains(RemoteAntigravityUsageFeature.name) { antigravityUsage = nil }
             guard state != .connected else {
-                if [RemoteUsageFeature.name, RemoteCodexUsageFeature.name].contains(where: { self.features.contains($0) && !previousFeatures.contains($0) }) {
+                let usageFeatures = [RemoteUsageFeature.name, RemoteCodexUsageFeature.name, RemoteAntigravityUsageFeature.name]
+                if usageFeatures.contains(where: { self.features.contains($0) && !previousFeatures.contains($0) }) {
                     loadUsage()
                 }
                 if self.features.contains(RemotePushFeature.name), !previousFeatures.contains(RemotePushFeature.name) { enablePush() }
@@ -1160,6 +1172,9 @@ final class RemoteClient {
 
         case let .codexUsage(usage):
             if features.contains(RemoteCodexUsageFeature.name) { codexUsage = usage }
+
+        case let .antigravityUsage(usage):
+            if features.contains(RemoteAntigravityUsageFeature.name) { antigravityUsage = usage }
 
         case .challenge:
             return
