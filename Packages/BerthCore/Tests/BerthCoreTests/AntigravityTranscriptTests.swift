@@ -1,0 +1,122 @@
+@testable import BerthCore
+import Foundation
+import Testing
+
+struct AntigravityTranscriptTests {
+    @Test func extractsOnlyNonblankUserRequests() throws {
+        let url = try write([
+            #"{"step_index":1,"type":"USER_INPUT","content":"<USER_REQUEST>\n  Find the fixture.\nKeep the line break. \n</USER_REQUEST><ADDITIONAL_METADATA>Ignore this</ADDITIONAL_METADATA><USER_SETTINGS_CHANGE>Also ignore this</USER_SETTINGS_CHANGE>","created_at":"2026-03-04T10:00:00Z"}"#,
+            #"{"step_index":2,"type":"USER_INPUT","content":"<ADDITIONAL_METADATA>Missing a request</ADDITIONAL_METADATA>"}"#,
+            #"{"step_index":3,"type":"USER_INPUT","content":"<USER_REQUEST> \n </USER_REQUEST>"}"#,
+            #"{"step_index":4,"type":"PLANNER_RESPONSE","content":" \n ","thinking":"Do not show this"}"#,
+            #"{"step_index":5,"type":"FUTURE_STEP","content":"Ignore this event"}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let date = Date(timeIntervalSince1970: 1_772_618_400)
+        let chunk = try #require(AntigravityTranscript.read(url, after: nil, queue: ["Next prompt"]))
+        #expect(chunk.entries == [RemoteEntry(id: "step-1", kind: .prompt, text: "Find the fixture.\nKeep the line break.", date: date)])
+        #expect(chunk.queue == ["Next prompt"])
+        #expect(chunk.imageLines.isEmpty)
+        #expect(chunk.isTurnOpen == nil)
+        #expect(!chunk.isContinuation)
+    }
+
+    @Test func pairsCommandResultsEvenWhenReadSeparately() throws {
+        let planner = #"{"step_index":2,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"printf /fixture","WaitMsBeforeAsync":5000,"toolSummary":"Print the fixture"}}]}"#
+        let url = try write([
+            planner,
+            #"{"step_index":3,"type":"GENERIC","status":"DONE","content":"Created At: 10:00:00\nCompleted At: 10:00:01\nCommand exited with code 0.\n\nCommand output:\n/fixture"}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let chunk = try #require(AntigravityTranscript.read(url, after: nil, queue: []))
+        let call = try #require(chunk.entries.first)
+        #expect(call == RemoteEntry(id: "step-3-use", kind: .toolUse, text: #"{"command":"printf /fixture"}"#, toolID: "step-3", name: "Bash", command: "printf /fixture", detail: "Print the fixture"))
+        let result = RemoteEntry(id: "step-3", kind: .toolResult, text: "/fixture", toolID: call.toolID)
+        #expect(chunk.entries == [call, result])
+        let continuation = try #require(AntigravityTranscript.read(url, after: planner.utf8.count + 1, queue: []))
+        #expect(continuation.isContinuation)
+        #expect(continuation.entries == [result])
+        #expect(continuation.end == chunk.end)
+    }
+
+    @Test func reportsNonzeroCommandExitCodesWithOrWithoutOutput() throws {
+        let url = try write([
+            #"{"step_index":4,"type":"GENERIC","status":"DONE","content":"Command exited with code 2.\n\nCommand output:\nMissing fixture"}"#,
+            #"{"step_index":5,"type":"GENERIC","status":"DONE","content":"Command exited with code 7.\n\nNo output"}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let chunk = try #require(AntigravityTranscript.read(url, after: nil, queue: []))
+        #expect(chunk.entries == [
+            RemoteEntry(id: "step-4", kind: .toolResult, text: "Exit code 2\nMissing fixture", toolID: "step-4", isError: true),
+            RemoteEntry(id: "step-5", kind: .toolResult, text: "Exit code 7", toolID: "step-5", isError: true),
+        ])
+    }
+
+    @Test func pairsParallelFileCallsWithDeniedAndCanceledResults() throws {
+        let url = try write([
+            #"{"step_index":8,"type":"PLANNER_RESPONSE","content":"Checking files.","thinking":"This stays private","tool_calls":[{"name":"read_file","args":{"Path":"/fixture/input.txt","StartLine":2}},{"name":"write_file","args":{"Path":"/fixture/output.txt","Content":"sample","Overwrite":true}},{"name":"edit_file","args":{"Path":"/fixture/notes.txt","Target":"before","Replacement":"after"}}]}"#,
+            #"{"step_index":9,"type":"GENERIC","status":"ERROR","content":"Other details","error":"user denied permission to read input.txt"}"#,
+            #"{"step_index":10,"type":"GENERIC","status":"CANCELED","content":"Step was canceled"}"#,
+            #"{"step_index":11,"type":"GENERIC","status":"CANCELED","content":"Step was canceled"}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let chunk = try #require(AntigravityTranscript.read(url, after: nil, queue: []))
+        #expect(chunk.entries == [
+            RemoteEntry(id: "step-8", kind: .reply, text: "Checking files."),
+            RemoteEntry(id: "step-9-use", kind: .toolUse, text: "", toolID: "step-9", name: "Read", filePath: "/fixture/input.txt"),
+            RemoteEntry(id: "step-10-use", kind: .toolUse, text: "", toolID: "step-10", name: "Write", filePath: "/fixture/output.txt", newText: "sample"),
+            RemoteEntry(id: "step-11-use", kind: .toolUse, text: "", toolID: "step-11", name: "Edit", filePath: "/fixture/notes.txt", oldText: "before", newText: "after"),
+            RemoteEntry(id: "step-9", kind: .toolResult, text: "user denied permission to read input.txt", toolID: "step-9", isError: true),
+            RemoteEntry(id: "step-10", kind: .toolResult, text: "Canceled", toolID: "step-10"),
+            RemoteEntry(id: "step-11", kind: .toolResult, text: "Canceled", toolID: "step-11"),
+        ])
+        #expect(Set(chunk.entries.map(\.id)).count == chunk.entries.count)
+    }
+
+    @Test func continuesFromTheLastCompleteLineThroughBackgroundCompletion() throws {
+        let planner = #"{"step_index":20,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"sleep 6"}}]}"#
+        let running = #"{"step_index":21,"type":"GENERIC","status":"RUNNING","content":"Created At: 10:00:00\nCompleted At: 10:00:05\nTool is running as a background task fixture-1"}"#
+        let completeLines = planner + "\n" + running + "\n"
+        let partial = #"{"step_index":22,"type":"SYSTEM_MESSAGE","content":"Fixture task"#
+        let url = try write([planner, running], suffix: partial)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = try #require(AntigravityTranscript.read(url, after: nil, queue: []))
+        #expect(first.end == completeLines.utf8.count)
+        #expect(first.entries.count == 2)
+        #expect(first.entries.last == RemoteEntry(id: "step-21", kind: .toolResult, text: "Tool is running as a background task fixture-1", toolID: "step-21"))
+        let incomplete = try #require(AntigravityTranscript.read(url, after: first.end, queue: []))
+        #expect(incomplete.entries.isEmpty)
+        #expect(incomplete.end == first.end)
+
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        let reply = #"{"step_index":23,"type":"PLANNER_RESPONSE","status":"DONE","content":"The fixture task finished."}"#
+        let appended = #" finished."}"# + "\n" + reply + "\n"
+        try handle.write(contentsOf: Data(appended.utf8))
+        let second = try #require(AntigravityTranscript.read(url, after: first.end, queue: ["Next"]))
+        #expect(second.entries == [RemoteEntry(id: "step-23", kind: .reply, text: "The fixture task finished.")])
+        #expect(second.end == first.end + partial.utf8.count + appended.utf8.count)
+        #expect(second.isContinuation)
+        #expect(second.isTurnOpen == nil)
+        #expect(second.queue == ["Next"])
+    }
+
+    @Test func mapsSearchAndUsesTheFirstNonblankStringForUnknownTools() throws {
+        let url = try write([
+            #"{"step_index":30,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"search_web","args":{"query":"fixture manuals"}},{"name":"fixture_tool","args":{"a":2,"b":" ","file_path":"/fixture/info","filePath":"Different argument"}}]}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let chunk = try #require(AntigravityTranscript.read(url, after: nil, queue: []))
+        #expect(chunk.entries == [
+            RemoteEntry(id: "step-31-use", kind: .toolUse, text: "", toolID: "step-31", name: "WebSearch", detail: "fixture manuals"),
+            RemoteEntry(id: "step-32-use", kind: .toolUse, text: "", toolID: "step-32", name: "fixture_tool", detail: "Different argument"),
+        ])
+    }
+
+    private func write(_ lines: [String], suffix: String = "") throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "agy-transcript-\(UUID().uuidString).jsonl")
+        try (lines.joined(separator: "\n") + "\n" + suffix).write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+}
