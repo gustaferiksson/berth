@@ -27,16 +27,16 @@ private struct WidgetPreviewHost: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if kind == "activity" {
-                    activity(.fixture("all"))
-                    activity(.fixture("attention"))
-                    activity(.fixture("working"))
-                    activity(.fixture("shell"))
-                    activity(.fixture("done"))
+                    activity(.fixture("all").updated(at: .now.addingTimeInterval(-180)))
+                    activity(.fixture("attention").updated(at: .now.addingTimeInterval(-180)))
+                    activity(.fixture("working").updated(at: .now.addingTimeInterval(-180)))
+                    activity(.fixture("shell").updated(at: .now.addingTimeInterval(-180)))
+                    activity(.fixture("done").updated(at: .now.addingTimeInterval(-180)))
                     activity(.fixture("all").updated(at: .now.addingTimeInterval(-900)), isStale: true)
                 } else if kind == "island" {
-                    island(.fixture("all"))
-                    island(.fixture("shell"))
-                    island(.fixture("done"))
+                    island(.fixture("all").updated(at: .now.addingTimeInterval(-180)))
+                    island(.fixture("shell").updated(at: .now.addingTimeInterval(-180)))
+                    island(.fixture("done").updated(at: .now.addingTimeInterval(-180)))
                 } else {
                     HStack(alignment: .top, spacing: 16) {
                         tile(.systemSmall, full, size: CGSize(width: 158, height: 158))
