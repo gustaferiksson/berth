@@ -37,6 +37,19 @@ struct AntigravityTests {
         #expect(index.url(ofSession: "../unexpected") == nil)
     }
 
+    @Test func listsOnlyConversationsWhoseDatabaseExists() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory("""
+        {"display":"Kept","timestamp":1000,"workspace":"/fixture/a","conversationId":"\(first)"}
+        {"display":"Cleaned","timestamp":2000,"workspace":"/fixture/b","conversationId":"\(second)"}
+        """ + "\n")
+        _ = try fixture.writeTranscript(id: first, lines: [prompt("Kept")])
+        _ = try fixture.writeTranscript(id: second, lines: [prompt("Cleaned")], hasConversation: false)
+        var index = AntigravityIndex(root: fixture.root)
+        #expect(index.refresh().map(\.id) == [first])
+    }
+
     @Test func titlesFallBackToTheFirstPromptThenHistoryDisplay() throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -45,6 +58,7 @@ struct AntigravityTests {
         {"display":"History second","timestamp":2345,"workspace":"/fixture/b","conversationId":"\(second)"}
         {"display":"Never read past the head","timestamp":3456,"workspace":"/fixture/c","conversationId":"\(third)"}
         """ + "\n")
+        try fixture.addConversation(second)
         let long = String(repeating: "a", count: 125)
         _ = try fixture.writeTranscript(id: first, lines: [prompt("  Hello   \\t world   \(long)"), prompt("Ignore later prompt")])
         try fixture.annotate(first, with: "unrelated: true")
@@ -69,6 +83,8 @@ struct AntigravityTests {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try fixture.appendHistory(#"{"display":"First","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        try fixture.addConversation(first)
+        try fixture.addConversation(second)
         var index = AntigravityIndex(root: fixture.root)
         #expect(index.refresh().map(\.id) == [first])
 
@@ -90,6 +106,8 @@ struct AntigravityTests {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try fixture.appendHistory(#"{"display":"First","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        try fixture.addConversation(first)
+        try fixture.addConversation(second)
         var index = AntigravityIndex(root: fixture.root)
         #expect(index.refresh().map(\.id) == [first])
 
@@ -257,7 +275,7 @@ struct AntigravityTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: "\(id).db")
         let modified = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down) - 600)
-        let transcript = try fixture.writeTranscript(id: id, lines: [prompt("Read a file")], modified: modified)
+        let transcript = try fixture.writeTranscript(id: id, lines: [prompt("Read a file")], modified: modified, hasConversation: false)
         let tab = LiveProbe.Tab(sessionID: id, cwd: "/fixture", terminalTitle: "", opened: modified - 30, transcript: transcript)
         let probe = LiveProbe(directory: fixture.root, tabs: [tab])
         #expect(AntigravityApproval.stepStatus(in: url) == nil)
@@ -340,11 +358,18 @@ struct AntigravityTests {
             try handle.write(contentsOf: Data(text.utf8))
         }
 
+        func addConversation(_ id: String) throws {
+            let conversations = root.appending(path: "conversations")
+            try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
+            try Data().write(to: conversations.appending(path: "\(id).db"))
+        }
+
         func annotate(_ id: String, with text: String) throws {
             try text.write(to: root.appending(path: "annotations/\(id).pbtxt"), atomically: true, encoding: .utf8)
         }
 
-        func writeTranscript(id: String, lines: [String], suffix: String = "", modified: Date = .now) throws -> URL {
+        func writeTranscript(id: String, lines: [String], suffix: String = "", modified: Date = .now, hasConversation: Bool = true) throws -> URL {
+            if hasConversation { try addConversation(id) }
             let logs = root.appending(path: "brain/\(id)/.system_generated/logs")
             try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
             let file = logs.appending(path: "transcript_full.jsonl")

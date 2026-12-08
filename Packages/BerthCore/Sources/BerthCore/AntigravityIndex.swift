@@ -49,7 +49,7 @@ public struct AntigravityIndex: SessionIndex {
     public mutating func refresh() -> [SessionSummary] {
         readHistory()
         return history.compactMap { id, entry in
-            guard let url = transcriptURL(for: id) else { return nil }
+            guard let url = transcriptURL(for: id), FileManager.default.fileExists(atPath: root.appending(path: "conversations/\(id).db").path) else { return nil }
 
             let transcript = AntigravityTranscript(url)
             let annotation = root.appending(path: "annotations/\(id).pbtxt")
