@@ -7,6 +7,7 @@ import GhosttyTerminal
 @MainActor
 enum ConversationProbe {
     static var statusRowTop: CGFloat?
+    static var scrollMetrics: ConversationScrollState.Viewport?
     static var scrollToTurnBottom: ((String) -> Void)?
     static var loadEarlier: (() async -> Void)?
     static var scrollToTop: (() -> Void)?
@@ -791,8 +792,79 @@ extension Snapshot {
         print("composerscroll \(fraction) origin \(scrollView.contentView.bounds.origin.y) of \(travel)")
     }
 
+    private static func appendQueuedChunk(_ argument: String) async -> Bool {
+        guard let split = argument.lastIndex(of: ":"), split != argument.startIndex, argument.index(after: split) != argument.endIndex else {
+            print("queuedchunk FAIL expected text and PNG path")
+            return false
+        }
+
+        let text = String(argument[..<split])
+        let png = URL(filePath: String(argument[argument.index(after: split)...]))
+        do {
+            let image = try Data(contentsOf: png).base64EncodedString()
+            let date = Date.now
+            let callID = UUID().uuidString
+            let resultID = UUID().uuidString
+            let promptID = UUID().uuidString
+            let call = try conversationRecord(id: callID, type: "assistant", date: date, blocks: [
+                ["type": "tool_use", "name": "Bash", "id": "qc1", "input": ["command": "yes 'queued chunk fixture' | head -n 7000"]],
+            ])
+            let output = String(repeating: "queued chunk fixture\n", count: 7000)
+            let common: [String: Any] = ["sessionId": conversationSession, "cwd": conversationFolder, "timestamp": date.addingTimeInterval(0.7).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))]
+            let prompt: [[String: Any]] = [
+                ["type": "text", "text": text],
+                ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": image]],
+            ]
+            let records: [[String: Any]] = [
+                ["type": "queue-operation", "operation": "enqueue", "content": text],
+                [
+                    "type": "user", "uuid": resultID, "parentUuid": callID,
+                    "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": "qc1", "content": output]]],
+                    "toolUseResult": ["stdout": output, "stderr": "", "interrupted": false],
+                ],
+                [
+                    "type": "attachment", "uuid": promptID, "parentUuid": resultID,
+                    "attachment": ["type": "queued_command", "prompt": prompt, "commandMode": "prompt", "imagePasteIds": [1], "origin": ["kind": "human"], "humanTurn": true],
+                ],
+                [
+                    "type": "attachment", "uuid": UUID().uuidString, "parentUuid": promptID,
+                    "attachment": ["type": "turn_reminder", "rendered": ["<system-reminder>A new user prompt was queued.</system-reminder>"]],
+                ],
+                ["type": "queue-operation", "operation": "remove", "content": text],
+            ]
+            let chunk = try records.reduce(into: Data()) { data, record in
+                try data.append(JSONSerialization.data(withJSONObject: common.merging(record) { $1 }, options: [.sortedKeys, .withoutEscapingSlashes]))
+                data.append(10)
+            }
+            let handle = try FileHandle(forWritingTo: conversationTranscript)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: call)
+            try await Task.sleep(for: .milliseconds(700))
+            try handle.seekToEnd()
+            try handle.write(contentsOf: chunk)
+            return true
+        } catch {
+            print("queuedchunk FAIL \(error)")
+            return false
+        }
+    }
+
+    private static func probeBlankViewport(_ label: String) -> Bool {
+        guard let metrics = ConversationProbe.scrollMetrics else {
+            print("blankprobe \(label) FAIL scroll metrics unavailable")
+            return false
+        }
+
+        print("blankprobe \(label) offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) bottomInset \(Int(metrics.bottomInset)) atBottom \(metrics.isAtBottom)")
+        print("blankprobe \(label) \(metrics.isBlank ? "FAIL blank viewport" : "PASS")")
+        return !metrics.isBlank
+    }
+
     // swiftlint:disable:next cyclomatic_complexity
-    private static func driveConversation(_ script: String, store: Store, tab: Tab, rawLog: String?, save: (String) -> Void) async {
+    private static func driveConversation(_ script: String, store: Store, tab: Tab, rawLog: String?, save: (String) -> Void) async -> Bool {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        var passed = true
         var shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
         let state = {
             let live = store.liveBySession[conversationSession]
@@ -884,6 +956,12 @@ extension Snapshot {
 
             case "slash": appendSlashRecords(argument)
 
+            case "queuedchunk":
+                if await !appendQueuedChunk(argument) { passed = false }
+
+            case "blankprobe":
+                if !probeBlankViewport(argument) { passed = false }
+
             case "dequeueOnly", "recordImages":
                 let split = argument.lastIndex(of: ":") ?? argument.endIndex
                 let text = String(argument[..<split])
@@ -918,7 +996,6 @@ extension Snapshot {
                 }
 
             case "probe":
-                func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
                 let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
                 let height = NSApp.windows.first?.contentView?.bounds.height ?? 0
                 var top: Int?
@@ -1002,6 +1079,7 @@ extension Snapshot {
             state()
         }
         log()
+        return passed
     }
 
     private static func driveEarlier(_ argument: String, store: Store, tab: Tab, save: (String) -> Void) async {
@@ -1240,10 +1318,10 @@ extension Snapshot {
             await driveEarlier(steps, store: store, tab: tab, save: save)
         }
         if let script = UserDefaults.standard.string(forKey: "snapshotConversationDrive") {
-            await driveConversation(script, store: store, tab: tab, rawLog: rawLog, save: save)
+            let passed = await driveConversation(script, store: store, tab: tab, rawLog: rawLog, save: save)
             if UserDefaults.standard.string(forKey: "snapshotConversationEarlier") != nil { await driveEarlier("turns", store: store, tab: tab, save: save) }
             ProcessAncestry.hangUpDescendants()
-            exit(0)
+            exit(passed ? 0 : 1)
         }
         AppAction.showTerminal.perform(on: store)
         try? await Task.sleep(for: .seconds(1))

@@ -3,6 +3,7 @@ import OSLog
 import SwiftUI
 
 let conversationLog = Logger(subsystem: "dev.gustaf.berth", category: "conversation")
+private let transcriptScrollLog = Logger(subsystem: "dev.gustaf.berth", category: "transcript-scroll")
 
 struct ConversationView: View {
     let model: ConversationModel
@@ -232,16 +233,27 @@ struct ConversationView: View {
         .onAppear { ConversationProbe.scrollToTurnBottom = { position.scrollTo(id: $0, anchor: .bottom) } }
         #endif
         .onScrollGeometryChange(for: ConversationScrollState.self) { geometry in
-            ConversationScrollState(
-                height: geometry.contentSize.height,
-                isAtBottom: geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 40,
-                isAtTop: geometry.contentOffset.y <= 40 - geometry.contentInsets.top
+            let viewport = ConversationScrollState.Viewport(geometry)
+            return ConversationScrollState(
+                height: viewport.content,
+                isAtBottom: viewport.isAtBottom,
+                isAtTop: viewport.offset <= 40 - geometry.contentInsets.top,
+                blankViewport: viewport.isBlank ? viewport : nil
             )
         } action: { old, new in
+            if old.blankViewport == nil, let viewport = new.blankViewport {
+                transcriptScrollLog.notice("blank viewport: offset \(Int(viewport.offset)) content \(Int(viewport.content)) container \(Int(viewport.container)) bottomInset \(Int(viewport.bottomInset)) session \(tab.sessionID ?? "-", privacy: .public) turns \(model.turns.count) last \(model.turns.last?.id ?? "-", privacy: .public) queued \(model.queued.count) pending \(model.pending.count)")
+            }
+            guard !old.hasSameLayout(as: new) else { return }
+
             if new.height != old.height, isAtBottom { position.scrollTo(edge: .bottom) } else { isAtBottom = new.isAtBottom }
             if new.isAtTop, !old.isAtTop, !new.isAtBottom, !pausesAutoLoad { Task { await loadEarlier() } }
         }
         #if DEBUG
+        .onScrollGeometryChange(for: ConversationScrollState.Viewport.self) { ConversationScrollState.Viewport($0) } action: { _, viewport in
+            ConversationProbe.scrollMetrics = viewport
+        }
+        .onDisappear { ConversationProbe.scrollMetrics = nil }
         .onAppear {
             ConversationProbe.loadEarlier = { await loadEarlier() }
             ConversationProbe.scrollToTop = { position.scrollTo(edge: .top) }
@@ -389,9 +401,36 @@ private struct QueuedPrompt: View {
 }
 
 struct ConversationScrollState: Equatable {
-    let height: Double
+    struct Viewport: Equatable {
+        let offset: CGFloat
+        let content: CGFloat
+        let container: CGFloat
+        let bottomInset: CGFloat
+        let isAtBottom: Bool
+
+        var isBlank: Bool { TranscriptScroll.isBlank(offset: offset, content: content, container: container, bottomInset: bottomInset) }
+
+        init(_ geometry: ScrollGeometry) {
+            offset = geometry.contentOffset.y
+            content = geometry.contentSize.height
+            container = geometry.containerSize.height
+            bottomInset = geometry.contentInsets.bottom
+            isAtBottom = geometry.visibleRect.maxY >= content + bottomInset - 40
+        }
+    }
+
+    let height: CGFloat
     let isAtBottom: Bool
     var isAtTop = false
+    var blankViewport: Viewport?
+
+    func hasSameLayout(as other: Self) -> Bool {
+        height == other.height && isAtBottom == other.isAtBottom && isAtTop == other.isAtTop
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.hasSameLayout(as: rhs) && (lhs.blankViewport == nil) == (rhs.blankViewport == nil)
+    }
 }
 
 private struct ConversationEarlierRow: View {
