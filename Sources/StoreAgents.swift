@@ -77,7 +77,6 @@ extension Store {
             return
         }
 
-        antigravityUsageFetchedAt = startedAt
         if let usage { antigravityUsage = usage }
     }
 
