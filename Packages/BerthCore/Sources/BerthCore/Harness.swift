@@ -133,7 +133,7 @@ public struct Harness: Sendable {
         name: "Antigravity",
         asset: "HarnessAntigravity",
         isOptIn: true,
-        capabilities: [.idleUnload],
+        capabilities: [],
         liveSource: .tabSignals,
         readLive: AntigravityLive.sessions,
         isStatusTitle: { _ in false },
