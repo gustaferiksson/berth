@@ -26,6 +26,24 @@ struct CodexApprovalTests {
         #expect(try read([multi]) == .unrepresentable(reason: "request_user_input shape"))
     }
 
+    @Test func readsCodeModeApprovals() throws {
+        let command = #"{"type":"custom_tool_call","id":"item-create-draft","call_id":"create-draft","name":"exec","status":"completed","input":"text(await tools.exec_command({cmd:\"touch draft.txt\",sandbox_permissions:\"require_escalated\",justification:\"May I create the draft?\"}))\n"}"#
+        #expect(try read([command]) == .permission(tool: "Bash", target: "touch draft.txt", detail: "May I create the draft?", edit: nil))
+
+        let patch = #"{"type":"custom_tool_call","id":"item-add-outline","call_id":"add-outline","name":"exec","status":"completed","input":"text(await tools.apply_patch(\"*** Begin Patch\\n*** Add File: notes/outline.txt\\n+Outline\\n*** End Patch\"));\n"}"#
+        #expect(try read([patch]) == .permission(tool: "apply_patch", target: "*** Begin Patch\n*** Add File: notes/outline.txt\n+Outline\n*** End Patch", detail: nil, edit: nil))
+
+        let initialFetch = #"{"type":"custom_tool_call","id":"item-initial-fetch","call_id":"initial-fetch","name":"exec","status":"completed","input":"text(await tools.exec_command({cmd:\"curl -sI https://draft.example/status\"}))\n"}"#
+        let failure = #"{"type":"custom_tool_call_output","call_id":"initial-fetch","output":[{"type":"input_text","text":"Process exited with code 6"},{"type":"input_text","text":"Could not resolve draft.example"}]}"#
+        let network = #"{"type":"custom_tool_call","id":"item-retry-fetch","call_id":"retry-fetch","name":"exec","status":"completed","input":"text(await tools.exec_command({cmd:\"curl -sI https://draft.example/status\",sandbox_permissions:\"require_escalated\",justification:\"May I allow `curl -sI https://draft.example/status` to access the network?\"}))\n"}"#
+        #expect(try read([initialFetch, failure, network]) == .permission(
+            tool: "Bash",
+            target: "curl -sI https://draft.example/status",
+            detail: "May I allow `curl -sI https://draft.example/status` to access the network?",
+            edit: nil
+        ))
+    }
+
     @Test func skipsAnsweredCallsAndStopsAtTheLatestUnrecognizedCall() throws {
         let output = #"{"type":"custom_tool_call_output","call_id":"cmd","output":"done"}"#
         let answer = #"{"type":"function_call_output","call_id":"question","output":{"answers":{"color":{"answers":["Blue"]}}}}"#
