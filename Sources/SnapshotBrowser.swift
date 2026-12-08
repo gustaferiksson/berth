@@ -187,6 +187,9 @@ extension Snapshot {
         if showsError {
             store.browser.open(URL(string: "http://\(BrowserModel.snapshotErrorHost)")!, in: session.id)
         }
+        if UserDefaults.standard.bool(forKey: "snapshotBrowserAgentAll") {
+            for tab in store.browser.tabs(in: session.id) { tab.isDrivenByAgent = true }
+        }
         store.showBrowserPane()
         for tab in store.browser.pinned + store.browser.tabs(in: session.id) where tab.url != nil && tab.url != browserSuggestionTabURL {
             let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
