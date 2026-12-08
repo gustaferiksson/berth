@@ -18,6 +18,9 @@ public nonisolated struct UsageGroup: Sendable, Equatable, Identifiable {
     public let subtitle: String?
     public let alsoTracked: [ModelGroup]
 
+    public var session: UsageWindow? { windows.first { $0.length < 2 * 86_400 } }
+    public var week: UsageWindow? { windows.first { $0.length >= 2 * 86_400 } }
+
     public var id: String { name }
     public var name: String { kind.rawValue }
 

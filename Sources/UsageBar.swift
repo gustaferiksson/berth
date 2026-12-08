@@ -80,7 +80,6 @@ struct UsageBar: View {
             .accessibilityHidden(true)
 
             ForEach(groups) { group in
-                let windows = group.windows.prefix(2)
                 let opacity = group.staleSince == nil ? 1.0 : 0.5
                 GridRow(alignment: .bottom) {
                     logo(for: group.kind, size: 12)
@@ -88,8 +87,8 @@ struct UsageBar: View {
                         .opacity(opacity)
 
                     ForEach(0..<2, id: \.self) { index in
-                        if windows.indices.contains(index) {
-                            cell(windows[index], in: group, at: now)
+                        if let window = index == 0 ? group.session : group.week {
+                            cell(window, in: group, at: now)
                                 .opacity(opacity)
                         } else {
                             Color.clear.frame(minWidth: 0, maxWidth: .infinity).frame(height: 10)
@@ -105,11 +104,12 @@ struct UsageBar: View {
     private func cell(_ window: UsageWindow, in group: UsageGroup, at now: Date) -> some View {
         let details = usageDetails(for: group, window: window, at: now)
         return VStack(alignment: .trailing, spacing: 2) {
-            Text("\(window.usedPercent)%")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
-                .opacity(showsPercentages ? 1 : 0)
+            if showsPercentages {
+                Text("\(window.usedPercent)%")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
+            }
             UsageTrack(window: window, now: now)
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
@@ -120,12 +120,12 @@ struct UsageBar: View {
     }
 
     private func chip(_ group: UsageGroup, at now: Date) -> some View {
-        let windows = group.windows.prefix(2)
+        let windows = [group.session, group.week].compactMap(\.self)
         let details = usageDetails(for: group, at: now)
         return VStack(spacing: 5) {
             ZStack {
-                ring(windows.dropFirst().first, radius: 19, at: now)
-                ring(windows.first, radius: 13.5, at: now)
+                ring(group.week, radius: 19, at: now)
+                ring(group.session, radius: 13.5, at: now)
                 logo(for: group.kind, size: 11)
             }
             .frame(width: 44, height: 44)
@@ -174,6 +174,16 @@ struct UsageBar: View {
                     .trim(from: 0, to: window.used)
                     .stroke(fill, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
             }
+            if pace > 0 {
+                ZStack {
+                    Capsule()
+                        .fill(theme.foreground)
+                        .frame(width: 8, height: 1.5)
+                        .offset(x: radius)
+                }
+                .frame(width: 2 * radius, height: 2 * radius)
+                .rotationEffect(.degrees(pace * 360))
+            }
         }
         .frame(width: 2 * radius, height: 2 * radius)
         .rotationEffect(.degrees(-90))
@@ -196,7 +206,7 @@ struct UsageBar: View {
     }
 
     private func usageDetails(for group: UsageGroup, window: UsageWindow? = nil, at now: Date) -> (help: String, value: String) {
-        let windows = window.map { [$0] } ?? Array(group.windows.prefix(2))
+        let windows = window.map { [$0] } ?? [group.session, group.week].compactMap(\.self)
         let model = group.subtitle.map { "\($0) · " } ?? ""
         let summaries = windows.map { window in
             let summary = window.summary(at: now, harness: group.name)

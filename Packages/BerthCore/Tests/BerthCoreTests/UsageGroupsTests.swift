@@ -51,6 +51,21 @@ struct UsageGroupsTests {
         #expect(group.alsoTracked.flatMap(\.windows).map(\.usedPercent) == [90, 55])
     }
 
+    @Test func picksSessionAndWeekByWindowLength() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let reset = now.addingTimeInterval(3600)
+        let week = UsageWindow(id: "week", title: "Week", length: 7 * 86_400, used: 0.3, resetsAt: reset)
+        let session = UsageWindow(id: "session", title: "Session", length: 5 * 3600, used: 0.1, resetsAt: reset)
+
+        let weeklyOnly = UsageGroup.groups(claude: PlanUsage(windows: [week]), codex: nil, at: now)
+        #expect(weeklyOnly.first?.session == nil)
+        #expect(weeklyOnly.first?.week?.id == "week")
+
+        let both = UsageGroup.groups(claude: PlanUsage(windows: [week, session]), codex: nil, at: now)
+        #expect(both.first?.session?.id == "session")
+        #expect(both.first?.week?.id == "week")
+    }
+
     @Test func decodedCodexUsageKeepsExpiredWindowsAndMarksStaleData() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let expired = now.addingTimeInterval(-60)
