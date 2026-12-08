@@ -1,18 +1,22 @@
 import BerthCore
 import SwiftUI
 
-struct UsageBar: View {
-    private static let assets: [UsageGroup.Kind: String] = [
-        .claude: Harness.claude.asset,
-        .codex: Harness.codex.asset,
-        .antigravity: Harness.antigravity.asset,
-    ]
+enum UsageMeterStyle: String {
+    case barGrid = "grid"
+    case doubleRings = "rings"
 
+    static let key = "usageMeterStyle"
+    static let showsPercentagesKey = "showsUsagePercentages"
+}
+
+struct UsageBar: View {
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
     @AppStorage(GeneralSettings.codexKey) private var isCodexEnabled = false
     @AppStorage(GeneralSettings.antigravityKey) private var isAntigravityEnabled = false
+    @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.barGrid
+    @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsPercentages = true
 
     var body: some View {
         if showsPlanUsage {
@@ -24,77 +28,199 @@ struct UsageBar: View {
                     at: timeline.date
                 )
                 if !groups.isEmpty {
-                    VStack(spacing: 8) {
-                        ForEach(groups) { group in
-                            Button { store.isStatsRequested = true } label: {
-                                HStack(spacing: 8) {
-                                    if groups.count > 1 || group.kind != .claude, let asset = Self.assets[group.kind] {
-                                        Image(asset)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(width: 12, height: 12)
-                                            .foregroundStyle(theme.secondary)
-                                            .accessibilityHidden(true)
-                                    }
-                                    VStack(spacing: 5) {
-                                        if let subtitle = group.subtitle {
-                                            Text(subtitle)
-                                                .font(.caption)
-                                                .foregroundStyle(theme.secondary)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                                .accessibilityHidden(true)
-                                        }
-                                        ForEach(group.windows.prefix(2)) { window in
-                                            UsageWindowRow(window: window, now: timeline.date, group: group)
-                                        }
-                                    }
-                                }
-                                .opacity(group.staleSince == nil ? 1 : 0.5)
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Opens Stats")
-                            .padding(10)
-                            .glassEffect(.regular, in: .rect(cornerRadius: 14))
+                    meter(groups, at: timeline.date)
+                }
+            }
+        }
+    }
+
+    private func meter(_ groups: [UsageGroup], at now: Date) -> some View {
+        let content = Group {
+            switch style {
+            case .barGrid:
+                grid(groups, at: now)
+            case .doubleRings:
+                HStack(spacing: 8) {
+                    ForEach(groups) { group in
+                        chip(group, at: now)
+                    }
+                }
+            }
+        }
+
+        return Button { store.isStatsRequested = true } label: {
+            content.contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Plan usage")
+        .accessibilityHint("Opens Stats")
+        .accessibilityChildren { content }
+        .contextMenu {
+            Picker("Style", selection: $style) {
+                Text("Grid").tag(UsageMeterStyle.barGrid)
+                Text("Rings").tag(UsageMeterStyle.doubleRings)
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Toggle("Show Percentages", isOn: $showsPercentages)
+            Divider()
+            Button("Open Stats") { store.isStatsRequested = true }
+        }
+    }
+
+    private func grid(_ groups: [UsageGroup], at now: Date) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
+            GridRow {
+                Color.clear.frame(width: 12, height: 0)
+                Text("Session").frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                Text("Week").frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.system(size: 10.5))
+            .foregroundStyle(theme.secondary)
+            .accessibilityHidden(true)
+
+            ForEach(groups) { group in
+                let opacity = group.staleSince == nil ? 1.0 : 0.5
+                GridRow(alignment: .bottom) {
+                    logo(for: group.kind, size: 12)
+                        .alignmentGuide(.bottom) { $0[VerticalAlignment.center] + 5 }
+                        .opacity(opacity)
+
+                    ForEach(0..<2, id: \.self) { index in
+                        if let window = index == 0 ? group.session : group.week {
+                            cell(window, in: group, at: now)
+                                .opacity(opacity)
+                        } else {
+                            Color.clear.frame(minWidth: 0, maxWidth: .infinity).frame(height: 10)
                         }
                     }
                 }
             }
         }
-    }
-}
-
-struct UsageWindowRow: View {
-    @Environment(\.ghosttyTheme) private var theme
-
-    let window: UsageWindow
-    let now: Date
-    let group: UsageGroup
-
-    private var summary: String {
-        let current = window.summary(at: now, harness: group.kind.rawValue)
-        guard let staleSince = group.staleSince else { return current }
-
-        return "\(current). Last reported \(staleSince.formatted(.relative(presentation: .named)))"
+        .padding(10)
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
     }
 
-    var body: some View {
-        let label = "\(group.name) \(window.title)"
-        HStack(spacing: 8) {
-            Text(window.title)
-                .foregroundStyle(theme.secondary)
-                .frame(width: 52, alignment: .leading)
+    private func cell(_ window: UsageWindow, in group: UsageGroup, at now: Date) -> some View {
+        let details = usageDetails(for: group, window: window, at: now)
+        return VStack(alignment: .trailing, spacing: 2) {
+            if showsPercentages {
+                Text("\(window.usedPercent)%")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
+            }
             UsageTrack(window: window, now: now)
-            Text("\(window.usedPercent)%")
-                .monospacedDigit()
-                .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
-                .frame(width: 34, alignment: .trailing)
         }
-        .font(.caption)
-        .help(group.subtitle == nil ? summary : "\(label) · \(summary)")
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        .help(details.help)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(window.isAhead(at: now) ? "\(summary), ahead of pace" : summary)
+        .accessibilityLabel("\(group.name) \(window.title)")
+        .accessibilityValue(details.value)
+    }
+
+    private func chip(_ group: UsageGroup, at now: Date) -> some View {
+        let windows = [group.session, group.week].compactMap(\.self)
+        let details = usageDetails(for: group, at: now)
+        return VStack(spacing: 5) {
+            ZStack {
+                ring(group.week, radius: 19, at: now)
+                ring(group.session, radius: 13.5, at: now)
+                logo(for: group.kind, size: 11)
+            }
+            .frame(width: 44, height: 44)
+
+            if showsPercentages {
+                HStack(spacing: 3) {
+                    ForEach(windows.enumerated(), id: \.offset) { index, window in
+                        if index > 0 { Text("·") }
+                        Text("\(window.usedPercent)%")
+                            .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
+                    }
+                }
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(theme.secondary)
+            }
+        }
+        .opacity(group.staleSince == nil ? 1 : 0.5)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .help(details.help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(group.name)
+        .accessibilityValue(details.value)
+    }
+
+    private func ring(_ window: UsageWindow?, radius: CGFloat, at now: Date) -> some View {
+        let pace = window?.pace(at: now) ?? 0
+        let fill: Color = switch window?.severity(at: now) ?? .normal {
+        case .normal: theme.foreground.opacity(0.55)
+        case .warning: theme.needsYou
+        case .critical: theme.closed
+        }
+
+        return ZStack {
+            Circle().stroke(theme.foreground.opacity(0.14), lineWidth: 3.5)
+            if pace > 0 {
+                Circle()
+                    .trim(from: 0, to: pace)
+                    .stroke(theme.foreground.opacity(0.3), lineWidth: 3.5)
+            }
+            if let window, window.used > 0 {
+                Circle()
+                    .trim(from: 0, to: window.used)
+                    .stroke(fill, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            }
+            if pace > 0 {
+                ZStack {
+                    Capsule()
+                        .fill(theme.foreground)
+                        .frame(width: 8, height: 1.5)
+                        .offset(x: radius)
+                }
+                .frame(width: 2 * radius, height: 2 * radius)
+                .rotationEffect(.degrees(pace * 360))
+            }
+        }
+        .frame(width: 2 * radius, height: 2 * radius)
+        .rotationEffect(.degrees(-90))
+    }
+
+    private func logo(for kind: UsageGroup.Kind, size: CGFloat) -> some View {
+        let asset = switch kind {
+        case .claude: Harness.claude.asset
+        case .codex: Harness.codex.asset
+        case .antigravity: Harness.antigravity.asset
+        }
+
+        return Image(asset)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundStyle(theme.secondary)
+            .accessibilityHidden(true)
+    }
+
+    private func usageDetails(for group: UsageGroup, window: UsageWindow? = nil, at now: Date) -> (help: String, value: String) {
+        let windows = window.map { [$0] } ?? [group.session, group.week].compactMap(\.self)
+        let model = group.subtitle.map { "\($0) · " } ?? ""
+        let summaries = windows.map { window in
+            let summary = window.summary(at: now, harness: group.name)
+            let pace = window.isAhead(at: now) ? ", ahead of pace" : ""
+            return (title: window.title, summary: "\(model)\(summary)\(pace)")
+        }
+
+        let primary = summaries.map { "\(group.name) \($0.title) · \($0.summary)" }
+        let otherModels = group.alsoTracked.flatMap { model in
+            model.windows.map { "\(model.name) \($0.title) · \($0.summary(at: now, harness: group.name))" }
+        }
+        let lastReported = group.staleSince.map { ". Last reported \($0.formatted(.relative(presentation: .named)))" } ?? ""
+        let value = summaries.map { window == nil ? "\($0.title) · \($0.summary)" : $0.summary }.joined(separator: ". ")
+        return ((primary + otherModels).joined(separator: "\n") + lastReported, value + lastReported)
     }
 }
 

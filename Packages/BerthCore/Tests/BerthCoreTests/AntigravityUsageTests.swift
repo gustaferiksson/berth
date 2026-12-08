@@ -28,7 +28,7 @@ struct AntigravityUsageTests {
         #expect(partnerSession.usedPercent == 9)
         #expect(partnerSession.resetsAt == nil)
         let groups = UsageGroup.groups(claude: nil, codex: nil, antigravity: usage, at: now)
-        let rolledOver = try #require(groups.last?.windows.first)
+        let rolledOver = try #require(groups.first?.alsoTracked.first?.windows.first)
         #expect(rolledOver.used == 0)
         #expect(rolledOver.summary(at: now, harness: "Antigravity") == "Resets when you next use Antigravity · 0% used")
     }
@@ -67,10 +67,12 @@ struct AntigravityUsageTests {
         let usage = try #require(AntigravityUsage.parse(output, at: now))
         #expect(usage.groups.count == 2)
         let hidden = UsageGroup.groups(claude: nil, codex: nil, antigravity: usage, at: now)
-        #expect(hidden.map(\.name) == ["Antigravity Gemini Models"])
+        #expect(hidden.map(\.subtitle) == ["Gemini Models"])
+        #expect(hidden.first?.alsoTracked.isEmpty == true)
         let used = try #require(AntigravityUsage.parse(output + "\nClaude and GPT models\tFive Hour Limit Remaining\t76%\t\(reset)", at: now))
         let visible = UsageGroup.groups(claude: nil, codex: nil, antigravity: used, at: now)
-        #expect(visible.map(\.name) == ["Antigravity Gemini Models", "Antigravity Claude and GPT models"])
-        #expect(Set(visible.map(\.id)).count == 2)
+        #expect(visible.map(\.subtitle) == ["Claude and GPT models"])
+        #expect(visible.first?.alsoTracked.map(\.name) == ["Gemini Models"])
+        #expect(visible.map(\.id) == hidden.map(\.id))
     }
 }
