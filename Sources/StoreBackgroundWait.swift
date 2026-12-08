@@ -19,7 +19,11 @@ extension Store {
             waitScanState.isRequested = true
             return
         }
-        let busy = liveBySession.values.filter { $0.activity == .working && sessionsByID[$0.sessionId]?.agent != .codex }
+        let busy = liveBySession.values.filter { live in
+            guard live.activity == .working else { return false }
+
+            return sessionsByID[live.sessionId]?.agent.harness.usesTranscriptActivity ?? (live.pid > 0)
+        }
         guard !busy.isEmpty || !backgroundWaits.isEmpty else { return }
 
         waitScanState.task = Task { [self] in

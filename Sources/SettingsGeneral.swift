@@ -20,6 +20,7 @@ struct GeneralSettings: View {
     static let codexKey = "codexEnabled"
     static let codexModelKey = "launchModel.codex"
     static let codexEffortKey = "launchEffort.codex"
+    static let antigravityKey = "antigravityEnabled"
     static let keepsSessionsRunningKey = "keepsSessionsRunning"
     static let pullRequestPromptKey = "pullRequestPrompt"
     static let defaultPullRequestPrompt = "Summarize PR #{number} ({url})."
@@ -36,6 +37,7 @@ struct GeneralSettings: View {
     @AppStorage(issuePromptKey) private var issuePrompt = defaultIssuePrompt
     @AppStorage(issueCheckoutKey) private var issueCheckout = NewSessionCheckout.preferred.rawValue
     @AppStorage(codexKey) private var isCodexEnabled = false
+    @AppStorage(antigravityKey) private var isAntigravityEnabled = false
     @AppStorage(defaultAgentKey) private var defaultAgent = Agent.claude.rawValue
     @AppStorage(claudeModelKey) private var claudeModel = ""
     @AppStorage(claudeEffortKey) private var claudeEffort = ""
@@ -47,7 +49,21 @@ struct GeneralSettings: View {
 
     private var codexModels: [CodexModel] { CodexModels.load(from: Store.codexDirectory) }
 
+    private var enabledAgents: [Agent] {
+        var agents: [Agent] = []
+        if isClaudeEnabled { agents.append(.claude) }
+        if isCodexEnabled { agents.append(.codex) }
+        if isAntigravityEnabled { agents.append(.antigravity) }
+        return agents
+    }
+
     var body: some View {
+        let enabledAgents = enabledAgents
+        let isLocked = enabledAgents.count == 1
+        let selectedAgent = Binding(
+            get: { enabledAgents.first { $0.rawValue == defaultAgent }?.rawValue ?? enabledAgents.first?.rawValue ?? Agent.claude.rawValue },
+            set: { defaultAgent = $0 }
+        )
         Form {
             Section {
                 Toggle("Start new sessions in a worktree", isOn: $startsInWorktree)
@@ -68,20 +84,20 @@ struct GeneralSettings: View {
                 Text("Sent as the first prompt when you open a pull request, or an issue without a pull request, in a new session. Use {number}, {url} and {repo} (owner/name) anywhere, and {title} for issues. Leave a prompt empty to open the session without one.")
             }
             Section {
-                if isClaudeEnabled, isCodexEnabled {
-                    Picker("New sessions start with", selection: $defaultAgent) {
-                        ForEach(Agent.allCases, id: \.self) { Text($0.name).tag($0.rawValue) }
+                if enabledAgents.count >= 2 {
+                    Picker("New sessions start with", selection: selectedAgent) {
+                        ForEach(enabledAgents, id: \.self) { Text($0.name).tag($0.rawValue) }
                     }
                 }
             } header: {
                 Text("Agents")
             } footer: {
-                Text("Hold ⌥⇧ in the launcher to start the other agent. At least one stays on.")
+                Text("Hold ⌥⇧ in the launcher to start the first enabled agent other than the default. At least one stays on.")
             }
             AgentSection(
                 harness: .claude,
                 isEnabled: $isClaudeEnabled,
-                isLocked: !isCodexEnabled,
+                isLocked: isLocked,
                 model: $claudeModel,
                 effort: $claudeEffort,
                 models: ClaudeLaunch.models.map { (slug: $0, name: $0.capitalized) },
@@ -91,13 +107,23 @@ struct GeneralSettings: View {
             AgentSection(
                 harness: .codex,
                 isEnabled: $isCodexEnabled,
-                isLocked: !isClaudeEnabled,
+                isLocked: isLocked,
                 model: $codexModel,
                 effort: $codexEffort,
                 models: codexModels.map { (slug: $0.slug, name: $0.displayName) },
                 efforts: codexModels.first { $0.slug == codexModel }?.efforts ?? codexModels.flatMap(\.efforts).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
                 footer: "Lists Codex sessions from ~/.codex. Model and effort apply per launch. Berth never edits config.toml."
             ) { store.applyCodexSetting() }
+            AgentSection(
+                harness: .antigravity,
+                isEnabled: $isAntigravityEnabled,
+                isLocked: isLocked,
+                model: .constant(""),
+                effort: .constant(""),
+                models: [],
+                efforts: [],
+                footer: "Lists Antigravity sessions from ~/.gemini/antigravity-cli. Berth never edits its files."
+            ) { store.applyAntigravitySetting() }
             Section {
                 Toggle("Keep sessions running when Berth quits", isOn: $keepsSessionsRunning)
             } header: {
@@ -157,7 +183,7 @@ private struct AgentSection: View {
             Toggle("Enabled", isOn: $isEnabled)
                 .disabled(isEnabled && isLocked)
                 .onChange(of: isEnabled, onToggle)
-            if isEnabled {
+            if isEnabled, !models.isEmpty {
                 Picker("Model", selection: $model) {
                     Text("Default").tag("")
                     ForEach(models, id: \.slug) { Text($0.name).tag($0.slug) }

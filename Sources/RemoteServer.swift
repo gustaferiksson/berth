@@ -1061,12 +1061,22 @@ final class RemoteServer {
         }
     }
 
+    private var remoteAgents: [Agent] {
+        Agent.allCases.filter { Store.isEnabled($0) && $0.harness.supports(.remote) }
+    }
+
+    private var defaultRemoteAgent: Agent {
+        let preferred = Store.defaultAgent
+        let agents = remoteAgents
+        return agents.contains(preferred) ? preferred : agents.first ?? preferred
+    }
+
     private var launchOptions: RemoteLaunchOptions {
         let folders = store.knownFolders.prefix(30).map(\.path)
-        let agents = Agent.allCases.filter { Store.isEnabled($0) && $0.harness.supports(.remote) }.map { agent in
+        let agents = remoteAgents.map { agent in
             RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) })
         }
-        return RemoteLaunchOptions(agents: agents, defaultAgent: Store.defaultAgent.rawValue, startsInWorktree: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey))
+        return RemoteLaunchOptions(agents: agents, defaultAgent: defaultRemoteAgent.rawValue, startsInWorktree: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey))
     }
 
     private var inboxMessage: RemoteInbox {
@@ -1134,7 +1144,7 @@ final class RemoteServer {
     private func startSession(_ start: RemoteSessionStart, from connection: NWConnection) async {
         guard store.knownFolders.contains(where: { $0.path == start.folder }), FileManager.default.fileExists(atPath: start.folder) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown folder")), to: connection) }
 
-        let agent = start.agent.map { Agent(rawValue: $0) } ?? Store.defaultAgent
+        let agent = start.agent.map { Agent(rawValue: $0) } ?? defaultRemoteAgent
         guard let agent, Store.isEnabled(agent), agent.harness.supports(.remote) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown agent")), to: connection) }
 
         let checkout: NewSessionCheckout = switch start.checkout {

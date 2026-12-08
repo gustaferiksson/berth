@@ -1,0 +1,264 @@
+import BerthCore
+import Foundation
+import Testing
+
+struct AntigravityTests {
+    private let first = "a1920000-0000-4000-8000-000000000001"
+    private let second = "a1920000-0000-4000-8000-000000000002"
+    private let third = "a1920000-0000-4000-8000-000000000003"
+
+    @Test func indexesInteractiveHistoryAndUsesTheNewestWorkspace() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory("""
+        {"display":"Fixture prompt","timestamp":1000,"workspace":"/fixture/idless"}
+        {"display":"Fixture prompt","timestamp":3000,"workspace":"/fixture/first","conversationId":"\(first)"}
+        {"display":"A later prompt","timestamp":5000,"workspace":"/fixture/next","conversationId":"\(first)"}
+        {"display":"/help","timestamp":7000,"workspace":"/fixture/newest","conversationId":"\(first)","type":"slash_command"}
+        {"display":"An older prompt","timestamp":2000,"workspace":"/fixture/old","conversationId":"\(first)"}
+        {"display":"Path traversal","timestamp":4000,"workspace":"/fixture/bad","conversationId":"../unexpected"}
+        """ + "\n")
+        let modified = Date(timeIntervalSince1970: 12)
+        let transcript = try fixture.writeTranscript(id: first, lines: [prompt("Name from prompt")], modified: modified)
+        _ = try fixture.writeTranscript(id: second, lines: [prompt("Print mode")], modified: modified)
+        try fixture.annotate(first, with: #"title: "General \"Greeting\"\\fixture\nToday""#)
+        var index = AntigravityIndex(root: fixture.root)
+        let sessions = index.refresh()
+        #expect(sessions.map(\.id) == [first])
+        let session = try #require(sessions.first)
+        #expect(session.agent == .antigravity)
+        #expect(session.cwd == "/fixture/newest")
+        #expect(session.startedAt == Date(timeIntervalSince1970: 2))
+        #expect(session.lastPrompt == Date(timeIntervalSince1970: 5))
+        #expect(session.lastActivity == modified)
+        #expect(session.title == #"General "Greeting"\fixture Today"#)
+        #expect(index.url(ofSession: first)?.path == transcript.path)
+        #expect(index.url(ofSession: "../unexpected") == nil)
+    }
+
+    @Test func titlesFallBackToTheFirstPromptThenHistoryDisplay() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory("""
+        {"display":"History first","timestamp":1234,"workspace":"/fixture/a","conversationId":"\(first)"}
+        {"display":"History second","timestamp":2345,"workspace":"/fixture/b","conversationId":"\(second)"}
+        {"display":"Never read past the head","timestamp":3456,"workspace":"/fixture/c","conversationId":"\(third)"}
+        """ + "\n")
+        let long = String(repeating: "a", count: 125)
+        _ = try fixture.writeTranscript(id: first, lines: [prompt("  Hello   \\t world   \(long)"), prompt("Ignore later prompt")])
+        try fixture.annotate(first, with: "unrelated: true")
+        _ = try fixture.writeTranscript(id: third, lines: [String(repeating: "x", count: 32 * 1024), prompt("Outside the head")])
+        var index = AntigravityIndex(root: fixture.root)
+        let sessions = index.refresh()
+        #expect(sessions.first(where: { $0.id == first })?.title == "Hello world " + String(long.prefix(108)))
+        #expect(sessions.first(where: { $0.id == third })?.title == "Never read past the head")
+        let historyOnly = try #require(sessions.first(where: { $0.id == second }))
+        #expect(historyOnly.title == "History second")
+        #expect(historyOnly.lastActivity == Date(timeIntervalSince1970: 2.345))
+        #expect(index.url(ofSession: second) == nil)
+
+        try fixture.annotate(first, with: #"title: "A new annotation""#)
+        #expect(index.refresh().first(where: { $0.id == first })?.title == "A new annotation")
+        let added = try fixture.writeTranscript(id: second, lines: [prompt("Transcript appeared")])
+        #expect(index.refresh().first(where: { $0.id == second })?.title == "Transcript appeared")
+        #expect(index.url(ofSession: second)?.path == added.path)
+    }
+
+    @Test func refreshReadsAppendsAndResetsAfterHistoryShrinks() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory(#"{"display":"First","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        var index = AntigravityIndex(root: fixture.root)
+        #expect(index.refresh().map(\.id) == [first])
+
+        try fixture.appendHistory(#"{"display":"Continued","timestamp":2000,"workspace":"/fixture/b","conversationId":"\#(first)"}"# + "\n")
+        try fixture.appendHistory(#"{"display":"Second","timestamp":3000,"workspace":"/fixture/c","#)
+        let updated = index.refresh()
+        #expect(updated.map(\.id) == [first])
+        #expect(updated.first?.cwd == "/fixture/b")
+        #expect(updated.first?.lastPrompt == Date(timeIntervalSince1970: 2))
+
+        try fixture.appendHistory(#""conversationId":"\#(second)"}"#)
+        #expect(Set(index.refresh().map(\.id)) == [first, second])
+        let reset = #"{"display":"Reset","timestamp":4000,"workspace":"/fixture/reset","conversationId":"\#(second)"}"# + "\n"
+        try Data(reset.utf8).write(to: fixture.history)
+        #expect(index.refresh().map(\.title) == ["Reset"])
+    }
+
+    @Test func refreshResetsAfterHistoryIsReplacedByALargerFile() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory(#"{"display":"First","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        var index = AntigravityIndex(root: fixture.root)
+        #expect(index.refresh().map(\.id) == [first])
+
+        let replacement = #"{"display":"A longer replacement prompt","timestamp":2000,"workspace":"/fixture/replacement","conversationId":"\#(second)"}"# + "\n"
+        try replacement.write(to: fixture.history, atomically: true, encoding: .utf8)
+        let sessions = index.refresh()
+        #expect(sessions.map(\.id) == [second])
+        #expect(sessions.map(\.title) == ["A longer replacement prompt"])
+    }
+
+    @Test func homeUsesTheGeminiDirectory() {
+        #expect(AntigravityIndex.home(user: URL(filePath: "/Users/fixture")).path == "/Users/fixture/.gemini/antigravity-cli")
+    }
+
+    @Test func launchCommandsUseThePromptOrSessionVariableAndIgnoreOptions() {
+        let options = LaunchOptions(model: "fixture", effort: "high")
+        for start in [LaunchStart.new, .newInWorktree] {
+            #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
+        }
+        for start in [LaunchStart.resume, .attach] {
+            #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)
+        }
+    }
+
+    @Test func passesTheOpeningPromptAsOneArgumentOnlyWhenPresent() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let agy = fixture.root.appending(path: "agy")
+        try """
+        #!/bin/sh
+        printf '%s\\0' "$#"
+        for arg do printf '%s\\0' "$arg"; done
+
+        """.write(to: agy, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agy.path)
+        try #"export PATH="$ZDOTDIR:$PATH""#.write(to: fixture.root.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+
+        let prompt = "  Review \"quoted\" and 'single-quoted' text with $HOME\nThen check the next line.  "
+        for openingPrompt in [nil, prompt] {
+            var environment = ["HOME": fixture.root.path, "ZDOTDIR": fixture.root.path, "PATH": "/usr/bin:/bin"]
+            environment[AntigravityLaunch.promptVariable] = openingPrompt
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(filePath: "/bin/sh")
+            process.arguments = ["-c", Harness.antigravity.command(.new, LaunchOptions())]
+            process.environment = environment
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = output
+            try process.run()
+            let args = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+            let expected = openingPrompt.map { "2\0-i\0\($0)\0" } ?? "0\0"
+            #expect(args == Data(expected.utf8))
+        }
+    }
+
+    @Test func claimsTheEarliestUnclaimedSessionWithTheSameResolvedWorkspace() {
+        let opened = Date(timeIntervalSince1970: 100)
+        func session(_ id: String, _ delay: TimeInterval?, cwd: String = "/private/tmp", agent: Agent = .antigravity) -> SessionSummary {
+            SessionSummary(id: id, cwd: cwd, title: id, lastActivity: opened, agent: agent, startedAt: delay.map { opened + $0 })
+        }
+        let sessions = [
+            session("older", -1),
+            session("other-agent", 0, agent: .codex),
+            session("unknown-start", nil),
+            session("different-workspace", 0, cwd: "/tmp/subfolder"),
+            session("later", 3, cwd: "/tmp"),
+            session("first", 0),
+        ]
+        #expect(AntigravityLaunch.claim(for: opened, cwd: "/tmp", in: sessions, excluding: [])?.id == "first")
+        #expect(AntigravityLaunch.claim(for: opened, cwd: "/private/tmp", in: sessions, excluding: ["first"])?.id == "later")
+        #expect(AntigravityLaunch.claim(for: opened, cwd: "/tmp", in: sessions, excluding: ["first", "later"]) == nil)
+    }
+
+    @Test func doesNotClaimFromALinkedWorktree() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let main = fixture.root.appending(path: "repository")
+        let worktree = fixture.root.appending(path: "repository.worktrees/fixture")
+        let gitDirectory = main.appending(path: ".git/worktrees/fixture")
+        try FileManager.default.createDirectory(at: gitDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        try "gitdir: \(gitDirectory.path)\n".write(to: worktree.appending(path: ".git"), atomically: true, encoding: .utf8)
+        try "../..\n".write(to: gitDirectory.appending(path: "commondir"), atomically: true, encoding: .utf8)
+        let opened = Date(timeIntervalSince1970: 100)
+        let session = SessionSummary(id: first, cwd: worktree.path, title: "Worktree", lastActivity: opened, agent: .antigravity, startedAt: opened)
+        #expect(AntigravityLaunch.claim(for: opened, cwd: main.path, in: [session], excluding: []) == nil)
+    }
+
+    @Test func reportsLiveStatusFromCompleteTranscriptSteps() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let recent = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+        let stale = recent - 600
+        let opened = recent - 900
+        let start = prompt("Find the fixture")
+        let end = #"{"step_index":2,"type":"PLANNER_RESPONSE","content":"Done.","tool_calls":[]}"#
+        let tool = #"{"step_index":2,"type":"PLANNER_RESPONSE","content":"Looking.","tool_calls":[{"id":"fixture-tool"}]}"#
+        let noContent = #"{"step_index":2,"type":"PLANNER_RESPONSE","tool_calls":[]}"#
+        let oversized = #"{"step_index":1,"type":"GENERIC","content":""# + String(repeating: "x", count: 65_536) + #""}"#
+        let cases: [(id: String, lines: [String], suffix: String, modified: Date, status: String)] = [
+            ("open", [start], "", recent, "busy"),
+            ("ended", [start, end], "", recent, "idle"),
+            ("tool", [start, tool], "", recent, "busy"),
+            ("no-content", [start, noContent], "", recent, "busy"),
+            ("stale", [start], "", stale, "idle"),
+            ("torn", [end], #"{"type":"USER_INPUT""#, recent, "idle"),
+            ("no-newline", [start], end, recent, "busy"),
+            ("malformed", [end, #"{"type":"USER_INPUT""#], "", recent, "idle"),
+            ("long-step", [end, oversized], "", recent, "busy"),
+            ("cut-line", [oversized, end], "", recent, "idle"),
+            ("at-window-start", [start, end], String(repeating: "{", count: 65_536 - end.utf8.count - 1), recent, "idle"),
+        ]
+        let tabs = try cases.map { row in
+            let url = try fixture.writeTranscript(id: row.id, lines: row.lines, suffix: row.suffix, modified: row.modified)
+            return LiveProbe.Tab(sessionID: row.id, cwd: "/fixture", terminalTitle: "Action Required", opened: opened, transcript: url)
+        }
+        let probe = LiveProbe(directory: fixture.root, tabs: tabs + [
+            LiveProbe.Tab(sessionID: "fresh", cwd: "/fixture", terminalTitle: "Working", opened: opened, transcript: nil),
+            LiveProbe.Tab(sessionID: "missing", cwd: "/fixture", terminalTitle: "", opened: opened, transcript: fixture.root.appending(path: "missing")),
+            LiveProbe.Tab(sessionID: "", cwd: "/fixture", terminalTitle: "Working", opened: opened, transcript: nil),
+        ])
+        let records = Harness.antigravity.readLive(probe)
+        #expect(records.map(\.sessionId) == cases.map(\.id) + ["fresh", "missing"])
+        #expect(records.map(\.status) == cases.map(\.status) + ["idle", "idle"])
+        #expect(records.map(\.statusUpdatedAt) == (cases.map(\.modified) + [opened, opened]).map { $0.timeIntervalSince1970 * 1000 })
+        for record in records {
+            #expect(record.pid == 0)
+            #expect(record.kind == "tab")
+            #expect(record.cwd == "/fixture")
+            #expect(record.waitingFor == nil)
+            #expect(record.observesWaiting == false)
+            #expect(record.startedAt == opened.timeIntervalSince1970 * 1000)
+        }
+    }
+
+    private func prompt(_ text: String) -> String {
+        #"{"step_index":1,"type":"USER_INPUT","content":"<USER_REQUEST>\n\#(text)\n</USER_REQUEST>\n<ADDITIONAL_METADATA>Ignore this</ADDITIONAL_METADATA>"}"#
+    }
+
+    private struct Fixture {
+        let root = FileManager.default.temporaryDirectory.appending(path: "antigravity-\(UUID().uuidString)")
+        var history: URL { root.appending(path: "history.jsonl") }
+
+        init() throws {
+            try FileManager.default.createDirectory(at: root.appending(path: "annotations"), withIntermediateDirectories: true)
+        }
+
+        func appendHistory(_ text: String) throws {
+            if !FileManager.default.fileExists(atPath: history.path) {
+                try Data().write(to: history)
+            }
+            let handle = try FileHandle(forWritingTo: history)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(text.utf8))
+        }
+
+        func annotate(_ id: String, with text: String) throws {
+            try text.write(to: root.appending(path: "annotations/\(id).pbtxt"), atomically: true, encoding: .utf8)
+        }
+
+        func writeTranscript(id: String, lines: [String], suffix: String = "", modified: Date = .now) throws -> URL {
+            let logs = root.appending(path: "brain/\(id)/.system_generated/logs")
+            try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+            let file = logs.appending(path: "transcript_full.jsonl")
+            try (lines.joined(separator: "\n") + "\n" + suffix).write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+            return file
+        }
+    }
+}

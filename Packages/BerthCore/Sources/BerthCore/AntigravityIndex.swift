@@ -1,0 +1,167 @@
+import Foundation
+
+public struct AntigravityIndex: SessionIndex {
+    private struct HistoryLine: Decodable, Sendable {
+        let display: String
+        let timestamp: Double
+        let workspace: String
+        let conversationId: String?
+        let type: String?
+    }
+
+    private struct History: Sendable {
+        var oldest: HistoryLine
+        var newest: HistoryLine
+        var firstPrompt: HistoryLine?
+        var lastPrompt: Double?
+
+        mutating func record(_ line: HistoryLine) {
+            if line.timestamp < oldest.timestamp { oldest = line }
+            if line.timestamp >= newest.timestamp { newest = line }
+            guard line.type != "slash_command" else { return }
+
+            if line.timestamp < firstPrompt?.timestamp ?? .infinity { firstPrompt = line }
+            lastPrompt = max(lastPrompt ?? line.timestamp, line.timestamp)
+        }
+    }
+
+    private struct CachedTitle: Sendable {
+        let transcript: AntigravityTranscript?
+        let annotationModified: Date?
+        let title: String?
+    }
+
+    public let root: URL
+    private var history: [String: History] = [:]
+    private var historyOffset = 0
+    private var historySize = 0
+    private var historyInode: UInt64?
+    private var titles: [String: CachedTitle] = [:]
+
+    public init(root: URL) {
+        self.root = root
+    }
+
+    public static func home(user: URL) -> URL {
+        user.appending(path: ".gemini/antigravity-cli")
+    }
+
+    public mutating func refresh() -> [SessionSummary] {
+        readHistory()
+        return history.compactMap { id, entry in
+            guard let url = transcriptURL(for: id) else { return nil }
+
+            let transcript = AntigravityTranscript(url)
+            let annotation = root.appending(path: "annotations/\(id).pbtxt")
+            let annotationModified = (try? annotation.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let cached = titles[id]
+            if cached == nil || cached?.transcript != transcript || cached?.annotationModified != annotationModified {
+                titles[id] = CachedTitle(
+                    transcript: transcript, annotationModified: annotationModified,
+                    title: (annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }
+                        ?? transcript?.firstPrompt()).map(Self.displayTitle)
+                )
+            }
+
+            let started = Date(timeIntervalSince1970: entry.oldest.timestamp / 1000)
+            let lastPrompt = entry.lastPrompt.map { Date(timeIntervalSince1970: $0 / 1000) }
+            return SessionSummary(
+                id: id,
+                cwd: entry.newest.workspace,
+                title: titles[id]?.title ?? Self.displayTitle(entry.firstPrompt?.display ?? entry.oldest.display),
+                lastActivity: transcript?.modified ?? lastPrompt ?? started,
+                lastPrompt: lastPrompt ?? started,
+                lastTypedPrompt: lastPrompt,
+                agent: .antigravity,
+                startedAt: started
+            )
+        }
+    }
+
+    public func url(ofSession id: String) -> URL? {
+        guard let url = transcriptURL(for: id), AntigravityTranscript(url) != nil else { return nil }
+
+        return url
+    }
+
+    private func transcriptURL(for id: String) -> URL? {
+        guard id.utf8.count == 36, UUID(uuidString: id) != nil else { return nil }
+
+        return root.appending(path: "brain/\(id)/.system_generated/logs/transcript_full.jsonl")
+    }
+
+    private mutating func readHistory() {
+        let url = root.appending(path: "history.jsonl")
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = attributes?[.size] as? Int ?? 0
+        let inode = attributes?[.systemFileNumber] as? UInt64
+        if inode != historyInode || size < historySize {
+            history.removeAll()
+            titles.removeAll()
+            historyOffset = 0
+        }
+        historyInode = inode
+        historySize = size
+        guard size > historyOffset, let handle = try? FileHandle(forReadingFrom: url) else { return }
+
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: UInt64(historyOffset))) != nil else { return }
+
+        let decoder = JSONDecoder()
+        let newline = UInt8(ascii: "\n")
+        var remaining = size - historyOffset
+        var partial = Data()
+        while remaining > 0, let chunk = try? handle.read(upToCount: min(remaining, 256 * 1024)), !chunk.isEmpty {
+            remaining -= chunk.count
+            guard let end = chunk.lastIndex(of: newline) else {
+                partial.append(chunk)
+                continue
+            }
+
+            let complete = partial + chunk[...end]
+            historyOffset += complete.count
+            partial = Data(chunk[(end + 1)...])
+            for bytes in complete.split(separator: newline) {
+                guard let line = try? decoder.decode(HistoryLine.self, from: Data(bytes)) else { continue }
+
+                record(line)
+            }
+        }
+        guard remaining == 0, !partial.isEmpty, let line = try? decoder.decode(HistoryLine.self, from: partial) else { return }
+
+        record(line)
+        historyOffset += partial.count
+    }
+
+    private mutating func record(_ line: HistoryLine) {
+        guard let id = line.conversationId, id.utf8.count == 36, UUID(uuidString: id) != nil else { return }
+
+        history[id, default: History(oldest: line, newest: line)].record(line)
+    }
+
+    private static func annotationTitle(in url: URL) -> String? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              let match = text.firstMatch(of: /(?:^|\n)[ \t]*title[ \t]*:[ \t]*"((?:\\[^\n]|[^"\\\n])*)"/)
+        else { return nil }
+
+        let escapes: [Character: Character] = ["n": "\n", "r": "\r", "t": "\t"]
+        var title = ""
+        var escaped = false
+        for character in match.1 {
+            if escaped {
+                title.append(escapes[character] ?? character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else {
+                title.append(character)
+            }
+        }
+        return title.allSatisfy(\.isWhitespace) ? nil : title
+    }
+
+    private static func displayTitle(_ text: String) -> String {
+        let collapsed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return String(collapsed.prefix(Transcript.maxTitleLength))
+    }
+}
