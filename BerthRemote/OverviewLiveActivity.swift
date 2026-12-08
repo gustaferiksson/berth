@@ -38,7 +38,9 @@ final class OverviewLiveActivity {
     func sync(groups: [RemoteGroup], hasPush: Bool) {
         staleAfter = hasPush ? TimeInterval(LiveActivityState.staleAfter) : LiveActivityState.staleAfterWithoutPush
         let sessions = Dictionary(groups.flatMap(\.sessions).map { ($0.id, $0) }) { first, _ in first }
-        let sources = sessions.values.map { LiveActivityState.Source(id: $0.id, title: $0.title, folder: $0.folder, status: $0.status, waitingFor: $0.waitingFor) }
+        let sources = sessions.values.map { session in
+            LiveActivityState.Source(id: session.id, title: session.title, folder: session.folder, status: session.status, waitingFor: session.waitingFor, statusSince: session.status == "busy" ? session.turnStartedAt : nil)
+        }
         let state = tracker.state(from: sources, now: .now)?.updated(at: .now)
         let all = Self.liveActivities()
         endExtras(keeping: keptID)
@@ -192,7 +194,9 @@ final class OverviewLiveActivity {
     }
 
     private nonisolated static func update(id: String, to state: LiveActivityState, staleAfter: TimeInterval) async {
-        await Activity<OverviewActivityAttributes>.activities.first { $0.id == id }?.update(.init(state: state, staleDate: .now + staleAfter))
+        guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
+
+        await activity.update(.init(state: state.carrying(from: activity.content.state), staleDate: .now + staleAfter))
     }
 
     private nonisolated static func end(id: String, with state: LiveActivityState) async {
@@ -216,10 +220,11 @@ func runSnapshotLiveActivity() async {
 
 extension LiveActivityState {
     static func fixture(_ preset: String) -> Self {
+        let now = Date.now
         let approval = Row(id: "demo-waiting", title: "Repair the import checks", repo: "fieldnotes", phase: .approval)
-        let working = Row(id: "demo-busy-index", title: "Rebuild the index", repo: "atlas-api", phase: .working)
-        let tides = Row(id: "demo-busy-charts", title: "Update the tide charts", repo: "tidewater", phase: .working)
-        let compacting = Row(id: "demo-compacting", title: "Rebuild the index", repo: "atlas-api", phase: .working, isCompacting: true)
+        let working = Row(id: "demo-busy-index", title: "Rebuild the index", repo: "atlas-api", phase: .working, since: now - 120, step: "Running swift test")
+        let tides = Row(id: "demo-busy-charts", title: "Update the tide charts", repo: "tidewater", phase: .working, since: now - 240, step: "Reading Ledger.swift")
+        let compacting = Row(id: "demo-compacting", title: "Rebuild the index", repo: "atlas-api", phase: .working, isCompacting: true, since: now - 180, step: "Reading Index.swift")
         let shell = Row(id: "demo-shell", title: "Export the tide archive", repo: "tidewater", phase: .shell)
         let done = Row(id: "demo-done", title: "Ship the harbor log export", repo: "harbor-log", phase: .done)
         switch preset {
@@ -228,7 +233,7 @@ extension LiveActivityState {
         case "done": return .init(rows: [done, .init(id: "demo-pinned", title: "Add a printable harbor log", repo: "harbor-log", phase: .done)], active: 0, attention: 0)
         case "shell": return .init(rows: [shell], active: 1, attention: 0)
         case "attention": return .init(rows: [approval], active: 1, attention: 1)
-        default: return .init(rows: [approval, working, tides, shell], active: 4, attention: 1)
+        default: return .init(rows: [approval, working, tides], active: 3, attention: 1)
         }
     }
 }

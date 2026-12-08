@@ -55,10 +55,12 @@ extension Color {
 }
 
 struct OverviewStatusGlyph: View {
+    static let columnWidth: CGFloat = 18
+
     let phase: LiveActivityState.Phase
     var isCompacting = false
     @ScaledMetric(relativeTo: .subheadline) private var dotSize = 4
-    @ScaledMetric(relativeTo: .subheadline) private var width = 18
+    @ScaledMetric(relativeTo: .subheadline) private var width = Self.columnWidth
 
     var body: some View {
         Group {
@@ -92,27 +94,53 @@ struct OverviewStatusGlyph: View {
 
 struct OverviewRowView: View {
     let row: LiveActivityState.Row
+    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = OverviewStatusGlyph.columnWidth
+    @ScaledMetric(relativeTo: .caption) private var timerWidth = 52
+
     var body: some View {
         let needsYou = row.phase == .approval || row.phase == .input
         let titleColor = row.phase == .done ? Color.secondary : Color.primary
 
-        HStack(spacing: 8) {
-            OverviewStatusGlyph(phase: row.phase, isCompacting: row.isCompacting == true)
-            HStack(spacing: 6) {
-                Text(verbatim: row.title)
-                    .font(.subheadline.weight(needsYou ? .medium : .regular))
-                    .foregroundStyle(titleColor)
-                    .lineLimit(1)
-                Text(verbatim: row.repo)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .layoutPriority(1)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 8) {
+                OverviewStatusGlyph(phase: row.phase, isCompacting: row.isCompacting == true)
+                HStack(spacing: 6) {
+                    Text(verbatim: row.title)
+                        .font(.subheadline.weight(needsYou ? .medium : .regular))
+                        .foregroundStyle(titleColor)
+                        .lineLimit(1, reservesSpace: true)
+                    Text(verbatim: row.repo)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let since = row.since {
+                    Text(timerInterval: since...since.addingTimeInterval(86_400), pauseTime: nil, countsDown: false, showsHours: false)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .frame(width: timerWidth, alignment: .trailing)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Group {
+                if let step = row.step {
+                    Text(verbatim: step)
+                } else {
+                    Text(row.phase.label)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1, reservesSpace: true)
+            .padding(.leading, glyphWidth + 8)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(row.title), \(row.repo)"))
+        .accessibilityLabel(Text(verbatim: [row.title, row.repo, row.step].compactMap(\.self).joined(separator: ", ")))
         .accessibilityValue(row.isCompacting == true ? Text("Compacting") : Text(row.phase.label))
     }
 }
@@ -182,14 +210,14 @@ struct OverviewLockScreenView: View {
     var isStale = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             OverviewHeader(state: state, isStale: isStale)
-            OverviewRows(state: state, isStale: isStale, spacing: 8)
+            OverviewRows(state: state, isStale: isStale, spacing: 6)
             if let updatedAt = state.updatedAt {
                 OverviewUpdatedCaption(updatedAt: updatedAt)
             }
         }
-        .padding(16)
+        .padding(14)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }
