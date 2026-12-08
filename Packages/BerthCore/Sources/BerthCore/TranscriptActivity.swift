@@ -126,6 +126,10 @@ public struct TranscriptActivity: Sendable {
         running.filter { Self.agentTools.contains($0.value.tool) }.map(\.key)
     }
 
+    public var runningScripts: Set<String> {
+        Set(running.values.lazy.filter { $0.tool == "REPL" }.compactMap(\.toolUseID))
+    }
+
     public func outputFile(of task: String) -> URL? {
         guard let path = running[task]?.output else { return nil }
 
@@ -389,6 +393,8 @@ public struct TranscriptActivity: Sendable {
             (object["message"] as? [String: Any])?["content"]
         } else if type == "attachment", attachment?["type"] as? String == "queued_command" {
             attachment?["prompt"]
+        } else if type == "attachment", attachment?["type"] as? String == "poll_events" {
+            (attachment?["envelopes"] as? [String])?.joined(separator: "\n")
         } else {
             nil
         }
@@ -439,7 +445,7 @@ public struct TranscriptActivity: Sendable {
 
     mutating func start(_ id: String, _ launch: Launch) {
         let reusesID = Self.agentTools.contains(launch.tool)
-        let isActive = ended[id].map { reusesID && $0 < launch.started } ?? true
+        let isActive = ended[id].map { (reusesID || launch.tool == "REPL") && $0 < launch.started } ?? true
         if keepsTaskHistory, reusesID || launch.tool == "Bash" {
             taskHistory[id] = launch.backgroundTask(id: id, agentID: reusesID ? id : nil, status: isActive ? .running : .finished)
             if let early = earlyTaskCompletions.removeValue(forKey: id), !isActive {
