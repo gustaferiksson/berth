@@ -74,16 +74,14 @@ public enum ConversationFallback {
     public static let startGrace: TimeInterval = 10
     public static let detailGrace: TimeInterval = 4
 
-    public static func terminalReason(live: LiveSession?, approval: PendingApproval?, tabAge: TimeInterval, now: Date) -> String? {
+    public static func terminalReason(live: LiveSession?, approval: PendingApproval?, tabAge: TimeInterval, detailObservedAt: Date?, now: Date) -> String? {
         guard let live else { return tabAge > startGrace ? "no live session after \(Int(startGrace)) s" : nil }
         guard live.status == "waiting" else { return nil }
 
-        switch approval {
-        case nil: return nil
-        case let .unrepresentable(reason): return reason
-        case .loading: return live.statusUpdatedAt.map { now.timeIntervalSince1970 - $0 / 1000 > detailGrace } == true ? "tool call still loading after \(Int(detailGrace)) s" : nil
-        case .permission, .question, .questions, .plan: return nil
-        }
+        if case let .unrepresentable(reason)? = approval { return reason }
+        guard approval == .loading, let detailObservedAt, now.timeIntervalSince(detailObservedAt) >= detailGrace else { return nil }
+
+        return "tool call still loading after \(Int(detailGrace)) s"
     }
 
     public static func canLeaveTerminal(live: LiveSession?) -> Bool {
