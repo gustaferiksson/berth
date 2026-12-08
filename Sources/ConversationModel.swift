@@ -174,7 +174,13 @@ final class ConversationModel {
 
     private var sessionID: String? { store.tabs.first { $0.id == tabID }?.sessionID }
 
-    var blocksSending: Bool { isTurnOpen && !(store.liveBySession[sessionID ?? ""]?.reportsWaiting ?? false) }
+    var blocksSending: Bool {
+        let tab = store.tabs.first { $0.id == tabID }
+        let live = store.liveBySession[tab?.sessionID ?? ""]
+        if tab?.agent.harness.supports(.sendsWhileWorking) == false { return live?.status == "busy" }
+
+        return isTurnOpen && !(live?.reportsWaiting ?? false)
+    }
 
     private(set) var externalWrites = 0
 

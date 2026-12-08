@@ -5,14 +5,14 @@ import Testing
 struct HarnessTests {
     @Test func capabilitiesMatchTheAdapters() {
         #expect(Capability.allCases.allSatisfy { Harness.claude.supports($0) })
-        #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote])
-        #expect(Harness.antigravity.capabilities == [.needsYou, .approvals, .idleUnload])
+        #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking])
+        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote])
     }
 
     @Test func approvalKeysMatchEachHarness() {
         #expect(Harness.claude.approvalKeys == RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape))
         #expect(Harness.codex.approvalKeys == RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit3))
-        #expect(Harness.antigravity.approvalKeys == RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit4))
+        #expect(Harness.antigravity.approvalKeys == RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .escape))
         #expect(Harness.claude.readApproval == nil)
         #expect(Harness.codex.readApproval != nil)
         #expect(Harness.antigravity.readApproval != nil)
@@ -66,12 +66,14 @@ struct HarnessTests {
         let codex = #"{"timestamp":"2026-01-02T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"hello"}}"#
         try (codex + "\n").write(to: url, atomically: true, encoding: .utf8)
         #expect(Harness.codex.readTranscript?(url, nil, [])?.entries.map(\.text) == ["hello"])
+        let antigravity = #"{"step_index":1,"type":"USER_INPUT","content":"<USER_REQUEST>hello</USER_REQUEST>"}"#
+        try (antigravity + "\n").write(to: url, atomically: true, encoding: .utf8)
+        #expect(Harness.antigravity.readTranscript?(url, nil, [])?.entries.map(\.text) == ["hello"])
     }
 
-    @Test func antigravityDoesNotExposeConversationAdapters() {
+    @Test func antigravityOmitsUnsupportedAdapters() {
         let url = URL(filePath: "/tmp/fixture.jsonl")
         #expect(!Harness.antigravity.isStatusTitle("Working"))
-        #expect(Harness.antigravity.readTranscript == nil)
         #expect(Harness.antigravity.readTasks == nil)
         #expect(Harness.antigravity.locateSubagent(url, url, nil, nil) == nil)
         #expect(Harness.antigravity.readSubagentTranscript(url, nil, []) == nil)

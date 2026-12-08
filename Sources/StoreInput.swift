@@ -40,7 +40,7 @@ extension Store {
                 guard let live = self.liveBySession[sessionID] else { return nil }
 
                 if live.status == "waiting" { return .refused("\(name) is waiting for an answer in the terminal, so the message wasn’t sent") }
-                if live.status == "busy", !live.reportsWaiting { return .refused("\(name) is working, so the message wasn’t sent") }
+                if live.status == "busy", !(live.reportsWaiting && harness.supports(.sendsWhileWorking)) { return .refused("\(name) is working, so the message wasn’t sent") }
                 return nil
             }
             let remaining = 5 - Date.now.timeIntervalSince(opened.opened)
@@ -243,7 +243,9 @@ extension Store {
             guard let terminal = tab(forSession: sessionID)?.terminal else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
 
             lastKeyInput = .now
+            interruptedAt[sessionID] = lastKeyInput
             terminal.sendKey(TerminalKeyPress(.escape))
+            refreshLive()
             return .sent
         }
 

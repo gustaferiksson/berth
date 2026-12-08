@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum Capability: String, CaseIterable, Sendable {
-    case needsYou, approvals, permissionModes, modelEffortMenu, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode
+    case needsYou, approvals, permissionModes, modelEffortMenu, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode, sendsWhileWorking
 }
 
 public enum LaunchStart: Sendable {
@@ -116,7 +116,7 @@ public struct Harness: Sendable {
         name: "Codex",
         asset: "HarnessCodex",
         isOptIn: true,
-        capabilities: [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote],
+        capabilities: [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking],
         liveSource: .tabSignals,
         readLive: CodexLive.sessions,
         isStatusTitle: { CodexRunState(title: $0) != nil },
@@ -138,15 +138,15 @@ public struct Harness: Sendable {
         name: "Antigravity",
         asset: "HarnessAntigravity",
         isOptIn: true,
-        capabilities: [.needsYou, .approvals, .idleUnload],
+        capabilities: [.conversation, .needsYou, .approvals, .idleUnload, .remote],
         liveSource: .tabSignals,
         readLive: AntigravityLive.sessions,
         isStatusTitle: { _ in false },
         command: AntigravityLaunch.command,
         launchPromptVariable: AntigravityLaunch.promptVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
-        readTranscript: nil,
-        approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit4),
+        readTranscript: AntigravityTranscript.read,
+        approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .escape),
         readApproval: AntigravityApproval.pending,
         readTasks: nil,
         locateSubagent: { _, _, _, _ in nil },
