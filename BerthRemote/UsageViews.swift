@@ -64,7 +64,7 @@ struct UsageCard: View {
             GridRow {
                 Color.clear.frame(width: 16, height: 0)
                 Text("Session").frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                Text("Week").frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                Text(UsageGroup.longWindowTitle(in: groups)).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
@@ -160,13 +160,18 @@ private struct UsageRing: View {
     var body: some View {
         let pace = window?.pace(at: now) ?? 0
         let lineWidth: CGFloat = 5
+        let halfGap = 1 / (2 * .pi * radius)
 
         ZStack {
-            Circle().stroke(.primary.opacity(0.14), lineWidth: lineWidth)
+            if window == nil {
+                Circle().stroke(.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
+            } else {
+                Circle().stroke(.primary.opacity(0.14), lineWidth: lineWidth)
+            }
             if pace > 0 {
                 Circle()
                     .trim(from: 0, to: pace)
-                    .stroke(.primary.opacity(0.3), lineWidth: lineWidth)
+                    .stroke(.primary.opacity(0.3), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             }
             if let window, window.used > 0 {
                 let fill = UsageTrack.fill(for: window, at: now, neutral: .primary.opacity(0.7))
@@ -174,6 +179,18 @@ private struct UsageRing: View {
                     .trim(from: 0, to: window.used)
                     .stroke(fill, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             }
+        }
+        .mask {
+            ZStack {
+                Circle().stroke(lineWidth: lineWidth + 2)
+                ForEach(window?.dayDividers ?? [], id: \.self) { position in
+                    Circle()
+                        .trim(from: position - halfGap, to: position + halfGap)
+                        .stroke(lineWidth: lineWidth + 2)
+                        .blendMode(.destinationOut)
+                }
+            }
+            .compositingGroup()
         }
         .frame(width: 2 * radius, height: 2 * radius)
         .rotationEffect(.degrees(-90))
@@ -233,6 +250,18 @@ struct UsageTrack: View {
                 }
             }
             .clipShape(.capsule)
+            .mask {
+                ZStack(alignment: .leading) {
+                    Rectangle()
+                    ForEach(window.dayDividers, id: \.self) { position in
+                        Rectangle()
+                            .frame(width: 1.5)
+                            .offset(x: width * position - 0.75)
+                            .blendMode(.destinationOut)
+                    }
+                }
+                .compositingGroup()
+            }
         }
         .frame(height: Self.height)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
