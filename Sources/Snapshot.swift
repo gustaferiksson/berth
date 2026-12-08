@@ -488,7 +488,7 @@ enum Snapshot {
         return BusySidebarFixture(sessions: busyWorktreeSessions(root: root, now: now, otherwise: sessions + scaled), repositories: repositories, pullRequests: pullRequests)
     }()
 
-    static let fixtureTasks = controlTasksFixture.map { TaskState(tasks: [$0.task]) } ?? busySidebar?.tasks ?? taskFixtures?.tasks
+    static let fixtureTasks = controlTasksFixture.map { TaskState(tasks: [$0.task]) } ?? tasksFirst?.tasks ?? busySidebar?.tasks ?? taskFixtures?.tasks
     private static let sessionTerminalFixtures: [SessionSummary]? = {
         guard UserDefaults.standard.bool(forKey: "snapshotSessionTerminals") else { return nil }
 
@@ -505,6 +505,7 @@ enum Snapshot {
 
     private static let sidebarFixtureSessions: [SessionSummary]? = {
         if launcherSearchRoot != nil { return nil }
+        if let tasksFirst { return tasksFirst.sessions }
         if let busySidebar { return busySidebar.sessions }
         if let issueFixtures { return issueFixtures.sessions }
 
@@ -518,9 +519,9 @@ enum Snapshot {
     }()
 
     private static let fixtureRepository = UserDefaults.standard.string(forKey: "snapshotReviewRepository") ?? "acme/billing"
-    static let fixtureRepositories = busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
+    static let fixtureRepositories = tasksFirst?.repositories ?? busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
     private static let fixtureChecks = (UserDefaults.standard.string(forKey: "snapshotChecks") ?? "").split(separator: "|", omittingEmptySubsequences: false).map { PullRequestChecks.State(rawValue: String($0)) }
-    static let fixturePullRequests = busySidebar?.pullRequests ?? inboxFixtures?.pullRequests ?? taskFixtures?.pullRequests ?? Dictionary(pullRequestFixtures.enumerated().compactMap { index, item in
+    static let fixturePullRequests = tasksFirst?.pullRequests ?? busySidebar?.pullRequests ?? inboxFixtures?.pullRequests ?? taskFixtures?.pullRequests ?? Dictionary(pullRequestFixtures.enumerated().compactMap { index, item in
         item.session.branch.map { branch in
             var pullRequest = item.pullRequest
             pullRequest?.checks = index < fixtureChecks.count ? fixtureChecks[index] : nil
@@ -709,7 +710,11 @@ enum Snapshot {
     }
 
     private static func prepareSidebar(to output: URL, store: Store) async -> [SessionSummary] {
-        if let busySidebar { prepareBusySidebar(busySidebar, store: store) }
+        if let tasksFirst {
+            tasksFirst.prepare(store: store)
+        } else if let busySidebar {
+            prepareBusySidebar(busySidebar, store: store)
+        }
         if UserDefaults.standard.bool(forKey: "snapshotRemote") { store.remote.update() }
         if UserDefaults.standard.bool(forKey: "snapshotFakeWaiting") {
             for (step, waiting) in [false, true, true, false, true].enumerated() {
@@ -2369,7 +2374,7 @@ enum Snapshot {
         else { fail("could not write \(output.path)") }
 
         ProcessAncestry.hangUpDescendants()
-        exit(0)
+        exit(SnapshotRowHeightProbe.exitStatus())
     }
 
     private static func dropFiles(in window: NSWindow, store: Store) async {

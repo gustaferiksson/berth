@@ -211,4 +211,20 @@ struct TaskFormationTests {
         #expect(SessionTask.activeEntries(of: liveSessions.filter { liveIDs.contains($0.id) }, tasks: [live, idle]) == [.task("live"), .session("a")])
         #expect(SessionTask.entries(of: sessions, tasks: [live, idle], liveIDs: liveIDs) == [.task("idle")])
     }
+
+    @Test func tasksModeKeepsLiveAndIdleMembersAtTheirNewestMembersPosition() {
+        let sessions = ["loose", "newest", "middle", "live", "oldest"].map { SessionSummary(id: $0, cwd: "/x", title: $0, lastActivity: .now) }
+        let task = SessionTask(id: "t", title: "T", issue: nil, sessions: [sessions[3], sessions[1], sessions[4]])
+        #expect(SessionTask.taskEntries(of: sessions, tasks: [task]) == [.session("loose"), .task("t"), .session("middle")])
+        #expect(SessionTask.entries(of: sessions, tasks: [task], liveIDs: ["live"]) == [.session("loose"), .session("middle")])
+    }
+
+    @Test func drivenChildrenFollowTheirParentInStableOrder() {
+        let members = ["first", "child-b", "loose", "child-a", "parent", "idle-child", "outside-child", "grandchild"]
+        let links = ["child-a": "parent", "child-b": "parent", "idle-child": "first", "outside-child": "missing", "grandchild": "child-a"]
+        let driven: Set = ["child-a", "child-b", "outside-child", "grandchild"]
+        #expect(SessionTask.orderedMembers(members, parentLinks: links, driven: driven) == [
+            "first", "loose", "parent", "child-b", "child-a", "grandchild", "idle-child", "outside-child",
+        ])
+    }
 }

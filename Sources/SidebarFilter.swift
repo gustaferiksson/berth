@@ -64,14 +64,19 @@ extension Store {
         let active = sidebarActive
         let groups = sidebarGroups
         let liveIDs = activeLiveIDs
-        let pinned = pinnedSessions.filter { !liveIDs.contains($0.id) }.map { GroupEntry.session($0.id) }
-        let entries = (active.map { [$0.entries] } ?? []) + groups.map(\.entries) + [pinned]
-        let standalone = entries.joined().compactMap { entry -> SessionSummary? in
-            guard case let .session(id) = entry else { return nil }
+        let candidates: [SessionSummary]
+        if groupingMode == .tasks {
+            candidates = groups.flatMap(\.group.sessions) + pinnedSessions
+        } else {
+            let pinned = pinnedSessions.filter { !liveIDs.contains($0.id) }.map { GroupEntry.session($0.id) }
+            let entries = (active.map { [$0.entries] } ?? []) + groups.map(\.entries) + [pinned]
+            candidates = entries.joined().compactMap { entry -> SessionSummary? in
+                guard case let .session(id) = entry else { return nil }
 
-            return sessionsByID[id]
+                return sessionsByID[id]
+            }
         }
-        let attention = standalone
+        let attention = candidates
             .filter { if case .needsInput = liveBySession[$0.id]?.activity { true } else { false } }
             .sorted { ($1.lastPrompt, $0.id) < ($0.lastPrompt, $1.id) }
         return SidebarSources(active: active, groups: groups, attention: attention)
@@ -92,7 +97,8 @@ extension Store {
         let sources = sidebarSources
         let source = (sources.active.map { [$0] } ?? []) + sources.groups
         let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
-        let attention = Set(attentionIDs)
+        let attention = Set(sources.attention.map(\.id))
+        let driven = groupingMode == .tasks ? Set(tabs.filter { controlledTabs.contains($0.id) }.compactMap(\.sessionID)) : []
         let selected = selectedSessionID
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
             let tabs = tabs.filter(matchesTab)
@@ -102,17 +108,23 @@ extension Store {
                     return attention.contains(id) || sessionsByID[id].map(matchesSession) == false ? nil : .session(id)
 
                 case let .task(id):
-                    let task = sessionTasks.first { $0.id == id }
-                    let isTaskMatch = words.isEmpty || task.map { matches([$0.title] + ($0.issue.map { ["#\($0.number)"] } ?? [])) } == true
-                    let members = task?.sessions.filter { matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id) ?? []
-                    guard task?.sessions.count != 1 else { return members.first.map { .session($0) } }
+                    guard let task = sessionTasks.first(where: { $0.id == id }) else { return nil }
+
+                    let isTaskMatch = words.isEmpty || matches([task.title] + (task.issue.map { ["#\($0.number)"] } ?? []))
+                    let matchingIDs = task.sessions.filter { !attention.contains($0.id) && matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id)
+                    guard !matchingIDs.isEmpty else { return nil }
+                    guard task.sessions.count != 1 else { return matchingIDs.first.map { .session($0) } }
+
+                    let members = group.kind == .tasks && !driven.isEmpty
+                        ? SessionTask.orderedMembers(task.sessions.map(\.id), parentLinks: parentLinks, driven: driven).filter(Set(matchingIDs).contains)
+                        : matchingIDs
 
                     let activeIDs = members.filter { memberID in
                         guard let session = sessionsByID[memberID] else { return false }
 
                         return memberID == selected || tab(forSession: memberID) != nil || isUnread(session) || RowState(live: liveBySession[memberID]) != nil
                     }
-                    return members.isEmpty ? nil : .task(id: id, memberIDs: members, activeIDs: activeIDs)
+                    return .task(id: id, memberIDs: members, activeIDs: activeIDs)
                 }
             }
             guard !tabs.isEmpty || !entries.isEmpty || (group.custom != nil && !isFiltering) else { return nil }
@@ -123,6 +135,7 @@ extension Store {
                 return selected == id || (liveBySession[id]?.activity ?? .idle) != .idle
             }
             let visibleLimit = switch group.kind {
+            case .tasks: Int.max
             case .recent: 15
             case .active: max(5, (lastInUse ?? -1) + 1)
             default: 5

@@ -296,13 +296,39 @@ public struct SessionTask: Identifiable, Equatable, Sendable {
     }
 
     public static func activeEntries(of live: [SessionSummary], tasks: [Self]) -> [GroupEntry] {
-        let taskOf = Dictionary(tasks.flatMap { task in task.sessions.map { ($0.id, task) } }) { first, _ in first }
-        var shown = Set<String>()
-        return live.compactMap { session in
-            guard let task = taskOf[session.id] else { return .session(session.id) }
+        taskEntries(of: live, tasks: tasks)
+    }
 
-            return shown.insert(task.id).inserted ? .task(task.id) : nil
+    public static func taskEntries(of sessions: [SessionSummary], tasks: [Self]) -> [GroupEntry] {
+        let taskOf = Dictionary(tasks.flatMap { task in task.sessions.map { ($0.id, task.id) } }) { first, _ in first }
+        var shown = Set<String>()
+        return sessions.compactMap { session in
+            guard let taskID = taskOf[session.id] else { return .session(session.id) }
+
+            return shown.insert(taskID).inserted ? .task(taskID) : nil
         }
+    }
+
+    public static func orderedMembers(_ members: [String], parentLinks: [String: String], driven: Set<String>) -> [String] {
+        let memberIDs = Set(members)
+        let links = members.compactMap { id -> (parent: String, child: String)? in
+            guard driven.contains(id), let parent = parentLinks[id], parent != id, memberIDs.contains(parent) else { return nil }
+
+            return (parent, id)
+        }
+        let children = Dictionary(grouping: links, by: \.parent).mapValues { $0.map(\.child) }
+        let attached = Set(links.map(\.child))
+        var ordered: [String] = []
+        var shown = Set<String>()
+        func append(_ id: String) {
+            guard shown.insert(id).inserted else { return }
+
+            ordered.append(id)
+            for child in children[id, default: []] { append(child) }
+        }
+        for id in members where !attached.contains(id) { append(id) }
+        for id in members where !shown.contains(id) { append(id) }
+        return ordered
     }
 }
 

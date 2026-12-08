@@ -22,6 +22,7 @@ enum SidebarRowLayout {
     static let titleLineHeight = 16.0
     static let extraLineHeight = 14.0
     static let verticalPadding = 6.0
+    static let twoLineHeight = titleLineHeight + extraLineHeight + verticalPadding * 2
     static let terminalHeight = 28.0
 
     static func height(for layout: SessionRowLayout) -> Double {
@@ -30,6 +31,12 @@ enum SidebarRowLayout {
 }
 
 struct SessionRow: View {
+    struct TaskPresentation {
+        let detail: TaskRowDetail
+        let isAgentStarted: Bool
+        let showsPullRequest: Bool
+    }
+
     let session: SessionSummary
     let projectName: String?
     let live: LiveSession?
@@ -48,6 +55,7 @@ struct SessionRow: View {
     let isArchived: Bool
     let isSnoozed: Bool
     let handoff: HandoffLink?
+    var taskPresentation: TaskPresentation?
     @Binding var showsLockedNotice: Bool
     @Environment(\.sessionRowLayout) private var layout
     @Environment(Store.self) private var store
@@ -56,15 +64,21 @@ struct SessionRow: View {
     private static let columnSpacing = 6.0
 
     var body: some View {
-        content
-            .frame(height: SidebarRowLayout.height(for: layout))
-            .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
-                Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
-                    .font(.callout)
-                    .frame(width: 280)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(16)
+        Group {
+            if let taskPresentation {
+                taskContent(taskPresentation)
+            } else {
+                content
             }
+        }
+        .frame(height: taskPresentation == nil ? SidebarRowLayout.height(for: layout) : SidebarRowLayout.twoLineHeight)
+        .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
+            Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
+                .font(.callout)
+                .frame(width: 280)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16)
+        }
     }
 
     private var content: some View {
@@ -79,6 +93,47 @@ struct SessionRow: View {
                 line(in: .below)
                     .frame(height: SidebarRowLayout.extraLineHeight)
             }
+        }
+    }
+
+    private func taskContent(_ presentation: TaskPresentation) -> some View {
+        let state = store.rowState(of: live)
+        let detail = presentation.detail
+        let metadata = [detail.taskTitle, detail.repository, detail.harness].compactMap(\.self).joined(separator: " · ")
+        let caption = Text(verbatim: metadata)
+        let details = detail.branch.map { branch in
+            let separator = metadata.isEmpty ? "" : " · "
+            return Text("\(caption)\(separator)\(Text(verbatim: branch).monospaced().foregroundStyle(.tertiary))")
+        } ?? caption
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Self.columnSpacing) {
+                view(for: .status, state: state, in: .title)
+                titleContent
+                if let handoff { handoffButton(handoff) }
+                Spacer(minLength: 0)
+                if isVisible(.flag) { view(for: .flag, state: state, in: .title) }
+                view(for: .contextRing, state: state, in: .title)
+                ageAndActions
+            }
+            .frame(height: SidebarRowLayout.titleLineHeight)
+            HStack(spacing: Self.columnSpacing) {
+                if presentation.isAgentStarted {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                        .fixedSize()
+                        .help("Started by an agent")
+                        .accessibilityLabel("Started by an agent")
+                }
+                details
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                pullRequestOrWatch(state: state)
+            }
+            .padding(.leading, StatusSlot.width + Self.columnSpacing)
+            .frame(height: SidebarRowLayout.extraLineHeight)
         }
     }
 
@@ -256,13 +311,8 @@ struct SessionRow: View {
     private func pullRequestOrWatch(state: RowState?) -> some View {
         if let watch, state == nil {
             RowGlyph(symbol: "eye", title: watch.title)
-        } else if let pullRequest {
-            let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
-            let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(morePullRequests > 0 ? (isMorePullRequestsAtLeast ? ", \(morePullRequests) or more other pull requests on this session" : ", \(morePullRequests) more on this session") : "")"
-            PullRequestTag(pullRequest: pullRequest, more: morePullRequests, isMoreAtLeast: isMorePullRequestsAtLeast)
-                .fixedSize()
-                .accessibilityLabel(label)
-                .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
+        } else if let pullRequest, taskPresentation?.showsPullRequest != false {
+            SidebarPullRequestTag(pullRequest: pullRequest, more: morePullRequests, isMoreAtLeast: isMorePullRequestsAtLeast)
         }
     }
 
@@ -326,51 +376,87 @@ struct RepoAndBranch: View {
 
 struct TaskRow: View {
     let task: SessionTask
-    @Binding var isExpanded: Bool
+    let memberIDs: [String]
+    let isExpanded: Bool
     @Environment(Store.self) private var store
 
     var body: some View {
-        let states = isExpanded ? [] : task.sessions.compactMap { store.rowState(of: store.liveBySession[$0.id]) }
+        let states = isExpanded ? [] : memberIDs.compactMap { store.rowState(of: store.liveBySession[$0]) }
         let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
-        let isUnread = !isExpanded && state == nil && task.sessions.contains(where: store.isUnread)
-        HStack(spacing: 6) {
-            if state != nil || isUnread {
-                StatusSlot(state: state, isUnread: isUnread)
-            } else {
-                Image(systemName: task.issue == nil ? "square.stack.3d.up" : "smallcircle.filled.circle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(width: StatusSlot.width)
+        let isUnread = !isExpanded && state == nil && memberIDs.compactMap { store.sessionsByID[$0] }.contains(where: store.isUnread)
+        let repositories = TaskRowDetail.repositoryNames(of: task.sessions, repositoryRoots: store.repositoryRoots)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                if state != nil || isUnread {
+                    StatusSlot(state: state, isUnread: isUnread)
+                } else {
+                    Image(systemName: "square.stack.3d.up")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(width: StatusSlot.width)
+                        .accessibilityHidden(true)
+                }
+                Text(task.title)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let issue = task.issue {
+                    Text(verbatim: "#\(issue.number)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+                Spacer(minLength: 0)
+                if !isExpanded {
+                    Text(memberIDs.count, format: .number)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityLabel("^[\(memberIDs.count) session](inflect: true)")
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 14)
                     .accessibilityHidden(true)
             }
-            Text(task.title)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            if let issue = task.issue {
-                Text(verbatim: "#\(issue.number)")
-                    .font(.caption.monospaced())
+            .frame(height: SidebarRowLayout.titleLineHeight)
+            HStack(spacing: 6) {
+                Text(verbatim: repositories.joined(separator: ", "))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize()
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let pullRequest = task.sharedSidebarPullRequest(in: store) {
+                    SidebarPullRequestTag(pullRequest: pullRequest)
+                }
             }
-            Spacer(minLength: 0)
-            Text("^[\(task.sessions.count) session](inflect: true)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 9, weight: .semibold))
-                .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                .foregroundStyle(.tertiary)
-                .frame(width: 14)
-                .accessibilityHidden(true)
+            .padding(.leading, StatusSlot.width + 6)
+            .frame(height: SidebarRowLayout.extraLineHeight)
         }
-        .frame(height: SidebarRowLayout.titleLineHeight + SidebarRowLayout.verticalPadding * 2)
+        .frame(height: SidebarRowLayout.twoLineHeight)
         .help(isExpanded ? "Collapse task" : "Expand task")
         .accessibilityValue(isExpanded ? "expanded" : "collapsed")
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SidebarPullRequestTag: View {
+    let pullRequest: PullRequest
+    var more = 0
+    var isMoreAtLeast = false
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        var pullRequest = pullRequest
+        if pullRequest.checks == .passed { pullRequest.checks = nil }
+        let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
+        let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? (isMoreAtLeast ? ", \(more) or more other pull requests on this session" : ", \(more) more on this session") : "")"
+        return PullRequestTag(pullRequest: pullRequest, more: more, isMoreAtLeast: isMoreAtLeast)
+            .fixedSize()
+            .accessibilityLabel(label)
+            .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
     }
 }
 
@@ -384,16 +470,29 @@ struct TabRow: View {
 
     var body: some View {
         let state = store.rowState(of: live)
-        HStack(spacing: 6) {
-            StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
-            RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let watch, state == nil {
-                Spacer(minLength: 0)
-                RowGlyph(symbol: "eye", title: watch.title)
+        let usesTaskLayout = store.groupingMode == .tasks
+        let height = usesTaskLayout ? SidebarRowLayout.twoLineHeight : tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
+                RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let watch, state == nil {
+                    Spacer(minLength: 0)
+                    RowGlyph(symbol: "eye", title: watch.title)
+                }
+            }
+            .frame(height: usesTaskLayout ? SidebarRowLayout.titleLineHeight : height)
+            if usesTaskLayout {
+                Text(verbatim: URL(filePath: tab.folder).lastPathComponent)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, StatusSlot.width + 6)
+                    .frame(height: SidebarRowLayout.extraLineHeight)
             }
         }
-        .frame(height: tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout))
+        .frame(height: height)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }
 }

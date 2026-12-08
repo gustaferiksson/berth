@@ -1,9 +1,15 @@
 import Foundation
 
 public enum GroupingMode: String, CaseIterable, Sendable {
-    case flat, repository
+    case tasks, flat, repository
 
-    public var title: String { self == .flat ? "Activity" : "Repository" }
+    public var title: String {
+        switch self {
+        case .tasks: "Tasks"
+        case .flat: "Activity"
+        case .repository: "Repository"
+        }
+    }
 }
 
 public struct FolderRule: Codable, Hashable, Sendable {
@@ -58,6 +64,7 @@ public enum RecentBucket: String, CaseIterable, Sendable {
 
 public struct SessionGroup: Identifiable, Sendable, Equatable {
     public enum Kind: Hashable, Sendable {
+        case tasks
         case custom(CustomGroup)
         case folder(String)
         case recent(RecentBucket)
@@ -73,6 +80,7 @@ public struct SessionGroup: Identifiable, Sendable, Equatable {
     }
 
     public var id: String {
+        if kind == .tasks { return "tasks" }
         if case let .custom(group) = kind { return "custom:\(group.id.uuidString)" }
         if case let .recent(bucket) = kind { return "recent:\(bucket.rawValue)" }
         if kind == .active { return "active" }
@@ -80,6 +88,7 @@ public struct SessionGroup: Identifiable, Sendable, Equatable {
     }
 
     public var title: String {
+        if kind == .tasks { return "Tasks" }
         if case let .custom(group) = kind { return group.name }
         if case let .recent(bucket) = kind { return bucket.title }
         if kind == .active { return "Active" }
@@ -123,6 +132,7 @@ public struct SessionGrouping: Sendable {
     }
 
     public func kind(forFolder folder: String, lastPrompt: Date) -> SessionGroup.Kind {
+        if mode == .tasks { return .tasks }
         if let group = customGroups.first(where: { $0.matches(folder) }) { return .custom(group) }
         if mode == .flat { return .recent(RecentBucket(date: lastPrompt, now: now, calendar: calendar)) }
         return .folder(repositoryRoots[folder] ?? folder)
@@ -131,6 +141,10 @@ public struct SessionGrouping: Sendable {
     public func groups(_ sessions: [SessionSummary]) -> [SessionGroup] {
         let byKind = Dictionary(grouping: sessions) { kind(forFolder: $0.checkout, lastPrompt: $0.lastPrompt) }
             .mapValues { $0.sorted { ($0.lastPrompt, $1.id) > ($1.lastPrompt, $0.id) } }
+        if mode == .tasks {
+            return byKind[.tasks].map { [SessionGroup(kind: .tasks, sessions: $0)] } ?? []
+        }
+
         let custom = customGroups.map { SessionGroup(kind: .custom($0), sessions: byKind[.custom($0)] ?? []) }
         let automatic = byKind.filter { if case .custom = $0.key { false } else { true } }
             .map { SessionGroup(kind: $0.key, sessions: $0.value) }

@@ -39,9 +39,22 @@ struct TaskCardBackground: View {
             topTrailingRadius: position.isFirst ? radius : 0,
             style: .continuous
         )
-        .fill(Color.primary.opacity(0.05))
+        .fill(Color.primary.opacity(0.07))
         .padding(.horizontal, 8)
         .padding(.top, position.isFirst ? TaskCardPosition.gap : 0)
         .padding(.bottom, position.isLast ? TaskCardPosition.gap : 0)
+    }
+}
+
+@MainActor
+extension SessionTask {
+    func sharedSidebarPullRequest(in store: Store) -> PullRequest? {
+        guard let first = sessions.first.flatMap({ store.pullRequests(of: $0).first }), sessions.dropFirst().allSatisfy({ session in
+            guard let candidate = store.pullRequests(of: session).first else { return false }
+
+            return candidate.pullRequest.url == first.pullRequest.url
+        }) else { return nil }
+
+        return first.pullRequest
     }
 }
