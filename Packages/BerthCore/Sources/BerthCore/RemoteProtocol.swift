@@ -558,6 +558,10 @@ public nonisolated enum RemoteCodexUsageFeature {
     public static let name = "codexUsage"
 }
 
+public nonisolated enum RemoteAntigravityUsageFeature {
+    public static let name = "antigravityUsage"
+}
+
 public nonisolated enum RemotePushFeature {
     public static let name = "push"
 }
@@ -875,6 +879,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case accessDecision(id: String, isAllowed: Bool)
     case browserTabs(sessionID: String)
     case browserCookies(sessionID: String, tabID: String?, hosts: [String], cookies: [RemoteCookie])
+    case antigravityUsage
 }
 
 public enum RemoteServerMessage: Codable, Sendable {
@@ -904,4 +909,5 @@ public enum RemoteServerMessage: Codable, Sendable {
     case accessRequests([RemoteAccessRequest])
     case browserTabs(sessionID: String, tabs: [RemoteBrowserTab])
     case browserCookiesApplied(sessionID: String, applied: Int, refused: Int)
+    case antigravityUsage(AntigravityUsage?)
 }

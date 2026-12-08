@@ -25,6 +25,8 @@ struct SettingsView: View {
     @AppStorage("conversationCodeSize") private var codeSize = "medium"
     @AppStorage("conversationLineSpacing") private var lineSpacing = 2.0
     @AppStorage("colorScheme") private var colorScheme = "system"
+    @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.grid
+    @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsUsagePercentages = true
     @AppStorage("remoteURL") private var address = ""
     @AppStorage("notify.needsYou") private var notifiesNeedsYou = true
     @AppStorage("notify.finished") private var notifiesFinished = true
@@ -118,6 +120,11 @@ struct SettingsView: View {
                         Text("Dark").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                    Picker("Usage Meter Style", selection: $usageMeterStyle) {
+                        Text("Grid").tag(UsageMeterStyle.grid)
+                        Text("Rings").tag(UsageMeterStyle.rings)
+                    }
+                    Toggle("Show Percentages", isOn: $showsUsagePercentages)
                 }
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")

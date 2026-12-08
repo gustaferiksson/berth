@@ -32,10 +32,10 @@ public nonisolated struct UsageGroup: Sendable, Equatable, Identifiable {
         let groups = [claudeGroup, codexGroup].compactMap(\.self).filter { !$0.windows.isEmpty }
         guard let antigravity else { return groups }
 
-        let modelGroups = antigravity.groups.compactMap { name, usage -> ModelGroup? in
-            guard name == AntigravityUsage.geminiModels || usage.windows.contains(where: { $0.used > 0 }) else { return nil }
+        let modelGroups = antigravity.groups.compactMap { group -> ModelGroup? in
+            guard group.name == AntigravityUsage.geminiModels || group.usage.windows.contains(where: { $0.used > 0 }) else { return nil }
 
-            return ModelGroup(name: name, windows: usage.current(at: now))
+            return ModelGroup(name: group.name, windows: group.usage.current(at: now))
         }
         let nearestLimit = modelGroups.max { ($0.windows.map(\.used).max() ?? 0) < ($1.windows.map(\.used).max() ?? 0) }
         guard let nearestLimit else { return groups }

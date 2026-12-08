@@ -75,11 +75,16 @@ public nonisolated struct CodexUsage: Codable, Sendable, Hashable {
     }
 }
 
-public nonisolated struct AntigravityUsage: Sendable {
+public nonisolated struct AntigravityUsage: Codable, Sendable, Hashable {
+    public struct ModelGroup: Codable, Sendable, Hashable {
+        public let name: String
+        public let usage: PlanUsage
+    }
+
     public static let staleAfter: TimeInterval = 3600
     static let geminiModels = "Gemini Models"
 
-    public let groups: [(name: String, usage: PlanUsage)]
+    public let groups: [ModelGroup]
     public let recordedAt: Date
 
     public func isStale(at now: Date) -> Bool {
@@ -105,10 +110,10 @@ public nonisolated struct AntigravityUsage: Sendable {
             )
         }
 
-        let groups = names.compactMap { name -> (name: String, usage: PlanUsage)? in
+        let groups = names.compactMap { name -> ModelGroup? in
             guard let group = parsed[name] else { return nil }
 
-            return (name, PlanUsage(windows: group.values.sorted { $0.length < $1.length }))
+            return ModelGroup(name: name, usage: PlanUsage(windows: group.values.sorted { $0.length < $1.length }))
         }
         return groups.isEmpty ? nil : Self(groups: groups, recordedAt: now)
     }

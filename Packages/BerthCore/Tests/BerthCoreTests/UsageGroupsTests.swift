@@ -3,6 +3,39 @@ import Foundation
 import Testing
 
 struct UsageGroupsTests {
+    @Test func roundTripsAntigravityUsageOverRemote() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 0)
+        let reset = now.addingTimeInterval(3600).ISO8601Format()
+        let usage = try #require(AntigravityUsage.parse("""
+        Gemini Models\tFive Hour Limit Remaining\t40%\t\(reset)
+        Claude and GPT models\tWeekly Limit Remaining\t80%\t\(reset)
+        """, at: now))
+        let reply = try JSONEncoder().encode(RemoteServerMessage.antigravityUsage(usage))
+        let request = try JSONEncoder().encode(RemoteClientMessage.antigravityUsage)
+
+        guard case let .antigravityUsage(decoded) = try JSONDecoder().decode(RemoteServerMessage.self, from: reply),
+              case .antigravityUsage = try JSONDecoder().decode(RemoteClientMessage.self, from: request)
+        else { throw CancellationError() }
+
+        #expect(decoded == usage)
+        #expect(RemoteAntigravityUsageFeature.name == "antigravityUsage")
+        #expect(Set([RemoteUsageFeature.name, RemoteCodexUsageFeature.name, RemoteAntigravityUsageFeature.name]).count == 3)
+    }
+
+    @Test func decodesExistingRemoteUsagePayloads() throws {
+        let usage = #"{"windows":[{"id":"five_hour","title":"Session","length":18000,"used":0.5,"resetsAt":3600}]}"#
+        let claude = Data(#"{"usage":{"_0":\#(usage)}}"#.utf8)
+        let codex = Data(#"{"codexUsage":{"_0":{"usage":\#(usage),"recordedAt":0}}}"#.utf8)
+
+        guard case let .usage(claudeUsage) = try JSONDecoder().decode(RemoteServerMessage.self, from: claude),
+              case let .codexUsage(codexUsage) = try JSONDecoder().decode(RemoteServerMessage.self, from: codex)
+        else { throw CancellationError() }
+
+        let window = UsageWindow(id: "five_hour", title: "Session", length: 18_000, used: 0.5, resetsAt: Date(timeIntervalSinceReferenceDate: 3600))
+        #expect(claudeUsage == PlanUsage(windows: [window]))
+        #expect(codexUsage == CodexUsage(usage: PlanUsage(windows: [window]), recordedAt: Date(timeIntervalSinceReferenceDate: 0)))
+    }
+
     @Test func ordersAllHarnessesAndTracksStalenessIndependently() throws {
         let recordedAt = Date(timeIntervalSince1970: 1_893_456_000)
         let atThreshold = recordedAt.addingTimeInterval(3600)

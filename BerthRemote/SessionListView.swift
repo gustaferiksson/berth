@@ -43,14 +43,9 @@ struct SessionListView: View {
                         }
                     }
                 }
-                if !isFiltering {
-                    let usageGroups = client.usageGroups(at: .now)
-                    if !usageGroups.isEmpty {
-                        Section {
-                            ForEach(usageGroups) { group in
-                                UsageCard(group: group) { isShowingUsage = true }
-                            }
-                        }
+                if !isFiltering, !client.usageGroups(at: .now).isEmpty {
+                    Section {
+                        UsageCard { isShowingUsage = true }
                     }
                 }
                 ForEach(groups) { group in
