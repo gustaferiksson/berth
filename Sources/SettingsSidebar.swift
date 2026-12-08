@@ -8,6 +8,8 @@ struct SidebarSettings: View {
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
     @AppStorage("showsSessionUsageDivisions") private var showsSessionUsageDivisions = false
     @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyUsageDivisions = false
+    @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.barGrid
+    @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsUsagePercentages = true
     @AppStorage(ItemPreviewSetting.key) private var richPreviews = false
     @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.show
     @AppStorage(Self.showsHeadlessKey) private var showsHeadless = false
@@ -43,6 +45,17 @@ struct SidebarSettings: View {
                 Text("Usage")
             } footer: {
                 Text("Shows the 5-hour and weekly limits with a pace marker. Berth reads Claude Code’s sign-in from the Keychain (macOS may ask once), asks Anthropic for your usage at most once a minute and never stores the token. With Codex on, it adds Codex’s limits from your latest session, which only update while Codex runs.")
+            }
+            Section {
+                Picker("Style", selection: $usageMeterStyle) {
+                    Text("Grid").tag(UsageMeterStyle.barGrid)
+                    Text("Rings").tag(UsageMeterStyle.doubleRings)
+                }
+                Toggle("Show percentages", isOn: $showsUsagePercentages)
+            } header: {
+                Text("Experimental")
+            } footer: {
+                Text("The Rings style for plan usage is experimental.")
             }
             Section {
                 Toggle("Show Headless Sessions", isOn: $showsHeadless)
