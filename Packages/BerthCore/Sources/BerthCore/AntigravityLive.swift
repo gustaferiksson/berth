@@ -7,7 +7,7 @@ public enum AntigravityLive {
             guard !tab.sessionID.isEmpty else { return nil }
 
             let stepStatus: Int64? = if tab.sessionID.utf8.count == 36, UUID(uuidString: tab.sessionID) != nil {
-                AntigravityApproval.newestStatus(in: probe.directory.appending(path: "conversations/\(tab.sessionID).db"))
+                AntigravityApproval.stepStatus(in: probe.directory.appending(path: "conversations/\(tab.sessionID).db"))?.status
             } else {
                 nil
             }
@@ -16,6 +16,7 @@ public enum AntigravityLive {
                 "waiting"
             } else if let file,
                       (0...300).contains(now.timeIntervalSince(file.modified)),
+                      tab.interruptedAt.map({ file.modified > $0 }) ?? true,
                       !file.lastStepEndsTurn() {
                 "busy"
             } else {

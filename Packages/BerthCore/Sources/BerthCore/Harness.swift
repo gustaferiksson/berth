@@ -27,13 +27,15 @@ public struct LiveProbe: Sendable {
         public let terminalTitle: String
         public let opened: Date
         public let transcript: URL?
+        public let interruptedAt: Date?
 
-        public init(sessionID: String, cwd: String, terminalTitle: String, opened: Date, transcript: URL?) {
+        public init(sessionID: String, cwd: String, terminalTitle: String, opened: Date, transcript: URL?, interruptedAt: Date? = nil) {
             self.sessionID = sessionID
             self.cwd = cwd
             self.terminalTitle = terminalTitle
             self.opened = opened
             self.transcript = transcript
+            self.interruptedAt = interruptedAt
         }
     }
 

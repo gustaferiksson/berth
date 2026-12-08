@@ -191,6 +191,7 @@ struct AntigravityTests {
         let tool = #"{"step_index":2,"type":"PLANNER_RESPONSE","content":"Looking.","tool_calls":[{"id":"fixture-tool"}]}"#
         let noContent = #"{"step_index":2,"type":"PLANNER_RESPONSE","tool_calls":[]}"#
         let canceled = #"{"step_index":3,"type":"GENERIC","status":"CANCELED","content":"Step was canceled"}"#
+        let canceledPlanner = #"{"step_index":2,"type":"PLANNER_RESPONSE","status":"CANCELED"}"#
         let denied = #"{"step_index":3,"type":"GENERIC","status":"ERROR","error":"permission check failed: user denied permission to run command"}"#
         let failed = #"{"step_index":3,"type":"GENERIC","status":"ERROR","error":"Command exited with code 1"}"#
         let oversized = #"{"step_index":1,"type":"GENERIC","content":""# + String(repeating: "x", count: 65_536) + #""}"#
@@ -199,6 +200,7 @@ struct AntigravityTests {
             ("ended", [start, end], "", recent, "idle"),
             ("tool", [start, tool], "", recent, "busy"),
             ("canceled", [start, tool, canceled], "", recent, "idle"),
+            ("canceled-planner", [start, canceledPlanner], "", recent, "idle"),
             ("denied", [start, tool, denied], "", recent, "idle"),
             ("failed", [start, tool, failed], "", recent, "busy"),
             ("no-content", [start, noContent], "", recent, "busy"),
@@ -233,6 +235,20 @@ struct AntigravityTests {
         }
     }
 
+    @Test func ignoresAnOpenTurnUntilTheTranscriptChangesAfterInterruption() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let recent = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+        let lines = [prompt("Check the fixture")]
+        let url = try fixture.writeTranscript(id: "interrupted", lines: lines, modified: recent - 5)
+        let tab = LiveProbe.Tab(sessionID: "interrupted", cwd: "/fixture", terminalTitle: "", opened: recent - 30, transcript: url, interruptedAt: recent - 5)
+        let probe = LiveProbe(directory: fixture.root, tabs: [tab])
+        #expect(Harness.antigravity.readLive(probe).first?.status == "idle")
+
+        _ = try fixture.writeTranscript(id: "interrupted", lines: lines + [prompt("Try again")], modified: recent)
+        #expect(Harness.antigravity.readLive(probe).first?.status == "busy")
+    }
+
     @Test(arguments: ["a1920000-0000-4000-8000-000000000001", "not-a-uuid"]) func readsWALStatusOnlyForValidSessionIDs(id: String) throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -244,7 +260,7 @@ struct AntigravityTests {
         let transcript = try fixture.writeTranscript(id: id, lines: [prompt("Read a file")], modified: modified)
         let tab = LiveProbe.Tab(sessionID: id, cwd: "/fixture", terminalTitle: "", opened: modified - 30, transcript: transcript)
         let probe = LiveProbe(directory: fixture.root, tabs: [tab])
-        #expect(AntigravityApproval.newestStatus(in: url) == nil)
+        #expect(AntigravityApproval.stepStatus(in: url) == nil)
         let missing = try #require(Harness.antigravity.readLive(probe).first)
         #expect(missing.status == "busy")
         #expect(missing.observesWaiting == false)
@@ -262,10 +278,10 @@ struct AntigravityTests {
             """, nil, nil, nil) == SQLITE_OK)
             #expect(FileManager.default.fileExists(atPath: url.path + "-wal"))
             #expect(FileManager.default.fileExists(atPath: url.path + "-shm"))
-            #expect(AntigravityApproval.newestStatus(in: url) == nil)
+            #expect(AntigravityApproval.stepStatus(in: url) == nil)
 
-            try #require(sqlite3_exec(database, "INSERT INTO steps (idx, step_type, status) VALUES (10, 132, 9), (1, 132, 3)", nil, nil, nil) == SQLITE_OK)
-            #expect(AntigravityApproval.newestStatus(in: url) == 9)
+            try #require(sqlite3_exec(database, "INSERT INTO steps (idx, step_type, status) VALUES (10, 132, 9), (11, 132, 1), (1, 132, 3)", nil, nil, nil) == SQLITE_OK)
+            #expect(AntigravityApproval.stepStatus(in: url)?.status == 9)
             let pending = try #require(Harness.antigravity.readLive(probe).first)
             #expect(pending.status == (validID ? "waiting" : "busy"))
             #expect(pending.waitingFor == (validID ? "permission prompt" : nil))
@@ -273,7 +289,7 @@ struct AntigravityTests {
             #expect(pending.statusUpdatedAt == modified.timeIntervalSince1970 * 1000)
 
             try #require(sqlite3_exec(database, "UPDATE steps SET status = 3 WHERE idx = 10", nil, nil, nil) == SQLITE_OK)
-            #expect(AntigravityApproval.newestStatus(in: url) == 3)
+            #expect(AntigravityApproval.stepStatus(in: url)?.status == 1)
             let confirmed = try #require(Harness.antigravity.readLive(probe).first)
             #expect(confirmed.status == "busy")
             #expect(confirmed.waitingFor == nil)
@@ -283,7 +299,7 @@ struct AntigravityTests {
 
         let before = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         #expect(before == [url.lastPathComponent])
-        #expect(AntigravityApproval.newestStatus(in: url) == nil)
+        #expect(AntigravityApproval.stepStatus(in: url) == nil)
         let offline = try #require(Harness.antigravity.readLive(probe).first)
         #expect(offline.status == "busy")
         #expect(offline.waitingFor == nil)
