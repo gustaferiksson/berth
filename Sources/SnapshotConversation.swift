@@ -8,6 +8,7 @@ import GhosttyTerminal
 enum ConversationProbe {
     static var statusRowTop: CGFloat?
     static var scrollMetrics: ConversationScrollState.Viewport?
+    static var visibleRows = 0
     static var scrollToTurnBottom: ((String) -> Void)?
     static var loadEarlier: (() async -> Void)?
     static var scrollToTop: (() -> Void)?
@@ -929,15 +930,21 @@ extension Snapshot {
         }
     }
 
-    private static func probeBlankViewport(_ label: String) -> Bool {
+    private static func probeBlankViewport(_ label: String, turns: Int) -> Bool {
         guard let metrics = ConversationProbe.scrollMetrics else {
             print("blankprobe \(label) FAIL scroll metrics unavailable")
             return false
         }
 
-        print("blankprobe \(label) offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) bottomInset \(Int(metrics.bottomInset)) atBottom \(metrics.isAtBottom)")
-        print("blankprobe \(label) \(metrics.isBlank ? "FAIL blank viewport" : "PASS")")
-        return !metrics.isBlank
+        let visibleRows = ConversationProbe.visibleRows
+        print("blankprobe \(label) offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) bottomInset \(Int(metrics.bottomInset)) atBottom \(metrics.isAtBottom) turns \(turns) visibleRows \(visibleRows)")
+        if metrics.isBlank(turns: turns) || TranscriptScroll.hasNoVisibleRows(turns: turns, visibleRows: visibleRows) {
+            print("blankprobe \(label) FAIL blank viewport")
+            return false
+        }
+
+        print("blankprobe \(label) PASS")
+        return true
     }
 
     // swiftlint:disable:next cyclomatic_complexity
@@ -1039,7 +1046,7 @@ extension Snapshot {
                 if await !appendQueuedChunk(argument) { passed = false }
 
             case "blankprobe":
-                if !probeBlankViewport(argument) { passed = false }
+                if !probeBlankViewport(argument, turns: store.conversationModels[tab.id]?.turns.count ?? 0) { passed = false }
 
             case "dequeueOnly", "recordImages":
                 let split = argument.lastIndex(of: ":") ?? argument.endIndex
