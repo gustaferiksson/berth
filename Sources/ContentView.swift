@@ -147,9 +147,9 @@ struct ContentView: View {
                     if store.showsSessionToolbar {
                         ChangesToolbar(switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing)
                     }
-                    if isTrailing, !showsSessions {
+                    if isTrailing {
                         if store.showsSessionToolbar { ToolbarSpacer(.fixed, placement: .primaryAction) }
-                        ToolbarItem(placement: .primaryAction) { sessionsToggle }
+                        if !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                     }
                 }
         }
