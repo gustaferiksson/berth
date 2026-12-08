@@ -72,6 +72,8 @@ Add `-snapshotFakeStatus YES` to fake the top project's first three sessions as 
 
 Pass `-antigravityEnabled YES` with `CFFIXED_USER_HOME` pointing at a temp home to show Antigravity sessions in the sidebar. Put invented `history.jsonl`, `annotations/<uuid>.pbtxt` and `brain/<uuid>/.system_generated/logs/transcript_full.jsonl` under that home’s `.gemini/antigravity-cli`. Leave off flags that replace the session scan. [Antigravity design](../design/antigravity.md).
 
+Pass `-snapshotAntigravityUsage YES -antigravityEnabled YES -showsPlanUsage YES` to show two invented Antigravity usage groups in the sidebar. Gemini Models shows 27% Session and 39% Week. Claude and GPT models shows 14% Session and 48% Week.
+
 Add `-snapshotHoverPullRequests N` with `-snapshotHover` to give each captured session hover card N fixture pull requests and print its measured height in points and total pull request count. With `-snapshotTasks YES -snapshotFakeStatus YES`, `-snapshotHover "Usage export for invoices"` (a task title) writes `<out>.hover-task-<taskId>.png` with the task's hover card and prints its height and member titles; `-snapshotGhosttyTheme "Builtin Tango Light"` gives the light render, dark is the default theme.
 
 Add `-snapshotItemPreview "pr|issue|pr-checks"` with one of the three values to render a standalone fixture card at 2×. The `pr-checks` variant expands the checks disclosure. With `-snapshot /abs/out.png`, the card is written to `/abs/out.png.preview-<value>.png`.

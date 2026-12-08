@@ -127,6 +127,7 @@ extension Store {
         refreshLive()
         let tab = tab(forSession: sessionID)
         let harness = (tab?.agent ?? sessionsByID[sessionID]?.agent ?? .claude).harness
+        guard harness.supports(.approvals) else { return .refused("Answer \(harness.name) in the terminal") }
         guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { return .refused("\(harness.name)’s question changed, so the key wasn’t sent") }
         guard let tab else { return .refused("\(harness.name) isn’t running in a Berth tab for this session") }
 

@@ -66,6 +66,7 @@ struct SidebarSettings: View {
             Task {
                 await store.refreshPlanUsage()
                 await store.refreshCodexUsage()
+                await store.refreshAntigravityUsage()
             }
         }
     }

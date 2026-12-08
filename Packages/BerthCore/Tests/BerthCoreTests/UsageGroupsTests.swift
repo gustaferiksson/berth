@@ -3,6 +3,29 @@ import Foundation
 import Testing
 
 struct UsageGroupsTests {
+    @Test func ordersAllHarnessesAndAgesAntigravityGroupsIndependently() throws {
+        let recordedAt = Date(timeIntervalSince1970: 1_893_456_000)
+        let atThreshold = recordedAt.addingTimeInterval(3600)
+        let now = atThreshold.addingTimeInterval(1)
+        let reset = recordedAt.addingTimeInterval(5 * 3600)
+        let output = """
+        Claude and GPT models\tFive Hour Limit Remaining\t69%\t\(reset.ISO8601Format())
+        Gemini Models\tFive Hour Limit Remaining\t48%\t\(reset.ISO8601Format())
+        """
+
+        let antigravity = try #require(AntigravityUsage.parse(output, at: recordedAt))
+        #expect(!antigravity.isStale(at: atThreshold))
+        #expect(antigravity.isStale(at: now))
+        let usage = PlanUsage(windows: [UsageWindow(id: "session", title: "Session", length: 5 * 3600, used: 0.12, resetsAt: reset)])
+        let codex = CodexUsage(usage: usage, recordedAt: now)
+
+        let groups = UsageGroup.groups(claude: usage, codex: codex, antigravity: antigravity, at: now)
+        #expect(groups.map(\.kind) == [.claude, .codex, .antigravity, .antigravity])
+        #expect(groups.map(\.subtitle) == [nil, nil, "Gemini Models", "Claude and GPT models"])
+        #expect(groups.map(\.staleSince) == [nil, nil, recordedAt, recordedAt])
+        #expect(groups.flatMap(\.windows).map(\.usedPercent) == [12, 12, 52, 31])
+    }
+
     @Test func decodedCodexUsageKeepsExpiredWindowsAndMarksStaleData() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let expired = now.addingTimeInterval(-60)

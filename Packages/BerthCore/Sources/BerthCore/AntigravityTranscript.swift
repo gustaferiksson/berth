@@ -22,9 +22,15 @@ struct AntigravityTranscript: Equatable, Sendable {
         let type: String
         let content: String?
         let toolCalls: [ToolCall]?
+        let status: String?
+        let error: String?
 
         var endsTurn: Bool {
-            type == "PLANNER_RESPONSE" && content?.isEmpty == false && toolCalls?.isEmpty != false
+            if type == "GENERIC" {
+                return status == "CANCELED" || status == "ERROR" && error?.contains("user denied permission") == true
+            }
+
+            return type == "PLANNER_RESPONSE" && content?.isEmpty == false && toolCalls?.isEmpty != false
         }
     }
 
@@ -48,20 +54,26 @@ struct AntigravityTranscript: Equatable, Sendable {
     }
 
     func lastStepEndsTurn() -> Bool {
-        guard size > 0, let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first?.endsTurn == true
+    }
+
+    func completeTail() -> [Data] {
+        guard size > 0, let handle = try? FileHandle(forReadingFrom: url) else { return [] }
 
         defer { try? handle.close() }
         let start = max(0, size - Transcript.tailBytes)
+        let offset = max(0, start - 1)
         let newline = UInt8(ascii: "\n")
-        guard (try? handle.seek(toOffset: UInt64(start))) != nil,
-              let data = try? handle.read(upToCount: size - start),
+        guard (try? handle.seek(toOffset: UInt64(offset))) != nil,
+              let data = try? handle.read(upToCount: size - offset),
               let lastNewline = data.lastIndex(of: newline)
-        else { return false }
+        else { return [] }
 
-        let lines = data[..<lastNewline].split(separator: newline, omittingEmptySubsequences: false)
-        let complete = start > 0 && data.first != UInt8(ascii: "{") ? lines.dropFirst() : lines[...]
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return complete.reversed().lazy.compactMap { try? decoder.decode(Step.self, from: Data($0)) }.first?.endsTurn == true
+        let first = start > 0 ? (data.firstIndex(of: newline) ?? lastNewline) + 1 : data.startIndex
+        guard first < lastNewline else { return [] }
+
+        return data[first..<lastNewline].split(separator: newline)
     }
 }

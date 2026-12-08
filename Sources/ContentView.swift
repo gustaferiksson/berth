@@ -193,6 +193,7 @@ struct ContentView: View {
             Task {
                 await store.refreshPlanUsage()
                 await store.refreshCodexUsage()
+                await store.refreshAntigravityUsage()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in store.isAppActive = false }

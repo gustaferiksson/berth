@@ -6,6 +6,11 @@ let conversationLog = Logger(subsystem: "dev.gustaf.berth", category: "conversat
 private let transcriptScrollLog = Logger(subsystem: "dev.gustaf.berth", category: "transcript-scroll")
 
 struct ConversationView: View {
+    private nonisolated struct UnresolvedWait: Equatable, Sendable {
+        let sessionID: String
+        let statusUpdatedAt: Double?
+    }
+
     let model: ConversationModel
     let tab: Tab
 
@@ -19,6 +24,7 @@ struct ConversationView: View {
     @State private var composerFocus = 0
     @State private var barHeight: CGFloat = 0
     @State private var now = Date.now
+    @State private var detailObservation: (wait: UnresolvedWait, date: Date)?
     @FocusState private var isFocused: Bool
     @State private var selection: ConversationSelection
     @State private var expansion: ConversationExpansion
@@ -45,7 +51,9 @@ struct ConversationView: View {
         let approval = resolvedApproval ?? (waitingFor == nil ? nil : .loading)
         let waiting = live.flatMap { $0.status == "waiting" ? (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) : nil }
         let showsStart = model.hasLoaded && model.turns.isEmpty && model.queued.isEmpty && model.pending.isEmpty && approval == nil && waiting == nil
-        let terminalReason = (harness.liveSource == .sessionFiles || live != nil) && model.hasLoaded ? ConversationFallback.terminalReason(live: live, approval: resolvedApproval, tabAge: now.timeIntervalSince(tab.opened), now: now) : nil
+        let unresolvedWait = resolvedApproval == .loading ? live.map { UnresolvedWait(sessionID: $0.sessionId, statusUpdatedAt: $0.statusUpdatedAt) } : nil
+        let detailObservedAt = detailObservation?.wait == unresolvedWait ? detailObservation?.date : nil
+        let terminalReason = (harness.liveSource == .sessionFiles || live != nil) && model.hasLoaded ? ConversationFallback.terminalReason(live: live, approval: resolvedApproval, tabAge: now.timeIntervalSince(tab.opened), detailObservedAt: detailObservedAt, now: now) : nil
         let needsTerminal = terminalReason != nil
 
         let canDeny = harness.approvalKeys.deny == .escape || approval?.isPermission == true
@@ -63,6 +71,18 @@ struct ConversationView: View {
                 try? await Task.sleep(for: .seconds(4.5))
                 now = .now
                 try? await Task.sleep(for: .seconds(5.5))
+                now = .now
+            }
+            .onChange(of: unresolvedWait, initial: true) {
+                detailObservation = unresolvedWait.map { (wait: $0, date: Date.now) }
+            }
+            .task(id: detailObservedAt) {
+                guard let detailObservedAt else { return }
+
+                let remainingGrace = ConversationFallback.detailGrace + detailObservedAt.timeIntervalSinceNow
+                try? await Task.sleep(for: .seconds(max(0, remainingGrace)))
+                guard !Task.isCancelled else { return }
+
                 now = .now
             }
             .onChange(of: live?.status) { model.refresh() }

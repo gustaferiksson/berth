@@ -41,6 +41,45 @@ extension Store {
         }
     }
 
+    func refreshCodexUsage() async {
+        guard Snapshot.output == nil else { return }
+        guard UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey), isCodexEnabled else {
+            codexUsage = nil
+            codexUsageReadAt = .distantPast
+            return
+        }
+        guard codexUsageReadAt.timeIntervalSinceNow < -20 else { return }
+
+        codexUsageReadAt = .now
+        let usage = await Task.detached { [directory = Self.codexDirectory] in CodexUsage.latest(in: directory) }.value
+        if usage != codexUsage { codexUsage = usage }
+    }
+
+    func refreshAntigravityUsage() async {
+        guard Snapshot.output == nil else { return }
+        guard UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey), isAntigravityEnabled else {
+            antigravityUsage = nil
+            antigravityUsageFetchedAt = .distantPast
+            return
+        }
+
+        let startedAt = Date.now
+        guard !isFetchingAntigravityUsage, startedAt.timeIntervalSince(antigravityUsageFetchedAt) >= 300 else { return }
+
+        isFetchingAntigravityUsage = true
+        antigravityUsageFetchedAt = startedAt
+        let usage = await Task.detached { await AntigravityUsageFetch.fetch() }.value
+        isFetchingAntigravityUsage = false
+
+        guard UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey), isAntigravityEnabled else {
+            antigravityUsage = nil
+            antigravityUsageFetchedAt = .distantPast
+            return
+        }
+
+        if let usage { antigravityUsage = usage }
+    }
+
     func applyCodexSetting() {
         let paths = ["sessions", "session_index.jsonl"].map { Self.codexDirectory.appending(path: $0).path }
         codexWatcher = isCodexEnabled ? FileWatcher(paths: paths, latency: 1) { [weak self] _ in
@@ -55,5 +94,6 @@ extension Store {
         let paths = ["history.jsonl", "annotations", "brain"].map { Self.antigravityDirectory.appending(path: $0).path }
         antigravityWatcher = isAntigravityEnabled ? FileWatcher(paths: paths, latency: 1) { [weak self] _ in self?.refresh() } : nil
         refresh()
+        Task { await refreshAntigravityUsage() }
     }
 }

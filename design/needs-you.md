@@ -1,0 +1,34 @@
+# Needs you
+
+Which requests that stop a session ("waiting" live status) Berth can answer in the app. In-app means a card with working keys (Conversation view, and the iOS Remote for Claude and Codex). Terminal fallback means the tab switches to, or stays in, the terminal, or a notice says to answer there. Not detected means no waiting status is produced. Cells marked unprobed were not driven against the real CLI.
+
+| Request | Claude | Codex | Antigravity |
+|---|---|---|---|
+| Shell command | in-app | in-app (verified 0.174) | terminal fallback: needs-you, details and keys exist, no card surface |
+| File edit or write | in-app | in-app (apply_patch, verified 0.174) | terminal fallback (prompt not seen in default or accept-edits mode) |
+| MCP tool | in-app (generic permission, raw arguments) | terminal fallback (no decoder, unprobed) | terminal fallback (unprobed) |
+| Web fetch or network | in-app (WebFetch) | in-app (it is the command dialog with an escalation justification, verified 0.174) | terminal fallback (unprobed) |
+| Plan approval | in-app (ExitPlanMode with a plan under 64 KB) | terminal fallback (unprobed) | terminal fallback (unprobed) |
+| Single-choice question | in-app | in-app (request_user_input, Plan mode only; the TUI's extra None of the above row is not shown) | not detected (unprobed) |
+| Multi-question or multi-select | in-app | terminal fallback (one question only) | not detected (unprobed) |
+| Free-text answer (Other) | terminal fallback (card sends option digits only) | terminal fallback | not detected (unprobed) |
+| Elicitation | terminal fallback if a waiting status is reported, else not detected (unprobed) | not detected without an Action Required title (unprobed) | not detected (unprobed) |
+| Subagent or tool permission | in-app (top-level Task, Agent, Skill); sidechain calls terminal fallback | terminal fallback (unprobed) | not detected (unprobed) |
+| waitingFor other than permission prompt | terminal fallback | n/a | n/a |
+| Trust folder, login, hooks, rate limits | not detected without a live waiting record | not detected without an Action Required title | not detected |
+| Codex approvals_reviewer auto_review | n/a | no dialog, no waiting status | n/a |
+
+## Remaining paths to the terminal for a representable Claude request
+
+- No live session record for the tab 10 s after it opened (resume, /clear, delayed session file): `ConversationFallback.startGrace`.
+- The pending tool call is not in the transcript 4 s after the view first saw the wait (the grace used to start at the CLI's own timestamp): `ConversationFallback.detailGrace`.
+- A plan or question input over 64 KB (`TranscriptTail.maxApprovalInputBytes`; the cap used to be 4000 characters and cut any longer plan).
+- The open call is not the last call of the last turn (parallel calls, a later reply, compaction): `Conversation.openCall`.
+- Once suspended, a tab only returns while the live status is not waiting.
+
+## Where
+
+- Resolution and fallback: `Packages/BerthCore/Sources/BerthCore/ConversationApproval.swift`, `Sources/ConversationView.swift`, `Sources/ConversationApprovalCard.swift`.
+- Claude questions: `Packages/BerthCore/Sources/BerthCore/RemoteQuestions.swift`. Codex: `CodexApproval.swift`, `CodexLive.swift`, design/codex.md. Antigravity: `AntigravityApproval.swift`, `AntigravityLive.swift`, design/antigravity.md.
+- Keys per harness: `Harness.approvalKeys`, `Store.press` in `Sources/StoreInput.swift`.
+- Remote: `Sources/RemoteServer.swift` (approvals need `.remote` and a transcript adapter).

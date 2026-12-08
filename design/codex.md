@@ -34,9 +34,15 @@ Signals, in order. The TUI terminal title: `CodexLaunch` passes `-c 'tui.termina
 
 ## Approvals
 
-The waiting status carries `action required`. Berth reads the rollout tail independently of the conversation transcript and uses the latest tool call without a matching output in the current turn. Command and patch calls supply the command or patch and any justification. A single `request_user_input` question with one to nine options supplies the option labels and descriptions. Unrepresentable requests or missing details after the grace period open the terminal.
+The waiting status carries `action required`. Berth reads the rollout tail independently of the conversation transcript and uses the latest tool call without a matching output in the current turn. Command and patch calls supply the command or patch and any justification. A single `request_user_input` question with one to nine options supplies the option labels and descriptions. Unrepresentable requests or missing details after the grace period open the terminal. The grace starts when the view first sees the unresolved wait.
 
-Codex CLI 0.171 uses digit 1 for Allow, 2 for Always Allow, and 3 for Deny. The second option applies a prefix rule to commands or a file rule to patches. Digit 3 aborts the turn. A digit submits a single-question answer immediately. Question dismissal uses the terminal because digit 3 can choose a question answer. Escape as a literal deny key remains unverified and the TUI keymap is configurable.
+Codex CLI 0.174 shows `[ . ] Action Required` and `[ ! ] Action Required` in alternation during a user-reviewed dialog and `Ready` when idle. With `approvals_reviewer = "auto_review"` in `config.toml`, Codex decides approvals itself and shows no dialog or waiting status for them.
+
+Command and patch dialogs both offer **1** “Yes, proceed (y)” and **3** “No, and tell Codex what to do differently (esc)”. **2** offers “Yes, and don't ask again for commands that start with … (p)” for commands and “Yes, and don't ask again for these files (a)” for patches. Digit **3** and **Esc** both deny and abort the turn. The rollout records a `custom_tool_call_output` with `aborted by user after Ns` and a `turn_aborted` event with reason `interrupted`. The TUI keymap is configurable.
+
+Network escalation uses the command dialog. The pending `exec` call contains `tools.exec_command` with `sandbox_permissions: "require_escalated"` and a network justification. The earlier failed call can already have an output with exit code 6. A pending code-mode patch uses an `exec` call containing `tools.apply_patch`.
+
+`request_user_input` is available only in Plan mode (`/plan`). The dialog adds a “None of the above” row after the listed options, and a digit beyond those options selects it. A digit submits a single-question answer immediately. Question dismissal uses the terminal because digit **3** can choose a question answer.
 
 ## Background tasks
 
@@ -44,4 +50,4 @@ An `item_completed` event containing a started `SubAgentActivity` links the `spa
 
 With the terminal title Ready, the macOS app lists direct children of the Codex process as background terminals. It matches the process by the open rollout and tab process ancestry and excludes the subagent code-mode host.
 
-`notify` only reports turn completion. The `thread-id` title item, permission hooks, and additional approval kinds such as network approvals remain unverified.
+`notify` only reports turn completion. The `thread-id` title item and permission hooks remain unverified.

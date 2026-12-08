@@ -24,6 +24,7 @@ public enum TranscriptTail {
     static let tailBytes = 256 * 1024
     static let maxTailBytes = 32 * 1024 * 1024
     static let maxText = 4000
+    static let maxApprovalInputBytes = 64 * 1024
     static let maxProse = 100_000
     static let minEntries = 50
     static let minPrompts = 5
@@ -183,12 +184,15 @@ public enum TranscriptTail {
                 }
                 if type == "assistant", block["type"] as? String == "tool_use", let name = block["name"] as? String {
                     let input = block["input"] as? [String: Any] ?? [:]
-                    let raw = String(decoding: (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
+                    let raw = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+                    let keepsWhole = (name == "ExitPlanMode" || name == "AskUserQuestion") && raw.count <= maxApprovalInputBytes
+                    let text = keepsWhole ? String(decoding: raw, as: UTF8.self) : String(String(decoding: raw, as: UTF8.self).prefix(maxText))
                     let question = ((input["questions"] as? [[String: Any]])?.first)?["question"] as? String
+
                     return RemoteEntry(
                         id: id,
                         kind: .toolUse,
-                        text: String(raw.prefix(maxText)),
+                        text: text,
                         toolID: (block["id"] as? String).map { String($0.prefix(maxText)) },
                         name: String(name.prefix(maxText)),
                         command: (input["command"] as? String).map { String($0.prefix(maxText)) },
