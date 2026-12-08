@@ -820,7 +820,7 @@ private struct ConversationTaskList: View {
                     ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close, taskID: task.id) {
                         HStack(spacing: 10) {
                             Image(systemName: task.symbol)
-                                .foregroundStyle(task.kind == RemoteTask.agent ? AgentTint.color(for: task.title) : theme.secondary)
+                                .foregroundStyle(task.kind == RemoteTask.agent ? theme.conversationAgentTint(for: .running) : theme.secondary)
                                 .frame(width: 20)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 1) {

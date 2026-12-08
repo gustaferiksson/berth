@@ -50,7 +50,7 @@ public extension ToolCall {
 
         if result.isError { return ToolResultSummary(text: first.isEmpty ? "Failed" : first, moreLines: max(0, lines.count - 1), isError: true) }
 
-        if use.name == "REPL" { return nil }
+        if use.name == "REPL" || use.name == "TaskStop" { return nil }
         if first.hasPrefix("<system>") { return ToolResultSummary(text: "Done", moreLines: 0, isError: false) }
 
         if use.name == "Edit", use.oldText != nil, use.newText != nil {
@@ -75,7 +75,7 @@ public extension ToolCall {
     }
 
     var displayName: String {
-        let renamed = ["Edit": "Update", "MultiEdit": "Update", "Grep": "Search", "Glob": "Search", "Task": "Agent", "WebFetch": "Fetch", "WebSearch": "Web Search", "SendMessage": "Message"]
+        let renamed = ["Edit": "Update", "MultiEdit": "Update", "Grep": "Search", "Glob": "Search", "Task": "Agent", "WebFetch": "Fetch", "WebSearch": "Web Search", "SendMessage": "Message", "TaskStop": "Stopped"]
         guard let name = use.name else { return "Tool" }
 
         if name == "advisor" { return "Advisor" }
@@ -90,6 +90,7 @@ public extension ToolCall {
 
     var arguments: String {
         if use.name == "REPL" { return "" }
+        if let stoppedTaskID { return stoppedTaskID }
         if let command = use.command { return String(command.prefix { $0 != "\n" }) }
         if let path = use.filePath { return path.replacing(Self.home, with: "~") }
         return use.detail ?? ""

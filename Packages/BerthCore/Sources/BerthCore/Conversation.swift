@@ -111,6 +111,12 @@ public struct ToolCall: Identifiable, Sendable {
         (try? JSONSerialization.jsonObject(with: Data(use.text.utf8)) as? [String: Any])?["subagent_type"] as? String
     }
 
+    public var stoppedTaskID: String? {
+        guard use.name == "TaskStop" else { return nil }
+
+        return (try? JSONSerialization.jsonObject(with: Data(use.text.utf8)) as? [String: Any])?["task_id"] as? String
+    }
+
     public var verb: (past: String, present: String) {
         switch use.name {
         case "Write": ("Wrote", "Writing")

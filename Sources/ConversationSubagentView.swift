@@ -90,7 +90,12 @@ struct ConversationSubagentView: View {
     let back: () -> Void
 
     @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.conversationBackgroundTasks) private var backgroundTasks
+
     var body: some View {
+        let id = model.subagent.id
+        let status = backgroundTasks.first { $0.agentID == id || $0.id == id }?.status ?? (model.subagent.isFinished ? .completed : .running)
+
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
                 Button(action: back) {
@@ -104,7 +109,7 @@ struct ConversationSubagentView: View {
                         .textSelection(.enabled)
                     Text(verbatim: model.subagent.agentType)
                         .font(.subheadline)
-                        .foregroundStyle(AgentTint.color(for: model.subagent.description))
+                        .foregroundStyle(theme.conversationAgentTint(for: status))
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
