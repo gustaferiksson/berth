@@ -60,6 +60,7 @@ extension CodexUsage {
     static func title(minutes: Int) -> String {
         if minutes == 300 { return "Session" }
         if minutes == 10_080 { return "Week" }
+        if (40_320...44_640).contains(minutes) { return "Month" }
         return minutes.isMultiple(of: 1440) ? "\(minutes / 1440)d" : "\(max(minutes / 60, 1))h"
     }
 }

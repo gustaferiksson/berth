@@ -32,7 +32,7 @@ struct CodexUsageTests {
 
     @Test func unusualWindowLengthsAreLabelledByLength() throws {
         let root = try rollout([record(at: "2026-01-02T04:00:00.000Z", primary: #"{"used_percent":1,"window_minutes":120,"resets_at":1767400000}"#, secondary: #"{"used_percent":2,"window_minutes":43200,"resets_at":1767900000}"#)])
-        #expect(try #require(CodexUsage.latest(in: root)).usage.windows.map(\.title) == ["2h", "30d"])
+        #expect(try #require(CodexUsage.latest(in: root)).usage.windows.map(\.title) == ["2h", "Month"])
     }
 
     @Test func rolloutsWithoutRateLimitsGiveNothing() throws {

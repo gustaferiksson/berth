@@ -33,6 +33,10 @@ public nonisolated struct UsageWindow: Codable, Sendable, Hashable, Identifiable
         return min(max(1 - resetsAt.timeIntervalSince(now) / length, 0), 1)
     }
 
+    public var dayDividers: [Double] {
+        length == 7 * 86_400 ? (1..<7).map { Double($0) / 7 } : []
+    }
+
     public var usedPercent: Int {
         Int((used * 100).rounded())
     }
