@@ -8,7 +8,7 @@ struct SidebarSettings: View {
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
     @AppStorage("showsSessionUsageDivisions") private var showsSessionUsageDivisions = false
     @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyUsageDivisions = false
-    @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.barGrid
+    @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.doubleRings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsUsagePercentages = true
     @AppStorage(ItemPreviewSetting.key) private var richPreviews = false
     @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.show
@@ -52,10 +52,6 @@ struct SidebarSettings: View {
                     Text("Rings").tag(UsageMeterStyle.doubleRings)
                 }
                 Toggle("Show percentages", isOn: $showsUsagePercentages)
-            } header: {
-                Text("Experimental")
-            } footer: {
-                Text("The Rings style for plan usage is experimental.")
             }
             Section {
                 Toggle("Show Headless Sessions", isOn: $showsHeadless)

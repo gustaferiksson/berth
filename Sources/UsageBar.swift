@@ -15,7 +15,7 @@ struct UsageBar: View {
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
     @AppStorage(GeneralSettings.codexKey) private var isCodexEnabled = false
     @AppStorage(GeneralSettings.antigravityKey) private var isAntigravityEnabled = false
-    @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.barGrid
+    @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.doubleRings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsPercentages = true
 
     var body: some View {
@@ -69,7 +69,7 @@ struct UsageBar: View {
     }
 
     private func grid(_ groups: [UsageGroup], at now: Date) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
             GridRow {
                 Color.clear.frame(width: 12, height: 0)
                 Text("Session").frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -81,9 +81,8 @@ struct UsageBar: View {
 
             ForEach(groups) { group in
                 let opacity = group.staleSince == nil ? 1.0 : 0.5
-                GridRow(alignment: .bottom) {
+                GridRow(alignment: .center) {
                     logo(for: group.kind, size: 12)
-                        .alignmentGuide(.bottom) { $0[VerticalAlignment.center] + 5 }
                         .opacity(opacity)
 
                     ForEach(0..<2, id: \.self) { index in
@@ -103,14 +102,15 @@ struct UsageBar: View {
 
     private func cell(_ window: UsageWindow, in group: UsageGroup, at now: Date) -> some View {
         let details = usageDetails(for: group, window: window, at: now)
-        return VStack(alignment: .trailing, spacing: 2) {
+        return HStack(spacing: 4) {
+            UsageTrack(window: window, now: now)
             if showsPercentages {
                 Text("\(window.usedPercent)%")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
+                    .frame(width: 32, alignment: .trailing)
             }
-            UsageTrack(window: window, now: now)
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         .help(details.help)
@@ -124,11 +124,11 @@ struct UsageBar: View {
         let details = usageDetails(for: group, at: now)
         return VStack(spacing: 5) {
             ZStack {
-                ring(group.week, radius: 19, at: now)
-                ring(group.session, radius: 13.5, at: now)
-                logo(for: group.kind, size: 11)
+                ring(group.week, radius: 23.5, at: now)
+                ring(group.session, radius: 16, at: now)
+                logo(for: group.kind, size: 9)
             }
-            .frame(width: 44, height: 44)
+            .frame(width: 52, height: 52)
 
             if showsPercentages {
                 HStack(spacing: 3) {
@@ -138,7 +138,7 @@ struct UsageBar: View {
                             .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
                     }
                 }
-                .font(.caption)
+                .font(.system(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(theme.secondary)
             }
@@ -156,33 +156,20 @@ struct UsageBar: View {
 
     private func ring(_ window: UsageWindow?, radius: CGFloat, at now: Date) -> some View {
         let pace = window?.pace(at: now) ?? 0
-        let fill: Color = switch window?.severity(at: now) ?? .normal {
-        case .normal: theme.foreground.opacity(0.55)
-        case .warning: theme.needsYou
-        case .critical: theme.closed
-        }
+        let lineWidth: CGFloat = 5
 
         return ZStack {
-            Circle().stroke(theme.foreground.opacity(0.14), lineWidth: 3.5)
+            Circle().stroke(theme.foreground.opacity(0.14), lineWidth: lineWidth)
             if pace > 0 {
                 Circle()
                     .trim(from: 0, to: pace)
-                    .stroke(theme.foreground.opacity(0.3), lineWidth: 3.5)
+                    .stroke(theme.foreground.opacity(0.3), lineWidth: lineWidth)
             }
             if let window, window.used > 0 {
+                let fill = UsageTrack.fill(for: window, at: now, theme: theme, neutral: theme.foreground.opacity(0.7))
                 Circle()
                     .trim(from: 0, to: window.used)
-                    .stroke(fill, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-            }
-            if pace > 0 {
-                ZStack {
-                    Capsule()
-                        .fill(theme.foreground)
-                        .frame(width: 8, height: 1.5)
-                        .offset(x: radius)
-                }
-                .frame(width: 2 * radius, height: 2 * radius)
-                .rotationEffect(.degrees(pace * 360))
+                    .stroke(fill, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             }
         }
         .frame(width: 2 * radius, height: 2 * radius)
@@ -246,16 +233,14 @@ struct UsageTrack: View {
         return window.severity(at: now) == .critical ? theme.closed : theme.needsYou
     }
 
-    private var fill: Color {
-        switch window.severity(at: now) {
-        case .normal: theme.foreground.opacity(0.55)
+    static func fill(for window: UsageWindow, at now: Date, theme: GhosttyTheme, neutral: Color) -> Color {
+        if let tint = aheadTint(window, now: now, theme: theme) { return tint }
+
+        return switch window.severity(at: now) {
+        case .normal: neutral
         case .warning: theme.needsYou
         case .critical: theme.closed
         }
-    }
-
-    private var isOvershootOnly: Bool {
-        window.isAhead(at: now) && window.severity(at: now) == .normal
     }
 
     var body: some View {
@@ -271,14 +256,8 @@ struct UsageTrack: View {
                     }
                 }
                 Rectangle()
-                    .fill(fill)
-                    .frame(width: width * (isOvershootOnly ? window.pace(at: now) : window.used))
-                if isOvershootOnly {
-                    Rectangle()
-                        .fill(theme.needsYou.opacity(0.7))
-                        .frame(width: width * (window.used - window.pace(at: now)))
-                        .offset(x: width * window.pace(at: now))
-                }
+                    .fill(Self.fill(for: window, at: now, theme: theme, neutral: theme.foreground.opacity(0.55)))
+                    .frame(width: width * window.used)
                 if window.pace(at: now) > 0 {
                     Capsule()
                         .fill(theme.foreground)
