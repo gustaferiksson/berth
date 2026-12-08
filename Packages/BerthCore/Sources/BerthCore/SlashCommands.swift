@@ -94,15 +94,20 @@ public extension RemoteSlashCommand {
 
 public extension SlashCommand {
     static func builtIns(for harness: Harness) -> [Self] {
-        harness.agent == .codex ? codexBuiltIns : claudeBuiltIns
+        if harness.agent == .codex { return codexBuiltIns }
+        if harness.agent == .claude { return claudeBuiltIns }
+        return []
     }
 
     static func load(home: URL, folder: URL?, harness: Harness) -> [Self] {
-        var groups = [builtIns(for: harness)]
+        let builtIns = builtIns(for: harness)
+        guard !builtIns.isEmpty else { return [] }
+
+        var groups = [builtIns]
         if harness.agent == .codex {
             let prompts = home.appending(path: ".codex/prompts")
             groups.append(markdown(in: prompts).compactMap { read($0, source: "user", namespace: "prompts") })
-        } else {
+        } else if harness.agent == .claude {
             let cwd = folder?.standardizedFileURL
             let root = cwd.flatMap { RepositoryRoot.enclosingRepository($0.path)?.root }
             let user = home.appending(path: ".claude")

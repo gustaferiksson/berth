@@ -128,7 +128,28 @@ public struct Harness: Sendable {
         readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil }
     )
 
-    public static let all = [claude, codex]
+    public static let antigravity = Self(
+        agent: .antigravity,
+        name: "Antigravity",
+        asset: "HarnessAntigravity",
+        isOptIn: true,
+        capabilities: [.idleUnload],
+        liveSource: .tabSignals,
+        readLive: AntigravityLive.sessions,
+        isStatusTitle: { _ in false },
+        command: AntigravityLaunch.command,
+        claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
+        readTranscript: nil,
+        approvalKeys: RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape),
+        readApproval: nil,
+        readTasks: nil,
+        locateSubagent: { _, _, _, _ in nil },
+        readSubagentTranscript: { _, _, _ in nil },
+        summaryContext: nil,
+        readyTerminalProcess: nil
+    )
+
+    public static let all = [claude, codex, antigravity]
 }
 
 public extension Agent {
@@ -136,6 +157,7 @@ public extension Agent {
         switch self {
         case .claude: .claude
         case .codex: .codex
+        case .antigravity: .antigravity
         }
     }
 }

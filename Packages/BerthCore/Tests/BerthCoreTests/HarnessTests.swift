@@ -6,6 +6,7 @@ struct HarnessTests {
     @Test func capabilitiesMatchTheAdapters() {
         #expect(Capability.allCases.allSatisfy { Harness.claude.supports($0) })
         #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote])
+        #expect(Harness.antigravity.capabilities == [.idleUnload])
     }
 
     @Test func approvalKeysMatchEachHarness() {
@@ -13,17 +14,19 @@ struct HarnessTests {
         #expect(Harness.codex.approvalKeys == RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit3))
         #expect(Harness.claude.readApproval == nil)
         #expect(Harness.codex.readApproval != nil)
+        #expect(Harness.antigravity.readApproval == nil)
         #expect(Harness.claude.usesTranscriptActivity)
         #expect(!Harness.codex.usesTranscriptActivity)
     }
 
     @Test func everyAgentHasItsHarness() {
-        #expect(Harness.all.map(\.agent) == [.claude, .codex])
+        #expect(Agent.allCases == [.claude, .codex, .antigravity])
+        #expect(Harness.all.map(\.agent) == Agent.allCases)
         #expect(Harness.all.allSatisfy { $0.agent.harness.agent == $0.agent })
-        #expect(Agent.codex.name == "Codex" && Agent.claude.name == "Claude")
-        #expect(Harness.all.map(\.asset) == ["HarnessClaude", "HarnessCodex"])
-        #expect(Harness.all.map(\.isOptIn) == [false, true])
-        #expect(Harness.all.map(\.liveSource) == [.sessionFiles, .tabSignals])
+        #expect(Agent.allCases.map(\.name) == ["Claude", "Codex", "Antigravity"])
+        #expect(Harness.all.map(\.asset) == ["HarnessClaude", "HarnessCodex", "HarnessAntigravity"])
+        #expect(Harness.all.map(\.isOptIn) == [false, true, true])
+        #expect(Harness.all.map(\.liveSource) == [.sessionFiles, .tabSignals, .tabSignals])
     }
 
     @Test func launchCommandsComeFromTheDescriptor() {
@@ -36,12 +39,15 @@ struct HarnessTests {
         #expect(Harness.codex.command(.attach, options) == Harness.codex.command(.resume, options))
     }
 
-    @Test func onlyCodexClaimsItsSessionAfterOpening() {
+    @Test func harnessesClaimTheirOwnSessionsAfterOpening() {
         let opened = Date(timeIntervalSince1970: 100)
         let session = SessionSummary(id: "rollout", cwd: "/a", title: "t", lastActivity: opened, agent: .codex, startedAt: opened.addingTimeInterval(1))
         #expect(Harness.claude.claimsNewSession == false)
         #expect(Harness.codex.claim?(opened, "/a", [session], []).map(\.id) == "rollout")
         #expect(Harness.codex.claim?(opened, "/a", [session], ["rollout"]) == nil)
+        let antigravity = SessionSummary(id: "conversation", cwd: "/a", title: "t", lastActivity: opened, agent: .antigravity, startedAt: opened)
+        #expect(Harness.antigravity.claim?(opened, "/a", [session, antigravity], []).map(\.id) == "conversation")
+        #expect(Harness.antigravity.claim?(opened, "/a", [session, antigravity], ["conversation"]) == nil)
     }
 
     @Test func adaptersReadTheirTranscriptEntries() throws {
@@ -58,5 +64,16 @@ struct HarnessTests {
         let codex = #"{"timestamp":"2026-01-02T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"hello"}}"#
         try (codex + "\n").write(to: url, atomically: true, encoding: .utf8)
         #expect(Harness.codex.readTranscript?(url, nil, [])?.entries.map(\.text) == ["hello"])
+    }
+
+    @Test func antigravityDoesNotExposeConversationAdapters() {
+        let url = URL(filePath: "/tmp/fixture.jsonl")
+        #expect(!Harness.antigravity.isStatusTitle("Working"))
+        #expect(Harness.antigravity.readTranscript == nil)
+        #expect(Harness.antigravity.readTasks == nil)
+        #expect(Harness.antigravity.locateSubagent(url, url, nil, nil) == nil)
+        #expect(Harness.antigravity.readSubagentTranscript(url, nil, []) == nil)
+        #expect(Harness.antigravity.summaryContext == nil)
+        #expect(Harness.antigravity.readyTerminalProcess == nil)
     }
 }
