@@ -242,7 +242,8 @@ struct ConversationView: View {
             )
         } action: { old, new in
             if old.blankViewport == nil, let viewport = new.blankViewport {
-                transcriptScrollLog.notice("blank viewport: offset \(Int(viewport.offset)) content \(Int(viewport.content)) container \(Int(viewport.container)) bottomInset \(Int(viewport.bottomInset)) session \(tab.sessionID ?? "-", privacy: .public) turns \(model.turns.count) last \(model.turns.last?.id ?? "-", privacy: .public) queued \(model.queued.count) pending \(model.pending.count)")
+                transcriptScrollLog.notice("blank viewport, snapping to bottom: offset \(Int(viewport.offset)) content \(Int(viewport.content)) container \(Int(viewport.container)) bottomInset \(Int(viewport.bottomInset)) session \(tab.sessionID ?? "-", privacy: .public) turns \(model.turns.count) last \(model.turns.last?.id ?? "-", privacy: .public) queued \(model.queued.count) pending \(model.pending.count)")
+                position.scrollTo(edge: .bottom)
             }
             guard !old.hasSameLayout(as: new) else { return }
 
