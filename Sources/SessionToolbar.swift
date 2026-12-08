@@ -15,6 +15,7 @@ struct SessionToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if store.showsSessionToolbar, let sessionID = store.selectedSessionID, !store.selectedStatusBarIsReachable {
             ToolbarItem(placement: .primaryAction) { ContextButton(context: store.sessionsByID[sessionID]?.context) }
+            if !isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction) }
         }
         if store.canShowConversation {
             ToolbarItem(placement: isTrailing ? .primaryAction : .navigation) { ConversationButton() }
