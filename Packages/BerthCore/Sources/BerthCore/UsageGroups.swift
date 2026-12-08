@@ -7,32 +7,44 @@ public nonisolated struct UsageGroup: Sendable, Equatable, Identifiable {
         case antigravity = "Antigravity"
     }
 
+    public struct ModelGroup: Sendable, Equatable {
+        public let name: String
+        public let windows: [UsageWindow]
+    }
+
     public let kind: Kind
     public let windows: [UsageWindow]
     public let staleSince: Date?
     public let subtitle: String?
+    public let alsoTracked: [ModelGroup]
 
     public var id: String { name }
-    public var name: String {
-        guard let subtitle else { return kind.rawValue }
-
-        return "\(kind.rawValue) \(subtitle)"
-    }
+    public var name: String { kind.rawValue }
 
     public static func groups(claude: PlanUsage?, codex: CodexUsage?, antigravity: AntigravityUsage? = nil, at now: Date) -> [Self] {
-        let claudeGroup = claude.map { Self(kind: .claude, windows: $0.current(at: now), staleSince: nil, subtitle: nil) }
+        let claudeGroup = claude.map { Self(kind: .claude, windows: $0.current(at: now), staleSince: nil, subtitle: nil, alsoTracked: []) }
         let codexGroup = codex.map { usage in
-            Self(kind: .codex, windows: usage.usage.current(at: now), staleSince: usage.isStale(at: now) ? usage.recordedAt : nil, subtitle: nil)
+            Self(kind: .codex, windows: usage.usage.current(at: now), staleSince: usage.isStale(at: now) ? usage.recordedAt : nil, subtitle: nil, alsoTracked: [])
         }
         let groups = [claudeGroup, codexGroup].compactMap(\.self).filter { !$0.windows.isEmpty }
         guard let antigravity else { return groups }
 
-        let staleSince = antigravity.isStale(at: now) ? antigravity.recordedAt : nil
-        let antigravityGroups = antigravity.groups.compactMap { name, usage -> Self? in
+        let modelGroups = antigravity.groups.compactMap { name, usage -> ModelGroup? in
             guard name == AntigravityUsage.geminiModels || usage.windows.contains(where: { $0.used > 0 }) else { return nil }
 
-            return Self(kind: .antigravity, windows: usage.current(at: now), staleSince: staleSince, subtitle: name)
+            return ModelGroup(name: name, windows: usage.current(at: now))
         }
-        return groups + antigravityGroups
+        let nearestLimit = modelGroups.max { ($0.windows.map(\.used).max() ?? 0) < ($1.windows.map(\.used).max() ?? 0) }
+        guard let nearestLimit else { return groups }
+
+        return groups + [
+            Self(
+                kind: .antigravity,
+                windows: nearestLimit.windows,
+                staleSince: antigravity.isStale(at: now) ? antigravity.recordedAt : nil,
+                subtitle: nearestLimit.name,
+                alsoTracked: modelGroups.filter { $0.name != nearestLimit.name }
+            ),
+        ]
     }
 }
