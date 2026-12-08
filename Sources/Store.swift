@@ -363,6 +363,7 @@ final class Store {
     @ObservationIgnored var persistsTabs = true
     @ObservationIgnored var lastKeyInput = Date.distantPast
     @ObservationIgnored var submittingSessions: Set<String> = []
+    @ObservationIgnored var interruptedAt: [String: Date] = [:]
 
     #if DEBUG
     @ObservationIgnored var probeOpened: [(agent: Agent, cwd: String, start: LaunchStart, prompt: String?)] = []
@@ -1113,7 +1114,7 @@ final class Store {
                 guard tab.agent == harness.agent, let sessionID = tab.sessionID else { return nil }
 
                 let transcript = sessionIndex(for: tab.agent).url(ofSession: sessionID)
-                return LiveProbe.Tab(sessionID: sessionID, cwd: tab.cwd, terminalTitle: tab.terminal.title, opened: tab.opened, transcript: transcript)
+                return LiveProbe.Tab(sessionID: sessionID, cwd: tab.cwd, terminalTitle: tab.terminal.title, opened: tab.opened, transcript: transcript, interruptedAt: interruptedAt[sessionID])
             } : []
             return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs))
         }
@@ -2298,6 +2299,7 @@ final class Store {
             refreshLive()
         }
         if let sessionID {
+            interruptedAt[sessionID] = nil
             reviewModels = reviewModels.filter { $0.key != sessionID && !$0.key.hasPrefix(sessionID + "\n") }
             activeReviewRoots[sessionID] = nil
             shownReviewPullRequests[sessionID] = nil

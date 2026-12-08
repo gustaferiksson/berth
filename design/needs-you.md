@@ -1,11 +1,11 @@
 # Needs you
 
-Which requests that stop a session ("waiting" live status) Berth can answer in the app. In-app means a card with working keys (Conversation view, and the iOS Remote for Claude and Codex). Terminal fallback means the tab switches to, or stays in, the terminal, or a notice says to answer there. Not detected means no waiting status is produced. Cells marked unprobed were not driven against the real CLI.
+Which requests that stop a session ("waiting" live status) Berth can answer in the app. In-app means a card with working keys in Conversation and Berth Remote for Claude, Codex and Antigravity. Terminal fallback means the tab switches to, or stays in, the terminal, or a notice says to answer there. Not detected means no waiting status is produced. Cells marked unprobed were not driven against the real CLI.
 
 | Request | Claude | Codex | Antigravity |
 |---|---|---|---|
-| Shell command | in-app | in-app (verified 0.174) | terminal fallback: needs-you, details and keys exist, no card surface |
-| File edit or write | in-app | in-app (apply_patch, verified 0.174) | terminal fallback (prompt not seen in default or accept-edits mode) |
+| Shell command | in-app | in-app (verified 0.174) | in-app (verified 1.5.26) |
+| File edit or write | in-app | in-app (apply_patch, verified 0.174) | in-app (outside-workspace create and edit prompts, verified 1.5.26) |
 | MCP tool | in-app (generic permission, raw arguments) | terminal fallback (no decoder, unprobed) | terminal fallback (unprobed) |
 | Web fetch or network | in-app (WebFetch) | in-app (it is the command dialog with an escalation justification, verified 0.174) | terminal fallback (unprobed) |
 | Plan approval | in-app (ExitPlanMode with a plan under 64 KB) | terminal fallback (unprobed) | terminal fallback (unprobed) |

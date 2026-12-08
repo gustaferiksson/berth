@@ -1,5 +1,6 @@
 @testable import BerthCore
 import Foundation
+import SQLite3
 import Testing
 
 struct AntigravityApprovalTests {
@@ -43,6 +44,56 @@ struct AntigravityApprovalTests {
         let detail = String(repeating: "y", count: TranscriptTail.maxDetail + 1)
         let planner = #"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\#(target)","toolSummary":"\#(detail)"}}]}"#
         #expect(try read([planner]) == .permission(tool: "Bash", target: String(target.dropLast()), detail: String(detail.dropLast()), edit: nil))
+    }
+
+    @Test func representsNamedFileTools() throws {
+        let write = #"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"write_file","args":{"Path":"/fixture/new.txt","Content":"new file","Overwrite":false}}]}"#
+        let edit = #"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"/fixture/old.txt","Target":"old","Replacement":"new"}}]}"#
+        let readFile = #"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","args":{"Path":"/fixture/read.txt","StartLine":2}}]}"#
+        let missingPath = #"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"write_file","args":{"Content":"new file"}}]}"#
+        #expect(try read([write]) == .permission(tool: "Write", target: "/fixture/new.txt", detail: nil, edit: .init(old: "", new: "new file")))
+        #expect(try read([edit]) == .permission(tool: "Edit", target: "/fixture/old.txt", detail: nil, edit: .init(old: "old", new: "new")))
+        #expect(try read([readFile]) == .permission(tool: "Read", target: "/fixture/read.txt", detail: nil, edit: nil))
+        #expect(try read([missingPath]) == .unrepresentable(reason: "Write without a target"))
+    }
+
+    @Test func selectsTheParallelCallAtTheWaitingDatabaseIndex() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agy-approval-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID().uuidString
+        let logs = root.appending(path: "brain/\(id)/.system_generated/logs")
+        let conversations = root.appending(path: "conversations")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
+
+        let transcript = logs.appending(path: "transcript_full.jsonl")
+        let content = String(repeating: "x", count: 200 * 1024)
+        let planner = #"{"step_index":14,"type":"PLANNER_RESPONSE","tool_calls":[\#(command),{"name":"write_file","args":{"Path":"/fixture/second.txt","Content":"\#(content)"}}]}"#
+        try (planner + "\n").write(to: transcript, atomically: true, encoding: .utf8)
+        #expect(AntigravityApproval.pending(transcript) == commandApproval)
+
+        let url = conversations.appending(path: "\(id).db")
+        var database: OpaquePointer?
+        defer { #expect(sqlite3_close(database) == SQLITE_OK) }
+        try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
+        try #require(sqlite3_exec(database, """
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE steps(idx integer PRIMARY KEY, status integer NOT NULL);
+        INSERT INTO steps VALUES (14, 3), (15, 2), (16, 9);
+        """, nil, nil, nil) == SQLITE_OK)
+
+        #expect(AntigravityApproval.stepStatus(in: url)?.index == 16)
+        #expect(AntigravityApproval.pending(transcript) == .permission(tool: "Write", target: "/fixture/second.txt", detail: nil, edit: .init(old: "", new: String(content.prefix(TranscriptTail.maxText)))))
+
+        try #require(sqlite3_exec(database, "UPDATE steps SET status = 9 WHERE idx = 15", nil, nil, nil) == SQLITE_OK)
+        #expect(AntigravityApproval.stepStatus(in: url)?.index == 15)
+        #expect(AntigravityApproval.pending(transcript) == commandApproval)
+        let nextPrompt = #"{"step_index":17,"type":"USER_INPUT","content":"<USER_REQUEST>Next task</USER_REQUEST>"}"#
+        try (planner + "\n" + nextPrompt + "\n").write(to: transcript, atomically: true, encoding: .utf8)
+        #expect(AntigravityApproval.pending(transcript) == nil)
+        try (planner + "\n").write(to: transcript, atomically: true, encoding: .utf8)
+        try #require(sqlite3_exec(database, "UPDATE steps SET status = 3 WHERE status = 9", nil, nil, nil) == SQLITE_OK)
+        #expect(AntigravityApproval.pending(transcript) == commandApproval)
     }
 
     private func read(_ lines: [String], suffix: String = "") throws -> PendingApproval? {

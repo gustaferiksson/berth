@@ -20,6 +20,7 @@ extension Snapshot {
 
     private static let codexConversationSession = "5b34c260-0c36-4721-bcfa-d56c78a9ce31"
     private static let codexConversationChild = "e6883ec6-0344-4bec-8511-cf586a4e2efc"
+    private static let antigravityConversationSession = "84e5a613-4820-4b2d-be3b-dccc8af5c471"
     private static var showsEmptyConversation: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationEmpty") }
     private static var showsForegroundAgent: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationForegroundAgent") }
     private static var advisorFixture: String? { UserDefaults.standard.string(forKey: "snapshotConversationAdvisor") }
@@ -32,6 +33,7 @@ extension Snapshot {
     private static var settlesQueuedScript: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationScriptSettled") }
     private static var showsCodexApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexApproval") }
     private static var showsCodexTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexTasks") }
+    private static var showsAntigravityApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationAntigravityApproval") }
     private static var showsSlashCommands: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashCommands") }
     private static var showsSlashRows: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashRows") }
     private static var showsShellCompletions: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellCompletions") }
@@ -41,6 +43,10 @@ extension Snapshot {
     private nonisolated(unsafe) static var processShell: Process?
     private static var usesCodexConversation: Bool {
         showsCodexApproval || showsCodexTasks || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "codex"
+    }
+
+    private static var usesAntigravityConversation: Bool {
+        showsAntigravityApproval || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "antigravity"
     }
 
     private static var conversationStart: Date { Date.now.addingTimeInterval(-420) }
@@ -121,6 +127,18 @@ extension Snapshot {
             }
 
             seedCodexConversationFixture()
+            return
+        }
+        if usesAntigravityConversation {
+            let directory = AntigravityIndex.home(user: URL(filePath: fixtureHome))
+            guard UserDefaults.standard.bool(forKey: "antigravityEnabled"),
+                  Store.antigravityDirectory.resolvingSymlinksInPath().path == directory.resolvingSymlinksInPath().path
+            else {
+                FileHandle.standardError.write(Data("snapshot: Antigravity conversation fixtures require -antigravityEnabled YES and the fixture home’s .gemini/antigravity-cli\n".utf8))
+                exit(1)
+            }
+
+            seedAntigravityConversationFixture(in: directory)
             return
         }
         if !settlesQueuedScript, showsQueuedScript || UserDefaults.standard.bool(forKey: "snapshotConversationScript") { spawnForegroundCommand() }
@@ -399,6 +417,38 @@ extension Snapshot {
         }
         let url = directory.appending(path: "rollout-2026-01-02T10-00-00-\(codexConversationSession).jsonl")
         try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    private static func seedAntigravityConversationFixture(in directory: URL) {
+        let logs = directory.appending(path: "brain/\(antigravityConversationSession)/.system_generated/logs")
+        try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let prompt = "Use UTC for the daily export and document the new default."
+        let started = Int(conversationStart.timeIntervalSince1970 * 1000)
+        let history = #"{"display":"\#(prompt)","timestamp":\#(started),"workspace":"\#(conversationFolder)","conversationId":"\#(antigravityConversationSession)"}"#
+        try? (history + "\n").write(to: directory.appending(path: "history.jsonl"), atomically: true, encoding: .utf8)
+
+        var lines = [
+            #"{"step_index":0,"type":"USER_INPUT","content":"<USER_REQUEST>\n\#(prompt)\n</USER_REQUEST>\n<ADDITIONAL_METADATA>Workspace export fixture</ADDITIONAL_METADATA>"}"#,
+            #"{"step_index":1,"type":"PLANNER_RESPONSE","content":"I’ll read the exporter and its test together.","tool_calls":[{"name":"read_file","args":{"Path":"Sources/DailyExport.swift"}},{"name":"read_file","args":{"Path":"Tests/DailyExportTests.swift"}}]}"#,
+            #"{"step_index":2,"type":"GENERIC","status":"DONE","content":"formatter.timeZone = .current"}"#,
+            ##"{"step_index":3,"type":"GENERIC","status":"DONE","content":"#expect(exportDate == \"2026-03-04\")"}"##,
+            #"{"step_index":4,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"Sources/DailyExport.swift","Target":"formatter.timeZone = .current","Replacement":"formatter.timeZone = TimeZone(secondsFromGMT: 0)"}}]}"#,
+            #"{"step_index":5,"type":"GENERIC","status":"DONE","content":"Updated Sources/DailyExport.swift"}"#,
+            #"{"step_index":6,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"swift test --filter DailyExportTests","toolSummary":"Check the daily export test"}}]}"#,
+            #"{"step_index":7,"type":"GENERIC","status":"DONE","content":"Created At: 10:00:00\nCompleted At: 10:00:01\nCommand exited with code 0.\n\nCommand output:\nExecuted 2 tests, with 0 failures."}"#,
+            #"{"step_index":8,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"search_web","args":{"query":"Foundation DateFormatter timeZone"}}]}"#,
+            #"{"step_index":9,"type":"GENERIC","status":"DONE","content":"DateFormatter uses its timeZone for formatting."}"#,
+            ##"{"step_index":10,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"write_file","args":{"Path":"docs/daily-export.md","Content":"# Daily export\n\nDates are formatted in UTC.\n"}}]}"##,
+            #"{"step_index":11,"type":"GENERIC","status":"DONE","content":"Created docs/daily-export.md"}"#,
+            #"{"step_index":12,"type":"PLANNER_RESPONSE","status":"DONE","content":"Daily exports now use UTC. Both export tests passed, and the default is documented in docs/daily-export.md."}"#,
+        ]
+        if showsAntigravityApproval {
+            lines += [
+                #"{"step_index":13,"type":"USER_INPUT","content":"<USER_REQUEST>Run the sample export too.</USER_REQUEST>"}"#,
+                #"{"step_index":14,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"./scripts/daily-export.sh --sample","toolSummary":"Generate a sample daily export to verify the UTC date."}}]}"#,
+            ]
+        }
+        try? (lines.joined(separator: "\n") + "\n").write(to: logs.appending(path: "transcript_full.jsonl"), atomically: true, encoding: .utf8)
     }
 
     private static func movedShellRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
@@ -1199,13 +1249,27 @@ extension Snapshot {
         let title = UserDefaults.standard.string(forKey: "snapshotTerminalTitle") ?? (showsCodexApproval ? "[ ! ] Action Required" : showsCodexTasks ? "Ready" : "")
         let command = rawLog.map { "/bin/zsh -c 'stty raw -echo; printf \"\\033[?2004h\"; exec cat >> \"\($0)\"'" } ?? "/bin/zsh -c 'printf \"\\033]0;\(title)\\007\"; echo the terminal is still running; sleep 600'"
         store.openShell(cwd: conversationFolder, command: command)
-        store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: conversationFolder, sessionID: usesCodexConversation ? codexConversationSession : conversationSession, agent: usesCodexConversation ? .codex : .claude, terminal: $0.terminal) : $0 }
+        let agent: Agent = usesCodexConversation ? .codex : usesAntigravityConversation ? .antigravity : .claude
+        let sessionID = switch agent {
+        case .claude: conversationSession
+        case .codex: codexConversationSession
+        case .antigravity: antigravityConversationSession
+        }
+        store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: conversationFolder, sessionID: sessionID, agent: agent, terminal: $0.terminal) : $0 }
         let waitingFor = UserDefaults.standard.string(forKey: "snapshotConversationWaitingFor") ?? "permission prompt"
         if usesCodexConversation {
             seedCodexConversationFixture()
             if showsCodexTasks {
                 store.fakeTerminalTasks[codexConversationSession] = [
                     RemoteTask(id: "fixture-shell", kind: RemoteTask.shell, title: "swift test --filter ExportTests", started: .now - 50, command: "swift test --filter ExportTests"),
+                ]
+            }
+            store.refresh()
+        } else if usesAntigravityConversation {
+            if showsAntigravityApproval {
+                let now = Date.now.timeIntervalSince1970 * 1000
+                store.fakeLiveSessions = [
+                    LiveSession(pid: 0, sessionId: sessionID, cwd: conversationFolder, kind: "tab", status: "waiting", waitingFor: PendingApproval.permissionPrompt, statusUpdatedAt: now, startedAt: now, observesWaiting: true),
                 ]
             }
             store.refresh()
@@ -1223,7 +1287,7 @@ extension Snapshot {
         surface("before")
         print("switch visibility: toolbar button \(store.canShowConversation), footer \(store.selectedStatusBarIsReachable)")
         if UserDefaults.standard.bool(forKey: "snapshotPerf") {
-            await measureConversationPerformance(store: store, tab: tab, window: window, canStream: !usesCodexConversation)
+            await measureConversationPerformance(store: store, tab: tab, window: window, canStream: agent == .claude)
             ProcessAncestry.hangUpDescendants()
             print("conversation performance complete")
             exit(0)

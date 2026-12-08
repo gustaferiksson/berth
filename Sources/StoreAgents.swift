@@ -91,7 +91,7 @@ extension Store {
     }
 
     func applyAntigravitySetting() {
-        let paths = ["history.jsonl", "annotations", "brain"].map { Self.antigravityDirectory.appending(path: $0).path }
+        let paths = ["history.jsonl", "annotations", "brain", "conversations"].map { Self.antigravityDirectory.appending(path: $0).path }
         antigravityWatcher = isAntigravityEnabled ? FileWatcher(paths: paths, latency: 1) { [weak self] _ in self?.refresh() } : nil
         refresh()
         Task { await refreshAntigravityUsage() }

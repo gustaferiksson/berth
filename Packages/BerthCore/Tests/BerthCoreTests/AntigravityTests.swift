@@ -37,6 +37,19 @@ struct AntigravityTests {
         #expect(index.url(ofSession: "../unexpected") == nil)
     }
 
+    @Test func listsOnlyConversationsWhoseDatabaseExists() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory("""
+        {"display":"Kept","timestamp":1000,"workspace":"/fixture/a","conversationId":"\(first)"}
+        {"display":"Cleaned","timestamp":2000,"workspace":"/fixture/b","conversationId":"\(second)"}
+        """ + "\n")
+        _ = try fixture.writeTranscript(id: first, lines: [prompt("Kept")])
+        _ = try fixture.writeTranscript(id: second, lines: [prompt("Cleaned")], hasConversation: false)
+        var index = AntigravityIndex(root: fixture.root)
+        #expect(index.refresh().map(\.id) == [first])
+    }
+
     @Test func titlesFallBackToTheFirstPromptThenHistoryDisplay() throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -45,6 +58,7 @@ struct AntigravityTests {
         {"display":"History second","timestamp":2345,"workspace":"/fixture/b","conversationId":"\(second)"}
         {"display":"Never read past the head","timestamp":3456,"workspace":"/fixture/c","conversationId":"\(third)"}
         """ + "\n")
+        try fixture.addConversation(second)
         let long = String(repeating: "a", count: 125)
         _ = try fixture.writeTranscript(id: first, lines: [prompt("  Hello   \\t world   \(long)"), prompt("Ignore later prompt")])
         try fixture.annotate(first, with: "unrelated: true")
@@ -69,6 +83,8 @@ struct AntigravityTests {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try fixture.appendHistory(#"{"display":"First","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        try fixture.addConversation(first)
+        try fixture.addConversation(second)
         var index = AntigravityIndex(root: fixture.root)
         #expect(index.refresh().map(\.id) == [first])
 
@@ -90,6 +106,8 @@ struct AntigravityTests {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try fixture.appendHistory(#"{"display":"First","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        try fixture.addConversation(first)
+        try fixture.addConversation(second)
         var index = AntigravityIndex(root: fixture.root)
         #expect(index.refresh().map(\.id) == [first])
 
@@ -191,6 +209,7 @@ struct AntigravityTests {
         let tool = #"{"step_index":2,"type":"PLANNER_RESPONSE","content":"Looking.","tool_calls":[{"id":"fixture-tool"}]}"#
         let noContent = #"{"step_index":2,"type":"PLANNER_RESPONSE","tool_calls":[]}"#
         let canceled = #"{"step_index":3,"type":"GENERIC","status":"CANCELED","content":"Step was canceled"}"#
+        let canceledPlanner = #"{"step_index":2,"type":"PLANNER_RESPONSE","status":"CANCELED"}"#
         let denied = #"{"step_index":3,"type":"GENERIC","status":"ERROR","error":"permission check failed: user denied permission to run command"}"#
         let failed = #"{"step_index":3,"type":"GENERIC","status":"ERROR","error":"Command exited with code 1"}"#
         let oversized = #"{"step_index":1,"type":"GENERIC","content":""# + String(repeating: "x", count: 65_536) + #""}"#
@@ -199,6 +218,7 @@ struct AntigravityTests {
             ("ended", [start, end], "", recent, "idle"),
             ("tool", [start, tool], "", recent, "busy"),
             ("canceled", [start, tool, canceled], "", recent, "idle"),
+            ("canceled-planner", [start, canceledPlanner], "", recent, "idle"),
             ("denied", [start, tool, denied], "", recent, "idle"),
             ("failed", [start, tool, failed], "", recent, "busy"),
             ("no-content", [start, noContent], "", recent, "busy"),
@@ -233,6 +253,20 @@ struct AntigravityTests {
         }
     }
 
+    @Test func ignoresAnOpenTurnUntilTheTranscriptChangesAfterInterruption() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let recent = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+        let lines = [prompt("Check the fixture")]
+        let url = try fixture.writeTranscript(id: "interrupted", lines: lines, modified: recent - 5)
+        let tab = LiveProbe.Tab(sessionID: "interrupted", cwd: "/fixture", terminalTitle: "", opened: recent - 30, transcript: url, interruptedAt: recent - 5)
+        let probe = LiveProbe(directory: fixture.root, tabs: [tab])
+        #expect(Harness.antigravity.readLive(probe).first?.status == "idle")
+
+        _ = try fixture.writeTranscript(id: "interrupted", lines: lines + [prompt("Try again")], modified: recent)
+        #expect(Harness.antigravity.readLive(probe).first?.status == "busy")
+    }
+
     @Test(arguments: ["a1920000-0000-4000-8000-000000000001", "not-a-uuid"]) func readsWALStatusOnlyForValidSessionIDs(id: String) throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -240,13 +274,13 @@ struct AntigravityTests {
         let directory = fixture.root.appending(path: "conversations")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: "\(id).db")
-        let modified = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
-        let transcript = try fixture.writeTranscript(id: id, lines: [prompt("Read a file")], modified: modified)
+        let modified = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down) - 600)
+        let transcript = try fixture.writeTranscript(id: id, lines: [prompt("Read a file")], modified: modified, hasConversation: false)
         let tab = LiveProbe.Tab(sessionID: id, cwd: "/fixture", terminalTitle: "", opened: modified - 30, transcript: transcript)
         let probe = LiveProbe(directory: fixture.root, tabs: [tab])
-        #expect(AntigravityApproval.newestStatus(in: url) == nil)
+        #expect(AntigravityApproval.stepStatus(in: url) == nil)
         let missing = try #require(Harness.antigravity.readLive(probe).first)
-        #expect(missing.status == "busy")
+        #expect(missing.status == "idle")
         #expect(missing.observesWaiting == false)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
 
@@ -262,30 +296,41 @@ struct AntigravityTests {
             """, nil, nil, nil) == SQLITE_OK)
             #expect(FileManager.default.fileExists(atPath: url.path + "-wal"))
             #expect(FileManager.default.fileExists(atPath: url.path + "-shm"))
-            #expect(AntigravityApproval.newestStatus(in: url) == nil)
+            #expect(AntigravityApproval.stepStatus(in: url) == nil)
 
-            try #require(sqlite3_exec(database, "INSERT INTO steps (idx, step_type, status) VALUES (10, 132, 9), (1, 132, 3)", nil, nil, nil) == SQLITE_OK)
-            #expect(AntigravityApproval.newestStatus(in: url) == 9)
+            try #require(sqlite3_exec(database, "INSERT INTO steps (idx, step_type, status) VALUES (15, 132, 9), (16, 132, 9), (17, 132, 1), (1, 132, 3)", nil, nil, nil) == SQLITE_OK)
+            #expect(AntigravityApproval.stepStatus(in: url)?.status == 9)
             let pending = try #require(Harness.antigravity.readLive(probe).first)
-            #expect(pending.status == (validID ? "waiting" : "busy"))
+            #expect(pending.status == (validID ? "waiting" : "idle"))
             #expect(pending.waitingFor == (validID ? "permission prompt" : nil))
             #expect(pending.observesWaiting == validID)
-            #expect(pending.statusUpdatedAt == modified.timeIntervalSince1970 * 1000)
+            #expect(pending.statusUpdatedAt == modified.timeIntervalSince1970 * 1000 + (validID ? 15 : 0))
 
-            try #require(sqlite3_exec(database, "UPDATE steps SET status = 3 WHERE idx = 10", nil, nil, nil) == SQLITE_OK)
-            #expect(AntigravityApproval.newestStatus(in: url) == 3)
+            try #require(sqlite3_exec(database, "UPDATE steps SET status = 3 WHERE idx = 15", nil, nil, nil) == SQLITE_OK)
+            let next = try #require(Harness.antigravity.readLive(probe).first)
+            #expect(next.status == (validID ? "waiting" : "idle"))
+            #expect(next.statusUpdatedAt == modified.timeIntervalSince1970 * 1000 + (validID ? 16 : 0))
+
+            try #require(sqlite3_exec(database, "UPDATE steps SET status = 3 WHERE idx = 16", nil, nil, nil) == SQLITE_OK)
+            #expect(AntigravityApproval.stepStatus(in: url)?.status == 1)
             let confirmed = try #require(Harness.antigravity.readLive(probe).first)
-            #expect(confirmed.status == "busy")
+            #expect(confirmed.status == (validID ? "busy" : "idle"))
             #expect(confirmed.waitingFor == nil)
             #expect(confirmed.observesWaiting == validID)
-            #expect(confirmed.statusUpdatedAt == pending.statusUpdatedAt)
+            #expect(confirmed.statusUpdatedAt == modified.timeIntervalSince1970 * 1000)
+
+            try #require(sqlite3_exec(database, "UPDATE steps SET status = 8 WHERE idx = 17", nil, nil, nil) == SQLITE_OK)
+            #expect(Harness.antigravity.readLive(probe).first?.status == (validID ? "busy" : "idle"))
+
+            try #require(sqlite3_exec(database, "UPDATE steps SET status = 3 WHERE idx = 17", nil, nil, nil) == SQLITE_OK)
+            #expect(Harness.antigravity.readLive(probe).first?.status == "idle")
         }
 
         let before = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         #expect(before == [url.lastPathComponent])
-        #expect(AntigravityApproval.newestStatus(in: url) == nil)
+        #expect(AntigravityApproval.stepStatus(in: url) == nil)
         let offline = try #require(Harness.antigravity.readLive(probe).first)
-        #expect(offline.status == "busy")
+        #expect(offline.status == "idle")
         #expect(offline.waitingFor == nil)
         #expect(offline.observesWaiting == false)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == before)
@@ -313,11 +358,18 @@ struct AntigravityTests {
             try handle.write(contentsOf: Data(text.utf8))
         }
 
+        func addConversation(_ id: String) throws {
+            let conversations = root.appending(path: "conversations")
+            try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
+            try Data().write(to: conversations.appending(path: "\(id).db"))
+        }
+
         func annotate(_ id: String, with text: String) throws {
             try text.write(to: root.appending(path: "annotations/\(id).pbtxt"), atomically: true, encoding: .utf8)
         }
 
-        func writeTranscript(id: String, lines: [String], suffix: String = "", modified: Date = .now) throws -> URL {
+        func writeTranscript(id: String, lines: [String], suffix: String = "", modified: Date = .now, hasConversation: Bool = true) throws -> URL {
+            if hasConversation { try addConversation(id) }
             let logs = root.appending(path: "brain/\(id)/.system_generated/logs")
             try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
             let file = logs.appending(path: "transcript_full.jsonl")
