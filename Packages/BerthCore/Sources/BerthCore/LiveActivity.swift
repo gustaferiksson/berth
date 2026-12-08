@@ -25,13 +25,17 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
         public let repo: String
         public let phase: Phase
         public let isCompacting: Bool?
+        public let since: Date?
+        public let step: String?
 
-        public init(id: String, title: String, repo: String, phase: Phase, isCompacting: Bool? = nil) {
+        public init(id: String, title: String, repo: String, phase: Phase, isCompacting: Bool? = nil, since: Date? = nil, step: String? = nil) {
             self.id = id
             self.title = title
             self.repo = repo
             self.phase = phase
             self.isCompacting = isCompacting
+            self.since = since
+            self.step = step
         }
     }
 
@@ -42,19 +46,29 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
         public let status: String?
         public let waitingFor: String?
         public let isCompacting: Bool
+        public let statusSince: Date?
+        public let step: String?
 
-        public init(id: String, title: String, folder: String, status: String?, waitingFor: String?, isCompacting: Bool = false) {
+        public init(id: String, title: String, folder: String, status: String?, waitingFor: String?, isCompacting: Bool = false, statusSince: Date? = nil, step: String? = nil) {
             self.id = id
             self.title = title
             self.folder = folder
             self.status = status
             self.waitingFor = waitingFor
             self.isCompacting = isCompacting
+            self.statusSince = statusSince
+            self.step = step
         }
     }
 
+    public enum Change: Equatable, Sendable {
+        case unchanged, step, structural
+    }
+
     public static let startRetryAfter: TimeInterval = 10 * 60
-    public static let maxRows = 4
+    public static let heartbeatInterval: TimeInterval = 5 * 60
+    public static let stepPushInterval: TimeInterval = 20
+    public static let maxRows = 3
     public static let maxTitle = 60
     public static let doneVisible: TimeInterval = 120
     public static let staleAfter = 8 * 3600
@@ -80,7 +94,26 @@ public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {
     }
 
     public func hasSameContent(as other: Self) -> Bool {
-        rows == other.rows && active == other.active && attention == other.attention
+        guard active == other.active, attention == other.attention, rows.count == other.rows.count else { return false }
+
+        return zip(rows, other.rows).allSatisfy { row, other in
+            (row.id, row.title, row.repo, row.phase, row.isCompacting) == (other.id, other.title, other.repo, other.phase, other.isCompacting)
+        }
+    }
+
+    public func carrying(from other: Self) -> Self {
+        let rows = rows.map { row in
+            guard let previous = other.rows.first(where: { $0.id == row.id && $0.phase == row.phase }) else { return row }
+
+            return Row(id: row.id, title: row.title, repo: row.repo, phase: row.phase, isCompacting: row.isCompacting, since: row.since ?? previous.since, step: row.step ?? previous.step)
+        }
+        return Self(rows: rows, active: active, attention: attention, updatedAt: updatedAt)
+    }
+
+    public func change(from previous: Self) -> Change {
+        guard hasSameContent(as: previous), updatedAt == previous.updatedAt, rows.map(\.since) == previous.rows.map(\.since) else { return .structural }
+
+        return rows == previous.rows ? .unchanged : .step
     }
 }
 
@@ -99,7 +132,10 @@ public nonisolated struct LiveActivityTracker: Sendable {
             case "waiting": phase = source.waitingFor == "needs input" ? .input : .approval
             default: return nil
             }
-            return (source.id, .init(id: source.id, title: String(source.title.prefix(LiveActivityState.maxTitle)), repo: URL(filePath: source.folder).lastPathComponent, phase: phase, isCompacting: phase == .working && source.isCompacting ? true : nil))
+            let previous = lastActive[source.id]
+            let since = (previous?.phase == phase ? previous?.since : nil) ?? source.statusSince ?? now
+            let step = phase == .working ? source.step.map { String($0.prefix(LiveActivityState.maxTitle)) } : nil
+            return (source.id, .init(id: source.id, title: String(source.title.prefix(LiveActivityState.maxTitle)), repo: URL(filePath: source.folder).lastPathComponent, phase: phase, isCompacting: phase == .working && source.isCompacting ? true : nil, since: since, step: step))
         }) { first, _ in first }
 
         for (id, row) in lastActive where current[id] == nil {
@@ -125,22 +161,37 @@ public nonisolated struct LiveActivityPushPlanner: Sendable {
 
     public private(set) var lastSent: LiveActivityState?
     private var startedAt: Date?
+    private var lastPushAt: Date?
+    private var stepDeferred = false
 
     public init() {}
 
     public mutating func action(for state: LiveActivityState, hasUpdateToken: Bool, hasStartToken: Bool, now: Date) -> Action? {
-        guard state != lastSent else { return nil }
+        let change = lastSent.map { state.change(from: $0) } ?? .structural
 
         if hasUpdateToken {
-            lastSent = state
+            let elapsed = now.timeIntervalSince(lastPushAt ?? .distantPast)
+            stepDeferred = change == .step && elapsed < LiveActivityState.stepPushInterval
+            guard !stepDeferred, change != .unchanged || state.active > 0 && elapsed >= LiveActivityState.heartbeatInterval else { return nil }
+
             startedAt = nil
-            return .update
+        } else {
+            guard hasStartToken, change != .unchanged, now.timeIntervalSince(startedAt ?? .distantPast) > LiveActivityState.startRetryAfter else { return nil }
+
+            startedAt = now
         }
-        guard hasStartToken, now.timeIntervalSince(startedAt ?? .distantPast) > LiveActivityState.startRetryAfter else { return nil }
 
         lastSent = state
-        startedAt = now
-        return .start
+        lastPushAt = now
+        stepDeferred = false
+        return hasUpdateToken ? .update : .start
+    }
+
+    public func nextDue(now _: Date) -> Date? {
+        guard let lastPushAt, let lastSent, lastSent.active > 0 else { return nil }
+
+        let heartbeat = lastPushAt + LiveActivityState.heartbeatInterval
+        return stepDeferred ? min(lastPushAt + LiveActivityState.stepPushInterval, heartbeat) : heartbeat
     }
 
     public mutating func updateTokenArrived() {
@@ -150,6 +201,8 @@ public nonisolated struct LiveActivityPushPlanner: Sendable {
     public mutating func activityEnded() {
         startedAt = nil
         lastSent = nil
+        lastPushAt = nil
+        stepDeferred = false
     }
 }
 
