@@ -1,6 +1,7 @@
 import BerthCore
 import Foundation
 import Observation
+import os
 
 @Observable
 final class RemotePush {
@@ -22,6 +23,9 @@ final class RemotePush {
     @ObservationIgnored private var updateDevice: Device?
     @ObservationIgnored private var tracker = LiveActivityTracker()
     @ObservationIgnored private var planner = LiveActivityPushPlanner()
+    @ObservationIgnored private var steps: [String: LiveStep] = [:]
+    @ObservationIgnored private var readingSteps: Set<String> = []
+    @ObservationIgnored private var wake: Task<Void, Never>?
     @ObservationIgnored private var isDismissed = false
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var cachedJWT: (value: String, identity: String, issuedAt: Date)?
@@ -73,18 +77,52 @@ final class RemotePush {
     }
 
     func endActivity() {
+        wake?.cancel()
+        wake = nil
         if (planner.lastSent?.active ?? 0) > 0 { isDismissed = true }
         updateDevice = nil
         planner.activityEnded()
     }
 
     func syncActivities() {
+        wake?.cancel()
+        wake = nil
         let sources = store.liveBySession.compactMap { id, live -> LiveActivityState.Source? in
             guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote) else { return nil }
 
-            return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor, isCompacting: live.isCompacting)
+            let since = live.statusUpdatedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+            return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor, isCompacting: live.isCompacting, statusSince: since, step: steps[id]?.phrase)
         }
-        let state = tracker.state(from: sources, now: .now)
+        let busy = Set(sources.filter { $0.status == "busy" }.map(\.id))
+        steps = steps.filter { busy.contains($0.key) }
+        if !Self.logsInsteadOfSending, startDevice != nil || updateDevice != nil {
+            for id in busy where !readingSteps.contains(id) {
+                guard let session = store.sessionsByID[id],
+                      let read = session.agent.harness.readTranscript,
+                      let url = store.sessionIndex(for: session.agent).url(ofSession: id)
+                else { continue }
+
+                readingSteps.insert(id)
+                let previous = steps[id] ?? LiveStep()
+                Task { @MainActor [weak self] in
+                    let step = await Task.detached {
+                        var step = previous
+                        step.read(url, using: read)
+                        return step
+                    }.value
+                    guard let self else { return }
+
+                    readingSteps.remove(id)
+                    guard store.liveBySession[id]?.status == "busy" else { return }
+
+                    steps[id] = step
+                    if previous.phrase != step.phrase { syncActivities() }
+                }
+            }
+        }
+
+        let now = Date.now
+        let state = tracker.state(from: sources, now: now)
         guard let state, state.active > 0 else {
             isDismissed = false
             let final = state ?? planner.lastSent ?? .init(rows: [], active: 0, attention: 0)
@@ -95,11 +133,23 @@ final class RemotePush {
             self.updateDevice = nil
             return
         }
-        guard !isDismissed, let action = planner.action(for: state, hasUpdateToken: updateDevice != nil, hasStartToken: startDevice != nil, now: .now) else { return }
+        guard !isDismissed else { return }
 
-        switch action {
-        case .update: updateDevice.map { sendActivity(.update, state, to: $0) }
-        case .start: startDevice.map { sendActivity(.start, state, to: $0) }
+        if let action = planner.action(for: state, hasUpdateToken: updateDevice != nil, hasStartToken: startDevice != nil, now: now) {
+            switch action {
+            case .update: updateDevice.map { sendActivity(.update, state, to: $0) }
+            case .start: startDevice.map { sendActivity(.start, state, to: $0) }
+            }
+        }
+
+        guard updateDevice != nil, let due = planner.nextDue(now: now) else { return }
+
+        let delay = max(1, due.timeIntervalSince(now))
+        wake = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+
+            self?.syncActivities()
         }
     }
 
@@ -127,7 +177,7 @@ final class RemotePush {
     }
 
     private func deliver(_ alert: PushAlert, sessionID: String, title: String) async -> [APNsOutcome] {
-        guard let jwt = providerToken() else { return [.rejected("The key file can’t be read")] }
+        guard let jwt = try? providerToken() else { return [.rejected("The key file can’t be read")] }
 
         var outcomes: [APNsOutcome] = []
         for device in devices where mutes.allows(alert, for: device.token) {
@@ -141,19 +191,44 @@ final class RemotePush {
 
     private func sendActivity(_ event: LiveActivityEvent, _ state: LiveActivityState, to device: Device) {
         if Self.logsInsteadOfSending { print("would push live activity \(event.rawValue) active \(state.active) attention \(state.attention) rows \(state.rows.map { "\($0.title) \($0.phase.rawValue)" })") }
-        guard !Self.logsInsteadOfSending, isConfigured, let jwt = providerToken() else { return }
+        guard !Self.logsInsteadOfSending, isConfigured else { return }
 
         Task {
-            guard let request = try? APNs.liveActivityRequest(deviceToken: device.token, isSandbox: device.isSandbox, jwt: jwt, event: event, state: state, now: .now),
-                  let (data, response) = try? await URLSession.shared.data(for: request)
-            else { return }
+            let status: Int
+            let apnsID: String
+            let reason: String
+            do {
+                let jwt = try providerToken()
+                let request = try APNs.liveActivityRequest(deviceToken: device.token, isSandbox: device.isSandbox, jwt: jwt, event: event, state: state, now: .now)
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let http = response as? HTTPURLResponse
+                status = http?.statusCode ?? 0
+                apnsID = http?.value(forHTTPHeaderField: "apns-id") ?? "none"
 
-            let outcome = APNs.outcome(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
-            if outcome == .unregistered {
-                if updateDevice == device { updateDevice = nil }
-                if startDevice == device { startDevice = nil }
+                switch APNs.outcome(statusCode: status, body: data) {
+                case .delivered:
+                    reason = "none"
+
+                case let .rejected(rejection):
+                    reason = rejection
+                    if rejection.hasSuffix("ProviderToken") { cachedJWT = nil }
+
+                case .unregistered:
+                    let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                    reason = body?["reason"] as? String ?? "Unregistered"
+                    if updateDevice == device {
+                        updateDevice = nil
+                        wake?.cancel()
+                        wake = nil
+                    }
+                    if startDevice == device { startDevice = nil }
+                }
+            } catch {
+                status = 0
+                apnsID = "none"
+                reason = error.localizedDescription
             }
-            if case let .rejected(reason) = outcome, reason.hasSuffix("ProviderToken") { cachedJWT = nil }
+            remoteLog.notice("Live Activity \(event.rawValue, privacy: .public) rows \(state.rows.count, privacy: .public) active \(state.active, privacy: .public) attention \(state.attention, privacy: .public) status \(status, privacy: .public) apns-id \(apnsID, privacy: .public) reason \(reason, privacy: .public)")
         }
     }
 
@@ -167,7 +242,7 @@ final class RemotePush {
         }
     }
 
-    private func providerToken() -> String? {
+    private func providerToken() throws -> String {
         let defaults = UserDefaults.standard
         let path = defaults.string(forKey: Self.keyPathKey) ?? ""
         let keyID = defaults.string(forKey: Self.keyIDKey) ?? ""
@@ -175,9 +250,8 @@ final class RemotePush {
         let identity = [path, keyID, teamID].joined(separator: "|")
         if let cachedJWT, cachedJWT.identity == identity, Date.now.timeIntervalSince(cachedJWT.issuedAt) < APNs.jwtLifetime { return cachedJWT.value }
 
-        guard let pem = try? String(contentsOfFile: path, encoding: .utf8),
-              let value = try? APNs.jwt(keyID: keyID, teamID: teamID, privateKeyPEM: pem, issuedAt: .now)
-        else { return nil }
+        let pem = try String(contentsOfFile: path, encoding: .utf8)
+        let value = try APNs.jwt(keyID: keyID, teamID: teamID, privateKeyPEM: pem, issuedAt: .now)
 
         cachedJWT = (value, identity, .now)
         return value
