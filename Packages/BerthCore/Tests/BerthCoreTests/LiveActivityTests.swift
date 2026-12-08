@@ -87,7 +87,16 @@ struct LiveActivityTests {
         #expect((aps["attributes"] as? [String: Any])?.isEmpty == true)
         #expect(aps["input-push-token"] as? Int == 1)
         #expect(aps["alert"] == nil && aps["sound"] == nil)
-        #expect(try JSONDecoder().decode(LiveActivityState.self, from: JSONSerialization.data(withJSONObject: contentState)) == state)
+        #expect(try JSONDecoder().decode(LiveActivityState.self, from: JSONSerialization.data(withJSONObject: contentState)) == state.updated(at: now))
+    }
+
+    @Test func updateContentStateCarriesTheTimeOfThePush() throws {
+        let state = LiveActivityState(rows: [.init(id: "a", title: "T", repo: "r", phase: .working)], active: 1, attention: 0)
+        let aps = try aps(APNs.liveActivityRequest(deviceToken: token, isSandbox: false, jwt: "jwt", event: .update, state: state, now: now))
+        let contentState = try #require(aps["content-state"])
+        let decoded = try JSONDecoder().decode(LiveActivityState.self, from: JSONSerialization.data(withJSONObject: contentState))
+
+        #expect(decoded.updatedAt == now)
     }
 
     @Test func updateAndEndRequestsCarryStaleAndDismissalDates() throws {
