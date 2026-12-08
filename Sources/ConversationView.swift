@@ -19,6 +19,8 @@ struct ConversationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var scrollEpoch = 0
+    @State private var visibleTranscriptRows: Set<String> = []
     @State private var isAtBottom = true
     @State private var isDropTargeted = false
     @State private var composerFocus = 0
@@ -195,6 +197,7 @@ struct ConversationView: View {
                             reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil,
                             liveScript: liveScript
                         )
+                        .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
                     }
                     ForEach(placed.rest.filter(\.wasDequeued), id: \.sentAt) { prompt in
                         PendingPromptBubble(prompt: prompt)
@@ -260,7 +263,7 @@ struct ConversationView: View {
                 height: viewport.content,
                 isAtBottom: viewport.isAtBottom,
                 isAtTop: viewport.offset <= 40 - geometry.contentInsets.top,
-                blankViewport: viewport.isBlank ? viewport : nil
+                blankViewport: viewport.isBlank(turns: model.turns.count) ? viewport : nil
             )
         } action: { old, new in
             if old.blankViewport == nil, let viewport = new.blankViewport {
@@ -276,7 +279,15 @@ struct ConversationView: View {
         .onScrollGeometryChange(for: ConversationScrollState.Viewport.self) { ConversationScrollState.Viewport($0) } action: { _, viewport in
             ConversationProbe.scrollMetrics = viewport
         }
-        .onDisappear { ConversationProbe.scrollMetrics = nil }
+        #endif
+        .id(scrollEpoch)
+        .modifier(TranscriptBlankRecovery(logger: transcriptScrollLog, sessionID: tab.sessionID, turnCount: model.turns.count, lastTurnID: model.turns.last?.id, queuedCount: model.queued.count, pendingCount: model.pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
+        #if DEBUG
+        .onChange(of: visibleTranscriptRows.count, initial: true) { ConversationProbe.visibleRows = visibleTranscriptRows.count }
+        .onDisappear {
+            ConversationProbe.scrollMetrics = nil
+            ConversationProbe.visibleRows = 0
+        }
         .onAppear {
             ConversationProbe.loadEarlier = { await loadEarlier() }
             ConversationProbe.scrollToTop = { position.scrollTo(edge: .top) }
@@ -431,14 +442,16 @@ struct ConversationScrollState: Equatable {
         let bottomInset: CGFloat
         let isAtBottom: Bool
 
-        var isBlank: Bool { TranscriptScroll.isBlank(offset: offset, content: content, container: container, bottomInset: bottomInset) }
-
         init(_ geometry: ScrollGeometry) {
             offset = geometry.contentOffset.y
             content = geometry.contentSize.height
             container = geometry.containerSize.height
             bottomInset = geometry.contentInsets.bottom
             isAtBottom = geometry.visibleRect.maxY >= content + bottomInset - 40
+        }
+
+        func isBlank(turns: Int) -> Bool {
+            TranscriptScroll.isBlank(turns: turns, offset: offset, content: content, container: container, bottomInset: bottomInset)
         }
     }
 
