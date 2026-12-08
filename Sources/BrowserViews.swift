@@ -430,7 +430,7 @@ private struct BrowserSessionTabs: View {
                     ForEach(tabs.enumerated(), id: \.element.id) { index, tab in
                         let isSelected = tab === selection
                         let isCollapsed = isEditing && !isSelected && !editingChips.contains(index)
-                        BrowserHeaderTab(browser: browser, tab: tab, isPinned: false, isSelected: isSelected, isCompact: isCompact, showsTitle: inactiveWidth >= Self.minimumTitleWidth, reorder: isEditing ? nil : reorder.actions(for: tab, at: index), onHoverChange: { hovering in hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID) }, editingTabID: $editingTabID, select: { select(tab) })
+                        BrowserHeaderTab(browser: browser, tab: tab, isPinned: false, isSelected: isSelected, isCompact: isCompact, showsTitle: inactiveWidth >= Self.minimumTitleWidth, showsAgentBadge: slotWidths[index] >= Self.minimumTabWidth, reorder: isEditing ? nil : reorder.actions(for: tab, at: index), onHoverChange: { hovering in hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID) }, editingTabID: $editingTabID, select: { select(tab) })
                             .frame(width: slotWidths[index])
                             .clipped()
                             .overlay(alignment: .leading) {
@@ -558,6 +558,7 @@ private struct BrowserHeaderTab: View {
     let isSelected: Bool
     var isCompact = false
     var showsTitle = true
+    var showsAgentBadge = true
     var reorder: BrowserTabReorderActions?
     var onHoverChange: (Bool) -> Void = { _ in }
     @Binding var editingTabID: UUID?
@@ -673,7 +674,7 @@ private struct BrowserHeaderTab: View {
                 }
             }
             .padding(.horizontal, showsTitle ? BrowserAddressField.contentInset(for: tab) : 0)
-            .padding(.trailing, !showsTitle && tab.isDrivenByAgent ? BrowserAgentBadge.width + 4 : 0)
+            .padding(.trailing, !showsTitle && showsAgentBadge && tab.isDrivenByAgent ? BrowserAgentBadge.width + 4 : 0)
             .frame(maxWidth: .infinity)
             .frame(height: BrowserHeader.controlSize - 2)
             .background(theme.foreground.opacity(isHovered ? 0.10 : 0), in: .capsule)
@@ -690,7 +691,7 @@ private struct BrowserHeaderTab: View {
             }
         }
         .overlay(alignment: .trailing) {
-            if tab.isDrivenByAgent, let key = browser.sessionKey { BrowserAgentBadge(browser: browser, key: key).padding(.trailing, 4) }
+            if showsAgentBadge, tab.isDrivenByAgent, let key = browser.sessionKey { BrowserAgentBadge(browser: browser, key: key).padding(.trailing, 4) }
         }
     }
 
