@@ -37,8 +37,7 @@ struct TaskRowDetailTests {
         #expect(withPR.branch == nil)
     }
 
-    @Test(arguments: [nil, "main", "fix"] as [String?])
-    func looseRowsShowRepositoryAndOnlyNonMainBranches(branch: String?) {
+    @Test(arguments: [nil, "main", "fix"] as [String?]) func looseRowsShowRepositoryAndOnlyNonMainBranches(branch: String?) {
         let loose = TaskRowDetail(session: session("/code/api", branch: branch), peers: [], repositoryRoots: roots, hasPullRequest: false, taskTitle: "Export", isInNeedsAttention: true)
         #expect(loose.repository == "api")
         #expect(loose.taskTitle == nil)
