@@ -25,18 +25,80 @@ struct LiveActivityTests {
         #expect(state?.attention == 0)
     }
 
-    @Test func aggregateOrdersAttentionFirstCapsAtFourRowsAndCountsAll() {
+    @Test func aggregateOrdersAttentionFirstCapsAtThreeRowsAndCountsAll() {
         var tracker = LiveActivityTracker()
         let state = tracker.state(from: [
             source("a", "busy"), source("b", "waiting", waitingFor: "needs input"), source("c", "waiting", waitingFor: "permission prompt"),
             source("d", "busy"), source("e", "busy"), source("f", "idle"),
         ], now: now)
 
-        #expect(state?.rows.map(\.id) == ["c", "b", "a", "d"])
-        #expect(state?.rows.map(\.phase) == [.approval, .input, .working, .working])
+        #expect(state?.rows.map(\.id) == ["c", "b", "a"])
+        #expect(state?.rows.map(\.phase) == [.approval, .input, .working])
         #expect(state?.rows.first?.repo == "atlas-api")
         #expect(state?.active == 5)
         #expect(state?.attention == 2)
+    }
+
+    @Test func phaseStartStaysAcrossTicksAndResetsWhenThePhaseChanges() {
+        var tracker = LiveActivityTracker()
+        let busy = LiveActivityState.Source(id: "a", title: "Session a", folder: "/atlas", status: "busy", waitingFor: nil, statusSince: now - 60)
+        let first = tracker.state(from: [busy], now: now)
+        let next = tracker.state(from: [source("a", "busy")], now: now + 5)
+        let waiting = tracker.state(from: [source("a", "waiting")], now: now + 10)
+        let done = tracker.state(from: [], now: now + 15)
+
+        #expect(first?.rows.first?.since == now - 60)
+        #expect(next?.rows.first?.since == now - 60)
+        #expect(waiting?.rows.first?.since == now + 10)
+        #expect(done?.rows.first?.phase == .done)
+        #expect(done?.rows.first?.since == nil)
+    }
+
+    @Test func onlyWorkingRowsCarryStepsAndStepsAreCappedAtSixtyCharacters() {
+        var tracker = LiveActivityTracker()
+        let step = "Running " + String(repeating: "ø", count: 70)
+        let busy = LiveActivityState.Source(id: "a", title: "Session a", folder: "/atlas", status: "busy", waitingFor: nil, step: step)
+        let shell = LiveActivityState.Source(id: "b", title: "Session b", folder: "/atlas", status: "shell", waitingFor: nil, step: step)
+        let working = tracker.state(from: [busy, shell], now: now)
+        let done = tracker.state(from: [shell], now: now + 5)
+
+        #expect(working?.rows.first?.step == String(step.prefix(60)))
+        #expect(working?.rows.last?.step == nil)
+        #expect(done?.rows.last?.phase == .done)
+        #expect(done?.rows.last?.step == nil)
+    }
+
+    @Test func carryingFillsMissingMetadataOnlyForMatchingRows() {
+        let previous = LiveActivityState(rows: [
+            .init(id: "a", title: "A", repo: "r", phase: .working, since: now, step: "Running swift test"),
+            .init(id: "b", title: "B", repo: "r", phase: .working, since: now, step: "Reading Ledger.swift"),
+            .init(id: "c", title: "C", repo: "r", phase: .working, since: now, step: "Reading Index.swift"),
+        ], active: 3, attention: 0)
+        let local = LiveActivityState(rows: [
+            .init(id: "a", title: "Renamed", repo: "r", phase: .working),
+            .init(id: "b", title: "B", repo: "r", phase: .working, since: now + 5, step: "Editing Ledger.swift"),
+            .init(id: "c", title: "C", repo: "r", phase: .approval),
+        ], active: 3, attention: 1, updatedAt: now + 10)
+        let merged = local.carrying(from: previous)
+
+        #expect(merged.rows[0].since == now)
+        #expect(merged.rows[0].step == "Running swift test")
+        #expect(merged.rows[1].since == now)
+        #expect(merged.rows[1].step == "Editing Ledger.swift")
+        #expect(merged.rows[2] == local.rows[2])
+        #expect(merged.hasSameContent(as: local))
+        #expect(merged.updatedAt == local.updatedAt)
+    }
+
+    @Test func contentComparisonIgnoresSinceAndStepButChangeDistinguishesThem() {
+        let base = LiveActivityState(rows: [.init(id: "a", title: "A", repo: "r", phase: .working)], active: 1, attention: 0)
+        let step = LiveActivityState(rows: [.init(id: "a", title: "A", repo: "r", phase: .working, step: "Running swift test")], active: 1, attention: 0)
+        let timed = LiveActivityState(rows: [.init(id: "a", title: "A", repo: "r", phase: .working, since: now, step: "Running swift test")], active: 1, attention: 0)
+
+        #expect(base.hasSameContent(as: timed))
+        #expect(step.change(from: base) == .step)
+        #expect(timed.change(from: step) == .structural)
+        #expect(timed.change(from: timed) == .unchanged)
     }
 
     @Test func aSessionThatStopsStaysAsDoneForTwoMinutesThenTheActivityHasNothingToShow() {
