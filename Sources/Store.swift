@@ -297,7 +297,7 @@ final class Store {
         }
     }
 
-    private(set) var tasks = Snapshot.fixtureTasks ?? TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).state {
+    var tasks = Snapshot.fixtureTasks ?? TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).state {
         didSet {
             if persistsTabs { UserDefaults.standard.set(tasks.storage(keeping: unreadableTasks), forKey: "tasks") }
         }
@@ -391,7 +391,7 @@ final class Store {
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var themeWatcher: FileWatcher?
     @ObservationIgnored private var summaries: [SessionSummary] = []
-    @ObservationIgnored private var shownTasks: [StoredTask] = []
+    @ObservationIgnored private(set) var shownTasks: [StoredTask] = []
     @ObservationIgnored private var formation = TaskFormationMemo()
     @ObservationIgnored private var unreadableTasks = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
@@ -432,6 +432,16 @@ final class Store {
     }
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
+    var parentLinks = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
+        didSet { if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") } }
+    }
+
+    @ObservationIgnored var parentClaims: [Tab.ID: (tab: Tab.ID, session: String?)] = [:]
+    @ObservationIgnored var pendingChildJoins: Set<String> = []
+    @ObservationIgnored var controlDrives = ControlDrives()
+    @ObservationIgnored var controlDriveExpiry: Task<Void, Never>?
+    var controlledTabs: Set<Tab.ID> = []
+
     @ObservationIgnored var isPointerInSidebar = false {
         didSet { if !isPointerInSidebar { applyGroups() } }
     }
@@ -612,7 +622,8 @@ final class Store {
     func formTasks() {
         guard hasScanned else { return }
 
-        let result = formation.form(tasks, sessions: grouping.visible(summaries).map(taskSession))
+        let visible = grouping.visible(summaries)
+        let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession))
         if result.state != tasks { tasks = result.state }
         shownTasks = result.shown
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
@@ -2108,6 +2119,7 @@ final class Store {
             if let link = handoffClaims.removeValue(forKey: tabs[index].id) { handoffLinks[session.id] = link }
             claimed.insert(session.id)
         }
+        resolveParentClaims()
     }
 
     private func paste(_ prompt: String, intoStartingSession sessionID: String, tab id: Tab.ID) async {
@@ -2318,6 +2330,9 @@ final class Store {
         selectedBackgroundTaskIDs[id] = nil
         finishedTerminalTasks[id] = nil
         tabs.removeAll { $0.id == id }
+        parentClaims[id] = nil
+        controlDrives.release(id.uuidString)
+        if controlledTabs.contains(id) { refreshControlDrives() }
         if let parent, sessionPanes[parent] == .terminal, !tabs.contains(where: { $0.parentTabID == parent }) { sessionPanes[parent] = nil }
         pullRequestTabs = pullRequestTabs.filter { $0.value != id }
         recentTabIDs.removeAll { $0 == id }

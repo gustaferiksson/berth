@@ -5,6 +5,7 @@ public enum ControlOp: String, Codable, Sendable {
     case list = "ls", open, openSession = "open-session", openPath = "open-path", openURL = "open-url", send, capture, close, wait, showPullRequest = "show-pr"
     case compacting, reviewMark = "review-mark", reviewClearMarks = "review-marks-clear"
     case reviewAddFolder = "review-add", reviewRemoveFolder = "review-remove", reviewFolders = "review-folders"
+    case taskList = "task-ls", taskNew = "task-new", taskAdd = "task-add", taskRemove = "task-remove", taskRename = "task-rename"
     case browserTabs = "browser-tabs", browserScreenshot = "browser-screenshot", browserConsole = "browser-console", browserURL = "browser-url"
     case browserReload = "browser-reload", browserNavigate = "browser-navigate", browserText = "browser-text"
     case browserHTML = "browser-html", browserSnapshot = "browser-snapshot"
@@ -17,6 +18,7 @@ public enum ControlOp: String, Codable, Sendable {
 
     public var isBrowser: Bool { rawValue.hasPrefix("browser-") }
     public var isSimulator: Bool { rawValue.hasPrefix("sim-") }
+    public var isTask: Bool { rawValue.hasPrefix("task-") }
 }
 
 public struct ControlRequest: Codable, Equatable, Sendable {
@@ -49,8 +51,10 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var arguments: [String]?
     public var process: String?
     public var lastSeconds: Int?
+    public var agent: Agent?
+    public var sessions: [String]?
 
-    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil, input: SimulatorInput? = nil, arguments: [String]? = nil, process: String? = nil, lastSeconds: Int? = nil) {
+    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil, input: SimulatorInput? = nil, arguments: [String]? = nil, process: String? = nil, lastSeconds: Int? = nil, agent: Agent? = nil, sessions: [String]? = nil) {
         self.token = token
         self.caller = caller
         self.operation = operation
@@ -80,6 +84,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
         self.arguments = arguments
         self.process = process
         self.lastSeconds = lastSeconds
+        self.agent = agent
+        self.sessions = sessions
     }
 }
 
@@ -110,6 +116,30 @@ public struct ControlReviewFolder: Codable, Equatable, Sendable {
     public init(path: String, branch: String? = nil) {
         self.path = path
         self.branch = branch
+    }
+}
+
+public struct ControlTaskSession: Codable, Equatable, Sendable {
+    public let id: String
+    public let tab: String?
+    public let title: String
+
+    public init(id: String, tab: String? = nil, title: String) {
+        self.id = id
+        self.tab = tab
+        self.title = title
+    }
+}
+
+public struct ControlTask: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let sessions: [ControlTaskSession]
+
+    public init(id: String, name: String, sessions: [ControlTaskSession]) {
+        self.id = id
+        self.name = name
+        self.sessions = sessions
     }
 }
 
@@ -173,8 +203,10 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var consoleHasMore: Bool?
     public var devices: [ControlSimulatorDevice]?
     public var folders: [ControlReviewFolder]?
+    public var tasks: [ControlTask]?
+    public var ungrouped: [ControlTaskSession]?
 
-    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil) {
+    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil, tasks: [ControlTask]? = nil, ungrouped: [ControlTaskSession]? = nil) {
         self.succeeded = succeeded
         self.error = error
         self.tabs = tabs
@@ -186,6 +218,8 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.consoleHasMore = consoleHasMore
         self.devices = devices
         self.folders = folders
+        self.tasks = tasks
+        self.ungrouped = ungrouped
     }
 
     public static func failure(_ message: String) -> Self {

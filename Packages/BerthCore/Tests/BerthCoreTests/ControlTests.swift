@@ -487,7 +487,11 @@ struct ControlTests {
     }
 
     @Test func usageAndSkillDescribeOpeningSessions() {
-        #expect(ControlCommand.usage.contains("berth open-session [--cwd <dir>] [--background] [--json] [-- <prompt words>]"))
+        let openSyntax = "berth open-session [--agent claude|codex|antigravity] [--cwd <dir>] [--background] [--json] [-- <prompt words>]"
+        #expect(ControlCommand.usage.contains(openSyntax))
+        #expect(ControlInstall.skill.contains(openSyntax))
+        #expect(ControlInstall.skill.contains("A session you open joins your task automatically."))
+        #expect(ControlInstall.skill.contains("shows it as controlled"))
         let showSyntax = "berth show-pr <number|url> [--repo <path>] [--json]"
         #expect(ControlCommand.usage.contains(showSyntax))
         #expect(ControlInstall.skill.contains(showSyntax))

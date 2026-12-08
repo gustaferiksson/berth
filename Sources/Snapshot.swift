@@ -488,7 +488,7 @@ enum Snapshot {
         return BusySidebarFixture(sessions: busyWorktreeSessions(root: root, now: now, otherwise: sessions + scaled), repositories: repositories, pullRequests: pullRequests)
     }()
 
-    static let fixtureTasks = busySidebar?.tasks ?? taskFixtures?.tasks
+    static let fixtureTasks = controlTasksFixture.map { TaskState(tasks: [$0.task]) } ?? busySidebar?.tasks ?? taskFixtures?.tasks
     private static let sessionTerminalFixtures: [SessionSummary]? = {
         guard UserDefaults.standard.bool(forKey: "snapshotSessionTerminals") else { return nil }
 
@@ -497,7 +497,13 @@ enum Snapshot {
         return [SessionSummary(id: "fixture-session-terminals", cwd: folder, title: "Work on session terminals", lastActivity: .now), SessionSummary(id: "fixture-session-plain", cwd: folder, title: "Tidy the settings copy", lastActivity: .now.addingTimeInterval(-600))]
     }()
 
-    static let fixtureSessions: [SessionSummary]? = {
+    static var fixtureSessions: [SessionSummary]? {
+        if let controlTasksFixture { return [controlTasksFixture.parent] + [controlTasksChild].compactMap(\.self) }
+
+        return sidebarFixtureSessions
+    }
+
+    private static let sidebarFixtureSessions: [SessionSummary]? = {
         if launcherSearchRoot != nil { return nil }
         if let busySidebar { return busySidebar.sessions }
         if let issueFixtures { return issueFixtures.sessions }
@@ -983,6 +989,7 @@ enum Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotRemoteAccess") { await captureRemoteAccess(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotRemoteBrowserHandoff") { await captureRemoteBrowserHandoff(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulator") { await captureControlSimulator(store: store) }
+        if UserDefaults.standard.bool(forKey: "snapshotControlTasks") { await captureControlTasks(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotControl") { await captureControl(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserApproval") { await captureBrowserApproval(store: store, window: window, output: output) }
         if browserFixtures != nil { await captureBrowser(store: store, window: window, output: output) }

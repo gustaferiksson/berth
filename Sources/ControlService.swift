@@ -78,6 +78,8 @@ final class ControlService {
 
         if request.operation == .list { return list(for: caller) }
 
+        if request.operation.isTask { return handleTask(request, for: caller) }
+
         if request.operation == .compacting {
             store.markCompacting(tab: caller)
             return ControlResponse()
@@ -114,10 +116,15 @@ final class ControlService {
         let matches = store.tabs.filter { $0.id.uuidString.lowercased().hasPrefix(tab.lowercased()) }
         guard matches.count == 1, let target = matches.first else { return .failure(matches.isEmpty ? "No tab \(tab)" : "\(tab) matches more than one tab") }
 
+        let drivesChild = target.kind == .claude && openedBy[target.id] == caller
+        if drivesChild, request.operation == .send || request.operation == .capture {
+            store.controlDrives.record(target.id.uuidString, now: .now)
+            store.refreshControlDrives()
+        }
         switch request.operation {
         case .capture: return await capture(target)
 
-        case .wait: return await wait(for: target.id, timeout: request.timeout)
+        case .wait: return await wait(for: target.id, timeout: request.timeout, drivesChild: drivesChild)
 
         default: break
         }
@@ -158,9 +165,14 @@ final class ControlService {
         let id: UUID
         let previous = store.selectedTabID
         if request.operation == .openSession {
-            guard let opened = store.openSession(cwd: cwd, checkout: .main, pasting: request.text, selectsTab: request.background != true) else { return .failure("Couldn’t open a Claude session in \(cwd)") }
+            let agent = request.agent ?? Store.defaultAgent
+            let name = agent.harness.name
+            guard Store.isEnabled(agent) else { return .failure("\(name) is disabled. Turn on Enabled in Settings > General > \(name).") }
+            guard let opened = store.openSession(agent, cwd: cwd, checkout: .main, pasting: request.text, selectsTab: request.background != true) else { return .failure("Couldn’t open a \(name) session in \(cwd)") }
 
             id = opened
+            if let prompt = request.text, agent.harness.claimsNewSession, agent.harness.launchPromptVariable == nil { Task { await store.deliver(prompt, to: opened) } }
+            if let parent = browserSession(for: caller) { store.linkChildTab(id, to: parent) }
         } else {
             id = UUID()
             let command = request.command.map { ControlExitStatus.wrapping($0, recordingIn: Self.exitsDirectory + "/" + id.uuidString) }
@@ -190,7 +202,8 @@ final class ControlService {
         if let shown = store.tabs.first(where: { $0.kind == .claude && $0.folder == path }) {
             id = shown.id
         } else {
-            guard let opened = store.openSession(cwd: path, checkout: .main, selectsTab: false) else { return .failure("Couldn’t open a Claude session in \(path)") }
+            let agent = Store.defaultAgent
+            guard let opened = store.openSession(agent, cwd: path, checkout: .main, selectsTab: false) else { return .failure("Couldn’t open a \(agent.harness.name) session in \(path)") }
 
             id = opened
             openedBy = openedBy.filter { opened in store.tabs.contains { $0.id == opened.key } }
@@ -456,7 +469,19 @@ final class ControlService {
         return ControlResponse(text: TerminalText.plain(bytes))
     }
 
-    private func wait(for id: UUID, timeout: Double?) async -> ControlResponse {
+    private func wait(for id: UUID, timeout: Double?, drivesChild: Bool) async -> ControlResponse {
+        let child = id.uuidString
+        if drivesChild {
+            store.controlDrives.beginWait(child)
+            store.refreshControlDrives()
+        }
+        defer {
+            if drivesChild {
+                store.controlDrives.endWait(child, now: .now)
+                store.refreshControlDrives()
+            }
+        }
+
         let file = Self.exitsDirectory + "/" + id.uuidString
         let deadline = timeout.map { Date.now.addingTimeInterval($0) }
         while store.tabs.contains(where: { $0.id == id }), !FileManager.default.fileExists(atPath: file) {
@@ -476,7 +501,7 @@ final class ControlService {
         (try? String(contentsOfFile: exitsDirectory + "/" + id.uuidString, encoding: .utf8)).flatMap(Int32.init)
     }
 
-    private static func shortID(_ id: UUID) -> String {
+    static func shortID(_ id: UUID) -> String {
         String(id.uuidString.lowercased().prefix(8))
     }
 }

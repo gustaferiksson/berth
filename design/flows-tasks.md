@@ -13,11 +13,13 @@ Numbers below were measured over 60 days of the author's transcripts (253 sessio
 ## Model
 
 - A task is a name, an optional issue, the member sessions, the sessions excluded from it, and an
-  origin (`auto` or `local`). Repos, branches and PRs are never stored: each scan derives them from
+  origin (`auto`, `local` or `agent`). Agent tasks follow the local rules for visibility, retention
+  and deletion. Repos, branches and PRs are never stored: each scan derives them from
   the members, so nobody declares which repos a session spans.
 - Stored (`StoredTask`): `id` (`task:<uuid>`, assigned when the task forms), `name` (nil until
   renamed), `issue` (`IssueRef`: repository `owner/name` + number, nil for none), `origin`,
-  `sessionIDs` (ordered, sticky joins) and `excluded` (session ids that never rejoin this task).
+  `sessionIDs` (ordered, sticky joins), `excluded` (session ids kept out until explicitly added)
+  and optional `agentEdited` (true when an agent changes an existing task).
   Beside the tasks, one `dismissed` set of signal keys (`issue:acme/billing#57`,
   `pr:acme/web#89`, `branch:usage-export`): a deleted auto task or a dismissed suggestion writes its
   key, so the same evidence never forms or suggests it again.

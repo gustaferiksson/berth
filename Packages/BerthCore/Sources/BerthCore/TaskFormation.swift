@@ -28,7 +28,7 @@ extension PullRequestLink {
 
 public struct StoredTask: Codable, Hashable, Identifiable, Sendable {
     public enum Origin: String, Codable, Sendable {
-        case auto, local
+        case auto, local, agent
     }
 
     public var id: String
@@ -37,6 +37,7 @@ public struct StoredTask: Codable, Hashable, Identifiable, Sendable {
     public var origin: Origin
     public var sessionIDs: [String]
     public var excluded: [String]
+    public var agentEdited: Bool?
 
     public init(id: String = "task:\(UUID().uuidString.lowercased())", name: String? = nil, issue: IssueRef? = nil, origin: Origin, sessionIDs: [String] = [], excluded: [String] = []) {
         self.id = id
@@ -150,14 +151,18 @@ public struct TaskState: Codable, Equatable, Sendable {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
 
         for other in tasks.indices where other != index { tasks[other].sessionIDs.removeAll { sessionIDs.contains($0) } }
-        tasks[index].sessionIDs += sessionIDs.filter { !tasks[index].sessionIDs.contains($0) }
+        for sessionID in sessionIDs where !tasks[index].sessionIDs.contains(sessionID) {
+            tasks[index].sessionIDs.append(sessionID)
+        }
         tasks[index].excluded.removeAll { sessionIDs.contains($0) }
     }
 
-    public mutating func makeTask(_ sessionIDs: [String], origin: StoredTask.Origin) {
-        let task = StoredTask(origin: origin)
+    @discardableResult
+    public mutating func makeTask(_ sessionIDs: [String], origin: StoredTask.Origin, name: String? = nil) -> String {
+        let task = StoredTask(name: name, origin: origin)
         tasks.append(task)
         join(sessionIDs, to: task.id)
+        return task.id
     }
 }
 
@@ -213,7 +218,7 @@ public enum TaskFormation {
         }
 
         let isShown = { (task: StoredTask) in
-            task.sessionIDs.count >= 2 || task.name != nil || task.origin == .local
+            task.sessionIDs.count >= 2 || task.name != nil || task.origin != .auto
                 || task.sessionIDs.count == 1 && (byID[task.sessionIDs[0]]?.repositories.count ?? 0) >= 2
         }
         state.tasks.removeAll { task in

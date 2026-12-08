@@ -10,7 +10,7 @@ public enum ControlInstall {
     public static let skill = """
     ---
     name: berth
-    description: Drive the Berth workspace this session runs in. Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, boot and drive an iOS Simulator, open Claude sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
+    description: Drive the Berth workspace this session runs in. Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, boot and drive an iOS Simulator, open and group sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
     ---
 
     # Berth
@@ -19,7 +19,8 @@ public enum ControlInstall {
 
     - `berth ls [--json]`: every tab (terminals and sessions) with its id, kind, status, title and folder. A leading `*` marks tabs you opened.
     - `berth open-terminal [--cwd <dir>] [--background] -- <command>`: opens a terminal tab in your folder (or `--cwd`), runs the command and prints the new tab's id. Use `--background` so it doesn't take focus. Without a command it opens a plain shell. The tab closes when the command exits.
-    - `berth open-session [--cwd <dir>] [--background] [--json] [-- <prompt words>]` opens a Claude session in your folder or the folder given by `--cwd` and prints its tab id. The folder must already exist. Berth starts Claude directly in that folder using its existing checkout. Use `--background` to keep the current tab selected. Text after `--` is pasted into the session as a prompt.
+    - `berth open-session [--agent claude|codex|antigravity] [--cwd <dir>] [--background] [--json] [-- <prompt words>]` opens a session in your folder or an existing folder given by `--cwd` and prints its tab id. Omit `--agent` to use Berth’s default. Use `--background` to keep the current tab selected. Text after `--` becomes the session’s first prompt. A session you open joins your task automatically. Berth creates a task for both sessions if you have none.
+    - Tasks group sessions. `berth task ls [--json]` lists tasks, their members and open ungrouped sessions. `berth task new <name> [<session>...]` creates a task. `berth task add <task> [<session>...]` moves sessions into a task. `berth task remove [<session>...]` removes sessions and keeps them out of that task until explicitly added. Add and remove default to the calling session. `berth task rename <task> <name>` changes the name. Use a task id or unique case-insensitive name, and a session id or unique tab id prefix from `berth ls`.
     - `berth open <path> [--background] [--json]`: shows a folder to the user. Selects the Claude session tab already in that folder, or opens one there, and prints the tab id. The path must exist and be a folder, Berth cannot open a single file. Use it when the user asks you to open or show a project in Berth.
     - `berth open-url <url|file> [--background] [--json]`: opens an http or https page, or a local file (a file:// URL, or an absolute or relative path to an HTML file or a folder with an index.html), as a new tab in the current session’s Browser pane, so the user sees it next to the session (a dev server, a deploy preview, docs, a static index.html: pass its path, never start a local web server just to show it). `--background` adds the tab without switching the pane to Browser.
     - `berth browser tabs [--json]` lists the current session’s browser tabs with their ids, titles, URLs and loading states. A leading `*` marks the active session tab.
@@ -54,6 +55,8 @@ public enum ControlInstall {
     - `berth capture <tab>`: prints the tab's recent output. Works only for tabs running behind Berth's session host ("Keep sessions running when Berth quits" on); otherwise it reports that capture is unsupported.
     - `berth wait <tab> [--timeout <seconds>]`: blocks until the tab's command exits and exits with its status.
     - `berth close <tab>`: closes a tab you opened.
+
+    Sending to, capturing output from or waiting on a session you opened shows it as controlled while it is working.
 
     When the user asks to see work from another worktree or folder in Review, run `berth review add <path>`. When the user asks to review or check out a PR in Berth, use `berth show-pr` to show it in their current tab. If the user asks for a separate working session, open it with `berth open-session --cwd <worktree> --background -- "<prompt>"` so each session shows in the sidebar.
 

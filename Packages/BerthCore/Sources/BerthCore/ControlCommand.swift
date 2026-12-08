@@ -4,7 +4,12 @@ public enum ControlCommand {
     public static let usage = """
     usage: berth ls [--json]
            berth open-terminal [--cwd <dir>] [--background] [--json] [--] [<command>...]
-           berth open-session [--cwd <dir>] [--background] [--json] [-- <prompt words>]
+           berth open-session [--agent claude|codex|antigravity] [--cwd <dir>] [--background] [--json] [-- <prompt words>]
+           berth task ls [--json]
+           berth task new <name> [<session>...]
+           berth task add <task> [<session>...]
+           berth task remove [<session>...]
+           berth task rename <task> <name>
            berth open <path> [--background] [--json]
            berth open-url <url|file> [--background] [--json]
            berth browser tabs [--json]
@@ -76,19 +81,9 @@ public enum ControlCommand {
             return try parseReview(arguments.dropFirst(), token: token, caller: caller, socketPath: socketPath, currentDirectory: currentDirectory)
         }
 
-        let operation: ControlOp
-        if let namespace = arguments.first, ["browser", "sim"].contains(namespace) {
-            guard arguments.count > 1, let namespaced = ControlOp(rawValue: namespace + "-" + arguments[1]) else {
-                throw UsageError(message: usage)
-            }
-
-            operation = namespaced
-        } else {
-            guard let name = arguments.first, let command = [ControlOp.list, .compacting, .openSession, .openURL, .showPullRequest, .send, .capture, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
-                throw UsageError(message: usage)
-            }
-
-            operation = command
+        let operation = try parseOperation(arguments)
+        if operation.isTask {
+            return try parseTask(operation, Array(arguments.dropFirst(2)), token: token, caller: caller, socketPath: socketPath)
         }
 
         let opensTab = operation == .open || operation == .openSession || operation == .openPath || operation == .openURL || operation == .browserOpen
@@ -105,6 +100,14 @@ public enum ControlCommand {
             case "--no-enter" where operation == .send: request.enter = false
 
             case "--background" where opensTab: request.background = true
+
+            case "--agent" where operation == .openSession:
+                guard request.agent == nil, let value = rest.first, let agent = Agent(rawValue: value) else {
+                    throw UsageError(message: "--agent needs one of claude, codex or antigravity, passed once")
+                }
+
+                request.agent = agent
+                rest.removeFirst()
 
             case "--tab" where operation.isBrowser && operation != .browserTabs && operation != .browserOpen:
                 guard let id = rest.first, !id.isEmpty, !id.hasPrefix("--") else { throw UsageError(message: "--tab needs a browser tab id") }
@@ -233,6 +236,59 @@ public enum ControlCommand {
         return Invocation(request: request, socketPath: socketPath, json: json, follow: follow)
     }
 
+    private static func parseOperation(_ arguments: [String]) throws -> ControlOp {
+        guard let name = arguments.first else { throw UsageError(message: usage) }
+
+        if ["browser", "sim", "task"].contains(name) {
+            guard arguments.count > 1, let operation = ControlOp(rawValue: name + "-" + arguments[1]) else { throw UsageError(message: usage) }
+
+            return operation
+        }
+        guard let operation = [ControlOp.list, .compacting, .openSession, .openURL, .showPullRequest, .send, .capture, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
+            throw UsageError(message: usage)
+        }
+
+        return operation
+    }
+
+    private static func parseTask(_ operation: ControlOp, _ arguments: [String], token: String, caller: String, socketPath: String) throws -> Invocation {
+        let json = operation == .taskList && arguments == ["--json"]
+        guard json || !arguments.contains(where: { $0.hasPrefix("--") }) else { throw UsageError(message: usage) }
+
+        var request = ControlRequest(token: token, caller: caller, operation: operation)
+        switch operation {
+        case .taskList:
+            guard arguments.isEmpty || json else { throw UsageError(message: usage) }
+
+        case .taskNew:
+            guard let name = arguments.first?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { throw UsageError(message: usage) }
+
+            request.text = name
+            if arguments.count > 1 { request.sessions = Array(arguments.dropFirst()) }
+
+        case .taskAdd:
+            guard let target = arguments.first, !target.isEmpty else { throw UsageError(message: usage) }
+
+            request.target = target
+            if arguments.count > 1 { request.sessions = Array(arguments.dropFirst()) }
+
+        case .taskRemove:
+            if !arguments.isEmpty { request.sessions = arguments }
+
+        case .taskRename:
+            guard arguments.count == 2, !arguments[0].isEmpty else { throw UsageError(message: usage) }
+
+            let name = arguments[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw UsageError(message: usage) }
+
+            request.target = arguments[0]
+            request.text = name
+
+        default: throw UsageError(message: usage)
+        }
+        return Invocation(request: request, socketPath: socketPath, json: json, follow: false)
+    }
+
     private static func parseReview(_ arguments: ArraySlice<String>, token: String, caller: String, socketPath: String, currentDirectory: String) throws -> Invocation {
         var rest = arguments
         let operation: ControlOp
@@ -317,7 +373,7 @@ public enum ControlCommand {
 
     private static func applyPositionals(_ positional: [String], to request: inout ControlRequest, currentDirectory: String) throws {
         switch request.operation {
-        case .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders:
+        case .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders, .taskList, .taskNew, .taskAdd, .taskRemove, .taskRename:
             throw UsageError(message: usage)
 
         case .compacting, .simDevices, .simShutdown, .simDelete, .simSnapshot:
@@ -480,6 +536,13 @@ public enum ControlCommand {
         }
         if let folders = response.folders {
             return folders.map { folder in folder.branch.map { "\(folder.path)  \($0)" } ?? folder.path }.joined(separator: "\n")
+        }
+        if let tasks = response.tasks {
+            let memberLine = { (session: ControlTaskSession) in
+                "  \(session.id)  \(session.tab ?? "-")  \(session.title)"
+            }
+            let lines = tasks.flatMap { task in ["\(task.id)  \(task.name)"] + task.sessions.map(memberLine) }
+            return (lines + ["ungrouped"] + (response.ungrouped ?? []).map(memberLine)).joined(separator: "\n")
         }
         if let devices = response.devices {
             return devices.map { "\($0.isSession ? "*" : " ") \($0.id)  \($0.state)  \($0.name)  \($0.runtime)" }.joined(separator: "\n")
