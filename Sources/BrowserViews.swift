@@ -880,7 +880,7 @@ private struct BrowserAddressField: View {
                     }
             }
             .padding(.leading, showsClose ? 30 : 9)
-            .padding(.trailing, accessoryWidth)
+            .padding(.trailing, accessoryWidth + 6)
             .opacity(isEditing ? 1 : 0)
             .allowsHitTesting(isEditing)
             .accessibilityHidden(!isEditing)
