@@ -175,6 +175,7 @@ final class Store {
     var isStatsRequested = false
     var planUsage: PlanUsage?
     var codexUsage: CodexUsage?
+    var antigravityUsage: AntigravityUsage?
     var isSettingsRequested = false
     @ObservationIgnored var pendingIncomingURL: URL?
 
@@ -438,7 +439,9 @@ final class Store {
     @ObservationIgnored private var inboxFetchedAt = Date.distantPast
     @ObservationIgnored private var issueInboxFetchedAt = Date.distantPast
     @ObservationIgnored private var planUsageFetchedAt = Date.distantPast
-    @ObservationIgnored private var codexUsageReadAt = Date.distantPast
+    @ObservationIgnored var codexUsageReadAt = Date.distantPast
+    @ObservationIgnored var antigravityUsageFetchedAt = Date.distantPast
+    @ObservationIgnored var isFetchingAntigravityUsage = false
     @ObservationIgnored private var planUsageResetRefetch: Task<Void, Never>?
     @ObservationIgnored private var pullRequestPolling: Task<Void, Never>?
     @ObservationIgnored private var tabSignalPolling: Task<Void, Never>?
@@ -501,6 +504,7 @@ final class Store {
                 self?.unloadIdleTabs()
                 await self?.refreshPlanUsage()
                 await self?.refreshCodexUsage()
+                await self?.refreshAntigravityUsage()
             }
         }
         tabSignalPolling?.cancel()
@@ -525,6 +529,7 @@ final class Store {
         Task {
             await refreshPlanUsage()
             await refreshCodexUsage()
+            await refreshAntigravityUsage()
         }
         guard restoringTabs else { return }
 
@@ -775,20 +780,6 @@ final class Store {
 
             await self?.refreshPlanUsage()
         }
-    }
-
-    func refreshCodexUsage() async {
-        guard Snapshot.output == nil else { return }
-        guard UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey), isCodexEnabled else {
-            codexUsage = nil
-            codexUsageReadAt = .distantPast
-            return
-        }
-        guard codexUsageReadAt.timeIntervalSinceNow < -20 else { return }
-
-        codexUsageReadAt = .now
-        let usage = await Task.detached { [directory = Self.codexDirectory] in CodexUsage.latest(in: directory) }.value
-        if usage != codexUsage { codexUsage = usage }
     }
 
     func refreshInbox() {

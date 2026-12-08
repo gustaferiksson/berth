@@ -2,22 +2,34 @@ import BerthCore
 import SwiftUI
 
 struct UsageBar: View {
+    private static let assets: [UsageGroup.Kind: String] = [
+        .claude: Harness.claude.asset,
+        .codex: Harness.codex.asset,
+        .antigravity: Harness.antigravity.asset,
+    ]
+
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
     @AppStorage(GeneralSettings.codexKey) private var isCodexEnabled = false
+    @AppStorage(GeneralSettings.antigravityKey) private var isAntigravityEnabled = false
 
     var body: some View {
         if showsPlanUsage {
             TimelineView(.everyMinute) { timeline in
-                let groups = UsageGroup.groups(claude: store.planUsage, codex: isCodexEnabled ? store.codexUsage : nil, at: timeline.date)
+                let groups = UsageGroup.groups(
+                    claude: store.planUsage,
+                    codex: isCodexEnabled ? store.codexUsage : nil,
+                    antigravity: isAntigravityEnabled ? store.antigravityUsage : nil,
+                    at: timeline.date
+                )
                 if !groups.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(groups) { group in
                             Button { store.isStatsRequested = true } label: {
                                 HStack(spacing: 8) {
-                                    if groups.count > 1 || group.kind == .codex {
-                                        Image(group.kind == .codex ? Harness.codex.asset : Harness.claude.asset)
+                                    if groups.count > 1 || group.kind != .claude, let asset = Self.assets[group.kind] {
+                                        Image(asset)
                                             .resizable()
                                             .scaledToFit()
                                             .frame(width: 12, height: 12)
@@ -25,8 +37,15 @@ struct UsageBar: View {
                                             .accessibilityHidden(true)
                                     }
                                     VStack(spacing: 5) {
+                                        if let subtitle = group.subtitle {
+                                            Text(subtitle)
+                                                .font(.caption)
+                                                .foregroundStyle(theme.secondary)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .accessibilityHidden(true)
+                                        }
                                         ForEach(group.windows.prefix(2)) { window in
-                                            UsageWindowRow(window: window, now: timeline.date, harness: group.name, staleSince: group.staleSince)
+                                            UsageWindowRow(window: window, now: timeline.date, group: group)
                                         }
                                     }
                                 }
@@ -50,17 +69,17 @@ struct UsageWindowRow: View {
 
     let window: UsageWindow
     let now: Date
-    var harness = "Claude"
-    var staleSince: Date?
+    let group: UsageGroup
 
     private var summary: String {
-        let current = window.summary(at: now, harness: harness)
-        guard let staleSince else { return current }
+        let current = window.summary(at: now, harness: group.kind.rawValue)
+        guard let staleSince = group.staleSince else { return current }
 
         return "\(current). Last reported \(staleSince.formatted(.relative(presentation: .named)))"
     }
 
     var body: some View {
+        let label = "\(group.name) \(window.title)"
         HStack(spacing: 8) {
             Text(window.title)
                 .foregroundStyle(theme.secondary)
@@ -72,9 +91,9 @@ struct UsageWindowRow: View {
                 .frame(width: 34, alignment: .trailing)
         }
         .font(.caption)
-        .help(summary)
+        .help(group.subtitle == nil ? summary : "\(label) · \(summary)")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(harness) \(window.title)")
+        .accessibilityLabel(label)
         .accessibilityValue(window.isAhead(at: now) ? "\(summary), ahead of pace" : summary)
     }
 }

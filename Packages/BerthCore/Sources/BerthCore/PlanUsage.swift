@@ -75,6 +75,45 @@ public nonisolated struct CodexUsage: Codable, Sendable, Hashable {
     }
 }
 
+public nonisolated struct AntigravityUsage: Sendable {
+    public static let staleAfter: TimeInterval = 3600
+    static let geminiModels = "Gemini Models"
+
+    public let groups: [(name: String, usage: PlanUsage)]
+    public let recordedAt: Date
+
+    public func isStale(at now: Date) -> Bool {
+        now.timeIntervalSince(recordedAt) > Self.staleAfter
+    }
+
+    public static func parse(_ output: String, at now: Date) -> Self? {
+        let names = [geminiModels, "Claude and GPT models"]
+        let windowKeys = ["Five Hour Limit Remaining": "five_hour", "Weekly Limit Remaining": "seven_day"]
+        var parsed: [String: [String: UsageWindow]] = [:]
+
+        for line in output.split(whereSeparator: \.isNewline) {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard fields.count == 4, names.contains(fields[0]),
+                  let key = windowKeys[fields[1]], let window = PlanUsage.windows.first(where: { $0.key == key }),
+                  let remaining = Double(fields[2].hasSuffix("%") ? String(fields[2].dropLast()) : fields[2]),
+                  (0...100).contains(remaining), let reset = PlanUsage.date(fields[3])
+            else { continue }
+
+            parsed[fields[0], default: [:]][window.key] = UsageWindow(
+                id: window.key, title: window.title, length: window.length,
+                used: 1 - remaining / 100, resetsAt: reset.timeIntervalSince1970 == 0 ? nil : reset
+            )
+        }
+
+        let groups = names.compactMap { name -> (name: String, usage: PlanUsage)? in
+            guard let group = parsed[name] else { return nil }
+
+            return (name, PlanUsage(windows: group.values.sorted { $0.length < $1.length }))
+        }
+        return groups.isEmpty ? nil : Self(groups: groups, recordedAt: now)
+    }
+}
+
 public nonisolated struct PlanUsage: Codable, Sendable, Hashable {
     public static let windows: [(key: String, title: String, length: TimeInterval)] = [
         ("five_hour", "Session", 5 * 3600),
@@ -112,7 +151,7 @@ public nonisolated struct PlanUsage: Codable, Sendable, Hashable {
         return windows.isEmpty ? nil : Self(windows: windows)
     }
 
-    private static func date(_ text: String) -> Date? {
+    fileprivate static func date(_ text: String) -> Date? {
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text)
