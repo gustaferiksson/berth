@@ -172,7 +172,7 @@ struct ContentView: View {
                 measuredSessionPanel
                     .glassSidebarTint(fill: sidebarFill)
                     .background(ScrollPocketSeparatorRemover())
-                    .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
+                    .inspectorColumnWidth(min: 220, ideal: min(panelSidebarWidth, 440), max: 440)
                     .toolbar {
                         if isReviewEnabled, !store.showsSessionToolbar { ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") } }
                     }
