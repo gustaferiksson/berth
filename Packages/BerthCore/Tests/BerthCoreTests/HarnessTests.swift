@@ -6,7 +6,7 @@ struct HarnessTests {
     @Test func capabilitiesMatchTheAdapters() {
         #expect(Capability.allCases.allSatisfy { Harness.claude.supports($0) })
         #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking])
-        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote])
+        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking])
     }
 
     @Test func approvalKeysMatchEachHarness() {

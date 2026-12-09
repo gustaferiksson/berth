@@ -222,9 +222,19 @@ final class ConversationModel {
         self.draft = draft
     }
 
+    private var startsOnFirstMessage: Bool {
+        guard let tab = store.tabs.first(where: { $0.id == tabID }) else { return false }
+
+        return tab.sessionID == nil && tab.agent.harness.claimsNewSession
+    }
+
     func send() async {
         let sent = draft
-        guard let sessionID, !sent.isEmpty, !isSending, allowsSendingCommand(sent.text) else { return }
+        guard !sent.isEmpty, !isSending, allowsSendingCommand(sent.text) else { return }
+        guard sessionID != nil || startsOnFirstMessage else {
+            notice = "This session isn’t ready yet, so the message wasn’t sent. Try again in a moment."
+            return
+        }
 
         if let refusal = workingRefusal {
             notice = refusal
@@ -257,7 +267,7 @@ final class ConversationModel {
         let numbers = text.matches(of: PromptTextPart.imageToken).compactMap { Int($0.output.1) }
         if !text.isEmpty { show(pending: text, sentAt: sentAt, images: images, imageNumbers: numbers.count == images.count ? numbers : nil, isSubmitting: true) }
 
-        let outcome = await store.submit(sent.text, files: sent.orderedFiles, to: sessionID)
+        let outcome = if let sessionID { await store.submit(sent.text, files: sent.orderedFiles, to: sessionID) } else { await store.submit(sent.text, files: sent.orderedFiles, toUnclaimedTab: tabID) }
         guard case let .refused(message) = outcome else {
             finishSubmitting(sentAt: sentAt)
             return
@@ -272,7 +282,8 @@ final class ConversationModel {
     }
 
     func send(prompt: String) async -> String? {
-        guard let sessionID, !isSending else { return "The previous message is still being sent" }
+        guard !isSending else { return "The previous message is still being sent" }
+        guard let sessionID else { return "This session isn’t ready yet, so the message wasn’t sent" }
 
         if let refusal = workingRefusal { return refusal }
 
@@ -336,13 +347,21 @@ final class ConversationModel {
 
     private func expirePending() {
         Task {
-            try? await Task.sleep(for: .seconds(PendingPrompts.grace + 1))
-            reconcilePending()
+            while !pending.isEmpty, store.tabs.contains(where: { $0.id == tabID }) {
+                try? await Task.sleep(for: .seconds(PendingPrompts.grace + 1))
+                reconcilePending()
+            }
         }
     }
 
+    private var holdsPendingUntilRecorded: Bool {
+        guard let tab = store.tabs.first(where: { $0.id == tabID }), !tab.agent.harness.usesTranscriptActivity else { return false }
+
+        return store.liveBySession[tab.sessionID ?? ""]?.status != "idle"
+    }
+
     private func reconcilePending(dequeued: [String] = []) {
-        let kept = PendingPrompts.reconcile(pending, entries: entries, queued: queued, dequeued: dequeued, now: .now)
+        let kept = PendingPrompts.reconcile(pending, entries: entries, queued: queued, dequeued: dequeued, holding: holdsPendingUntilRecorded, now: .now)
         #if DEBUG
         for prompt in pending where !kept.contains(where: { $0.sentAt == prompt.sentAt }) {
             print("pending prompt \"\(prompt.text.prefix(20))\" dropped \(Int(Date.now.timeIntervalSince(prompt.sentAt) * 1000)) ms after send")

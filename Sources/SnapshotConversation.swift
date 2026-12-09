@@ -971,7 +971,7 @@ extension Snapshot {
         let state = {
             let live = store.liveBySession[conversationSession]
             let model = store.conversationModels[tab.id]
-            print("  state: status \(live?.status ?? "none") updated \(live?.statusUpdatedAt.map { Int($0) % 100_000 } ?? -1), waitingFor \(live?.waitingFor ?? "none"), shows conversation \(store.selectedShowsConversation), suspended \(store.conversationSuspended.contains(tab.id)), draft \(model?.draft.text.debugDescription ?? "-") files \(model?.draft.files.map(\.lastPathComponent) ?? []), notice \(model?.notice ?? "none")")
+            print("  state: status \(live?.status ?? "none") updated \(live?.statusUpdatedAt.map { Int($0) % 100_000 } ?? -1), waitingFor \(live?.waitingFor ?? "none"), shows conversation \(store.selectedShowsConversation), suspended \(store.conversationSuspended.contains(tab.id)), draft \(model?.draft.text.debugDescription ?? "-") files \(model?.draft.files.map(\.lastPathComponent) ?? []), pending \(model?.pending.map(\.text) ?? []), notice \(model?.notice ?? "none")")
         }
         let log = {
             guard let rawLog, let data = FileManager.default.contents(atPath: rawLog) else { return print("  log: empty") }
@@ -986,6 +986,8 @@ extension Snapshot {
             case "type": store.conversationModels[tab.id]?.draft.text = argument
 
             case "paste": store.conversationModels[tab.id]?.setText(argument)
+
+            case "unclaim": if let index = store.tabs.firstIndex(where: { $0.id == tab.id }) { store.tabs[index].sessionID = nil }
 
             case "attach": store.conversationModels[tab.id]?.append([URL(fileURLWithPath: argument)])
 
@@ -1034,6 +1036,11 @@ extension Snapshot {
             case "choose", "answers": await answerChoice(name, argument, store: store, tab: tab, shown: shown)
 
             case "show": shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
+
+            case "status" where tab.agent != .claude:
+                let now = Date.now.timeIntervalSince1970 * 1000
+                store.fakeLiveSessions = [LiveSession(pid: 0, sessionId: tab.sessionID ?? "", cwd: conversationFolder, kind: "tab", status: argument, statusUpdatedAt: now, startedAt: now, observesWaiting: true)]
+                store.refreshLive()
 
             case "status":
                 let parts = argument.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -1270,7 +1277,8 @@ extension Snapshot {
         let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsLongCode || showsWideTable || showsWatching || showsSlashCommands || showsSlashRows || showsShellCompletions ? "idle" : "busy")
         let rawLog = UserDefaults.standard.string(forKey: "snapshotConversationRawLog")
         let title = UserDefaults.standard.string(forKey: "snapshotTerminalTitle") ?? (showsCodexApproval ? "[ ! ] Action Required" : showsCodexTasks ? "Ready" : "")
-        let command = rawLog.map { "/bin/zsh -c 'stty raw -echo; printf \"\\033[?2004h\"; exec cat >> \"\($0)\"'" } ?? "/bin/zsh -c 'printf \"\\033]0;\(title)\\007\"; echo the terminal is still running; sleep 600'"
+        let bracketed = UserDefaults.standard.string(forKey: "snapshotConversationRawBracketed") != "NO"
+        let command = rawLog.map { "/bin/zsh -c 'stty raw -echo; \(bracketed ? "printf \"\\033[?2004h\";" : "") exec cat >> \"\($0)\"'" } ?? "/bin/zsh -c 'printf \"\\033]0;\(title)\\007\"; echo the terminal is still running; sleep 600'"
         store.openShell(cwd: conversationFolder, command: command)
         let agent: Agent = usesCodexConversation ? .codex : usesAntigravityConversation ? .antigravity : .claude
         let sessionID = switch agent {

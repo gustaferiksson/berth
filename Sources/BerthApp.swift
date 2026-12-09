@@ -272,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             store.lastKeyInput = .now
             let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
+            if (event.keyCode == 53 && flags.isEmpty) || (flags == .control && event.charactersIgnoringModifiers == "c") { store.recordTerminalInterrupt() }
             let isTab = event.keyCode == 48
             let isTabCycle = isTab && (flags == .control || flags == [.control, .shift])
             if isTabCycle, store.launcherMode == .projects {

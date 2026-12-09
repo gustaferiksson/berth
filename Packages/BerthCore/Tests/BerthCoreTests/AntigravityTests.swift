@@ -322,6 +322,15 @@ struct AntigravityTests {
             try #require(sqlite3_exec(database, "UPDATE steps SET status = 8 WHERE idx = 17", nil, nil, nil) == SQLITE_OK)
             #expect(Harness.antigravity.readLive(probe).first?.status == (validID ? "busy" : "idle"))
 
+            let interrupted = LiveProbe(directory: fixture.root, tabs: [LiveProbe.Tab(sessionID: id, cwd: "/fixture", terminalTitle: "", opened: modified - 30, transcript: transcript, interruptedAt: modified + 1)])
+            #expect(Harness.antigravity.readLive(interrupted).first?.status == "idle")
+
+            let now = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+            _ = try fixture.writeTranscript(id: id, lines: [prompt("Read a file")], modified: now, hasConversation: false)
+            try #require(sqlite3_exec(database, "UPDATE steps SET status = 6 WHERE idx = 17", nil, nil, nil) == SQLITE_OK)
+            #expect(Harness.antigravity.readLive(probe).first?.status == (validID ? "idle" : "busy"))
+
+            _ = try fixture.writeTranscript(id: id, lines: [prompt("Read a file")], modified: modified, hasConversation: false)
             try #require(sqlite3_exec(database, "UPDATE steps SET status = 3 WHERE idx = 17", nil, nil, nil) == SQLITE_OK)
             #expect(Harness.antigravity.readLive(probe).first?.status == "idle")
         }
