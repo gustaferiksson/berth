@@ -900,13 +900,9 @@ final class Store {
     func opening(of pullRequest: PullRequestLink) -> PullRequestOpening {
         let matching = sessions(for: pullRequest)
         if let session = matching.first { return .session(session) }
-        let claude = matching.filter { $0.agent == .claude }
-        if let session = claude.first(where: { tab(forSession: $0.id) != nil }) { return .session(session) }
         let repository = pullRequest.repository.lowercased()
         let link = PullRequestLink(repository: repository, number: pullRequest.number)
         if let id = pullRequestTabs[link], tabs.contains(where: { $0.id == id }) { return .tab(id) }
-
-        if let session = claude.first { return .session(session) }
 
         return localCheckout(of: repository).map(PullRequestOpening.worktree) ?? .noCheckout
     }

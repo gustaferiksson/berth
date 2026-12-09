@@ -5,7 +5,7 @@ extension ControlService {
     private static let needsAXe = "Input needs AXe. Install it with: brew install axe"
 
     func simulator(_ request: ControlRequest, for caller: UUID) async -> ControlResponse {
-        guard let session = browserSession(for: caller) else { return .failure("Only a Claude session tab, or a terminal it opened, has a simulator") }
+        guard let session = browserSession(for: caller) else { return .failure("Only an agent session tab, or a terminal it opened, has a simulator") }
         guard UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) else { return .failure("The Simulator is off in Berth’s Settings") }
 
         let model = store.simulator
