@@ -87,6 +87,14 @@ public struct AntigravityIndex: SessionIndex {
         return url
     }
 
+    public var searchSources: [TranscriptSearchIndex.Source] {
+        history.keys.compactMap { id in
+            guard let url = url(ofSession: id), let transcript = AntigravityTranscript(url) else { return nil }
+
+            return TranscriptSearchIndex.Source(sessionID: id, url: url, modified: transcript.modified, size: transcript.size, agent: .antigravity)
+        }
+    }
+
     private func transcriptURL(for id: String) -> URL? {
         guard id.utf8.count == 36, UUID(uuidString: id) != nil else { return nil }
 

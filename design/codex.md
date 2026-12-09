@@ -51,3 +51,9 @@ An `item_completed` event containing a started `SubAgentActivity` links the `spa
 With the terminal title Ready, the macOS app lists direct children of the Codex process as background terminals. It matches the process by the open rollout and tab process ancestry and excludes the subagent code-mode host.
 
 `notify` only reports turn completion. The `thread-id` title item and permission hooks remain unverified.
+
+## Search, stats, edited files and images
+
+The launcher and Remote search, Stats and the Review edited scope read each harness through `Harness` closures (`searchScan`, `readEditedPaths`, `readImage`) and `SessionIndex.searchSources`, so Codex rollouts are indexed like Claude transcripts. Search text comes from `user_message` and `agent_message` events or their `item_completed` `UserMessage` and `AgentMessage` forms. Stats read one reply per `token_count` event whose `total_token_usage` changed, with cached input split out of the input count. Edited files are the keys and `move_path` of successful `patch_apply_end` events and completed `FileChange` items.
+
+The conversation shows a compaction row for each `compacted` record. `entered_review_mode`, `exited_review_mode` and `sub_agent_activity` events become notice rows. Images in tool outputs (`input_image` data URLs) and `ImageView` items become image refs that the phone loads by call id, and `local_image` content and `local_images` in a user message become prompt thumbnails. Tapping a prompt thumbnail on the Mac shows the thumbnail, because the original is not located by line.

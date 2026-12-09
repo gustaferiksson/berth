@@ -9,6 +9,47 @@ public enum CodexTranscript {
         let text: String?
         let title: String?
         let url: String?
+        let imageURL: String?
+        let path: String?
+
+        enum CodingKeys: String, CodingKey {
+            case type, text, title, url, path
+            case imageURL = "image_url"
+        }
+    }
+
+    struct Strings: Decodable {
+        let values: [String]
+
+        init(from decoder: any Decoder) {
+            values = (try? decoder.singleValueContainer().decode([String].self)) ?? []
+        }
+    }
+
+    struct Usage: Decodable {
+        let input: Int?
+        let cached: Int?
+        let output: Int?
+        let total: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case input = "input_tokens", cached = "cached_input_tokens", output = "output_tokens", total = "total_tokens"
+        }
+    }
+
+    struct Info: Decodable {
+        let last: Usage?
+        let total: Usage?
+
+        enum CodingKeys: String, CodingKey {
+            case last = "last_token_usage", total = "total_token_usage"
+        }
+    }
+
+    struct ReviewOutput: Decodable {
+        struct Finding: Decodable {}
+
+        let findings: [Finding]?
     }
 
     enum Output: Decodable {
@@ -79,9 +120,10 @@ public enum CodexTranscript {
         let changes: [String: Change]?
         let stdout: String?
         let stderr: String?
+        let path: String?
 
         enum CodingKeys: String, CodingKey {
-            case type, id, kind, content, command, status, changes, stdout, stderr
+            case type, id, kind, content, command, status, changes, stdout, stderr, path
             case agentThreadID = "agent_thread_id", agentPath = "agent_path"
             case aggregatedOutput = "aggregated_output", exitCode = "exit_code"
         }
@@ -104,10 +146,17 @@ public enum CodexTranscript {
         let stderr: String?
         let query: String?
         let results: [Content]?
+        let info: Info?
+        let kind: String?
+        let agentPath: String?
+        let userFacingHint: String?
+        let reviewOutput: ReviewOutput?
+        let images: Strings?
+        let localImages: Strings?
 
         enum CodingKeys: String, CodingKey {
-            case type, id, message, reason, name, arguments, input, output, item, changes, success, stdout, stderr, query, results
-            case callID = "call_id"
+            case type, id, message, reason, name, arguments, input, output, item, changes, success, stdout, stderr, query, results, info, kind, images
+            case callID = "call_id", agentPath = "agent_path", userFacingHint = "user_facing_hint", reviewOutput = "review_output", localImages = "local_images"
         }
     }
 
@@ -140,6 +189,85 @@ public enum CodexTranscript {
 
             return try? decoder.decode(String.self, from: Data(input[range].utf8))
         }
+    }
+
+    static let searchKeywords = ["user_message", "agent_message", "UserMessage", "AgentMessage", "token_count"].map { Array($0.utf8) }
+
+    public static func scan(_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> TranscriptSearchIndex.Scan {
+        let decoder = JSONDecoder()
+        let isCandidate = { (line: UnsafeRawBufferPointer) in searchKeywords.contains { memmem(line.baseAddress, line.count, $0, $0.count) != nil } }
+        return TranscriptSearchIndex.scanLines(url, from: offset, budget: budget, cursor: cursor, isCandidate: isCandidate) { line, cursor in
+            var scan = TranscriptSearchIndex.Scan(offset: 0)
+            guard let record = try? decoder.decode(Record.self, from: line), record.type == "event_msg", let date = CodexRollout.date(record.timestamp) else { return scan }
+
+            let payload = record.payload
+            if payload.type == "token_count" {
+                guard let usage = payload.info?.last, let total = payload.info?.total?.total.map(String.init), total != cursor else { return scan }
+
+                cursor = total
+                scan.activity.replies = [SessionActivity.Reply(date: date, tokens: TokenUsage(input: max(0, (usage.input ?? 0) - (usage.cached ?? 0)), output: usage.output ?? 0, cacheRead: usage.cached ?? 0))]
+                return scan
+            }
+            let isPrompt = payload.type == "user_message" || payload.type == "item_completed" && payload.item?.type == "UserMessage"
+            let isReply = payload.type == "agent_message" || payload.type == "item_completed" && payload.item?.type == "AgentMessage"
+            guard isPrompt || isReply else { return scan }
+
+            scan.messages = [payload.type == "item_completed" ? (payload.item?.content ?? []).filter { isReply || $0.type == "text" }.compactMap(\.text).joined(separator: "\n") : payload.message ?? ""]
+            if isPrompt { scan.activity.prompts = [date] }
+            return scan
+        }
+    }
+
+    static func notice(for payload: Payload, id: String, date: Date?) -> RemoteEntry? {
+        let fields: (kind: String, text: String, detail: String?)? = if payload.type == "entered_review_mode" {
+            ("info", payload.userFacingHint ?? "Review started", nil)
+        } else if payload.type == "exited_review_mode" {
+            ("info", "Review finished", payload.reviewOutput?.findings.map { "\($0.count) findings" })
+        } else if payload.type == "sub_agent_activity" {
+            ("task", payload.agentPath ?? "Subagent", payload.kind)
+        } else {
+            nil
+        }
+        guard let (kind, text, detail) = fields else { return nil }
+
+        let oneLine = { (text: String) in String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(TranscriptTail.maxDetail)) }
+        return RemoteEntry(id: id, kind: .toolResult, text: oneLine(text), name: "notice", command: kind, date: date, detail: detail.map(oneLine))
+    }
+
+    static func promptImageSources(_ payload: Payload) -> [String] {
+        if payload.type == "item_completed" {
+            return (payload.item?.content ?? []).filter { $0.type == "local_image" || $0.type == "input_image" }.compactMap { $0.path ?? $0.imageURL }
+        }
+
+        return (payload.localImages?.values ?? []) + (payload.images?.values ?? [])
+    }
+
+    static func imageData(_ source: String) -> Data? {
+        if source.hasPrefix("data:") { return source.firstIndex(of: ",").flatMap { Data(base64Encoded: String(source[source.index(after: $0)...])) } }
+
+        let size = (try? FileManager.default.attributesOfItem(atPath: source))?[.size] as? Int
+        guard TranscriptImages.isImagePath(source), let size, size <= RemoteImagesFeature.maxSourceBytes else { return nil }
+
+        return try? Data(contentsOf: URL(filePath: source))
+    }
+
+    public static func image(id: String, variant: RemoteImageVariant, in transcript: URL, line _: Range<Int>?) -> Data? {
+        guard let hash = id.lastIndex(of: "#"), !id.contains(where: { $0 == "\"" || $0 == "\\" }),
+              let data = try? Data(contentsOf: transcript, options: .alwaysMapped)
+        else { return nil }
+
+        let owner = String(id[..<hash])
+        let suffix = String(id[id.index(after: hash)...])
+        let source: Data?
+        if suffix == "file" {
+            let path = TranscriptImages.line(containing: [#""id":"\#(owner)""#, "ImageView"], in: data).flatMap { (($0["payload"] as? [String: Any])?["item"] as? [String: Any])?["path"] as? String }
+            source = path.flatMap(imageData)
+        } else {
+            let blocks = TranscriptImages.line(containing: [#""call_id":"\#(owner)""#, "input_image"], in: data).flatMap { ($0["payload"] as? [String: Any])?["output"] as? [[String: Any]] } ?? []
+            let images = blocks.filter { $0["type"] as? String == "input_image" }
+            source = Int(suffix).flatMap { images.indices.contains($0) ? images[$0]["image_url"] as? String : nil }.flatMap(imageData)
+        }
+        return source.flatMap { TranscriptImages.rendered($0, variant: variant) }
     }
 
     static func entries(in lines: [Data], itemsEra: Bool) -> (entries: [RemoteEntry], isTurnOpen: Bool?) {
@@ -186,9 +314,23 @@ public enum CodexTranscript {
                     } else {
                         guard seenReplies.insert(text).inserted else { continue }
                     }
-                    entries.append(RemoteEntry(id: id, kind: kind, text: TranscriptTail.cappedProse(text), date: date))
+                    let thumbnails = kind == .prompt ? promptImageSources(payload).prefix(TranscriptTail.maxImages).compactMap(imageData).compactMap(TranscriptTail.thumbnail) : []
+                    entries.append(RemoteEntry(id: id, kind: kind, text: TranscriptTail.cappedProse(text), date: date, images: thumbnails.isEmpty ? nil : thumbnails, imageNumbers: thumbnails.isEmpty ? nil : Array(1...thumbnails.count)))
                     continue
                 }
+            }
+            if record.type == "compacted" {
+                entries.append(RemoteEntry(id: "\(record.timestamp)-compaction", kind: .toolResult, text: "", name: "compaction", date: date))
+                continue
+            }
+            if record.type == "event_msg", let notice = notice(for: payload, id: "\(record.timestamp)-notice", date: date) {
+                entries.append(notice)
+                continue
+            }
+            if record.type == "event_msg", type == "item_completed", item?.type == "ImageView", let path = item?.path {
+                entries.append(RemoteEntry(id: "\(id)-use", kind: .toolUse, text: "", toolID: id, name: "ViewImage", filePath: String(path.prefix(TranscriptTail.maxText)), date: date))
+                entries.append(RemoteEntry(id: "\(id)-result", kind: .toolResult, text: "", toolID: id, date: date, imageRefs: [RemoteImageRef(id: "\(id)#file", bytes: 0)]))
+                continue
             }
             if record.type == "event_msg", type == "patch_apply_end" || type == "item_completed" && itemsEra && item?.type == "FileChange" {
                 let changes = type == "patch_apply_end" ? payload.changes : item?.changes
@@ -273,7 +415,11 @@ public enum CodexTranscript {
             } else if output.hasPrefix("Chunk ID:") || output.hasPrefix("Wall time:") || output.hasPrefix("Process exited with code "), let range = output.range(of: "Output:\n") {
                 output = String(output[range.upperBound...])
             }
-            entries.append(RemoteEntry(id: id, kind: .toolResult, text: String(output.prefix(TranscriptTail.maxText)), toolID: callID, isError: isError, date: date))
+            var refs: [RemoteImageRef] = []
+            if case let .blocks(blocks)? = payload.output {
+                refs = blocks.filter { $0.type == "input_image" }.enumerated().compactMap { index, block in block.imageURL.map { RemoteImageRef(id: "\(id)#\(index)", bytes: $0.utf8.count * 3 / 4) } }
+            }
+            entries.append(RemoteEntry(id: id, kind: .toolResult, text: String(output.prefix(TranscriptTail.maxText)), toolID: callID, isError: isError, date: date, imageRefs: refs.isEmpty ? nil : refs))
         }
         return (entries, isTurnOpen)
     }

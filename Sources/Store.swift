@@ -1114,7 +1114,7 @@ final class Store {
         searchIndexTask = Task { [previous = searchIndexTask, refreshTask] in
             await previous?.value
             await refreshTask?.value
-            let sources = await Task.detached { [index] in index.searchSources }.value
+            let sources = await Task.detached { [index, codexIndex, antigravityIndex] in index.searchSources + codexIndex.searchSources + antigravityIndex.searchSources }.value
             let stale = searchIndex.stale(sources).sorted { lhs, rhs in
                 let left = lhs.url.path.contains("/subagents/")
                 let right = rhs.url.path.contains("/subagents/")
@@ -1881,11 +1881,13 @@ final class Store {
     }
 
     func refreshEditedRepositories() {
-        guard showsReviewPanel, UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let sessionID = selectedSessionID, let url = index.url(ofSession: sessionID) else { return }
+        guard showsReviewPanel, UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let tab = sessionTab, let sessionID = tab.sessionID, let url = sessionIndex(for: tab.agent).url(ofSession: sessionID) else { return }
+
+        let agent = tab.agent
 
         editedTask = Task { [previous = editedTask] in
             await previous?.value
-            let cached = editedTranscripts[sessionID].flatMap { $0.url == url ? $0.edits : nil } ?? TranscriptEdits()
+            let cached = editedTranscripts[sessionID].flatMap { $0.url == url ? $0.edits : nil } ?? TranscriptEdits(agent: agent)
             let (edits, files) = await Task.detached {
                 var edits = cached
                 edits.read(url)

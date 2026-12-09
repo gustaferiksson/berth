@@ -95,7 +95,10 @@ struct AntigravityTranscriptTests {
         let appended = #" finished."}"# + "\n" + reply + "\n"
         try handle.write(contentsOf: Data(appended.utf8))
         let second = try #require(AntigravityTranscript.read(url, after: first.end, queue: ["Next"]))
-        #expect(second.entries == [RemoteEntry(id: "step-23", kind: .reply, text: "The fixture task finished.")])
+        #expect(second.entries == [
+            RemoteEntry(id: "step-22", kind: .toolResult, text: "Fixture task finished.", name: "notice", command: "info"),
+            RemoteEntry(id: "step-23", kind: .reply, text: "The fixture task finished."),
+        ])
         #expect(second.end == first.end + partial.utf8.count + appended.utf8.count)
         #expect(second.isContinuation)
         #expect(second.isTurnOpen == nil)

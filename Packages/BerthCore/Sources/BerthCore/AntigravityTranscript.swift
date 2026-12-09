@@ -43,12 +43,14 @@ struct AntigravityTranscript: Equatable, Sendable {
         let createdAt: String?
         let model: String?
         let inputTokens: Int?
+        let outputTokens: Int?
         let cacheReadTokens: Int?
 
         enum CodingKeys: String, CodingKey {
             case type, content, status, error, thinking, model
             case index = "step_index"
             case inputTokens = "input_tokens"
+            case outputTokens = "output_tokens"
             case cacheReadTokens = "cache_read_tokens"
             case toolCalls = "tool_calls"
             case createdAt = "created_at"
@@ -107,6 +109,31 @@ struct AntigravityTranscript: Equatable, Sendable {
         }
     }
 
+    static let searchKeywords = ["USER_INPUT", "PLANNER_RESPONSE"].map { Array($0.utf8) }
+
+    static func scan(_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> TranscriptSearchIndex.Scan {
+        let decoder = JSONDecoder()
+        let dateFormat = Date.ISO8601FormatStyle()
+        let isCandidate = { (line: UnsafeRawBufferPointer) in searchKeywords.contains { memmem(line.baseAddress, line.count, $0, $0.count) != nil } }
+        return TranscriptSearchIndex.scanLines(url, from: offset, budget: budget, cursor: cursor, isCandidate: isCandidate) { line, _ in
+            var scan = TranscriptSearchIndex.Scan(offset: 0)
+            guard let step = try? decoder.decode(Step.self, from: line) else { return scan }
+
+            let date = step.createdAt.flatMap { try? dateFormat.parse($0) }
+            if step.type == "USER_INPUT", let text = step.prompt {
+                scan.messages = [text]
+                scan.activity.prompts = date.map { [$0] } ?? []
+            }
+            guard step.type == "PLANNER_RESPONSE" else { return scan }
+
+            scan.messages = [step.content ?? ""]
+            if let date, step.inputTokens != nil || step.outputTokens != nil {
+                scan.activity.replies = [SessionActivity.Reply(date: date, tokens: TokenUsage(input: step.inputTokens ?? 0, output: step.outputTokens ?? 0, cacheRead: step.cacheReadTokens ?? 0))]
+            }
+            return scan
+        }
+    }
+
     private static func entries(in lines: ArraySlice<Data>) -> [RemoteEntry] {
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
@@ -139,6 +166,12 @@ struct AntigravityTranscript: Equatable, Sendable {
             case "GENERIC":
                 let result = step.result
                 entries.append(RemoteEntry(id: id, kind: .toolResult, text: String(result.text.prefix(TranscriptTail.maxText)), toolID: id, isError: result.isError, date: date))
+
+            case "SYSTEM_MESSAGE":
+                let text = (step.content ?? "").replacing(/<\/?SYSTEM_MESSAGE>/, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                guard !text.isEmpty else { continue }
+
+                entries.append(RemoteEntry(id: id, kind: .toolResult, text: String(text.prefix(TranscriptTail.maxDetail)), name: "notice", command: "info", date: date))
 
             default:
                 continue

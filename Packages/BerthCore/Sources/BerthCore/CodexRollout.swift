@@ -399,6 +399,12 @@ public struct CodexIndex: SessionIndex {
         entries.first { $0.value.summary?.id == id }.map { URL(filePath: $0.key) }
     }
 
+    public var searchSources: [TranscriptSearchIndex.Source] {
+        entries.compactMap { path, entry in
+            entry.summary.map { TranscriptSearchIndex.Source(sessionID: $0.id, url: URL(filePath: path), modified: entry.modified, size: entry.size, agent: .codex) }
+        }
+    }
+
     static func names(in url: URL) -> [String: String] {
         let decoder = JSONDecoder()
         let lines = ((try? Data(contentsOf: url)) ?? Data()).split(separator: UInt8(ascii: "\n"))

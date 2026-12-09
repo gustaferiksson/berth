@@ -419,13 +419,16 @@ final class RemoteServer {
 
     private func sendImage(_ imageID: String, variant: RemoteImageVariant, in sessionID: String, to connection: NWConnection) async {
         let reply = { (data: Data?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.image(sessionID: sessionID, id: imageID, variant: variant, data: data)), to: connection) }
-        guard let url = store.index.url(ofSession: sessionID) else { return reply(nil) }
+        let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        guard let url = store.sessionIndex(for: agent).url(ofSession: sessionID) else { return reply(nil) }
+
+        let readImage = agent.harness.readImage
 
         let key = "\(sessionID)/\(imageID)/\(variant.rawValue)" as NSString
         if let cached = imageCache.object(forKey: key) { return reply(cached as Data) }
 
         let line = imageLines[sessionID]?[imageID]
-        let load = imageLoads[key as String] ?? Task.detached { TranscriptImages.image(id: imageID, variant: variant, in: url, line: line) }
+        let load = imageLoads[key as String] ?? Task.detached { readImage(imageID, variant, url, line) }
         imageLoads[key as String] = load
         let data = await load.value
         imageLoads[key as String] = nil

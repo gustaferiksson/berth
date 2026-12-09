@@ -117,7 +117,7 @@ struct SessionHoverTrigger: ViewModifier {
                     if !HoverCardPanel.shared.isShowing { try? await Task.sleep(for: .milliseconds(600)) }
                     guard !Task.isCancelled, !HoverCardPanel.shared.keepsShowing(owner: session.id) else { return }
 
-                    let excerpt = await HoverExcerpt.load(sessionID: session.id, index: store.index)
+                    let excerpt = await HoverExcerpt.load(sessionID: session.id, agent: session.agent, index: store.sessionIndex(for: session.agent))
                     guard !Task.isCancelled, let anchor, let window = anchor.window, !ItemPreviewPanel.shared.claimsHover else { return }
 
                     HoverCardPanel.shared.show(
@@ -150,11 +150,11 @@ struct HoverExcerpt: Sendable {
     let prompt: String
     let reply: String?
 
-    static func load(sessionID: String, index: TranscriptIndex) async -> Self? {
-        guard let url = index.url(ofSession: sessionID) else { return nil }
+    static func load(sessionID: String, agent: Agent, index: any SessionIndex) async -> Self? {
+        guard let url = index.url(ofSession: sessionID), let read = agent.harness.readTranscript else { return nil }
 
         return await Task.detached {
-            let entries = TranscriptTail.read(url, after: nil)?.entries ?? []
+            let entries = read(url, nil, [])?.entries ?? []
             guard let prompt = entries.last(where: { $0.kind == .prompt }) else { return nil }
 
             let reply = entries.last { $0.kind == .reply }
