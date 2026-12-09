@@ -144,7 +144,7 @@ struct SnapshotRowHeightProbe: ViewModifier {
     static func exitStatus() -> Int32 {
         guard isEnabled else { return 0 }
 
-        let expected = SidebarRowLayout.titleLineHeight + SidebarRowLayout.extraLineHeight + 2 * SidebarRowLayout.verticalPadding
+        let expected = SidebarRowLayout.twoLineHeight
         guard let minimum = heights.values.min(), let maximum = heights.values.max() else {
             print("row heights uniform FAIL: no session rows or task headings measured")
             return 1

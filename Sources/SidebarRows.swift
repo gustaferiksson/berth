@@ -21,12 +21,13 @@ enum SidebarRowLayout {
     static let horizontalInset = 16.0
     static let titleLineHeight = 16.0
     static let extraLineHeight = 14.0
-    static let verticalPadding = 6.0
-    static let twoLineHeight = titleLineHeight + extraLineHeight + verticalPadding * 2
+    static let verticalPadding = 8.0
+    static let lineGap = 1.0
+    static let twoLineHeight = titleLineHeight + lineGap + extraLineHeight + verticalPadding * 2
     static let terminalHeight = 28.0
 
     static func height(for layout: SessionRowLayout) -> Double {
-        titleLineHeight + extraLineHeight * Double(layout.extraLineCount) + verticalPadding * 2
+        titleLineHeight + (extraLineHeight + lineGap) * Double(layout.extraLineCount) + verticalPadding * 2
     }
 }
 
@@ -82,7 +83,7 @@ struct SessionRow: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             if !layout.above.isEmpty {
                 line(in: .above)
                     .frame(height: SidebarRowLayout.extraLineHeight)
@@ -105,7 +106,7 @@ struct SessionRow: View {
             let separator = metadata.isEmpty ? "" : " · "
             return Text("\(caption)\(separator)\(Text(verbatim: branch).monospaced().foregroundStyle(.tertiary))")
         } ?? caption
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: Self.columnSpacing) {
                 view(for: .status, state: state, in: .title)
                 titleContent
@@ -385,7 +386,7 @@ struct TaskRow: View {
         let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
         let isUnread = !isExpanded && state == nil && memberIDs.compactMap { store.sessionsByID[$0] }.contains(where: store.isUnread)
         let repositories = TaskRowDetail.repositoryNames(of: task.sessions, repositoryRoots: store.repositoryRoots)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 if state != nil || isUnread {
                     StatusSlot(state: state, isUnread: isUnread)
@@ -472,7 +473,7 @@ struct TabRow: View {
         let state = store.rowState(of: live)
         let usesTaskLayout = store.usesTaskRows
         let height = usesTaskLayout ? SidebarRowLayout.twoLineHeight : tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
                 RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))
