@@ -56,9 +56,26 @@ public enum RecentBucket: String, CaseIterable, Sendable {
     }
 
     public init(date: Date, now: Date, calendar: Calendar) {
-        let today = calendar.startOfDay(for: now)
-        let day = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day ?? 0
-        self = day >= 0 ? .today : day == -1 ? .yesterday : day >= -6 ? .thisWeek : .older
+        self = Boundaries(now: now, calendar: calendar).bucket(for: date)
+    }
+
+    fileprivate struct Boundaries {
+        let today: Date
+        let yesterday: Date
+        let sixDaysAgo: Date
+
+        init(now: Date, calendar: Calendar) {
+            today = calendar.startOfDay(for: now)
+            yesterday = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -1, to: today) ?? today)
+            sixDaysAgo = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -6, to: today) ?? today)
+        }
+
+        func bucket(for date: Date) -> RecentBucket {
+            if date >= today { return .today }
+            if date >= yesterday { return .yesterday }
+            if date >= sixDaysAgo { return .thisWeek }
+            return .older
+        }
     }
 }
 
@@ -117,6 +134,7 @@ public struct SessionGrouping: Sendable {
     public let showsHeadless: Bool
     public let now: Date
     public let calendar: Calendar
+    private let recentBoundaries: RecentBucket.Boundaries?
 
     public init(mode: GroupingMode, customGroups: [CustomGroup], repositoryRoots: [String: String], showsHeadless: Bool = false, now: Date = .now, calendar: Calendar = .current) {
         self.mode = mode
@@ -125,6 +143,7 @@ public struct SessionGrouping: Sendable {
         self.showsHeadless = showsHeadless
         self.now = now
         self.calendar = calendar
+        recentBoundaries = mode == .flat ? RecentBucket.Boundaries(now: now, calendar: calendar) : nil
     }
 
     public func visible(_ sessions: [SessionSummary]) -> [SessionSummary] {
@@ -134,7 +153,7 @@ public struct SessionGrouping: Sendable {
     public func kind(forFolder folder: String, lastPrompt: Date) -> SessionGroup.Kind {
         if mode == .tasks { return .tasks }
         if let group = customGroups.first(where: { $0.matches(folder) }) { return .custom(group) }
-        if mode == .flat { return .recent(RecentBucket(date: lastPrompt, now: now, calendar: calendar)) }
+        if let recentBoundaries { return .recent(recentBoundaries.bucket(for: lastPrompt)) }
         return .folder(repositoryRoots[folder] ?? folder)
     }
 
