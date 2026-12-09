@@ -65,7 +65,7 @@ struct SessionStatusBar: View {
                     .disabled(isWaiting || model.isSending || live == nil)
                     .layoutPriority(1)
             }
-            if let context {
+            if context != nil || !store.handoffTargets(from: tab).isEmpty {
                 SessionModelMenu(model: model, harness: harness, context: context, isWorking: isWorking, isWaiting: isWaiting)
                     .layoutPriority(1)
             }
@@ -128,7 +128,7 @@ private struct PermissionModeButton: View {
 private struct SessionModelMenu: View {
     let model: ConversationModel
     let harness: Harness
-    let context: RemoteContext
+    let context: RemoteContext?
     let isWorking: Bool
     let isWaiting: Bool
 
@@ -140,41 +140,55 @@ private struct SessionModelMenu: View {
         store.handoffTargets(from: store.tabs.first { $0.id == model.tabID })
     }
 
+    private var canChange: Bool {
+        !isWorking && !isWaiting && !model.isSending
+    }
+
     var body: some View {
         Group {
-            if harness.supports(.modelEffortMenu) {
-                modelMenu
-            } else if handoffTargets.isEmpty {
-                Button { showsContext = true } label: { readOnlyLabel }
-                    .buttonStyle(.plain)
-                    .help("Context")
+            if harness.supports(.modelEffortMenu), let context {
+                modelMenu(context)
+            } else if harness.modelSwitching != nil, let catalog = store.modelCatalogs[harness.agent] {
+                switchMenu(catalog)
             } else {
-                Menu {
-                    Button("Context", systemImage: "chart.pie") { showsContext = true }
-                    handoffSection
-                } label: { readOnlyLabel }
-                    .menuIndicator(.hidden)
-                    .buttonStyle(.plain)
-                    .help("Context and handoff")
+                readOnlyMenu
             }
         }
         .accessibilityLabel("Model and effort")
         .popover(isPresented: $showsContext, arrowEdge: .top) { contextPopover }
+        .task { await store.loadModelCatalog(for: harness.agent) }
     }
 
     private var readOnlyLabel: some View {
         HStack(spacing: 5) {
-            Text(modelName(context.model))
-                .foregroundStyle(theme.foreground)
-            if let effort = context.effort {
-                Text(effort.capitalized)
-            }
-            if let tokens = context.tokens, let window = context.window, window > 0 {
-                Text((Double(tokens) / Double(window)).formatted(.wholePercent))
+            if let context {
+                Text(modelName(context.model))
+                    .foregroundStyle(theme.foreground)
+                if let effort = context.effort {
+                    Text(effort.capitalized)
+                }
+                contextUsage(context)
+            } else {
+                Label("Handoff", systemImage: "arrow.left.arrow.right")
             }
         }
         .lineLimit(1)
         .foregroundStyle(theme.secondary)
+    }
+
+    @ViewBuilder
+    private func contextUsage(_ context: RemoteContext) -> some View {
+        if let tokens = context.tokens, let window = context.window, window > 0 {
+            Text((Double(tokens) / Double(window)).formatted(.wholePercent))
+        } else if let tokens = context.tokens {
+            Text("\(tokenCount(tokens)) tokens")
+        }
+    }
+
+    @ViewBuilder private var contextButton: some View {
+        if context != nil {
+            Button("Context", systemImage: "chart.pie") { showsContext = true }
+        }
     }
 
     @ViewBuilder private var handoffSection: some View {
@@ -189,8 +203,55 @@ private struct SessionModelMenu: View {
         }
     }
 
-    private var modelMenu: some View {
-        let canChange = !isWorking && !isWaiting && !model.isSending
+    private var readOnlyMenu: some View {
+        Menu {
+            contextButton
+            handoffSection
+            Text("Change the model with /model in \(harness.name)’s terminal")
+        } label: { readOnlyLabel }
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .help("Context and handoff")
+    }
+
+    private func switchMenu(_ catalog: [HarnessModel]) -> some View {
+        let shown = model.shownModelSlug ?? context?.model
+        let choice = Binding<String?> {
+            shown
+        } set: { slug in
+            guard let slug else { return }
+
+            Task { await model.chooseModel(slug) }
+        }
+
+        return Menu {
+            Section("Model") {
+                Picker("Model", selection: choice) {
+                    ForEach(catalog, id: \.slug) { Text($0.title).tag(Optional($0.slug)) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            .disabled(!canChange)
+            Divider()
+            contextButton
+            handoffSection
+            Text(canChange ? "Also sets the default for new \(harness.name) sessions" : "Available while \(harness.name) is idle")
+        } label: {
+            HStack(spacing: 5) {
+                Text(shown.map { slug in catalog.first { $0.slug == slug }?.title ?? slug } ?? "Model")
+                    .foregroundStyle(theme.foreground)
+                if let context { contextUsage(context) }
+            }
+            .lineLimit(1)
+            .foregroundStyle(theme.secondary)
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .help("Model, context and handoff")
+    }
+
+    private func modelMenu(_ context: RemoteContext) -> some View {
         let modelChoice = Binding<ModelChoice?> {
             model.pickedModel ?? ModelChoice(modelID: context.model)
         } set: { choice in
@@ -240,31 +301,38 @@ private struct SessionModelMenu: View {
         .help("Model, effort and context")
     }
 
-    private var contextPopover: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(modelName(context.model))
-                .font(.headline)
-            if !harness.supports(.modelEffortMenu), let effort = context.effort {
-                Text(effort.capitalized)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+    @ViewBuilder private var contextPopover: some View {
+        if let context {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(modelName(context.model))
+                    .font(.headline)
+                if !harness.supports(.modelEffortMenu), let effort = context.effort {
+                    Text(effort.capitalized)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let tokens = context.tokens, let window = context.window, window > 0 {
+                    ProgressView(value: min(Double(tokens) / Double(window), 1))
+                    Text("\(tokenCount(tokens)) of \(tokenCount(window)) tokens, \((Double(tokens) / Double(window)).formatted(.wholePercent)) full")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else if let tokens = context.tokens {
+                    Text("\(tokenCount(tokens)) tokens in the last request. \(harness.name) doesn’t report this model’s context window.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Context size unknown until \(harness.name) replies")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
-            if let tokens = context.tokens, let window = context.window, window > 0 {
-                ProgressView(value: min(Double(tokens) / Double(window), 1))
-                Text("\(tokenCount(tokens)) of \(tokenCount(window)) tokens, \((Double(tokens) / Double(window)).formatted(.wholePercent)) full")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Context size unknown until \(harness.name) replies")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            .padding(16)
+            .frame(width: 260, alignment: .leading)
         }
-        .padding(16)
-        .frame(width: 260, alignment: .leading)
     }
 
     private func modelName(_ model: String) -> String {
+        if let title = store.modelCatalogs[harness.agent]?.first(where: { $0.slug == model })?.title { return title }
         guard harness.supports(.modelEffortMenu) else { return model }
 
         return ModelName.display(model)

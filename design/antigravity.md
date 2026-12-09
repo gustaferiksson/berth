@@ -18,7 +18,9 @@ Settings > General > Agents uses `antigravityEnabled` (off by default). `antigra
 
 A fresh tab has no session id, so Conversation delivers the first message to the tab (`Store.submit(_:files:toUnclaimedTab:)`) and keeps the pending bubble until the session is claimed and records it. A launch with an opening prompt uses the environment and flag described above. Antigravity can be a handoff source. Handoff targets need to accept delivery to a new tab before its first prompt, which Antigravity cannot do.
 
-The view omits thinking rows. agy exposes no context window Berth can use for a context meter. The index skips scanning transcripts for pull request tags. The slash command list stays empty because agy's files do not expose a command catalog.
+The view omits thinking rows. The index skips scanning transcripts for pull request tags. The slash command list stays empty because agy's files do not expose a command catalog.
+
+Chrome: `Harness.antigravity.summaryContext` reads the model and `input_tokens + cache_read_tokens` of the last `PLANNER_RESPONSE` row (`AntigravityTranscript.lastContext`). agy never reports a window, so `AntigravityModels.window(for:)` maps the model family (`gemini` 1,000,000, `claude` 200,000, an assumption) and other models show tokens without a percentage. `Harness.modelSwitching` lists `agy models` (login shell, cached per launch in `Store.modelCatalogs`) and switches by submitting `/model <slug>` while idle; agy saves that as the default for new sessions too. Effort is part of the slug. agy records no mode on disk, so `Harness.modeTracking` starts at `auto` and `Store.cycleMode` advances `Store.trackedModes` on every Shift+Tab Berth sends, in the order probed from agy 1.5.27: auto, plan, default (no label in agy, shown as Ask), acceptEdits. It drifts when Shift+Tab is pressed in the terminal view, in another terminal, or after Berth restarts; resumed sessions are assumed to start in auto. Handoff to agy opens the tab with the prompt in `BERTH_PROMPT` (`agy -i`) instead of pasting, since agy has no session id to paste to yet.
 
 ## Live status and approvals
 

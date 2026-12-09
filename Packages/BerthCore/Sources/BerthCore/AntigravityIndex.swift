@@ -29,6 +29,7 @@ public struct AntigravityIndex: SessionIndex {
         let transcript: AntigravityTranscript?
         let annotationModified: Date?
         let title: String?
+        let context: SessionContext?
     }
 
     public let root: URL
@@ -59,7 +60,8 @@ public struct AntigravityIndex: SessionIndex {
                 titles[id] = CachedTitle(
                     transcript: transcript, annotationModified: annotationModified,
                     title: (annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }
-                        ?? transcript?.firstPrompt()).map(Self.displayTitle)
+                        ?? transcript?.firstPrompt()).map(Self.displayTitle),
+                    context: transcript?.lastContext()
                 )
             }
 
@@ -72,6 +74,7 @@ public struct AntigravityIndex: SessionIndex {
                 lastActivity: transcript?.modified ?? lastPrompt ?? started,
                 lastPrompt: lastPrompt ?? started,
                 lastTypedPrompt: lastPrompt,
+                context: titles[id]?.context,
                 agent: .antigravity,
                 startedAt: started
             )

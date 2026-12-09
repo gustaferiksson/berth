@@ -423,11 +423,14 @@ extension Snapshot {
     private static func seedAntigravityConversationFixture(in directory: URL) {
         let logs = directory.appending(path: "brain/\(antigravityConversationSession)/.system_generated/logs")
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: directory.appending(path: "conversations"), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: directory.appending(path: "conversations/\(antigravityConversationSession).db").path, contents: Data())
         let prompt = "Use UTC for the daily export and document the new default."
         let started = Int(conversationStart.timeIntervalSince1970 * 1000)
         let history = #"{"display":"\#(prompt)","timestamp":\#(started),"workspace":"\#(conversationFolder)","conversationId":"\#(antigravityConversationSession)"}"#
         try? (history + "\n").write(to: directory.appending(path: "history.jsonl"), atomically: true, encoding: .utf8)
 
+        let usage = UserDefaults.standard.bool(forKey: "snapshotConversationNoContext") ? "" : #""model":"gemini-4-neon-high","input_tokens":84000,"cache_read_tokens":16000,"#
         var lines = [
             #"{"step_index":0,"type":"USER_INPUT","content":"<USER_REQUEST>\n\#(prompt)\n</USER_REQUEST>\n<ADDITIONAL_METADATA>Workspace export fixture</ADDITIONAL_METADATA>"}"#,
             #"{"step_index":1,"type":"PLANNER_RESPONSE","content":"I’ll read the exporter and its test together.","tool_calls":[{"name":"read_file","args":{"Path":"Sources/DailyExport.swift"}},{"name":"read_file","args":{"Path":"Tests/DailyExportTests.swift"}}]}"#,
@@ -441,7 +444,7 @@ extension Snapshot {
             #"{"step_index":9,"type":"GENERIC","status":"DONE","content":"DateFormatter uses its timeZone for formatting."}"#,
             ##"{"step_index":10,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"write_file","args":{"Path":"docs/daily-export.md","Content":"# Daily export\n\nDates are formatted in UTC.\n"}}]}"##,
             #"{"step_index":11,"type":"GENERIC","status":"DONE","content":"Created docs/daily-export.md"}"#,
-            #"{"step_index":12,"type":"PLANNER_RESPONSE","status":"DONE","content":"Daily exports now use UTC. Both export tests passed, and the default is documented in docs/daily-export.md."}"#,
+            #"{"step_index":12,"type":"PLANNER_RESPONSE","status":"DONE",\#(usage)"content":"Daily exports now use UTC. Both export tests passed, and the default is documented in docs/daily-export.md."}"#,
         ]
         if showsAntigravityApproval {
             lines += [
@@ -1422,6 +1425,7 @@ extension Snapshot {
             }
             try? await Task.sleep(for: .seconds(1))
         }
+        if let mode = UserDefaults.standard.string(forKey: "snapshotAgentChrome") { await driveAgentChrome(mode, store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }
         save(".conversation.png")
         if let turnsBack = UserDefaults.standard.string(forKey: "snapshotConversationScrolledUp").flatMap(Int.init), let id = store.conversationModels[tab.id]?.turns.dropLast(turnsBack).last?.id {

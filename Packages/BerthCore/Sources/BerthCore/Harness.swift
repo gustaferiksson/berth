@@ -48,6 +48,16 @@ public struct LiveProbe: Sendable {
     }
 }
 
+public struct ModelSwitching: Sendable {
+    public let list: @Sendable () async -> [HarnessModel]
+    public let command: @Sendable (_ slug: String) -> String
+}
+
+public struct ModeTracking: Sendable {
+    public let start: String
+    public let cycle: PermissionModeCycle
+}
+
 public struct Harness: Sendable {
     public enum LiveSource: Sendable {
         case sessionFiles, tabSignals
@@ -78,6 +88,8 @@ public struct Harness: Sendable {
     public let readSubagentTranscript: ReadTranscript
     public let summaryContext: (@Sendable (SessionSummary) -> RemoteContext?)?
     public let readyTerminalProcess: (@Sendable (String) -> (name: String, excludedChildren: Set<String>)?)?
+    public let modelSwitching: ModelSwitching?
+    public let modeTracking: ModeTracking?
 
     public var usesTranscriptActivity: Bool { supports(.backgroundTasks) && readTasks == nil }
 
@@ -108,7 +120,9 @@ public struct Harness: Sendable {
         locateSubagent: { _, session, agentID, toolUseID in Subagent.locate(session: session, agentID: agentID, toolUseID: toolUseID) },
         readSubagentTranscript: { TranscriptTail.read($0, after: $1, queue: $2, includeSidechain: true) },
         summaryContext: nil,
-        readyTerminalProcess: nil
+        readyTerminalProcess: nil,
+        modelSwitching: nil,
+        modeTracking: nil
     )
 
     public static let codex = Self(
@@ -130,7 +144,9 @@ public struct Harness: Sendable {
         locateSubagent: CodexSubagents.locate,
         readSubagentTranscript: CodexTranscript.read,
         summaryContext: CodexModels.context,
-        readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil }
+        readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil },
+        modelSwitching: nil,
+        modeTracking: nil
     )
 
     public static let antigravity = Self(
@@ -138,7 +154,7 @@ public struct Harness: Sendable {
         name: "Antigravity",
         asset: "HarnessAntigravity",
         isOptIn: true,
-        capabilities: [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking],
+        capabilities: [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes],
         liveSource: .tabSignals,
         readLive: AntigravityLive.sessions,
         isStatusTitle: { _ in false },
@@ -151,8 +167,10 @@ public struct Harness: Sendable {
         readTasks: nil,
         locateSubagent: { _, _, _, _ in nil },
         readSubagentTranscript: { _, _, _ in nil },
-        summaryContext: nil,
-        readyTerminalProcess: nil
+        summaryContext: AntigravityModels.context,
+        readyTerminalProcess: nil,
+        modelSwitching: ModelSwitching(list: AntigravityModels.catalog) { "/model \($0)" },
+        modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan", "default", "acceptEdits"]))
     )
 
     public static let all = [claude, codex, antigravity]
