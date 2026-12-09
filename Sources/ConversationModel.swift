@@ -428,6 +428,9 @@ final class ConversationModel {
             }
 
             current = .effort(effort)
+
+        case .modelSlug:
+            return
         }
 
         isSending = true
@@ -442,6 +445,7 @@ final class ConversationModel {
         switch setting {
         case let .model(choice): pickedModel = choice
         case let .effort(level): pickedEffort = level
+        case .modelSlug: break
         }
     }
 

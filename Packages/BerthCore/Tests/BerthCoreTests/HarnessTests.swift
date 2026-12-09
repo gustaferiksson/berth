@@ -5,8 +5,8 @@ import Testing
 struct HarnessTests {
     @Test func capabilitiesMatchTheAdapters() {
         #expect(Capability.allCases.allSatisfy { Harness.claude.supports($0) })
-        #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking])
-        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes])
+        #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode])
+        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode])
     }
 
     @Test func launchModelsComeFromEachHarness() async {

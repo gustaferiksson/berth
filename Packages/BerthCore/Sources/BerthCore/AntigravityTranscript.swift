@@ -169,9 +169,9 @@ struct AntigravityTranscript: Equatable, Sendable {
 
             case "SYSTEM_MESSAGE":
                 let text = (step.content ?? "").replacing(/<\/?SYSTEM_MESSAGE>/, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                guard !text.isEmpty else { continue }
+                guard !text.isEmpty, text.count <= maxNoticeLength else { continue }
 
-                entries.append(RemoteEntry(id: id, kind: .toolResult, text: String(text.prefix(TranscriptTail.maxDetail)), name: "notice", command: "info", date: date))
+                entries.append(RemoteEntry(id: id, kind: .toolResult, text: text, name: "notice", command: "info", date: date))
 
             default:
                 continue
@@ -179,6 +179,9 @@ struct AntigravityTranscript: Equatable, Sendable {
         }
         return entries
     }
+
+    // Real system messages over this length are injected instructions, not events the user needs to see.
+    private static let maxNoticeLength = 300
 
     private static func toolUse(_ call: Step.ToolCall, toolID: String, date: Date?, encoder: JSONEncoder) -> RemoteEntry {
         let id = "\(toolID)-use"

@@ -236,7 +236,7 @@ private struct SessionModelMenu: View {
             Divider()
             contextButton
             handoffSection
-            Text(canChange ? "Also sets the default for new \(harness.name) sessions" : "Available while \(harness.name) is idle")
+            Text(canChange ? (harness.modelSwitching?.savesDefault == true ? "Also sets the default for new \(harness.name) sessions" : "Changes apply to this session only") : "Available while \(harness.name) is idle")
         } label: {
             HStack(spacing: 5) {
                 Text(shown.map { slug in catalog.first { $0.slug == slug }?.title ?? slug } ?? "Model")

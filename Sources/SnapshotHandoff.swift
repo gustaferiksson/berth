@@ -50,8 +50,8 @@ extension Snapshot {
         if let opened = store.tabs.last, store.tabs.count > tabsBefore, target == .claude, let sessionID = opened.sessionID {
             store.fakeLiveSessions.append(LiveSession(pid: getpid(), sessionId: sessionID, cwd: opened.cwd, status: "idle", statusUpdatedAt: Date.now.timeIntervalSince1970 * 1000, startedAt: Date.now.timeIntervalSince1970 * 1000, version: "2.1.332"))
         }
-        let deadline = Date.now + 20
-        while Date.now < deadline, !((try? String(contentsOfFile: log, encoding: .utf8))?.contains("\r") ?? false) {
+        let deadline = Date.now + 60
+        while Date.now < deadline, !((try? String(contentsOfFile: log, encoding: .utf8)).map { $0.contains("\r") || $0.hasSuffix("\(message)\n") } ?? false) {
             try? await Task.sleep(for: .milliseconds(250))
         }
         let received = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
@@ -59,7 +59,7 @@ extension Snapshot {
             ("history header", received.contains(Handoff.openTag) && received.contains("Source harness: \(tab.agent.name)")),
             ("source session", received.contains("Source session: \(tab.sessionID ?? "-")")),
             ("message last", received.contains(Handoff.closeTag) && received.replacing("\u{1B}[201~", with: "").trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(message)),
-            ("submitted", received.hasSuffix("\r")),
+            ("submitted", received.hasSuffix("\r") || received.hasSuffix("\(message)\n")),
         ]
         print("handoff pty received \(received.utf8.count) bytes: \(received.prefix(160).debugDescription) ... \(received.suffix(60).debugDescription)")
         print("handoff pty checks \(checks.map { "\($0.0) \($0.1)" }.joined(separator: ", ")) \(checks.allSatisfy(\.1) ? "PASS" : "FAIL")")

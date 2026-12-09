@@ -8,6 +8,8 @@ enum InputOutcome: Equatable {
     case refused(String)
 }
 
+@MainActor private var seededModes: [Tab.ID: String] = [:]
+
 extension Store {
     func draftPrompt(_ prompt: String, in id: Tab.ID) {
         var draft = conversationDrafts[id] ?? ConversationDraft()
@@ -191,12 +193,35 @@ extension Store {
         guard let tab = tab(forSession: sessionID), let switching = tab.agent.harness.modelSwitching else { return .refused("Open the session in a tab first, so the model wasn’t changed") }
 
         let name = tab.agent.name
-        guard modelCatalogs[tab.agent]?.contains(where: { $0.slug == slug }) == true else { return .refused("\(name) doesn’t list that model, so it wasn’t changed") }
+        let catalog = modelCatalogs[tab.agent] ?? []
+        guard catalog.contains(where: { $0.slug == slug }), let action = switching.action(slug, catalog) else { return .refused("\(name) doesn’t list that model, so it wasn’t changed") }
 
         refreshLive()
         guard liveBySession[sessionID]?.status == "idle" else { return .refused("\(name) is busy or waiting, so the model wasn’t changed") }
 
-        return await submit(switching.command(slug), files: [], to: sessionID)
+        switch action {
+        case let .submit(text):
+            return await submit(text, files: [], to: sessionID)
+
+        case let .picker(command, keys):
+            guard !submittingSessions.contains(sessionID) else { return .refused("The previous message is still being sent, so the model wasn’t changed") }
+
+            submittingSessions.insert(sessionID)
+            defer { submittingSessions.remove(sessionID) }
+
+            lastKeyInput = .now
+            tab.terminal.paste(text: command)
+            try? await Task.sleep(for: .milliseconds(300))
+            tab.terminal.sendKey(.enter)
+            try? await Task.sleep(for: .milliseconds(1200))
+            for key in keys {
+                guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(name) started waiting for an answer, so the model change wasn’t finished") }
+
+                tab.terminal.sendKey(Self.press(key))
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            return .sent
+        }
     }
 
     func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting, in sessionID: String) async -> InputOutcome {
@@ -262,6 +287,7 @@ extension Store {
         case .left: TerminalKeyPress(.arrowLeft)
         case .right: TerminalKeyPress(.arrowRight)
         case .sessionOnly: TerminalKeyPress(typing: "s") ?? TerminalKeyPress(.escape)
+        case let .digit(number): TerminalKeyPress(typing: Character(String(number))) ?? TerminalKeyPress(.escape)
         }
     }
 
@@ -396,14 +422,19 @@ extension Store {
 
         lastKeyInput = .now
         tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
-        if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedModes[tab.id] ?? tracking.start) { trackedModes[tab.id] = next }
+        if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedMode(of: tab.id) ?? tracking.start) { trackedModes[tab.id] = next }
         return .sent
     }
 
     func trackedMode(of id: Tab.ID) -> String? {
         guard let tab = tabs.first(where: { $0.id == id }), let tracking = tab.agent.harness.modeTracking else { return nil }
 
-        return trackedModes[id] ?? tracking.start
+        if let tracked = trackedModes[id] ?? seededModes[id] { return tracked }
+        guard let url = tab.sessionID.flatMap({ sessionIndex(for: tab.agent).url(ofSession: $0) }) else { return tracking.start }
+
+        let mode = tab.agent.harness.readMode?(url) ?? tracking.start
+        seededModes[id] = mode
+        return mode
     }
 
     private func refusalWhileWaiting(_ sessionID: String) -> InputOutcome? {

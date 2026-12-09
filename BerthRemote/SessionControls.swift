@@ -250,6 +250,7 @@ private struct Composer: View {
     @Environment(RemoteClient.self) private var client
     @State private var pickedModel: ModelChoice?
     @State private var pickedEffort: EffortLevel?
+    @State private var pickedSlug: String?
     @State private var isPickingPhotos = false
     @State private var isImportingFiles = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -377,6 +378,8 @@ private struct Composer: View {
                 }
                 if isExpanded, agent.canChangeSettings, let context, let openContext {
                     modelMenu(context, openContext: openContext)
+                } else if isExpanded, let models = agent.models, let context, let openContext {
+                    modelSwitchMenu(context, models: models, openContext: openContext)
                 }
                 if isExpanded, let permissionMode, client.features.contains(RemotePermissionModeFeature.name) {
                     PermissionModeChip(
@@ -423,6 +426,7 @@ private struct Composer: View {
         .onChange(of: context) { old, new in
             if old?.model != new?.model || old?.date != new?.date { pickedModel = nil }
             if old?.effort != new?.effort { pickedEffort = nil }
+            if old?.model != new?.model || old?.date != new?.date { pickedSlug = nil }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sends)
         .confirmationDialog("Clear this conversation?", isPresented: Binding { confirmedCommand != nil } set: { if !$0 { confirmedCommand = nil } }, titleVisibility: .visible) {
@@ -535,7 +539,7 @@ private struct Composer: View {
 
         return HStack(spacing: 3) {
             if let context, let openContext {
-                if !agent.canChangeSettings {
+                if !agent.canChangeSettings, agent.models == nil {
                     Button(action: openContext) {
                         Image(systemName: "chart.pie")
                             .font(.subheadline)
@@ -638,6 +642,45 @@ private struct Composer: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .accessibilityLabel("Model, effort and context")
+    }
+
+    private func modelSwitchMenu(_ context: RemoteContext, models: [RemoteModelOption], openContext: @escaping () -> Void) -> some View {
+        let canChange = !isWorking && declining == nil
+        let current = pickedSlug ?? models.first { $0.slug == context.model || $0.title == context.model }?.slug
+        let choice = Binding<String?> { current } set: { slug in
+            guard let slug else { return }
+
+            change(.modelSlug(slug), from: .modelSlug(current ?? slug))
+            pickedSlug = slug
+        }
+        let title = models.first { $0.slug == current }?.title ?? context.model
+
+        return Menu {
+            Section("Model") {
+                Picker("Model", selection: choice) {
+                    ForEach(models, id: \.slug) { Text($0.title).tag(Optional($0.slug)) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            .disabled(!canChange)
+            Text(canChange ? "Changes apply on the Mac for \(agent.name)" : "Available while \(agent.name) is idle")
+            Button("Context", systemImage: "chart.pie", action: openContext)
+        } label: {
+            Text(title)
+                .font(.subheadline)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(height: ComposerLayout.controlSize)
+                .background(controlFill, in: .capsule)
+                .frame(minWidth: ComposerLayout.hitSize)
+                .padding(.trailing, ComposerLayout.hitPadding)
+                .frame(height: ComposerLayout.hitSize)
+                .contentShape(.rect)
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Model and context")
     }
 
     private func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting) {

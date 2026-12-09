@@ -109,7 +109,7 @@ struct ConversationView: View {
                     model: model,
                     tab: tab,
                     harness: harness,
-                    canAttach: tab.agent.harness.supports(.modelEffortMenu),
+                    canAttach: tab.agent.harness.supports(.attachments),
                     since: since,
                     isWorking: isBusy,
                     isActive: isBusy || waitingFor != nil,
@@ -127,13 +127,13 @@ struct ConversationView: View {
             }
             .overlay {
                 ConversationDropTarget(isTargeted: $isDropTargeted) { files in
-                    guard tab.agent.harness.supports(.modelEffortMenu) else { return }
+                    guard tab.agent.harness.supports(.attachments) else { return }
 
                     model.append(files)
                     composerFocus += 1
                 }
                 .overlay {
-                    if isDropTargeted, tab.agent.harness.supports(.modelEffortMenu) {
+                    if isDropTargeted, tab.agent.harness.supports(.attachments) {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(Color.accentColor, lineWidth: 2)
                             .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 12))

@@ -6,6 +6,16 @@ public struct RemoteApprovalKeys: Codable, Sendable, Hashable {
     public let deny: RemoteKey
 }
 
+public struct RemoteModelOption: Codable, Sendable, Hashable {
+    public let slug: String
+    public let title: String
+
+    public init(slug: String, title: String) {
+        self.slug = slug
+        self.title = title
+    }
+}
+
 public struct RemoteAgent: Codable, Sendable, Hashable {
     public let name: String
     public let asset: String
@@ -13,19 +23,21 @@ public struct RemoteAgent: Codable, Sendable, Hashable {
     public let canAttach: Bool
     public let canRunBash: Bool?
     public let approvalKeys: RemoteApprovalKeys?
+    public let models: [RemoteModelOption]?
 
     private enum CodingKeys: String, CodingKey {
-        case name, canChangeSettings, canAttach, canRunBash, approvalKeys
+        case name, canChangeSettings, canAttach, canRunBash, approvalKeys, models
         case asset = "glyph"
     }
 
-    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil) {
+    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil, models: [RemoteModelOption]? = nil) {
         self.name = name
         self.asset = asset
         self.canChangeSettings = canChangeSettings
         self.canAttach = canAttach
         self.canRunBash = canRunBash
         self.approvalKeys = approvalKeys
+        self.models = models
     }
 }
 
@@ -481,6 +493,7 @@ public enum EffortLevel: String, Codable, Sendable, CaseIterable {
 public enum RemoteSessionSetting: Codable, Sendable, Hashable {
     case model(ModelChoice)
     case effort(EffortLevel)
+    case modelSlug(String)
 }
 
 public enum RemoteKey: String, Codable, Sendable, CaseIterable {
@@ -752,17 +765,37 @@ public enum RemoteCheckout: String, Codable, Sendable {
     case main, worktree
 }
 
+public struct RemoteLaunchModel: Codable, Sendable, Hashable, Identifiable {
+    public let slug: String
+    public let title: String
+    public let efforts: [String]
+
+    public var id: String { slug }
+
+    public init(slug: String, title: String, efforts: [String]) {
+        self.slug = slug
+        self.title = title
+        self.efforts = efforts
+    }
+}
+
 public struct RemoteLaunchAgent: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
     public let asset: String
     public let worktreeFolders: [String]
+    public let models: [RemoteLaunchModel]?
+    public let defaultModel: String?
+    public let defaultEffort: String?
 
-    public init(id: String, name: String, asset: String, worktreeFolders: [String]) {
+    public init(id: String, name: String, asset: String, worktreeFolders: [String], models: [RemoteLaunchModel]? = nil, defaultModel: String? = nil, defaultEffort: String? = nil) {
         self.id = id
         self.name = name
         self.asset = asset
         self.worktreeFolders = worktreeFolders
+        self.models = models
+        self.defaultModel = defaultModel
+        self.defaultEffort = defaultEffort
     }
 }
 
@@ -785,12 +818,16 @@ public struct RemoteSessionStart: Codable, Sendable, Equatable {
     public let prompt: String
     public let agent: String?
     public let checkout: RemoteCheckout?
+    public let model: String?
+    public let effort: String?
 
-    public init(folder: String, prompt: String, agent: String? = nil, checkout: RemoteCheckout? = nil) {
+    public init(folder: String, prompt: String, agent: String? = nil, checkout: RemoteCheckout? = nil, model: String? = nil, effort: String? = nil) {
         self.folder = folder
         self.prompt = prompt
         self.agent = agent
         self.checkout = checkout
+        self.model = model
+        self.effort = effort
     }
 }
 

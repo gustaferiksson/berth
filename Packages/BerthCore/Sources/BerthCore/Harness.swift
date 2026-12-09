@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum Capability: String, CaseIterable, Sendable {
-    case needsYou, approvals, permissionModes, modelEffortMenu, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode, sendsWhileWorking
+    case needsYou, approvals, permissionModes, modelEffortMenu, attachments, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode, sendsWhileWorking
 }
 
 public enum LaunchStart: Sendable {
@@ -48,9 +48,15 @@ public struct LiveProbe: Sendable {
     }
 }
 
+public enum ModelSwitchAction: Sendable, Equatable {
+    case submit(String)
+    case picker(command: String, keys: [PickerKey])
+}
+
 public struct ModelSwitching: Sendable {
     public let list: @Sendable () async -> [HarnessModel]
-    public let command: @Sendable (_ slug: String) -> String
+    public let action: @Sendable (_ slug: String, _ catalog: [HarnessModel]) -> ModelSwitchAction?
+    public let savesDefault: Bool
 }
 
 public struct ModeTracking: Sendable {
@@ -97,6 +103,7 @@ public struct Harness: Sendable {
     public let readyTerminalProcess: (@Sendable (String) -> (name: String, excludedChildren: Set<String>)?)?
     public let modelSwitching: ModelSwitching?
     public let modeTracking: ModeTracking?
+    public let readMode: (@Sendable (URL) -> String?)?
     public let launchModels: @Sendable () async -> [LaunchModel]
 
     public var usesTranscriptActivity: Bool { supports(.backgroundTasks) && readTasks == nil }
@@ -134,6 +141,7 @@ public struct Harness: Sendable {
         readyTerminalProcess: nil,
         modelSwitching: nil,
         modeTracking: nil,
+        readMode: nil,
         launchModels: { ClaudeLaunch.models.map { LaunchModel(slug: $0, title: $0.capitalized, efforts: ClaudeLaunch.efforts) } }
     )
 
@@ -142,7 +150,7 @@ public struct Harness: Sendable {
         name: "Codex",
         asset: "HarnessCodex",
         isOptIn: true,
-        capabilities: [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking],
+        capabilities: [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode],
         liveSource: .tabSignals,
         readLive: CodexLive.sessions,
         isStatusTitle: { CodexRunState(title: $0) != nil },
@@ -160,8 +168,9 @@ public struct Harness: Sendable {
         readSubagentTranscript: CodexTranscript.read,
         summaryContext: CodexModels.context,
         readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil },
-        modelSwitching: nil,
-        modeTracking: nil,
+        modelSwitching: ModelSwitching(list: CodexModels.choices, action: CodexModels.switchAction, savesDefault: false),
+        modeTracking: ModeTracking(start: "default", cycle: PermissionModeCycle(fixedOrder: ["default", "plan"])),
+        readMode: CodexRollout.mode,
         launchModels: { CodexModels.launchModels() }
     )
 
@@ -170,7 +179,7 @@ public struct Harness: Sendable {
         name: "Antigravity",
         asset: "HarnessAntigravity",
         isOptIn: true,
-        capabilities: [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes],
+        capabilities: [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode],
         liveSource: .tabSignals,
         readLive: AntigravityLive.sessions,
         isStatusTitle: { _ in false },
@@ -188,8 +197,9 @@ public struct Harness: Sendable {
         readSubagentTranscript: { _, _, _ in nil },
         summaryContext: AntigravityModels.context,
         readyTerminalProcess: nil,
-        modelSwitching: ModelSwitching(list: AntigravityModels.catalog) { "/model \($0)" },
+        modelSwitching: ModelSwitching(list: AntigravityModels.catalog, action: { slug, _ in .submit("/model \(slug)") }, savesDefault: true),
         modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan", "default", "acceptEdits"])),
+        readMode: nil,
         launchModels: { await AntigravityModels.catalog().map { LaunchModel(slug: $0.slug, title: $0.title) } }
     )
 

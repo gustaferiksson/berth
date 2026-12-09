@@ -94,4 +94,12 @@ struct PerHarnessTranscriptTests {
 
         #expect(notice.text == "Context was trimmed" && notice.command == "info")
     }
+
+    @Test func antigravityHidesLongInjectedSystemMessages() throws {
+        let injected = String(repeating: "invented instruction ", count: 40)
+        let lines = antigravityLines + [#"{"step_index":5,"type":"SYSTEM_MESSAGE","created_at":"2026-01-02T10:00:10Z","content":"<SYSTEM_MESSAGE>\#(injected)</SYSTEM_MESSAGE>"}"#]
+        let entries = try #require(Harness.antigravity.readTranscript?(write(lines), nil, [])).entries
+
+        #expect(entries.filter { $0.name == "notice" }.map(\.text) == ["Context was trimmed"])
+    }
 }
