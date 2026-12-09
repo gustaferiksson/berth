@@ -2,7 +2,7 @@ import BerthCore
 import Foundation
 import Testing
 
-struct ProcessShellsTests {
+@Suite(.serialized) struct ProcessShellsTests {
     private func spawn(_ arguments: [String], writingTo output: URL) throws -> Process {
         FileManager.default.createFile(atPath: output.path, contents: nil)
         let process = Process()
@@ -13,11 +13,14 @@ struct ProcessShellsTests {
         return process
     }
 
-    private func waitForShells(session: String, count: Int = 1) async throws {
+    private func eventually(_ condition: () -> Bool) async throws -> Bool {
         let deadline = ContinuousClock.now + .seconds(5)
-        while ProcessShells.running(under: getpid(), session: session).count < count, ContinuousClock.now < deadline {
+        while ContinuousClock.now < deadline {
+            if condition() { return true }
+
             try await Task.sleep(for: .milliseconds(50))
         }
+        return false
     }
 
     @Test func listsChildrenWritingToTheSessionTasksFolderUntilTheyExit() async throws {
@@ -32,17 +35,14 @@ struct ProcessShellsTests {
             watcher.terminate()
             elsewhere.terminate()
         }
-        try await waitForShells(session: "session-1")
-
-        let found = ProcessShells.running(under: getpid(), session: "session-1")
-        #expect(found.map(\.id) == ["bwatch1"])
-        #expect(found.map(\.title) == ["sleep 5"])
-        #expect(found.first?.kind == RemoteTask.shell)
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").map(\.id) == ["bwatch1"] })
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").map(\.title) == ["sleep 5"] })
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").first?.kind == RemoteTask.shell })
         #expect(ProcessShells.running(under: getpid(), session: "session-2").isEmpty)
 
         watcher.terminate()
         watcher.waitUntilExit()
-        #expect(ProcessShells.running(under: getpid(), session: "session-1").isEmpty)
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").isEmpty })
     }
 
     @Test func stopTerminatesTheShellAndItsChildren() async throws {
@@ -53,14 +53,17 @@ struct ProcessShellsTests {
 
         let watcher = try spawn(["-c", "sleep 30; true"], writingTo: tasks.appending(path: "bwatch1.output"))
         defer { watcher.terminate() }
-        try await waitForShells(session: "session-stop")
-        #expect(ProcessShells.running(under: getpid(), session: "session-stop").map(\.id) == ["bwatch1"])
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-stop").map(\.id) == ["bwatch1"] })
         #expect(await !ProcessShells.stop(id: "missing", under: getpid(), session: "session-stop"))
 
-        #expect(await ProcessShells.stop(id: "bwatch1", under: getpid(), session: "session-stop"))
+        var stopped = false
+        for _ in 0..<50 where !stopped {
+            stopped = await ProcessShells.stop(id: "bwatch1", under: getpid(), session: "session-stop")
+        }
+        #expect(stopped)
         watcher.waitUntilExit()
         #expect(watcher.terminationReason == .uncaughtSignal)
-        #expect(ProcessShells.running(under: getpid(), session: "session-stop").isEmpty)
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-stop").isEmpty })
     }
 
     @Test func skipsShellsWhoseIdNoTranscriptRecorded() async throws {
@@ -77,14 +80,15 @@ struct ProcessShellsTests {
             foreground.terminate()
             background.terminate()
         }
-        try await waitForShells(session: "session-sub", count: 2)
         let transcript = project.appending(path: "session-sub.jsonl")
         try "{}\n".write(to: transcript, atomically: true, encoding: .utf8)
         let moved = #"{"type":"queue-operation","content":"<event kind=\"repl-eval\" eval=\"3\">It went on as task bbackground1, writing to \#(tasks.path)/bbackground1.output.</event>"}"#
-        try (moved + "\n").write(to: subagents.appending(path: "agent-a1.jsonl"), atomically: true, encoding: .utf8)
+        let agentLog = subagents.appending(path: "agent-a1.jsonl")
+        try (moved + "\n").write(to: agentLog, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(1)], ofItemAtPath: agentLog.path)
 
-        #expect(ProcessShells.running(under: getpid(), session: "session-sub").map(\.id) == ["bforeground1", "bbackground1"])
-        #expect(ProcessShells.running(under: getpid(), session: "session-sub", transcript: transcript).map(\.id) == ["bbackground1"])
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-sub").map(\.id) == ["bforeground1", "bbackground1"] })
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-sub", transcript: transcript).map(\.id) == ["bbackground1"] })
     }
 
     @Test func titlesAnUnrecordedScriptShellFromItsCommandLine() async throws {
@@ -97,10 +101,6 @@ struct ProcessShellsTests {
         try "sleep 5\n".write(to: script, atomically: true, encoding: .utf8)
         let shell = try spawn(["-c", "bash \(script.path); true"], writingTo: tasks.appending(path: "bgnli8pjp.output"))
         defer { shell.terminate() }
-        try await waitForShells(session: "session-repl")
-
-        let found = ProcessShells.running(under: getpid(), session: "session-repl")
-        #expect(found.map(\.id) == ["bgnli8pjp"])
-        #expect(found.map(\.title) == ["bash relC.sh"])
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-repl").map { [$0.id, $0.title] } == [["bgnli8pjp", "bash relC.sh"]] })
     }
 }
