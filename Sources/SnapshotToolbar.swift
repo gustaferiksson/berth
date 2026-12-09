@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import BerthCore
 import CoreFoundation
 
 extension Snapshot {
@@ -17,7 +18,7 @@ extension Snapshot {
             let folder = FileManager.default.temporaryDirectory.path
             let parent = UUID()
             store.openShell(cwd: folder, id: parent)
-            store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: folder, sessionID: "snapshot-toolbar", terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: folder, sessionID: "snapshot-toolbar", terminal: $0.terminal) : $0 })
             store.activate(.tab(parent))
             store.showBrowserPane()
         }

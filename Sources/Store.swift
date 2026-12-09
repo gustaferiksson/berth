@@ -103,7 +103,7 @@ final class Store {
     @ObservationIgnored lazy var browser = BrowserModel(store: self)
     @ObservationIgnored lazy var simulator = SimulatorModel()
 
-    var tabs: [Tab] = [] {
+    var tabs = UniqueList<Tab>() {
         didSet {
             tabsBySessionID = Dictionary(tabs.compactMap { tab in tab.sessionID.map { ($0, tab) } }) { first, _ in first }
             saveOpenTabs()
@@ -2332,7 +2332,7 @@ final class Store {
         paneTerminalIDs[id] = nil
         selectedBackgroundTaskIDs[id] = nil
         finishedTerminalTasks[id] = nil
-        tabs.removeAll { $0.id == id }
+        tabs.remove(id: id)
         parentClaims[id] = nil
         controlDrives.release(id.uuidString)
         if controlledTabs.contains(id) { refreshControlDrives() }
@@ -2364,8 +2364,7 @@ final class Store {
     func saveOpenTabs() {
         guard persistsTabs else { return }
 
-        var seen = Set<Tab.ID>()
-        let saved = tabs.filter { seen.insert($0.id).inserted }.map { SavedTab(id: $0.id, kind: $0.kind, cwd: $0.folder, sessionID: $0.sessionID, isSelected: $0.id == selectedTabID, agent: $0.agent, parentID: $0.parentTabID, isTaskTerminal: $0.taskTitle == nil ? nil : true, showsConversation: isConversationEnabled && $0.kind == .claude ? conversationTabIDs.contains($0.id) : nil) }
+        let saved = tabs.map { SavedTab(id: $0.id, kind: $0.kind, cwd: $0.folder, sessionID: $0.sessionID, isSelected: $0.id == selectedTabID, agent: $0.agent, parentID: $0.parentTabID, isTaskTerminal: $0.taskTitle == nil ? nil : true, showsConversation: isConversationEnabled && $0.kind == .claude ? conversationTabIDs.contains($0.id) : nil) }
         UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "openTabs")
     }
 
@@ -2431,11 +2430,11 @@ final class Store {
 
             return (id, parent)
         })
-        tabs = tabs.map { tab in
+        tabs.replaceAll(tabs.map { tab in
             var tab = tab
             if tab.kind == .shell { tab.parentTabID = parents[tab.id] }
             return tab
-        }
+        })
         activate((selected ?? tabs.first { $0.kind == .claude }?.id ?? tabs.first?.id).map(SidebarItem.tab))
         for id in restoredTabIDs { tabTouches[id] = nil }
     }

@@ -29,11 +29,11 @@ extension Snapshot {
     private static func probeBrowserHandoff(store: Store, token: String) async throws {
         let sessionID = UUID()
         store.openShell(cwd: NSTemporaryDirectory(), command: "exec cat", id: sessionID)
-        store.tabs = store.tabs.map { tab in
+        store.tabs.replaceAll(store.tabs.map { tab in
             guard tab.id == sessionID else { return tab }
 
             return Tab(id: sessionID, kind: .claude, cwd: tab.cwd, sessionID: sessionID.uuidString, terminal: tab.terminal)
-        }
+        })
         let key = sessionID.uuidString
         store.browser.open(URL(string: "https://login.acme.test/signin")!, in: key)
         store.browser.open(URL(string: "http://localhost:3000/")!, in: key)

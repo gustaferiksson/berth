@@ -192,7 +192,7 @@ extension Snapshot {
         let session = tasksReviewSession
         let folder = store.sessionsByID[session]?.cwd ?? tasksReviewFolder + "/billing"
         store.openShell(cwd: folder, command: UserDefaults.standard.string(forKey: "snapshotRemoteLog").map { "/usr/bin/tee -a '\($0)'" })
-        store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: folder, sessionID: session, terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: folder, sessionID: session, terminal: $0.terminal) : $0 })
         let names = ["task-usage-api": reviewSections == "single" ? ["infra", "scratch"] : ["infra"], "task-parent": ["billing", "web"]][session] ?? ["billing"]
         let edited = names.map { RepositoryRoot.resolve(tasksReviewFolder + "/" + $0) }
         if !UserDefaults.standard.bool(forKey: "snapshotTasksReviewTranscript") { store.editedRepositories[session] = Dictionary(uniqueKeysWithValues: edited.map { ($0, $0) }) }

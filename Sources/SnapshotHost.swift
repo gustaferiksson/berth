@@ -22,7 +22,7 @@ extension Snapshot {
         let parent: Tab.ID? = UserDefaults.standard.bool(forKey: "snapshotHostNested") ? UUID() : nil
         if let parent {
             store.openShell(cwd: NSHomeDirectory(), id: parent)
-            store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: $0.cwd, sessionID: nil, terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: $0.cwd, sessionID: nil, terminal: $0.terminal) : $0 })
         }
         if mode == "new" {
             store.openShell(cwd: NSHomeDirectory(), command: "echo scrollback-marker; exec cat", id: id, parent: parent)

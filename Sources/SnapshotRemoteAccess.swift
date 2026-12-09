@@ -78,11 +78,11 @@ extension Snapshot {
             let sessionID = UUID()
             let caller = UUID()
             store.openShell(cwd: folder.path, command: "exec cat", id: sessionID)
-            store.tabs = store.tabs.map { tab in
+            store.tabs.replaceAll(store.tabs.map { tab in
                 guard tab.id == sessionID else { return tab }
 
                 return Tab(id: sessionID, kind: .claude, cwd: folder.path, sessionID: sessionID.uuidString, terminal: tab.terminal)
-            }
+            })
             store.openShell(cwd: folder.path, command: "exec cat", id: caller, parent: sessionID)
             let environment = store.control.environment(for: caller)
             let cli = Task { await runControlCLI(tool, arguments: scenario.arguments, environment: environment) }

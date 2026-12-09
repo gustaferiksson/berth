@@ -61,7 +61,7 @@ extension Snapshot {
         let terminal = UUID()
         let cwd = "/private/tmp"
         store.openShell(cwd: cwd, command: "/bin/sh -c 'printf \"\\033]0;Export worker\\007Review retries for the export worker.\\n\\nBuild and tests are running.\\n\"; exec /bin/sleep 120'", id: parent)
-        store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: cwd, sessionID: session, terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: cwd, sessionID: session, terminal: $0.terminal) : $0 })
         if !isEmpty {
             store.openShell(cwd: cwd, command: "/bin/sh -c 'printf \"\\033]0;Export preview\\007\"; exec /bin/sleep 120'", id: terminal, parent: parent, taskTitle: "Run local export preview")
         }

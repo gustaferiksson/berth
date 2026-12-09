@@ -91,7 +91,7 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotBrowserApprovalPaneOpen") {
             let tab = UUID()
             store.openShell(cwd: session.cwd, id: tab)
-            store.tabs = store.tabs.map { $0.id == tab ? Tab(id: tab, kind: .claude, cwd: session.cwd, sessionID: "fixture-open", terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == tab ? Tab(id: tab, kind: .claude, cwd: session.cwd, sessionID: "fixture-open", terminal: $0.terminal) : $0 })
             store.activate(.tab(tab))
             store.showBrowserPane()
             try? await Task.sleep(for: .seconds(1))
@@ -138,7 +138,7 @@ extension Snapshot {
 
         let parent = UUID()
         store.openShell(cwd: session.cwd, id: parent)
-        store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 })
         store.activate(.tab(parent))
         let extraTabs = max(0, UserDefaults.standard.integer(forKey: "snapshotBrowserExtraTabs"))
         for index in 0..<extraTabs {
@@ -484,7 +484,7 @@ extension Snapshot {
 
         let parent = UUID()
         store.openShell(cwd: sessionA.cwd, id: parent)
-        store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: sessionA.cwd, sessionID: "fixture-other", terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: sessionA.cwd, sessionID: "fixture-other", terminal: $0.terminal) : $0 })
         store.activate(.tab(sessionA.id))
         store.showReviewPane(.changes)
         await settle()

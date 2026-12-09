@@ -91,7 +91,7 @@ extension Snapshot {
         }
         let holdStart = ContinuousClock.now
         for frame in 0..<60 {
-            store.tabs = store.tabs
+            store.tabs.replaceAll(store.tabs)
             move(NSPoint(x: centre.x + CGFloat(frame % 3) - 1, y: centre.y + CGFloat(frame % 2) - 0.5))
             try? await Task.sleep(for: .milliseconds(16))
         }

@@ -38,7 +38,7 @@ extension Snapshot {
             let session = UUID()
             let caller = UUID()
             store.openShell(cwd: folder.path, command: "exec cat", id: session)
-            store.tabs = store.tabs.map { $0.id == session ? Tab(id: session, kind: .claude, cwd: folder.path, sessionID: session.uuidString, terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == session ? Tab(id: session, kind: .claude, cwd: folder.path, sessionID: session.uuidString, terminal: $0.terminal) : $0 })
             store.openShell(cwd: folder.path, command: "exec cat", id: caller, parent: session)
             return (session.uuidString, store.control.environment(for: caller))
         }

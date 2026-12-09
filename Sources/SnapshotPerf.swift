@@ -244,7 +244,7 @@ extension Snapshot {
             for session in sessions {
                 let id = UUID()
                 store.openShell(cwd: session.cwd, id: id)
-                store.tabs = store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+                store.tabs.replaceAll(store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 })
                 if store.liveBySession[session.id] == nil {
                     store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: "idle"))
                 }
