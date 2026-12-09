@@ -123,6 +123,7 @@ struct OverviewRowView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
                         .frame(width: timerWidth, alignment: .trailing)
                 }
             }
