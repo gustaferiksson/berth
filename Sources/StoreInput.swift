@@ -8,6 +8,8 @@ enum InputOutcome: Equatable {
     case refused(String)
 }
 
+@MainActor private var seededModes: [Tab.ID: String] = [:]
+
 extension Store {
     func draftPrompt(_ prompt: String, in id: Tab.ID) {
         var draft = conversationDrafts[id] ?? ConversationDraft()

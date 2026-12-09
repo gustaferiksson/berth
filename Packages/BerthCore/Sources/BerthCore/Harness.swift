@@ -103,8 +103,8 @@ public struct Harness: Sendable {
     public let readyTerminalProcess: (@Sendable (String) -> (name: String, excludedChildren: Set<String>)?)?
     public let modelSwitching: ModelSwitching?
     public let modeTracking: ModeTracking?
-    public let launchModels: @Sendable () async -> [LaunchModel]
     public let readMode: (@Sendable (URL) -> String?)?
+    public let launchModels: @Sendable () async -> [LaunchModel]
 
     public var usesTranscriptActivity: Bool { supports(.backgroundTasks) && readTasks == nil }
 
