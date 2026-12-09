@@ -8,7 +8,7 @@ struct ToolFidelityTests {
     private func write(_ records: [[String: Any]]) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: "\(UUID().uuidString).jsonl")
-        let lines = try records.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) }
+        let lines = try records.map { try String(decoding: JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) }
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
         return url
     }
@@ -76,7 +76,7 @@ struct ToolFidelityTests {
             assistant("a1", [use("e1", "Edit", ["file_path": "/work/a.swift", "old_string": "old line", "new_string": "new line"])]),
             user("u1", toolID: "e1", content: "updated", result: ["structuredPatch": patch]),
         ])
-        let call = ToolCall(use: try #require(parsed.first), result: parsed.last)
+        let call = try ToolCall(use: #require(parsed.first), result: parsed.last)
         let rows = call.details.diff
 
         #expect(parsed.last?.hunks == [RemoteHunk(oldStart: 10, newStart: 10, lines: [" keep", "-old line", "+new line", " tail"])])

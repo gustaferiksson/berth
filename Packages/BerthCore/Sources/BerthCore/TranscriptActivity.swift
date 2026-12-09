@@ -51,7 +51,7 @@ public struct TranscriptActivity: Sendable {
     static let mainThreadSources = [#""querySource":"repl_main_thread"#, #""querySource":"main_thread"#].map { Array($0.utf8) }
     static let requestEffort = Array(#""output_config":{"effort":""#.utf8)
     static let permissionModePrefix = Array(#"{"type":"permission-mode","#.utf8)
-    static let costStatePrefix = Array(#"{"type":"cost-state","#.utf8)
+    static let costStateMarker = Array(#""type":"cost-state""#.utf8)
     static let permissionModeKey = Array(#""permissionMode":""#.utf8)
 
     public private(set) var end = 0
@@ -198,7 +198,7 @@ public struct TranscriptActivity: Sendable {
                 } ?? false
                 guard !watchOnly || watches else { continue }
 
-                if !watchOnly, line.starts(with: Self.costStatePrefix) {
+                if !watchOnly, find(Self.costStateMarker) != nil {
                     if let record = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any], let usd = record["totalCostUSD"] as? Double {
                         cost = SessionCost(usd: usd, linesAdded: record["totalLinesAdded"] as? Int ?? 0, linesRemoved: record["totalLinesRemoved"] as? Int ?? 0, isPartial: record["hasUnknownModelCost"] as? Bool ?? false)
                     }

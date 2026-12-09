@@ -2,7 +2,8 @@ import BerthCore
 import Foundation
 import Testing
 
-@Suite(.serialized) struct ProcessShellsTests {
+@Suite(.serialized)
+struct ProcessShellsTests {
     private func spawn(_ arguments: [String], writingTo output: URL) throws -> Process {
         FileManager.default.createFile(atPath: output.path, contents: nil)
         let process = Process()

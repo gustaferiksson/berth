@@ -212,7 +212,7 @@ struct AntigravityTranscript: Equatable, Sendable {
         }
     }
 
-    public static func toolOutput(of toolID: String, in transcript: URL) -> RemoteToolOutput? {
+    static func toolOutput(of toolID: String, in transcript: URL) -> RemoteToolOutput? {
         guard let data = try? Data(contentsOf: transcript, options: .alwaysMapped) else { return nil }
 
         let lines = data.split(separator: UInt8(ascii: "\n")).map { Data($0) }
