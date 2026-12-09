@@ -72,6 +72,16 @@ public struct SlashCommand: Equatable, Sendable {
         Self("/status", "Show session settings and usage"),
     ]
 
+    public static let antigravityBuiltIns: [Self] = [
+        Self("/agents", "Manage agents"),
+        Self("/config", "View or change settings"),
+        Self("/hooks", "Manage lifecycle hooks"),
+        Self("/mcp", "Manage MCP server connections"),
+        Self("/model", "Change the model for this conversation", requiresArguments: true, argumentHint: "<model>"),
+        Self("/skills", "List available skills"),
+        Self("/usage", "Show account quota usage"),
+    ]
+
     public static func matching(_ query: String, in commands: [Self]) -> [Self] {
         let query = query.hasPrefix("/") ? String(query.dropFirst()) : query
         return commands.compactMap { command -> (command: Self, score: Int)? in
@@ -96,7 +106,7 @@ public extension SlashCommand {
     static func builtIns(for harness: Harness) -> [Self] {
         if harness.agent == .codex { return codexBuiltIns }
         if harness.agent == .claude { return claudeBuiltIns }
-        return []
+        return antigravityBuiltIns
     }
 
     static func load(home: URL, folder: URL?, harness: Harness) -> [Self] {
@@ -107,6 +117,12 @@ public extension SlashCommand {
         if harness.agent == .codex {
             let prompts = home.appending(path: ".codex/prompts")
             groups.append(markdown(in: prompts).compactMap { read($0, source: "user", namespace: "prompts") })
+            groups += [".codex", ".agents"].map { skills(in: home.appending(path: $0), source: "user") }
+        } else if harness.agent == .antigravity {
+            let cwd = folder?.standardizedFileURL
+            let root = cwd.flatMap { RepositoryRoot.enclosingRepository($0.path)?.root }
+            groups += [cwd, root == cwd ? nil : root].compactMap(\.self).map { skills(in: $0.appending(path: ".agents"), source: "project") }
+            groups.append(skills(in: home.appending(path: ".agents"), source: "user"))
         } else if harness.agent == .claude {
             let cwd = folder?.standardizedFileURL
             let root = cwd.flatMap { RepositoryRoot.enclosingRepository($0.path)?.root }
@@ -173,8 +189,12 @@ public extension SlashCommand {
 
     private static func claudeCommands(in directory: URL, source: String, namespace: String? = nil) -> [Self] {
         let commands = markdown(in: directory.appending(path: "commands"), recursively: namespace == nil)
-        let skills = (try? FileManager.default.contentsOfDirectory(at: directory.appending(path: "skills"), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        return commands.compactMap { read($0, source: source, namespace: namespace) } + skills.sorted(by: { $0.path < $1.path }).compactMap { skill in
+        return commands.compactMap { read($0, source: source, namespace: namespace) } + skills(in: directory, source: source, namespace: namespace)
+    }
+
+    private static func skills(in directory: URL, source: String, namespace: String? = nil) -> [Self] {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: directory.appending(path: "skills"), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        return folders.sorted(by: { $0.path < $1.path }).compactMap { skill in
             read(skill.appending(path: "SKILL.md"), source: source, namespace: namespace, skillName: skill.lastPathComponent)
         }
     }

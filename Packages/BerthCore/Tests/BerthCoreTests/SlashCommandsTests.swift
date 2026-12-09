@@ -3,6 +3,29 @@ import Foundation
 import Testing
 
 struct SlashCommandsTests {
+    @Test func loadsAntigravityAndCodexSkillsFromAgentsFolders() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "slash-skills-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let project = home.appending(path: "ledger")
+        let fixture = [
+            ".agents/skills/shared/SKILL.md": "---\ndescription: Home skill\n---\nBody",
+            ".codex/skills/audit/SKILL.md": "---\ndescription: Audit it\n---\nBody",
+            "ledger/.agents/skills/deploy/SKILL.md": "---\ndescription: Deploy it\n---\nBody",
+        ]
+        try FileManager.default.createDirectory(at: project.appending(path: ".git"), withIntermediateDirectories: true)
+        for (relativePath, contents) in fixture {
+            let file = home.appending(path: relativePath)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try contents.write(to: file, atomically: true, encoding: .utf8)
+        }
+        let agy = SlashCommand.load(home: home, folder: project, harness: .antigravity)
+        #expect(agy.map(\.name) == ["/agents", "/config", "/hooks", "/mcp", "/model", "/skills", "/usage", "/deploy", "/shared"])
+        #expect(agy.first { $0.name == "/deploy" }?.source == "project")
+        let codex = SlashCommand.load(home: home, folder: project, harness: .codex).map(\.name)
+        #expect(codex.contains("/audit") && codex.contains("/shared"))
+    }
+
     @Test func loadsCommandsForEachHarnessFromFixtureHomeAndProject() throws {
         let home = FileManager.default.temporaryDirectory.appending(path: "slash-commands-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }

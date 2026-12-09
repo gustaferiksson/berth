@@ -51,3 +51,5 @@ An `item_completed` event containing a started `SubAgentActivity` links the `spa
 With the terminal title Ready, the macOS app lists direct children of the Codex process as background terminals. It matches the process by the open rollout and tab process ancestry and excludes the subagent code-mode host.
 
 `notify` only reports turn completion. The `thread-id` title item and permission hooks remain unverified.
+
+Session summaries also carry GitHub issue URLs typed in prompts (`IssueRef.typed`), used by tasks and the sidebar filter. Slash commands include skills from `~/.codex/skills` and `~/.agents/skills`.
