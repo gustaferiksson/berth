@@ -33,27 +33,34 @@ struct HandoffDirection: View {
 struct HandoffPendingRow: View {
     let source: Harness
     let target: Harness
+    @Binding var launch: LaunchChoice
+    let store: Store
     let cancel: () -> Void
 
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             Image(systemName: "arrow.left.arrow.right")
                 .foregroundStyle(theme.secondary)
+                .padding(.top, 2)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Context handoff pending")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(theme.foreground)
-                HandoffDirection(source: source, target: target)
+                HStack(spacing: 8) {
+                    HandoffDirection(source: source, target: target)
+                        .foregroundStyle(theme.secondary)
+                    LaunchChip(choice: $launch, agents: [target.agent], store: store)
+                        .foregroundStyle(theme.foreground)
+                }
+                Text("Your next message starts \(target.name) here")
+                    .font(.caption)
                     .foregroundStyle(theme.secondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: 8)
-            Text("Your next message starts \(target.name) here")
-                .font(.caption)
-                .foregroundStyle(theme.secondary)
-                .lineLimit(1)
             Button("Cancel Handoff", systemImage: "xmark", action: cancel)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)

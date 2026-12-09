@@ -13,6 +13,7 @@ extension Store {
         guard handoffTargets(from: tabs.first { $0.id == id }).contains(target) else { return }
 
         pendingHandoffs[id] = target
+        handoffLaunch[id] = LaunchChoice(agent: target)
         activate(.tab(id))
         if canShowConversation, !selectedShowsConversation { setConversation(true) }
     }
@@ -33,7 +34,7 @@ extension Store {
 
         let prompt = Handoff.prompt(for: message, turns: Turn.turns(from: chunk.entries), source: tab.agent, sessionID: sessionID, transcript: url, hasEarlier: chunk.start > 0)
         let startsWithPrompt = target.harness.launchPromptVariable != nil
-        guard let newID = openSession(target, cwd: tab.cwd, checkout: .main, pasting: startsWithPrompt ? prompt : nil) else { return "The folder is missing" }
+        guard let newID = openSession(target, cwd: tab.cwd, checkout: .main, pasting: startsWithPrompt ? prompt : nil, options: handoffLaunch[id]?.options) else { return "The folder is missing" }
 
         let link = HandoffLink(source: tab.agent, sessionID: sessionID)
         if let newSession = tabs.first(where: { $0.id == newID })?.sessionID { handoffLinks[newSession] = link } else { handoffClaims[newID] = link }
