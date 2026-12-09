@@ -110,10 +110,10 @@ public enum TranscriptTail {
             let line = TranscriptImages.redactingImageData(rawLine)
             guard !line.starts(with: Data(#"{"type":"api-request"#.utf8)),
                   line.range(of: Data(#""type":"user""#.utf8)) != nil || line.range(of: Data(#""type":"assistant""#.utf8)) != nil || line.range(of: Data(#""type":"queued_command""#.utf8)) != nil
-                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil || line.range(of: Data("<command-name>".utf8)) != nil || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
+                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil || line.range(of: Data("<command-name>".utf8)) != nil || noticeMarkers.contains(where: { line.range(of: $0) != nil }) || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
                   let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   let type = object["type"] as? String,
-                  includeSidechain || object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true,
+                  includeSidechain || object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true || (object["origin"] as? [String: Any])?["kind"] as? String == "peer",
                   let uuid = (object["uuid"] as? String).map({ String($0.prefix(maxText)) })
             else { return [] }
 
@@ -122,6 +122,8 @@ public enum TranscriptTail {
             if includesCompaction, type == "system", object["subtype"] as? String == "compact_boundary" {
                 return [RemoteEntry(id: uuid, kind: .toolResult, text: "", name: "compaction", date: date)]
             }
+
+            if let notice = notice(in: object, type: type, id: uuid, date: date) { return [notice] }
 
             if type == "system", object["subtype"] as? String == "local_command", let content = object["content"] as? String,
                let slash = slashPrompt(text: content, id: uuid, date: date) {
@@ -249,6 +251,43 @@ public enum TranscriptTail {
         let promptLines = resolved.flatMap { entry in (entry.images ?? []).indices.compactMap { index in rangeByEntry[entry.id].map { (TranscriptImages.promptImageID(entryID: entry.id, index: index), $0) } } }
         let imageLines = Dictionary(resultLines + promptLines) { $1 }
         return (resolved, consumed, queue, imageLines, loadedStart, dequeued)
+    }
+
+    static let noticeMarkers = ["task-notification", "\"kind\":\"peer\"", "\"subtype\":\"away_summary\"", "\"subtype\":\"informational\"", "\"subtype\":\"scheduled_task_fire\"", "\"subtype\":\"agents_killed\""].map { Data($0.utf8) }
+
+    // One-line rows for records Claude Code writes that are not typed prompts: command is the notice kind, detail the status or sender
+    static func notice(in object: [String: Any], type: String, id: String, date: Date?) -> RemoteEntry? {
+        func entry(_ kind: String, _ text: String, _ detail: String? = nil) -> RemoteEntry? {
+            let oneLine = { (text: String) in String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(maxDetail)) }
+            guard !oneLine(text).isEmpty else { return nil }
+
+            return RemoteEntry(id: id, kind: .toolResult, text: oneLine(text), name: "notice", command: kind, date: date, detail: detail.map(oneLine).flatMap { $0.isEmpty ? nil : $0 })
+        }
+
+        if type == "system" {
+            let content = object["content"] as? String ?? ""
+            return switch object["subtype"] as? String {
+            case "away_summary": entry("recap", content.replacing(SessionRecap.recapSuffix, with: ""))
+            case "informational": entry(object["level"] as? String == "warning" ? "warning" : "info", content)
+            case "scheduled_task_fire": entry("scheduled", object["prompt"] as? String ?? "Scheduled task", object["cron"] as? String)
+            case "agents_killed": entry("killed", "Background agents stopped")
+            default: nil
+            }
+        }
+
+        guard type == "user", let origin = object["origin"] as? [String: Any], let kind = origin["kind"] as? String else { return nil }
+
+        if kind == "peer" {
+            return entry("peer", origin["body"] as? String ?? "Message from another session", origin["name"] as? String)
+        }
+
+        guard kind == "task-notification" else { return nil }
+
+        let message = object["message"] as? [String: Any]
+        let content = message?["content"] as? String ?? (message?["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n") ?? ""
+        let summary = content.firstMatch(of: /(?s)<summary>(.*?)<\/summary>/).map { String($0.1) }
+        let status = content.firstMatch(of: /(?s)<status>(.*?)<\/status>/).map { String($0.1) }
+        return entry("task", summary ?? "Background task update", status)
     }
 
     private static func slashPrompt(_ record: Record, id: String, date: Date?) -> RemoteEntry? {

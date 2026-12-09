@@ -264,14 +264,30 @@ public struct Turn: Identifiable, Sendable {
     public var end: Date?
     public var isInterrupted = false
     public var isCompaction = false
+    public var notice: RemoteEntry?
 
-    public init(id: String, prompt: RemoteEntry?, parts: [TurnPart] = [], end: Date? = nil, isInterrupted: Bool = false, isCompaction: Bool = false) {
+    public init(id: String, prompt: RemoteEntry?, parts: [TurnPart] = [], end: Date? = nil, isInterrupted: Bool = false, isCompaction: Bool = false, notice: RemoteEntry? = nil) {
         self.id = id
         self.prompt = prompt
         self.parts = parts
         self.end = end
         self.isInterrupted = isInterrupted
         self.isCompaction = isCompaction
+        self.notice = notice
+    }
+
+    public var noticeSymbol: String? {
+        guard let notice else { return nil }
+
+        return switch notice.command {
+        case "task": "checkmark.circle"
+        case "peer": "bubble.left.and.bubble.right"
+        case "recap": "text.alignleft"
+        case "warning": "exclamationmark.triangle"
+        case "scheduled": "clock.arrow.circlepath"
+        case "killed": "stop.circle"
+        default: "info.circle"
+        }
     }
 
     public var openCall: ToolCall? {
@@ -382,6 +398,10 @@ public struct Turn: Identifiable, Sendable {
         for entry in entries {
             if entry.kind == .toolResult, entry.name == "compaction" {
                 turns.append(Self(id: entry.id, prompt: nil, end: entry.date, isCompaction: true))
+                continue
+            }
+            if entry.kind == .toolResult, entry.name == "notice" {
+                turns.append(Self(id: entry.id, prompt: nil, end: entry.date, notice: entry))
                 continue
             }
             if entry.kind == .toolResult, entry.name == "slash-output" {
