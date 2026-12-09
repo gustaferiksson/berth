@@ -122,10 +122,13 @@ struct AntigravityTests {
         #expect(AntigravityIndex.home(user: URL(filePath: "/Users/fixture")).path == "/Users/fixture/.gemini/antigravity-cli")
     }
 
-    @Test func launchCommandsUseThePromptOrSessionVariableAndIgnoreOptions() {
-        let options = LaunchOptions(model: "fixture", effort: "high")
+    @Test func newLaunchesPassTheModelAndEffortAndResumesIgnoreThem() {
+        let options = LaunchOptions(model: "fixture-model-high", effort: "high")
+        let plain = #"/bin/zsh -ilc 'agy ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#
         for start in [LaunchStart.new, .newInWorktree] {
-            #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
+            #expect(Harness.antigravity.command(start, LaunchOptions()) == plain)
+            #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --model fixture-model-high --effort high ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
+            #expect(Harness.antigravity.command(start, LaunchOptions(model: "two words; echo fixture")) == plain)
         }
         for start in [LaunchStart.resume, .attach] {
             #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)

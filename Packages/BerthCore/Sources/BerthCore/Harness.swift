@@ -90,6 +90,7 @@ public struct Harness: Sendable {
     public let readyTerminalProcess: (@Sendable (String) -> (name: String, excludedChildren: Set<String>)?)?
     public let modelSwitching: ModelSwitching?
     public let modeTracking: ModeTracking?
+    public let launchModels: @Sendable () async -> [LaunchModel]
 
     public var usesTranscriptActivity: Bool { supports(.backgroundTasks) && readTasks == nil }
 
@@ -122,7 +123,8 @@ public struct Harness: Sendable {
         summaryContext: nil,
         readyTerminalProcess: nil,
         modelSwitching: nil,
-        modeTracking: nil
+        modeTracking: nil,
+        launchModels: { ClaudeLaunch.models.map { LaunchModel(slug: $0, title: $0.capitalized, efforts: ClaudeLaunch.efforts) } }
     )
 
     public static let codex = Self(
@@ -146,7 +148,8 @@ public struct Harness: Sendable {
         summaryContext: CodexModels.context,
         readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil },
         modelSwitching: nil,
-        modeTracking: nil
+        modeTracking: nil,
+        launchModels: { CodexModels.launchModels() }
     )
 
     public static let antigravity = Self(
@@ -170,7 +173,8 @@ public struct Harness: Sendable {
         summaryContext: AntigravityModels.context,
         readyTerminalProcess: nil,
         modelSwitching: ModelSwitching(list: AntigravityModels.catalog) { "/model \($0)" },
-        modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan", "default", "acceptEdits"]))
+        modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan", "default", "acceptEdits"])),
+        launchModels: { await AntigravityModels.catalog().map { LaunchModel(slug: $0.slug, title: $0.title) } }
     )
 
     public static let all = [claude, codex, antigravity]

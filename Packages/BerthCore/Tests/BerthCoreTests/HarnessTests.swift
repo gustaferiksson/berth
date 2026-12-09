@@ -9,6 +9,13 @@ struct HarnessTests {
         #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes])
     }
 
+    @Test func launchModelsComeFromEachHarness() async {
+        let claude = await Harness.claude.launchModels()
+        #expect(claude.map(\.slug) == ClaudeLaunch.models)
+        #expect(claude.allSatisfy { $0.efforts == ClaudeLaunch.efforts })
+        #expect(AntigravityModels.parseCatalog("Fetching available models...\nfixture-neon-high\tFixture Neon (High)").map(\.slug) == ["fixture-neon-high"])
+    }
+
     @Test func approvalKeysMatchEachHarness() {
         #expect(Harness.claude.approvalKeys == RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape))
         #expect(Harness.codex.approvalKeys == RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit3))
