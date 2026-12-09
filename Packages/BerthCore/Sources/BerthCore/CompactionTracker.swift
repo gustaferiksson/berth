@@ -13,14 +13,14 @@ public struct CompactionTracker: Sendable {
         offsets[session] = Self.size(of: transcript)
     }
 
-    /// Marks busy sessions that are compacting: from the PreCompact hook until the transcript gets its compact boundary, or from a typed /compact command that has no boundary yet.
+    /// Marks busy sessions that are compacting: from the PreCompact hook until the transcript gets its compact boundary or an assistant reply (a main-session compaction writes none, so a reply means the mark was a subagent's), or from a typed /compact command that has no boundary yet.
     public mutating func marking(_ live: [String: LiveSession], transcript: (String) -> URL?) -> [String: LiveSession] {
         offsets = offsets.filter { live[$0.key]?.status == "busy" }
         return live.mapValues { session in
             guard session.status == "busy", let url = transcript(session.sessionId) else { return session }
 
             if let offset = offsets[session.sessionId] {
-                guard !Self.hasBoundary(in: url, after: offset) else {
+                guard !Self.hasEnded(in: url, after: offset) else {
                     offsets[session.sessionId] = nil
                     return session
                 }
@@ -40,10 +40,10 @@ public struct CompactionTracker: Sendable {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
     }
 
-    private static func hasBoundary(in url: URL, after offset: UInt64) -> Bool {
+    private static func hasEnded(in url: URL, after offset: UInt64) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url), (try? handle.seek(toOffset: offset)) != nil, let rest = try? handle.readToEnd() else { return false }
 
-        return rest.range(of: TranscriptActivity.compactionMarker) != nil
+        return rest.range(of: TranscriptActivity.compactionMarker) != nil || rest.range(of: replyMarker) != nil
     }
 
     private static func isTypedCompactRunning(in url: URL) -> Bool {

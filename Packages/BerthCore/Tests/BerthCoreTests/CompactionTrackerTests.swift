@@ -42,6 +42,19 @@ struct CompactionTrackerTests {
         #expect(tracker.marking(live("busy")) { _ in url }["s1"]?.isCompacting == false)
     }
 
+    @Test func aReplyWithoutABoundaryClearsAStuckHookMark() throws {
+        let url = try transcript([Self.prompt, Self.reply])
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        var tracker = CompactionTracker()
+        tracker.started(session: "s1", transcript: url)
+        #expect(tracker.marking(live("busy")) { _ in url }["s1"]?.isCompacting == true)
+
+        try append(Self.reply, to: url)
+        #expect(tracker.marking(live("busy")) { _ in url }["s1"]?.isCompacting == false)
+        #expect(tracker.marking(live("busy")) { _ in url }["s1"]?.isCompacting == false)
+    }
+
     @Test func aBoundaryFromBeforeTheHookDoesNotEndTheCompaction() throws {
         let url = try transcript([Self.boundary, Self.prompt, Self.reply])
         defer { try? FileManager.default.removeItem(at: url) }
