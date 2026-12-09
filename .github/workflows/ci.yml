@@ -89,11 +89,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - configuration: Debug
-            signing: CODE_SIGN_IDENTITY=-
-          - configuration: Release
-            signing: CODE_SIGNING_ALLOWED=NO CODE_SIGN_STYLE=Manual
+        # Pull requests skip Release: the tag release builds it, and main's push saves its cache.
+        configuration: ${{ fromJSON(github.event_name == 'pull_request' && '["Debug"]' || '["Debug","Release"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,7 +122,7 @@ jobs:
           xcodegen generate --quiet
           xcodebuild -project Berth.xcodeproj -scheme Berth -configuration ${{ matrix.configuration }} -derivedDataPath .build -showBuildTimingSummary \
             -clonedSourcePackagesDirPath .build/SourcePackages -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
-            ${{ matrix.signing }} ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
+            ${{ matrix.configuration == 'Debug' && 'CODE_SIGN_IDENTITY=-' || 'CODE_SIGNING_ALLOWED=NO CODE_SIGN_STYLE=Manual' }} ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
             COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$PWD/.build/CAS" COMPILATION_CACHE_LIMIT_SIZE=8589934592 build 2>&1 | tail -80
 
       - name: Verify the bundle
