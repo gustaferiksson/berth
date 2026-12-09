@@ -534,13 +534,6 @@ private struct SidebarList: View, Equatable {
         } else {
             SidebarSection(isExpanded: expansion(of: group.id)) {
                 groupRows(group)
-                if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
-                    let isExpanded = expandedGroups.contains(group.id)
-                    let toggle = {
-                        if isExpanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
-                    }
-                    ShowMoreRow(isExpanded: isExpanded, hiddenCount: group.hiddenSessions, toggle: toggle)
-                }
             } header: { expansion in
                 header(group, at: index, in: groups, expansion: expansion)
             }
@@ -570,6 +563,13 @@ private struct SidebarList: View, Equatable {
                 SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, card: card, select: select)
                     .id(SidebarItem.session(id))
             }
+        }
+        if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
+            let isExpanded = expandedGroups.contains(group.id)
+            let toggle = {
+                if isExpanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
+            }
+            ShowMoreRow(isExpanded: isExpanded, hiddenCount: group.hiddenSessions, toggle: toggle)
         }
     }
 

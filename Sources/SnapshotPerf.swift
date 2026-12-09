@@ -299,6 +299,21 @@ extension Snapshot {
             let ordered = (mainThreadMilliseconds() - start) / Double(calls)
             print("perf store layout: \(calls) calls, sidebarLayout \(String(format: "%.2f", layout)) ms, sidebarOrderedTabs \(String(format: "%.2f", ordered)) ms")
         }
+        if steps.contains("rows") {
+            let passes = rounds * 5
+            let sessions = store.sessionsByID.values.sorted { $0.id < $1.id }
+            var work = 0
+            let start = mainThreadMilliseconds()
+            for _ in 0..<passes {
+                for session in sessions {
+                    work &+= rowStoreWork(store: store, session: session)
+                }
+            }
+            let perPass = (mainThreadMilliseconds() - start) / Double(passes)
+            let perRow = sessions.isEmpty ? 0 : perPass / Double(sessions.count)
+            precondition(work >= 0)
+            print("perf store rows: \(passes) passes over \(sessions.count) sessions, \(String(format: "%.2f", perPass)) ms per pass, \(String(format: "%.3f", perRow)) ms per row")
+        }
         if steps.contains("idle") {
             await toggle("idle (no action)", rounds * 2) { _ in }
         }
@@ -323,6 +338,32 @@ extension Snapshot {
                 await toggle(label, rounds * 12) { store.activate(items[$0 % items.count]) }
             }
         }
+    }
+
+    private static func rowStoreWork(store: Store, session: SessionSummary) -> Int {
+        let id = session.id
+        guard let session = store.sessionsByID[id] else { return 0 }
+
+        let pullRequests = store.pullRequests(of: session)
+        let watch = store.pullRequestWatch(for: id)
+        let task = store.task(containing: id)
+        let heading = task.flatMap { task in store.sessionTasks.first { $0.id == task.id } }
+        let members = heading?.sessions ?? []
+        let hasPullRequest = !pullRequests.isEmpty
+        let detail = TaskRowDetail(
+            session: session,
+            peers: members.count > 1 ? members : [],
+            repositoryRoots: store.repositoryRoots,
+            hasPullRequest: hasPullRequest,
+            taskTitle: nil,
+            isInNeedsAttention: false
+        )
+        let showsPullRequest = !hasPullRequest || heading?.sharedSidebarPullRequest(in: store) == nil
+        let morePullRequests = max(store.currentPullRequests(of: session, in: task).count - 1, 0)
+        let issue = store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue
+        let detailCount = (detail.repository == nil ? 0 : 1) + (detail.harness == nil ? 0 : 1) + (detail.branch == nil ? 0 : 1)
+        return pullRequests.count + morePullRequests + detailCount
+            + (watch == nil ? 0 : 1) + (issue == nil ? 0 : 1) + (showsPullRequest ? 1 : 0)
     }
 
     private static let conversationSignposter = OSSignposter(subsystem: "com.berth.snapshot", category: "Conversation Performance")
