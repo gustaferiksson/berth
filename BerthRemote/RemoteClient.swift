@@ -53,6 +53,17 @@ final class RemoteClient {
         case failed
     }
 
+    enum ToolOutputLoad: Equatable {
+        case loading
+        case loaded(RemoteToolOutput)
+        case failed
+    }
+
+    struct ToolOutputKey: Hashable {
+        let sessionID: String
+        let toolID: String
+    }
+
     struct ImageKey: Hashable {
         let id: String
         let variant: RemoteImageVariant
@@ -167,6 +178,7 @@ final class RemoteClient {
     private(set) var codexUsage: CodexUsage?
     private(set) var antigravityUsage: AntigravityUsage?
     private(set) var images: [ImageKey: ImageLoad] = [:]
+    private(set) var toolOutputs: [ToolOutputKey: ToolOutputLoad] = [:]
     private(set) var transcriptSearch: (query: String, hits: [RemoteSearchHit], isIndexing: Bool)?
     var searchJump: (sessionID: String, snippet: RemoteSnippet)?
     private(set) var uploads: [String: UploadState] = [:]
@@ -872,6 +884,20 @@ final class RemoteClient {
         if !send(.image(sessionID: subscribedSessionID, id: id, variant: variant)) { images[key] = nil }
     }
 
+    func toolOutput(_ toolID: String) -> ToolOutputLoad? {
+        subscribedSessionID.flatMap { toolOutputs[ToolOutputKey(sessionID: $0, toolID: toolID)] }
+    }
+
+    func loadToolOutput(_ toolID: String) {
+        guard features.contains(RemoteToolOutputFeature.name), let subscribedSessionID else { return }
+
+        let key = ToolOutputKey(sessionID: subscribedSessionID, toolID: toolID)
+        guard toolOutputs[key] == nil || toolOutputs[key] == .failed else { return }
+
+        toolOutputs[key] = .loading
+        if !send(.toolOutput(sessionID: subscribedSessionID, toolID: toolID)) { toolOutputs[key] = nil }
+    }
+
     func loadDiff(_ key: ChangeKey) {
         switch key.source {
         case .uncommitted: send(.changeDiff(sessionID: key.sessionID, path: key.path, isCommitted: false))
@@ -1190,6 +1216,9 @@ final class RemoteClient {
         case let .changes(sessionID, changes):
             self.changes[sessionID] = changes.map(ChangesLoad.loaded) ?? .failed
             log.notice("changes \(sessionID, privacy: .public) received, \(self.changesRequestedAt[sessionID].map { Int((ContinuousClock.now - $0) / .milliseconds(1)) } ?? 0) ms after request")
+
+        case let .toolOutput(sessionID, toolID, output):
+            toolOutputs[ToolOutputKey(sessionID: sessionID, toolID: toolID)] = output.map(ToolOutputLoad.loaded) ?? .failed
 
         case let .image(_, id, variant, data):
             images[ImageKey(id: id, variant: variant)] = data.map(ImageLoad.loaded) ?? .failed

@@ -157,6 +157,7 @@ struct ConversationView: View {
             .environment(\.conversationIsCompacting, live?.isCompacting == true)
             .environment(\.conversationBackgroundWait, model.backgroundWait(with: live))
             .environment(\.conversationAdvisorModel, model.advisorModel)
+            .environment(\.conversationToolOutput, ConversationToolOutput { [model] in await model.toolOutput(of: $0) })
             .environment(\.conversationForeground, model.foreground)
             .environment(\.conversationBackgroundTasks, store.backgroundTasks)
             .environment(\.openURL, OpenURLAction { url in

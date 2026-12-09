@@ -301,6 +301,9 @@ final class RemoteServer {
         case let .editedFile(sessionID, path):
             Task { await sendEditedFile(path, in: sessionID, to: connection) }
 
+        case let .toolOutput(sessionID, toolID):
+            Task { await sendToolOutput(toolID, in: sessionID, to: connection) }
+
         case let .search(query):
             Task { await search(query, for: id) }
 
@@ -523,6 +526,17 @@ final class RemoteServer {
             RemoteSessionPullRequest(repository: found.repository, number: found.number, title: found.pullRequest.title, state: found.state.rawValue, url: found.pullRequest.url, checks: found.pullRequest.checks?.rawValue)
         }
         return RemoteChanges(changes, edited: edited, pullRequests: pullRequests)
+    }
+
+    private func sendToolOutput(_ toolID: String, in sessionID: String, to connection: NWConnection) async {
+        let reply = { (output: RemoteToolOutput?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.toolOutput(sessionID: sessionID, toolID: toolID, output: output)), to: connection) }
+        let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        guard let url = store.sessionIndex(for: agent).url(ofSession: sessionID) else { return reply(nil) }
+
+        let read = agent.harness.readToolOutput
+        let limit = RemoteToolOutputFeature.maxFieldCharacters
+        let output = await Task.detached { read(toolID, url) }.value
+        reply(output.map { RemoteToolOutput(text: $0.text.map { String($0.prefix(limit)) }, oldText: $0.oldText.map { String($0.prefix(limit)) }, newText: $0.newText.map { String($0.prefix(limit)) }) })
     }
 
     private func sendEditedFile(_ path: String, in sessionID: String, to connection: NWConnection) async {
@@ -839,7 +853,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG

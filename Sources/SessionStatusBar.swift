@@ -325,9 +325,34 @@ private struct SessionModelMenu: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                sessionCost(context)
             }
             .padding(16)
             .frame(width: 260, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func sessionCost(_ context: RemoteContext) -> some View {
+        if let usd = context.costUSD {
+            Divider()
+                .padding(.vertical, 4)
+            Text(usd.formatted(.currency(code: "USD")))
+                .font(.headline)
+            Text(context.isCostPartial == true ? "Session cost so far. Some models have no price, so the real cost is higher." : "Session cost so far")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if let added = context.linesAdded, let removed = context.linesRemoved {
+                Text("+\(added.formatted()) −\(removed.formatted()) lines changed")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        } else if harness.agent != .claude {
+            Divider()
+                .padding(.vertical, 4)
+            Text("\(harness.name) doesn’t record a session cost, so the token counts above are all it reports.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
     }
 

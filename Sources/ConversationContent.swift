@@ -26,6 +26,7 @@ extension EnvironmentValues {
     @Entry var conversationIsCompacting = false
     @Entry var conversationBackgroundWait: BackgroundWait?
     @Entry var conversationAdvisorModel: String?
+    @Entry var conversationToolOutput: ConversationToolOutput?
     @Entry var conversationForeground: ProcessShells.Foreground?
     @Entry var conversationBackgroundTasks: [SessionBackgroundTask] = []
     @Entry var promptImageLoader = PromptImageLoader { _, _ in nil }
@@ -624,6 +625,14 @@ struct ConversationCodeBlock: View {
     }
 }
 
+struct ConversationToolOutput {
+    let load: @MainActor (String) async -> RemoteToolOutput?
+
+    func callAsFunction(_ toolID: String) async -> RemoteToolOutput? {
+        await load(toolID)
+    }
+}
+
 enum ConversationToolState {
     case finished, running, waiting
 }
@@ -638,7 +647,10 @@ struct ConversationToolRow: View {
     @Environment(\.conversationAdvisorModel) private var advisorModel
     @Environment(\.conversationForeground) private var foreground
     @Environment(\.conversationBackgroundTasks) private var backgroundTasks
+    @Environment(\.conversationToolOutput) private var toolOutput
     @State private var isExpanded = conversationExpandsAll
+    @State private var full: RemoteToolOutput?
+    @State private var isLoadingFull = false
 
     var body: some View {
         let summary = call.kind == .advisor ? advisorSummary : backgroundOutcome ?? details.summary
@@ -650,8 +662,10 @@ struct ConversationToolRow: View {
             details.arguments.replacing("\(folder)/", with: "")
         }
         let suffix = arguments.isEmpty ? "" : isTaskStop ? " \(arguments)" : "(\(arguments))"
-        let diff = details.diff
-        let output = call.result?.text.hasPrefix("(dispatched") == true && call.scriptCode != nil ? "" : call.result?.text ?? ""
+        let diff = fullDiff ?? details.diff
+        let output = call.result?.text.hasPrefix("(dispatched") == true && call.scriptCode != nil ? "" : full?.text ?? call.result?.text ?? ""
+        let hiddenOutput = full?.text == nil ? call.result?.hiddenCharacters ?? 0 : 0
+        let hiddenDiff = call.kind == .edit && call.result?.hunks == nil && full == nil ? call.use.hiddenCharacters : 0
         let scriptCode = call.scriptCode
         let hasDetail = (!isTaskStop || isError) && (!output.isEmpty || call.use.command?.contains("\n") == true || scriptCode != nil)
 
@@ -665,16 +679,27 @@ struct ConversationToolRow: View {
             .disabled(!hasDetail)
             .accessibilityHint(hasDetail ? "Shows the output" : "")
             statusLine(summary: summary, isError: isError)
+            if let issues = call.issueCount, issues > 0 {
+                Label("\(issues) new \(issues == 1 ? "issue" : "issues")", systemImage: "exclamationmark.triangle")
+                    .font(theme.conversationFont(-1))
+                    .foregroundStyle(theme.needsYou)
+                    .padding(.leading, markerWidth)
+            }
             if !diff.isEmpty {
                 ConversationDiff(rows: diff, language: call.use.filePath, isExpanded: isExpanded)
                     .padding(.leading, markerWidth)
                     .padding(.top, 2)
+                showAll(hidden: hiddenDiff)
+                    .padding(.leading, markerWidth)
             }
             if isExpanded, hasDetail {
                 VStack(alignment: .leading, spacing: 6) {
                     if let command = call.use.command, command.contains("\n") { ConversationCodeBlock(text: command, syntax: "bash", maxHeight: 200) }
                     if let scriptCode { ConversationCodeBlock(text: scriptCode, syntax: "javascript", maxHeight: 280) }
-                    if !output.isEmpty, diff.isEmpty || isError { ConversationCodeBlock(text: output, tint: isError ? theme.closed : nil, maxHeight: 280) }
+                    if !output.isEmpty, diff.isEmpty || isError {
+                        ConversationCodeBlock(text: output, tint: isError ? theme.closed : nil, maxHeight: 280)
+                        showAll(hidden: hiddenOutput)
+                    }
                 }
                 .padding(.leading, markerWidth)
                 .padding(.top, 4)
@@ -684,7 +709,38 @@ struct ConversationToolRow: View {
         .contextMenu {
             if let command = call.use.command { Button("Copy Command") { copyToPasteboard(command) } }
             if let path = call.use.filePath { Button("Copy Path") { copyToPasteboard(path) } }
-            if let result = call.result, !result.text.isEmpty { Button("Copy Output") { copyToPasteboard(result.text) } }
+            if let result = call.result, !result.text.isEmpty { Button("Copy Output") { copyToPasteboard(full?.text ?? result.text) } }
+        }
+    }
+
+    private var fullDiff: [ToolDiffRow]? {
+        guard let full, call.result?.hunks == nil, call.result?.isError == false, call.kind == .edit, let new = full.newText else { return nil }
+
+        return ToolDiff.rows(old: full.oldText ?? "", new: new)
+    }
+
+    @ViewBuilder
+    private func showAll(hidden: Int) -> some View {
+        if hidden > 0 {
+            HStack(spacing: 8) {
+                Text("\(hidden.formatted()) more characters")
+                    .foregroundStyle(theme.secondary)
+                if isLoadingFull {
+                    ConversationSpinner()
+                        .frame(width: 12, height: 12)
+                } else if let toolOutput, let toolID = call.use.toolID {
+                    Button("Show All") {
+                        isLoadingFull = true
+                        Task {
+                            full = await toolOutput(toolID)
+                            isLoadingFull = false
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .pointerStyle(.link)
+                }
+            }
+            .font(.caption)
         }
     }
 
@@ -815,6 +871,11 @@ struct ConversationDiff: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(shown) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let number = row.number {
+                        Text(verbatim: String(number))
+                            .foregroundStyle(theme.secondary.opacity(0.6))
+                            .frame(minWidth: 28, alignment: .trailing)
+                    }
                     Text(verbatim: row.kind == .added ? "+" : row.kind == .removed ? "−" : " ")
                         .foregroundStyle(row.kind == .added ? theme.working : row.kind == .removed ? theme.closed : theme.secondary)
                         .frame(width: 10)
