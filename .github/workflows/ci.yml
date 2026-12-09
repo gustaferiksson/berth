@@ -126,7 +126,7 @@ jobs:
           xcodebuild -project Berth.xcodeproj -scheme Berth -configuration ${{ matrix.configuration }} -derivedDataPath .build -showBuildTimingSummary \
             -clonedSourcePackagesDirPath .build/SourcePackages -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
             ${{ matrix.signing }} ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
-            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=.build/CAS COMPILATION_CACHE_LIMIT_SIZE=8589934592 build 2>&1 | tail -80
+            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$PWD/.build/CAS" COMPILATION_CACHE_LIMIT_SIZE=8589934592 build 2>&1 | tail -80
 
       - name: Verify the bundle
         run: |
