@@ -13,9 +13,6 @@ enum SidebarRowLayout {
     static let verticalPadding = 8.0
     static let lineGap = 1.0
     static let twoLineHeight = titleLineHeight + lineGap + extraLineHeight + verticalPadding * 2
-    static let terminalHeight = 28.0
-
-    static let sessionHeight = titleLineHeight + verticalPadding * 2
 }
 
 struct SessionRow: View {
@@ -26,7 +23,6 @@ struct SessionRow: View {
     }
 
     let session: SessionSummary
-    let projectName: String?
     let live: LiveSession?
     let watch: PullRequestWatch?
     let isOpen: Bool
@@ -51,57 +47,26 @@ struct SessionRow: View {
     private static let columnSpacing = 6.0
 
     var body: some View {
-        Group {
-            if let taskPresentation {
-                taskContent(taskPresentation)
-            } else {
-                content
+        taskContent(taskPresentation ?? loosePresentation)
+            .frame(height: SidebarRowLayout.twoLineHeight)
+            .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
+                Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
+                    .font(.callout)
+                    .frame(width: 280)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(16)
             }
-        }
-        .frame(height: taskPresentation == nil ? SidebarRowLayout.sessionHeight : SidebarRowLayout.twoLineHeight)
-        .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
-            Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
-                .font(.callout)
-                .frame(width: 280)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(16)
-        }
     }
 
-    private var content: some View {
-        let state = store.rowState(of: live)
-        return ViewThatFits(in: .horizontal) {
-            titleLine(state: state, showsProject: true)
-            titleLine(state: state, showsProject: false)
-        }
-        .frame(height: SidebarRowLayout.titleLineHeight)
-    }
-
-    private func titleLine(state: RowState?, showsProject: Bool) -> some View {
-        HStack(spacing: Self.columnSpacing) {
-            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
-            titleContent
-                .layoutPriority(1)
-            Spacer(minLength: 0)
-            flagsAndContext
-            pullRequestOrWatch(state: state)
-            if showsProject, let projectName {
-                Text(projectName)
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .help(projectName)
-            }
-            ageAndActions
-            if let handoff { handoffButton(handoff) }
-        }
+    private var loosePresentation: TaskPresentation {
+        let detail = TaskRowDetail(session: session, peers: [], repositoryRoots: store.repositoryRoots, hasPullRequest: pullRequest != nil, taskTitle: nil, isInNeedsAttention: false)
+        return TaskPresentation(detail: detail, isAgentStarted: false, showsPullRequest: true)
     }
 
     private func taskContent(_ presentation: TaskPresentation) -> some View {
         let state = store.rowState(of: live)
         let detail = presentation.detail
-        let metadata = [detail.taskTitle, detail.repository].compactMap(\.self).joined(separator: " · ")
+        let metadata = [detail.taskTitle, detail.repository, taskPresentation == nil ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
         let caption = Text(verbatim: metadata)
         let details = detail.branch.map { branch in
             let separator = metadata.isEmpty ? "" : " · "
@@ -351,8 +316,6 @@ struct TabRow: View {
 
     var body: some View {
         let state = store.rowState(of: live)
-        let usesTaskLayout = store.usesTaskRows
-        let height = usesTaskLayout ? SidebarRowLayout.twoLineHeight : tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.sessionHeight
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
@@ -363,17 +326,15 @@ struct TabRow: View {
                     RowGlyph(symbol: "eye", title: watch.title)
                 }
             }
-            .frame(height: usesTaskLayout ? SidebarRowLayout.titleLineHeight : height)
-            if usesTaskLayout {
-                Text(verbatim: URL(filePath: tab.folder).lastPathComponent)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.leading, StatusSlot.width + 6)
-                    .frame(height: SidebarRowLayout.extraLineHeight)
-            }
+            .frame(height: SidebarRowLayout.titleLineHeight)
+            Text(verbatim: URL(filePath: tab.folder).lastPathComponent)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, StatusSlot.width + 6)
+                .frame(height: SidebarRowLayout.extraLineHeight)
         }
-        .frame(height: height)
+        .frame(height: SidebarRowLayout.twoLineHeight)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }
 }

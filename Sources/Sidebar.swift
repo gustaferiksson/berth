@@ -773,7 +773,6 @@ private struct SessionItem: View {
                     let presentation = taskPresentation(for: session, in: task, hasPullRequest: !pullRequests.isEmpty)
                     SessionRow(
                         session: session,
-                        projectName: projectName(for: session),
                         live: live,
                         watch: watch,
                         isOpen: tab != nil,
@@ -833,12 +832,6 @@ private struct SessionItem: View {
             isAgentStarted: store.parentLinks[id] != nil,
             showsPullRequest: !isCardMember || !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         )
-    }
-
-    private func projectName(for session: SessionSummary) -> String? {
-        guard place == .attention || place == .pinned else { return nil }
-
-        return URL(filePath: session.checkout).lastPathComponent
     }
 
     private var snoozeHelp: String {

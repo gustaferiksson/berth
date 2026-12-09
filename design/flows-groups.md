@@ -26,7 +26,7 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   Reorders wait for the pointer to leave the sidebar.
 - Activity and Tasks use 47 pt session rows in the groups, Active, Needs Attention and Pinned.
   The title comes first. The second line shows the folder or differing details, with any row PR at the end.
-  Terminal and open-tab rows also use two lines. Repository uses one fixed title line (status, title, flag, context ring, pull request, repository, age).
+  Terminal, open-tab and Repository session rows use the same two lines as task rows (a Repository row's second line: repository, branch unless main, the agent icon for non-Claude, last activity, pull request).
 - Custom groups and the mode persist in UserDefaults. Snapshots never write them.
 - Sidebar layout version 3 switches stored Tasks to Activity once when upgrading from version 2.
   Upgrades from before version 1 still remove `showsCustomGroups` and `showsTriage`, clear obsolete
