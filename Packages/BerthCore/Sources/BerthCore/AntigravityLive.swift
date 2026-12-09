@@ -15,7 +15,9 @@ public enum AntigravityLive {
             let waitingIndex = step?.status == 9 ? step?.index : nil
             let status = if waitingIndex != nil {
                 "waiting"
-            } else if let step, [1, 2, 8].contains(step.status) {
+            } else if step?.status == 6 {
+                "idle"
+            } else if let step, [1, 2, 8].contains(step.status), tab.interruptedAt.map({ (file?.modified ?? .distantPast) > $0 }) ?? true {
                 "busy"
             } else if let file,
                       (0...300).contains(now.timeIntervalSince(file.modified)),
