@@ -42,6 +42,9 @@ struct ReviewScopeBar: View {
     let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
     let selection: ReviewScope
     let select: (ReviewScope) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var pill
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -53,62 +56,54 @@ struct ReviewScopeBar: View {
     }
 
     private func control(showsIcons: Bool) -> some View {
-        ReviewScopeControl(scopes: scopes, selection: selection, showsIcons: showsIcons, select: select)
-    }
-}
-
-private struct ReviewScopeControl: NSViewRepresentable {
-    let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
-    let selection: ReviewScope
-    let showsIcons: Bool
-    let select: (ReviewScope) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl()
-        control.segmentStyle = .automatic
-        control.trackingMode = .selectOne
-        control.segmentDistribution = .fillEqually
-        control.controlSize = .large
-        control.selectedSegmentBezelColor = .controlAccentColor
-        control.target = context.coordinator
-        control.action = #selector(Coordinator.changed(_:))
-        control.setAccessibilityLabel("Review scope")
-        return control
-    }
-
-    func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.scopes = scopes.map(\.scope)
-        context.coordinator.select = select
-        control.segmentCount = scopes.count
-        for (index, item) in scopes.enumerated() {
-            let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
-            control.setLabel(count ?? (showsIcons ? "" : item.scope.title), forSegment: index)
-            control.setImage(
-                showsIcons || count == nil ? NSImage(systemSymbolName: item.scope.symbol, accessibilityDescription: nil) : nil,
-                forSegment: index
-            )
-            control.setToolTip("\(item.scope.title) (⌃\(item.scope.shortcutNumber))", forSegment: index)
-            control.setWidth(0, forSegment: index)
+        HStack(spacing: 0) {
+            ForEach(scopes, id: \.scope) { item in
+                segment(item, showsIcons: showsIcons)
+            }
         }
-        control.selectedSegment = scopes.firstIndex { $0.scope == selection } ?? -1
+        .padding(2)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Review scope")
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context _: Context) -> CGSize? {
-        let ideal = control.fittingSize
-        return CGSize(width: max(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
-    }
-
-    final class Coordinator: NSObject {
-        var scopes: [ReviewScope] = []
-        var select: (ReviewScope) -> Void = { _ in }
-
-        @objc func changed(_ control: NSSegmentedControl) {
-            guard scopes.indices.contains(control.selectedSegment) else { return }
-
-            select(scopes[control.selectedSegment])
+    private func segment(_ item: (scope: ReviewScope, count: Int?, isCapped: Bool), showsIcons: Bool) -> some View {
+        let isSelected = item.scope == selection
+        let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
+        return Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { select(item.scope) }
+        } label: {
+            HStack(spacing: 4) {
+                if showsIcons || count == nil {
+                    Image(systemName: item.scope.symbol)
+                        .accessibilityHidden(true)
+                }
+                if let count {
+                    Text(verbatim: count)
+                        .font(.caption.monospacedDigit())
+                } else if !showsIcons {
+                    Text(verbatim: item.scope.title)
+                        .font(.caption)
+                }
+            }
+            .lineLimit(1)
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 26)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(colorScheme == .dark ? Color.primary.opacity(0.22) : Color.white)
+                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                        .matchedGeometryEffect(id: "selection", in: pill)
+                }
+            }
+            .contentShape(.capsule)
         }
+        .buttonStyle(.plain)
+        .help("\(item.scope.title) (⌃\(item.scope.shortcutNumber))")
+        .accessibilityLabel(item.scope.title)
+        .accessibilityValue(count ?? "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
