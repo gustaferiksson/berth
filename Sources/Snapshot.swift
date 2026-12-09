@@ -995,7 +995,7 @@ enum Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotRemoteAccess") { await captureRemoteAccess(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotRemoteBrowserHandoff") { await captureRemoteBrowserHandoff(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulator") { await captureControlSimulator(store: store) }
-        if UserDefaults.standard.bool(forKey: "snapshotControlTasks") { await captureControlTasks(store: store, window: window, output: output) }
+        if UserDefaults.standard.bool(forKey: "snapshotControlTasks") { await captureControlTasks(store: store, window: window, output: output) } else if UserDefaults.standard.string(forKey: "snapshotControlSubSession") != nil { await captureControlSubSession(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotControl") { await captureControl(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotBrowserApproval") { await captureBrowserApproval(store: store, window: window, output: output) }
         if browserFixtures != nil { await captureBrowser(store: store, window: window, output: output) }

@@ -82,6 +82,10 @@ public enum ControlCommand {
             return try parseReview(arguments.dropFirst(), token: token, caller: caller, socketPath: socketPath, currentDirectory: currentDirectory)
         }
 
+        if arguments.first == "read" {
+            return try parseRead(arguments.dropFirst(), token: token, caller: caller, socketPath: socketPath)
+        }
+
         let operation = try parseOperation(arguments)
         if operation.isTask {
             return try parseTask(operation, Array(arguments.dropFirst(2)), token: token, caller: caller, socketPath: socketPath)
@@ -170,17 +174,6 @@ public enum ControlCommand {
                 request.input = argument == "--label" ? .tapLabel(value) : .tapID(value)
                 rest.removeFirst()
 
-            case "--last" where operation == .read:
-                guard request.turns == nil else { throw UsageError(message: "--last and --turns can be passed once") }
-
-                request.turns = 1
-
-            case "--turns" where operation == .read:
-                guard request.turns == nil, let value = rest.first, let count = Int(value), (1...50).contains(count) else { throw UsageError(message: "--turns needs a number from 1 to 50, passed once and not with --last") }
-
-                request.turns = count
-                rest.removeFirst()
-
             case "--timeout" where operation == .wait || operation == .browserWait:
                 guard !rest.isEmpty, let seconds = Double(rest.removeFirst()), seconds.isFinite, seconds >= 0 else { throw UsageError(message: "--timeout needs a nonnegative number of seconds") }
 
@@ -256,7 +249,7 @@ public enum ControlCommand {
 
             return operation
         }
-        guard let operation = [ControlOp.list, .compacting, .openSession, .openURL, .showPullRequest, .send, .capture, .read, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
+        guard let operation = [ControlOp.list, .compacting, .openSession, .openURL, .showPullRequest, .send, .capture, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
             throw UsageError(message: usage)
         }
 
@@ -298,6 +291,33 @@ public enum ControlCommand {
 
         default: throw UsageError(message: usage)
         }
+        return Invocation(request: request, socketPath: socketPath, json: json, follow: false)
+    }
+
+    private static func parseRead(_ arguments: ArraySlice<String>, token: String, caller: String, socketPath: String) throws -> Invocation {
+        var rest = arguments
+        var request = ControlRequest(token: token, caller: caller, operation: .read)
+        var json = false
+        var tab: String?
+        while let argument = rest.popFirst() {
+            switch argument {
+            case "--json": json = true
+
+            case "--last", "--turns":
+                let count = argument == "--last" ? 1 : rest.popFirst().flatMap { Int($0) }
+                guard request.turns == nil, let count, (1...50).contains(count) else { throw UsageError(message: "--turns needs a number from 1 to 50, and --last and --turns can be passed once between them") }
+
+                request.turns = count
+
+            default:
+                guard !argument.hasPrefix("--"), tab == nil else { throw UsageError(message: usage) }
+
+                tab = argument
+            }
+        }
+        guard let tab else { throw UsageError(message: usage) }
+
+        request.tab = tab
         return Invocation(request: request, socketPath: socketPath, json: json, follow: false)
     }
 
@@ -385,7 +405,7 @@ public enum ControlCommand {
 
     private static func applyPositionals(_ positional: [String], to request: inout ControlRequest, currentDirectory: String) throws {
         switch request.operation {
-        case .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders, .taskList, .taskNew, .taskAdd, .taskRemove, .taskRename:
+        case .read, .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders, .taskList, .taskNew, .taskAdd, .taskRemove, .taskRename:
             throw UsageError(message: usage)
 
         case .compacting, .simDevices, .simShutdown, .simDelete, .simSnapshot:
@@ -503,7 +523,7 @@ public enum ControlCommand {
                 throw UsageError(message: "Pass a positive PR number or a GitHub pull request URL")
             }
 
-        case .capture, .read, .close, .wait:
+        case .capture, .close, .wait:
             guard positional.count == 1 else { throw UsageError(message: usage) }
 
             request.tab = positional[0]

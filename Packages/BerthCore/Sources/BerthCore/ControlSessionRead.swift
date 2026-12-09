@@ -38,13 +38,13 @@ public enum ControlSessionRead {
     public static func text(of turns: [ControlTurn], pending: String?, state: String) -> String {
         let body = turns.count == 1 ? turns[0].reply : turns.map { turn in ["> " + (turn.prompt ?? ""), turn.reply].joined(separator: "\n\n") }.joined(separator: "\n\n")
         let note = if let pending { "[\(state)] \(pending)" } else if state == "working" { "[working] the reply may be incomplete" } else { nil as String? }
-        return [body, note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return [body, note].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     public static func describe(_ approval: PendingApproval, waitingFor: String?) -> String {
         switch approval {
         case let .permission(tool, target, detail, _):
-            ["Approve \(tool): \(target)", detail].compactMap { $0 }.joined(separator: "\n")
+            ["Approve \(tool): \(target)", detail].compactMap(\.self).joined(separator: "\n")
 
         case let .question(question, options):
             ([question] + options.map { "- " + $0.label }).joined(separator: "\n")
