@@ -403,7 +403,7 @@ final class Store {
     @ObservationIgnored var interruptedAt: [String: Date] = [:]
 
     #if DEBUG
-    @ObservationIgnored var probeOpened: [(agent: Agent, cwd: String, start: LaunchStart, prompt: String?)] = []
+    @ObservationIgnored var probeOpened: [(agent: Agent, cwd: String, start: LaunchStart, prompt: String?, command: String)] = []
     @ObservationIgnored var probeIssueOpens: (shown: [String], added: [PullRequestLink]) = ([], [])
     @ObservationIgnored var probeOpenedURLs: [URL] = []
     @ObservationIgnored var probeCopiedStrings: [String] = []
@@ -482,6 +482,9 @@ final class Store {
 
     var pendingHandoffs: [Tab.ID: Agent] = [:]
     var modelCatalogs: [Agent: [HarnessModel]] = [:]
+    var launchModels: [Agent: [LaunchModel]] = [:]
+    var handoffLaunch: [Tab.ID: LaunchChoice] = [:]
+    var launcherLaunch = LaunchChoice()
     var trackedModes: [Tab.ID: String] = [:]
     var handoffLinks = (UserDefaults.standard.string(forKey: "handoffLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: HandoffLink].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(handoffLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "handoffLinks") } }
@@ -920,7 +923,7 @@ final class Store {
     }
 
     @discardableResult
-    func openPullRequest(_ link: PullRequestLink, url: URL, opening: PullRequestOpening, selectsTab: Bool = true) -> Bool {
+    func openPullRequest(_ link: PullRequestLink, url: URL, opening: PullRequestOpening, launch: LaunchChoice? = nil, selectsTab: Bool = true) -> Bool {
         let existing: SidebarItem
         switch opening {
         case let .session(session): existing = .session(session.id)
@@ -930,7 +933,7 @@ final class Store {
             let key = PullRequestLink(repository: link.repository.lowercased(), number: link.number)
             guard !preparingPullRequests.contains(key) else { return true }
 
-            if opensAreProbed { return startPullRequestSession(key, in: root, url: url, selectsTab: selectsTab) }
+            if opensAreProbed { return startPullRequestSession(key, in: root, url: url, launch: launch, selectsTab: selectsTab) }
 
             preparingPullRequests.append(key)
             let previous = pullRequestPreparation
@@ -939,7 +942,7 @@ final class Store {
                 defer { preparingPullRequests.removeAll { $0 == key } }
 
                 do {
-                    try await startPullRequestSession(key, in: pullRequestWorktree(key, in: root), url: url, selectsTab: selectsTab)
+                    try await startPullRequestSession(key, in: pullRequestWorktree(key, in: root), url: url, launch: launch, selectsTab: selectsTab)
                 } catch {
                     pullRequestFailure = (error as? PullRequestCheckout.Failure)?.message ?? (error as? ReviewFolderFailure)?.message ?? "Couldn’t prepare a worktree for PR #\(key.number)."
                 }
@@ -968,13 +971,13 @@ final class Store {
     }
 
     @discardableResult
-    private func startPullRequestSession(_ key: PullRequestLink, in folder: String, url: URL, selectsTab: Bool) -> Bool {
+    private func startPullRequestSession(_ key: PullRequestLink, in folder: String, url: URL, launch: LaunchChoice?, selectsTab: Bool) -> Bool {
         let text = (UserDefaults.standard.string(forKey: GeneralSettings.pullRequestPromptKey) ?? GeneralSettings.defaultPullRequestPrompt)
             .replacing("{number}", with: String(key.number))
             .replacing("{url}", with: url.absoluteString)
             .replacing("{repo}", with: key.repository)
 
-        guard let id = openSession(cwd: folder, checkout: .main, pasting: text.isEmpty ? nil : text, selectsTab: selectsTab) else { return false }
+        guard let id = openSession(launch?.agent ?? Self.defaultAgent, cwd: folder, checkout: .main, pasting: text.isEmpty ? nil : text, options: launch?.options, selectsTab: selectsTab) else { return false }
 
         pullRequestTabs[key] = id
         if selectsTab { isHarborShown = false }
@@ -2064,7 +2067,7 @@ final class Store {
     }
 
     @discardableResult
-    func openSession(_ agent: Agent = Store.defaultAgent, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, selectsTab: Bool = true) -> Tab.ID? {
+    func openSession(_ agent: Agent = Store.defaultAgent, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true) -> Tab.ID? {
         let harness = agent.harness
         let session = sessionID ?? (harness.claimsNewSession ? nil : UUID().uuidString.lowercased())
         let attachID = session.flatMap { liveBySession[$0]?.attachID }
@@ -2078,9 +2081,10 @@ final class Store {
             .new
         }
         let id = UUID()
+        let options = options ?? LaunchChoice(agent: agent).options
         #if DEBUG
         if opensAreProbed {
-            probeOpened.append((agent, cwd, start, prompt))
+            probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))
             return id
         }
         #endif
@@ -2093,12 +2097,10 @@ final class Store {
         if let variable = harness.launchPromptVariable, let prompt, start == .new || start == .newInWorktree {
             environment[variable] = prompt
         }
-        let options = LaunchOptions(
-            model: UserDefaults.standard.string(forKey: "launchModel.\(agent.rawValue)"),
-            effort: UserDefaults.standard.string(forKey: "launchEffort.\(agent.rawValue)")
-        )
         #if DEBUG
-        let command = Snapshot.launchCommandOverride ?? harness.command(start, options)
+        let builtCommand = harness.command(start, options)
+        Snapshot.launchedCommands.append(builtCommand)
+        let command = Snapshot.launchCommandOverride ?? builtCommand
         #else
         let command = harness.command(start, options)
         #endif

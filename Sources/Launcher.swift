@@ -60,6 +60,34 @@ struct Launcher: View {
         return store.projects.isEnabled ? base + [(.projects, "Project")] : base
     }
 
+    private var launch: LaunchChoice { store.launcherLaunch }
+
+    private var otherAgents: [Agent] {
+        Store.enabledAgents.filter { $0 != launch.agent }
+    }
+
+    private func startsWorktree(_ link: PullRequestLink) -> Bool {
+        if case .worktree = store.opening(of: link) { return true }
+
+        return false
+    }
+
+    private func startsSession(pullRequest: InboxPullRequest?, issue: InboxIssue?, linked: [LinkedPullRequest]) -> Bool {
+        if mode == .newSession { return true }
+
+        if issueReference != nil { return linked.isEmpty || linked.contains { startsWorktree($0.link) } }
+
+        if mode == .issues { return issue.map { store.existingIssueSession(IssueRef(repository: $0.repository, number: $0.number)) == nil } ?? false }
+
+        if mode == .projects {
+            guard let item = highlightedProject, item.kind == .pullRequest, let repository = item.repository, let number = item.number else { return false }
+
+            return startsWorktree(PullRequestLink(repository: repository, number: number))
+        }
+
+        return mode == .pullRequests && pullRequest.map { startsWorktree(PullRequestLink(repository: $0.repository, number: $0.number)) } == true
+    }
+
     private var nextScope: LauncherMode? {
         guard let index = scopes.firstIndex(where: { $0.mode == mode }) else { return nil }
 
@@ -221,6 +249,9 @@ struct Launcher: View {
                         .help("Show all pull requests")
                     }
                     if mode == .projects, issue == nil { mineChip }
+                    if startsSession(pullRequest: pullRequest, issue: issueRow, linked: linked.map(\.pullRequest)) {
+                        LaunchChip(choice: Binding(get: { store.launcherLaunch }, set: { store.launcherLaunch = $0 }), agents: Store.enabledAgents, store: store)
+                    }
                     if mode == .newSession {
                         Button { isBrowsing = true } label: {
                             Label("Browse…", systemImage: "folder")
@@ -293,6 +324,7 @@ struct Launcher: View {
         .onDisappear { store.launcherActionsShown = false }
         .onAppear {
             store.launcherActionsShown = false
+            store.launcherLaunch = LaunchChoice()
             #if DEBUG
             store.probeLauncherQuery = query
             store.probeLauncherIssue = nil
@@ -375,7 +407,7 @@ struct Launcher: View {
 
     private func primaryAction(folder: Folder?, pullRequest: InboxPullRequest?, issue: InboxIssue?, openable: Int) -> LauncherAction? {
         if mode == .newSession {
-            let agent = Store.otherAgents.isEmpty ? "" : " \(Store.defaultAgent.name)"
+            let agent = otherAgents.isEmpty ? "" : " \(launch.agent.name)"
             let name = folder.map { " in \(URL(filePath: $0.path).lastPathComponent)" } ?? ""
             return LauncherAction(title: "Start\(agent)\(name)", symbol: "plus", isEnabled: folder != nil, perform: submit)
         }
@@ -479,12 +511,12 @@ struct Launcher: View {
                 title: startsInWorktree ? "Start in Main Checkout" : "Start in Worktree",
                 symbol: startsInWorktree ? "folder" : "arrow.triangle.branch",
                 key: startsInWorktree ? "⌥↩" : nil,
-                isEnabled: startsInWorktree || Store.canStartInWorktree(Store.defaultAgent, in: folder.path)
+                isEnabled: startsInWorktree || Store.canStartInWorktree(launch.agent, in: folder.path)
             ) {
                 start(in: folder.path, checkout: startsInWorktree ? .main : .worktree)
             },
         ]
-        for (index, other) in Store.otherAgents.enumerated() {
+        for (index, other) in otherAgents.enumerated() {
             actions.append(LauncherAction(title: "Start with \(other.name)", symbol: "person", key: index == 0 ? "⌥⇧↩" : nil) { start(other, in: folder.path) })
         }
         actions.append(LauncherAction(title: "Copy Path", symbol: "document.on.document") { copy(folder.path) })
@@ -869,7 +901,7 @@ struct Launcher: View {
         guard mode == .newSession, matches.indices.contains(highlighted) else { return .ignored }
 
         if press.modifiers.contains(.shift) {
-            guard let other = Store.otherAgents.first else { return .ignored }
+            guard let other = otherAgents.first else { return .ignored }
 
             start(other, in: matches[highlighted].path)
             return .handled
@@ -1021,7 +1053,7 @@ struct Launcher: View {
         let opening = store.opening(of: link)
         if case .noCheckout = opening { return missingProjectItem = item }
 
-        store.openPullRequest(link, url: url, opening: opening)
+        store.openPullRequest(link, url: url, opening: opening, launch: launch)
         store.launcherMode = nil
     }
 
@@ -1032,7 +1064,7 @@ struct Launcher: View {
         let opening = store.opening(of: link)
         if case .noCheckout = opening { return missingCheckout = pullRequest }
 
-        store.openPullRequest(link, url: pullRequest.url, opening: opening)
+        store.openPullRequest(link, url: pullRequest.url, opening: opening, launch: launch)
         store.launcherMode = nil
     }
 
@@ -1055,7 +1087,7 @@ struct Launcher: View {
             let opening = store.opening(of: pullRequest.link)
             guard opening.isOpenable else { continue }
 
-            if store.openPullRequest(pullRequest.link, url: pullRequest.url, opening: opening, selectsTab: selectsTab) {
+            if store.openPullRequest(pullRequest.link, url: pullRequest.url, opening: opening, launch: launch, selectsTab: selectsTab) {
                 selectsTab = false
                 issueOpenFailures.remove(pullRequest.link)
             } else {
@@ -1086,12 +1118,12 @@ struct Launcher: View {
 
     private func openIssueResult(_ linked: [LinkedPullRequest]) {
         if linked.isEmpty, let selectedIssue {
-            store.startIssueSession(repository: selectedIssue.repository, number: selectedIssue.number, url: selectedIssue.url, title: selectedIssue.title)
+            store.startIssueSession(repository: selectedIssue.repository, number: selectedIssue.number, url: selectedIssue.url, title: selectedIssue.title, launch: launch)
         } else if opensEachPullRequest {
             opensEachPullRequest = false
             openLinkedPullRequests(linked)
         } else if let issueReference {
-            store.openIssueSession(IssueRef(repository: issueReference.repository, number: issueReference.number), url: issueReference.url, role: selectedIssue?.role, linked: linked)
+            store.openIssueSession(IssueRef(repository: issueReference.repository, number: issueReference.number), url: issueReference.url, role: selectedIssue?.role, linked: linked, launch: launch)
         }
     }
 
@@ -1109,7 +1141,7 @@ struct Launcher: View {
     }
 
     private func start(in path: String, checkout: NewSessionCheckout = .preferred) {
-        store.openSession(cwd: path, checkout: checkout)
+        store.openSession(launch.agent, cwd: path, checkout: checkout, options: launch.options)
         store.launcherMode = nil
     }
 }

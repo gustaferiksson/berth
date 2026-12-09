@@ -432,10 +432,10 @@ extension Store {
             }
 
             actions.openInBerthTitle = "Start Issue Session"
-            actions.openInBerth = {
-                self.startIssueSession(repository: preview.repository, number: preview.number, url: preview.url, title: preview.title)
+            actions.startSession = (self, { launch in
+                self.startIssueSession(repository: preview.repository, number: preview.number, url: preview.url, title: preview.title, launch: launch)
                 dismiss()
-            }
+            })
             return actions
         }
 
@@ -451,6 +451,14 @@ extension Store {
         case .tab: "Switch To Session"
         case .worktree: "Open in New Worktree"
         case .noCheckout: "Open in Berth"
+        }
+        if case .worktree = opening {
+            actions.startSession = (self, { launch in
+                self.openPullRequest(link, url: preview.url, opening: opening, launch: launch)
+                self.launcherMode = nil
+                dismiss()
+            })
+            return actions
         }
         actions.openInBerth = {
             self.openPullRequest(link, url: preview.url, opening: opening)
@@ -474,7 +482,7 @@ extension Store {
         IssueSessionPlan.existing(for: issue, in: issueSessionCandidates())
     }
 
-    func openIssueSession(_ issue: IssueRef, url: URL, role: InboxIssue.Role?, linked: [LinkedPullRequest]) {
+    func openIssueSession(_ issue: IssueRef, url: URL, role: InboxIssue.Role?, linked: [LinkedPullRequest], launch: LaunchChoice? = nil) {
         switch IssueSessionPlan.make(issue: issue, url: url, role: role, linked: linked, candidates: issueSessionCandidates(), hasCheckout: { self.localCheckout(of: $0) != nil }) {
         case let .show(sessionID):
             #if DEBUG
@@ -491,7 +499,7 @@ extension Store {
         case let .start(repository, prompt, pullRequests):
             let checkout = UserDefaults.standard.string(forKey: GeneralSettings.issueCheckoutKey).flatMap(NewSessionCheckout.init(rawValue:)) ?? .preferred
             guard let folder = localCheckout(of: repository),
-                  let tabID = openSession(cwd: folder, checkout: checkout, pasting: prompt)
+                  let tabID = openSession(launch?.agent ?? Self.defaultAgent, cwd: folder, checkout: checkout, pasting: prompt, options: launch?.options)
             else { return }
 
             #if DEBUG
@@ -513,7 +521,7 @@ extension Store {
         Task { await fetchPullRequests([], linked: Set(pullRequests)) }
     }
 
-    func startIssueSession(repository: String, number: Int, url: URL, title: String) {
+    func startIssueSession(repository: String, number: Int, url: URL, title: String, launch: LaunchChoice? = nil) {
         let prompt = (UserDefaults.standard.string(forKey: GeneralSettings.issuePromptKey) ?? GeneralSettings.defaultIssuePrompt)
             .replacing("{number}", with: String(number))
             .replacing("{url}", with: url.absoluteString)
@@ -523,7 +531,7 @@ extension Store {
         let checkout = UserDefaults.standard.string(forKey: GeneralSettings.issueCheckoutKey).flatMap(NewSessionCheckout.init(rawValue:)) ?? .preferred
 
         guard let folder = localCheckout(of: repository),
-              openSession(cwd: folder, checkout: checkout, pasting: prompt.isEmpty ? nil : prompt) != nil
+              openSession(launch?.agent ?? Self.defaultAgent, cwd: folder, checkout: checkout, pasting: prompt.isEmpty ? nil : prompt, options: launch?.options) != nil
         else { return }
 
         isHarborShown = false

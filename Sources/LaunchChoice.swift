@@ -1,0 +1,132 @@
+import BerthCore
+import SwiftUI
+
+struct LaunchChoice: Equatable {
+    var agent: Agent
+    var model: String
+    var effort: String
+
+    init(agent: Agent = Store.defaultAgent) {
+        self.agent = agent
+        model = UserDefaults.standard.string(forKey: "launchModel.\(agent.rawValue)") ?? ""
+        effort = UserDefaults.standard.string(forKey: "launchEffort.\(agent.rawValue)") ?? ""
+    }
+
+    var options: LaunchOptions {
+        LaunchOptions(model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)
+    }
+
+    func efforts(in models: [LaunchModel]) -> [String] {
+        models.first { $0.slug == model }?.efforts ?? models.flatMap(\.efforts).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    mutating func settle(with models: [LaunchModel]) {
+        if !model.isEmpty, !models.isEmpty, !models.contains(where: { $0.slug == model }) { model = "" }
+        if !effort.isEmpty, !efforts(in: models).contains(effort) { effort = "" }
+    }
+}
+
+struct LaunchChip: View {
+    @Binding var choice: LaunchChoice
+    let agents: [Agent]
+    let store: Store
+
+    private var models: [LaunchModel] { store.launchModels[choice.agent] ?? [] }
+
+    private var summary: String {
+        let model = models.first { $0.slug == choice.model }?.title ?? (choice.model.isEmpty ? "Default" : choice.model)
+        return choice.effort.isEmpty ? model : "\(model) · \(choice.effort.capitalized)"
+    }
+
+    var body: some View {
+        Menu {
+            LaunchChoiceMenu(choice: $choice, agents: agents, models: models)
+        } label: {
+            HStack(spacing: 5) {
+                Image(choice.agent.harness.asset)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 12, height: 12)
+                    .accessibilityHidden(true)
+                if agents.count > 1 { Text(choice.agent.name) }
+                Text(verbatim: summary)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(.primary.opacity(0.09), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .focusable(false)
+        .help("Agent and model for the new session")
+        .accessibilityLabel("Agent and model")
+        .accessibilityValue("\(choice.agent.name), \(summary)")
+        .task(id: choice.agent) {
+            await store.loadLaunchModels(choice.agent)
+            choice.settle(with: store.launchModels[choice.agent] ?? [])
+        }
+    }
+}
+
+struct LaunchChoiceMenu: View {
+    @Binding var choice: LaunchChoice
+    let agents: [Agent]
+    let models: [LaunchModel]
+
+    var body: some View {
+        if agents.count > 1 {
+            Picker("Agent", selection: Binding(get: { choice.agent }, set: { choice = LaunchChoice(agent: $0) })) {
+                ForEach(agents, id: \.self) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Divider()
+        }
+        Picker("Model", selection: $choice.model) {
+            Text("Default").tag("")
+            ForEach(models, id: \.slug) { Text($0.title).tag($0.slug) }
+        }
+        .pickerStyle(.inline)
+        if models.isEmpty {
+            Text("\(choice.agent.name) didn’t list its models, so it starts with its default")
+        } else if choice.efforts(in: models).isEmpty {
+            Text("Reasoning effort is part of each \(choice.agent.name) model")
+        } else {
+            Divider()
+            Picker("Reasoning effort", selection: $choice.effort) {
+                Text("Default").tag("")
+                ForEach(choice.efforts(in: models), id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            .pickerStyle(.inline)
+        }
+    }
+}
+
+struct NewSessionWithMenu: View {
+    let store: Store
+    let start: (Agent, LaunchOptions) -> Void
+
+    var body: some View {
+        Menu("New Session With") {
+            ForEach(Store.enabledAgents, id: \.self) { agent in
+                let models = store.launchModels[agent] ?? []
+                Menu(agent.name) {
+                    Button("Default Model") { start(agent, LaunchChoice(agent: agent).options) }
+                    if !models.isEmpty { Divider() }
+                    ForEach(models, id: \.slug) { model in
+                        Button(model.title) { start(agent, LaunchOptions(model: model.slug)) }
+                    }
+                }
+            }
+        }
+    }
+}
