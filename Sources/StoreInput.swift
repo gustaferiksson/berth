@@ -16,6 +16,46 @@ extension Store {
         if selectedTabID == id, launcherMode == nil { conversationFocusRequests += 1 }
     }
 
+    private static let openFirst = "Open the session in a tab first, so the message wasn’t sent"
+
+    func submit(_ text: String, files: [URL], toUnclaimedTab tabID: Tab.ID) async -> InputOutcome {
+        let key = tabID.uuidString
+        guard !submittingSessions.contains(key) else { return .refused("The previous message is still being sent or the session is starting, so this one wasn’t sent") }
+
+        submittingSessions.insert(key)
+        defer { submittingSessions.remove(key) }
+
+        guard let opened = tabs.first(where: { $0.id == tabID }), opened.sessionID == nil, opened.agent.harness.claimsNewSession else { return .refused("The session has already started, so the message wasn’t sent. Try again.") }
+
+        return await deliver(text, files: files, to: opened) { nil }
+    }
+
+    private func deliver(_ text: String, files: [URL], to opened: Tab, refusal: () -> InputOutcome?) async -> InputOutcome {
+        let remaining = 5 - Date.now.timeIntervalSince(opened.opened)
+        if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+        guard tabs.contains(where: { $0.id == opened.id }) else { return .refused(Self.openFirst) }
+
+        if let refused = refusal() { return refused }
+
+        let paths = files.filter { !ConversationDraft.isImage($0) }.map { "@\($0.path)" }
+        lastKeyInput = .now
+        type((paths + [text]).filter { !$0.isEmpty }.joined(separator: " "), into: opened.terminal)
+        try? await Task.sleep(for: .milliseconds(300))
+        guard tabs.contains(where: { $0.id == opened.id }) else { return .refused(Self.openFirst) }
+
+        if let refused = refusal() { return refused }
+
+        opened.terminal.sendKey(.enter)
+        return .sent
+    }
+
+    private func type(_ text: String, into terminal: TerminalViewState) {
+        for (index, line) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+            if index > 0 { terminal.sendKey(TerminalKeyPress(.enter, modifiers: .alt)) }
+            if !line.isEmpty { terminal.paste(text: String(line)) }
+        }
+    }
+
     func submit(_ text: String, files: [URL], to sessionID: String) async -> InputOutcome {
         guard !submittingSessions.contains(sessionID) else { return .refused("The previous message is still being sent or the session is starting, so this one wasn’t sent") }
 
@@ -31,11 +71,10 @@ extension Store {
 
         let harness = (tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent ?? .claude).harness
         if harness.liveSource == .tabSignals {
-            let openFirst = "Open the session in a tab first, so the message wasn’t sent"
-            guard let opened = tab(forSession: sessionID) else { return .refused(openFirst) }
+            guard let opened = tab(forSession: sessionID) else { return .refused(Self.openFirst) }
 
             let name = harness.name
-            let refusal = { () -> InputOutcome? in
+            return await deliver(text, files: files, to: opened) {
                 self.refreshLive()
                 guard let live = self.liveBySession[sessionID] else { return nil }
 
@@ -43,22 +82,6 @@ extension Store {
                 if live.status == "busy", !(live.reportsWaiting && harness.supports(.sendsWhileWorking)) { return .refused("\(name) is working, so the message wasn’t sent") }
                 return nil
             }
-            let remaining = 5 - Date.now.timeIntervalSince(opened.opened)
-            if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
-            guard tab(forSession: sessionID)?.id == opened.id else { return .refused(openFirst) }
-
-            if let refused = refusal() { return refused }
-
-            let paths = files.filter { !ConversationDraft.isImage($0) }.map { "@\($0.path)" }
-            lastKeyInput = .now
-            opened.terminal.paste(text: (paths + [text]).filter { !$0.isEmpty }.joined(separator: " "))
-            try? await Task.sleep(for: .milliseconds(300))
-            guard tab(forSession: sessionID)?.id == opened.id else { return .refused(openFirst) }
-
-            if let refused = refusal() { return refused }
-
-            opened.terminal.sendKey(.enter)
-            return .sent
         }
 
         refreshLive()
@@ -89,13 +112,13 @@ extension Store {
                 if let refusal = refusalWhileWaiting(sessionID) { return refusal }
 
                 let leading = index == 0 ? (others + [parts[0]]).filter { !$0.isEmpty }.joined(separator: " ") : parts[index]
-                if !leading.isEmpty { terminal.paste(text: leading) }
+                type(leading, into: terminal)
                 terminal.paste(text: image.path)
                 try? await Task.sleep(for: .milliseconds(500))
             }
             if let refusal = refusalWhileWaiting(sessionID) { return refusal }
 
-            if !parts[images.count].isEmpty { terminal.paste(text: parts[images.count]) }
+            type(parts[images.count], into: terminal)
             try? await Task.sleep(for: .milliseconds(300))
             if let refusal = refusalWhileWaiting(sessionID) { return refusal }
 
@@ -112,7 +135,7 @@ extension Store {
         }
         if let refusal = refusalWhileWaiting(sessionID) { return refusal }
 
-        terminal.paste(text: images.isEmpty ? message : " \(message)")
+        type(images.isEmpty ? message : " \(message)", into: terminal)
         if !images.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
         if let refusal = refusalWhileWaiting(sessionID) { return refusal }
 
@@ -236,6 +259,12 @@ extension Store {
             if let outcome = tail.flatMap({ SessionPicker.outcomes(in: $0, after: date) }).flatMap(\.last) { return outcome }
         }
         return nil
+    }
+
+    func recordTerminalInterrupt() {
+        guard !selectedShowsConversation, let tab = tabs.first(where: { $0.id == selectedTabID }), let sessionID = tab.sessionID, tab.agent.harness.liveSource == .tabSignals else { return }
+
+        interruptedAt[sessionID] = .now
     }
 
     func interrupt(_ sessionID: String) -> InputOutcome {
