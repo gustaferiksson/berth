@@ -397,18 +397,21 @@ enum Snapshot {
         static let exportIssue = IssueRef(repository: "acme/billing", number: 57)
 
         var tasks: TaskState {
+            let scaled = (0..<max(0, UserDefaults.standard.integer(forKey: "snapshotBusyTasks"))).map { index in
+                StoredTask(id: "task:scale-\(index)", name: "Scale task \(index)", origin: .local, sessionIDs: (0..<8).map { "scale-\(index * 8 + $0)" })
+            }
             if UserDefaults.standard.bool(forKey: "snapshotInlineTasks") {
                 return TaskState(tasks: [
                     StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-infra-working"]),
                     StoredTask(id: Self.exportTask, name: "Usage export", issue: IssueRef(repository: "acme/billing", number: 1417), origin: .local, sessionIDs: ["busy-web-needs", "busy-docs-unread", "busy-credits"]),
                     StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-rounding", "busy-mobile-working", "busy-desktop-unread", "busy-release-signing", "busy-release-notes", "busy-ledger-index"]),
-                ])
+                ] + scaled)
             }
             return TaskState(tasks: [
                 StoredTask(id: Self.exportTask, name: "Usage export", issue: Self.exportIssue, origin: .local, sessionIDs: ["busy-export-api", "busy-export-tests", "busy-draft", "busy-docs-unread"]),
                 StoredTask(id: Self.releaseTask, name: "Release packaging", origin: .local, sessionIDs: ["busy-release-signing", "busy-release-notes"]),
                 StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-web-needs", "busy-infra-working"]),
-            ])
+            ] + scaled)
         }
     }
 
