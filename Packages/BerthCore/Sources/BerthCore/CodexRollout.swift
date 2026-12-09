@@ -352,35 +352,23 @@ public struct CodexIndex: SessionIndex {
         let files = FileManager.default.enumerator(at: root.appending(path: "sessions"), includingPropertiesForKeys: keys)?
             .compactMap { $0 as? URL }
             .filter { $0.pathExtension == "jsonl" && $0.lastPathComponent.hasPrefix("rollout-") } ?? []
-        let next = files.reduce(into: [String: Entry]()) { result, file in
+        let previous = entries
+        let candidates = files.compactMap { file -> (file: URL, modified: Date, size: Int, name: String?)? in
             guard let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
                   let modified = values.contentModificationDate, let size = values.fileSize
-            else { return }
+            else { return nil }
 
-            let id = String(file.deletingPathExtension().lastPathComponent.suffix(36))
-            let name = names[id]
-            if let cached = entries[file.path], cached.modified == modified, cached.size == size, cached.name == name {
-                result[file.path] = cached
-                ScanStats.record(hits: 1)
-                return
-            }
-            ScanStats.record(parsed: 1)
-            let cached = entries[file.path]
-            let reset = size < (cached?.size ?? 0)
-            let earlier = reset ? [] : cached?.pullRequests ?? []
-            let earlierEnd = reset ? 0 : cached?.scannedEnd ?? 0
-            guard var summary = CodexRollout.summary(of: file, name: name, pullRequests: earlier) else {
-                result[file.path] = Entry(modified: modified, size: size, name: name, summary: cached?.summary, pullRequests: earlier, scannedEnd: earlierEnd)
-                return
-            }
-
-            let scanned = CodexRollout.pullRequests(in: file, from: earlierEnd)
-            let links = scanned.links.reduce(into: earlier) { links, link in
-                if !links.contains(link) { links.append(link) }
-            }
-            summary.pullRequests = links
-            result[file.path] = Entry(modified: modified, size: size, name: name, summary: summary, pullRequests: links, scannedEnd: scanned.end)
+            return (file, modified, size, names[String(file.deletingPathExtension().lastPathComponent.suffix(36))])
         }
+        let isCached = { (candidate: (file: URL, modified: Date, size: Int, name: String?)) in
+            previous[candidate.file.path].map { $0.modified == candidate.modified && $0.size == candidate.size && $0.name == candidate.name } ?? false
+        }
+        let stale = candidates.filter { !isCached($0) }
+        let parsed = ScanCache.parallelMap(stale) { candidate in
+            Self.parse(candidate.file, modified: candidate.modified, size: candidate.size, name: candidate.name, cached: previous[candidate.file.path])
+        }
+        ScanStats.record(parsed: stale.count, hits: candidates.count - stale.count)
+        let next = Dictionary(candidates.filter(isCached).compactMap { candidate in previous[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).map { ($0.file.path, $1) }) { $1 }
         isUnsaved = isUnsaved || next != entries
         entries = next
         if let cacheURL, isUnsaved, Date.now.timeIntervalSince(savedAt) >= ScanCache.saveInterval {
@@ -389,6 +377,22 @@ public struct CodexIndex: SessionIndex {
             savedAt = .now
         }
         return next.values.compactMap(\.summary)
+    }
+
+    private static func parse(_ file: URL, modified: Date, size: Int, name: String?, cached: Entry?) -> Entry {
+        let reset = size < (cached?.size ?? 0)
+        let earlier = reset ? [] : cached?.pullRequests ?? []
+        let earlierEnd = reset ? 0 : cached?.scannedEnd ?? 0
+        guard var summary = CodexRollout.summary(of: file, name: name, pullRequests: earlier) else {
+            return Entry(modified: modified, size: size, name: name, summary: cached?.summary, pullRequests: earlier, scannedEnd: earlierEnd)
+        }
+
+        let scanned = CodexRollout.pullRequests(in: file, from: earlierEnd)
+        let links = scanned.links.reduce(into: earlier) { links, link in
+            if !links.contains(link) { links.append(link) }
+        }
+        summary.pullRequests = links
+        return Entry(modified: modified, size: size, name: name, summary: summary, pullRequests: links, scannedEnd: scanned.end)
     }
 
     public func url(ofSession id: String) -> URL? {

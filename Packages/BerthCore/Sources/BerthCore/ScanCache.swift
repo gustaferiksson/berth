@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 enum ScanCache {
     static let schema = 1
@@ -16,6 +17,15 @@ enum ScanCache {
         else { return [:] }
 
         return stored.entries
+    }
+
+    static func parallelMap<Input: Sendable, Output: Sendable>(_ inputs: [Input], _ transform: @Sendable (Input) -> Output) -> [Output] {
+        let results = OSAllocatedUnfairLock(initialState: [Output?](repeating: nil, count: inputs.count))
+        DispatchQueue.concurrentPerform(iterations: inputs.count) { position in
+            let output = transform(inputs[position])
+            results.withLock { $0[position] = output }
+        }
+        return results.withLock { $0.compactMap(\.self) }
     }
 
     static func save(_ entries: [String: some Codable], to url: URL, schema: Int = schema) {
