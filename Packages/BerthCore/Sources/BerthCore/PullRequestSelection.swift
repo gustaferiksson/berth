@@ -14,6 +14,8 @@ public protocol PullRequestCandidate {
 
 public enum PullRequestSelection {
     public static func order<Candidate: PullRequestCandidate>(_ candidates: [Candidate], currentRepository: String?, branches: [String]) -> [Candidate] {
+        guard candidates.count > 1 else { return candidates }
+
         var seen: Set<String> = []
         let unique = candidates.filter { seen.insert("\($0.repository.lowercased())#\($0.number)").inserted }
         let current = currentRepository?.lowercased()
