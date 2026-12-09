@@ -10,7 +10,7 @@ final class ControlService {
     static let cliTool = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "berth-cli")
 
     private static let exitsDirectory = directory + "/exits"
-    private static let noBrowserSession = "Only a Claude session tab, or a terminal it opened, has a browser"
+    private static let noBrowserSession = "Only an agent session tab, or a terminal it opened, has a browser"
     private static let browserTabLeftSession = "The browser tab is no longer in this session"
 
     private(set) var failure: String?
@@ -29,7 +29,9 @@ final class ControlService {
         guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return stop() }
         guard server == nil else { return }
 
-        try? ControlInstall.refreshInstalled(skillFile: ControlInstaller.skillFile, settingsFile: ControlInstaller.settingsFile)
+        for agent in Agent.allCases {
+            try? ControlInstall.refreshInstalled(skillFile: ControlInstaller.skillFile(for: agent), settingsFile: ControlInstaller.hooksFile(for: agent), agent: agent)
+        }
         do {
             let token = try ControlEnvironment.persistentToken(directory: Self.directory)
             try? FileManager.default.removeItem(atPath: Self.exitsDirectory)
