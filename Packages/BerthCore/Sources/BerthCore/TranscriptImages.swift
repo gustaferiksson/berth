@@ -62,8 +62,10 @@ public enum TranscriptImages {
 
         let block = blocks[blockIndex]
         let source = last == "file" ? readFile(toolUseID: block["tool_use_id"] as? String, in: data) : embedded(Int(last), in: block)
-        guard let source else { return nil }
+        return source.flatMap { rendered($0, variant: variant) }
+    }
 
+    static func rendered(_ source: Data, variant: RemoteImageVariant) -> Data? {
         if variant == .thumbnail { return jpeg(source, maxPixel: TranscriptTail.thumbnailPixels, quality: 0.85) }
 
         return fullAttempts.lazy.compactMap { jpeg(source, maxPixel: $0.pixels, quality: $0.quality) }.first { $0.count <= RemoteImagesFeature.maxReplyBytes }
@@ -109,6 +111,21 @@ public enum TranscriptImages {
         guard range.lowerBound >= 0, range.upperBound <= data.count else { return nil }
 
         return try? JSONSerialization.jsonObject(with: data[data.startIndex + range.lowerBound..<data.startIndex + range.upperBound]) as? [String: Any]
+    }
+
+    static func line(containing needles: [String], in data: Data) -> [String: Any]? {
+        guard let first = needles.first.map({ Data($0.utf8) }) else { return nil }
+
+        var end = data.endIndex
+        while let hit = data.range(of: first, options: .backwards, in: data.startIndex..<end) {
+            let start = data[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? data.startIndex
+            let stop = data[hit.upperBound...].firstIndex(of: UInt8(ascii: "\n")) ?? data.endIndex
+            let line = data[start..<stop]
+            if needles.dropFirst().allSatisfy({ line.range(of: Data($0.utf8)) != nil }) { return try? JSONSerialization.jsonObject(with: line) as? [String: Any] }
+
+            end = start
+        }
+        return nil
     }
 
     private static func line(withKey key: String, value: String, in data: Data) -> [String: Any]? {

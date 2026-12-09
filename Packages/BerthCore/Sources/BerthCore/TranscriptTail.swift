@@ -323,13 +323,17 @@ public enum TranscriptTail {
         return blocks.isEmpty ? result["message"] as? String ?? "" : blocks
     }
 
+    static func thumbnail(of data: Data) -> Data? {
+        [(thumbnailPixels, 0.85), (thumbnailPixels, 0.6), (640, 0.5)].lazy.compactMap { TranscriptImages.jpeg(data, maxPixel: $0.0, quality: $0.1) }.first { $0.count <= maxThumbnailBytes }
+    }
+
     static func prompt(id: String, text: String, date: Date?, blocks: [[String: Any]]) -> RemoteEntry {
         let imageBlocks = blocks.filter { $0["type"] as? String == "image" }
         let placeholders = text.matches(of: PromptTextPart.imageToken).compactMap { Int($0.output.1) }
         let numbered = imageBlocks.enumerated().lazy.compactMap { index, block -> (number: Int, data: Data)? in
             guard let base64 = (block["source"] as? [String: Any])?["data"] as? String,
                   let data = Data(base64Encoded: base64),
-                  let thumbnail = [(thumbnailPixels, 0.85), (thumbnailPixels, 0.6), (640, 0.5)].lazy.compactMap({ TranscriptImages.jpeg(data, maxPixel: $0.0, quality: $0.1) }).first(where: { $0.count <= maxThumbnailBytes })
+                  let thumbnail = thumbnail(of: data)
             else { return nil }
 
             return (placeholders.count == imageBlocks.count ? placeholders[index] : index + 1, thumbnail)

@@ -18,6 +18,7 @@ public struct TranscriptSearchIndex: Sendable {
         public let url: URL
         public let modified: Date
         public let size: Int
+        public var agent: Agent = .claude
     }
 
     struct Document: Sendable {
@@ -28,7 +29,7 @@ public struct TranscriptSearchIndex: Sendable {
         let text: String
         let folded: String
         let activity: SessionActivity
-        let lastMessageID: String?
+        let cursor: String?
     }
 
     static let separator: Character = "\u{1E}"
@@ -63,7 +64,7 @@ public struct TranscriptSearchIndex: Sendable {
 
     public mutating func index(_ source: Source) {
         let previous = documents[source.url.path].flatMap { $0.sessionID == source.sessionID && $0.size <= source.size ? $0 : nil }
-        let scan = Self.scan(source.url, from: previous?.offset ?? 0, budget: maxTextPerSession - (previous?.text.utf8.count ?? 0), lastMessageID: previous?.lastMessageID)
+        let scan = source.agent.harness.searchScan(source.url, previous?.offset ?? 0, maxTextPerSession - (previous?.text.utf8.count ?? 0), previous?.cursor)
         let added = scan.messages.map { String($0.filter { $0 != Self.separator }) }.joined(separator: String(Self.separator))
         let text = [previous?.text ?? "", added].filter { !$0.isEmpty }.joined(separator: String(Self.separator))
         documents[source.url.path] = Document(
@@ -74,7 +75,7 @@ public struct TranscriptSearchIndex: Sendable {
             text: text,
             folded: [previous?.folded ?? "", added.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)].filter { !$0.isEmpty }.joined(separator: String(Self.separator)),
             activity: SessionActivity(prompts: (previous?.activity.prompts ?? []) + scan.activity.prompts, replies: (previous?.activity.replies ?? []) + scan.activity.replies),
-            lastMessageID: scan.lastMessageID
+            cursor: scan.cursor
         )
     }
 
@@ -127,18 +128,43 @@ public struct TranscriptSearchIndex: Sendable {
         return SearchSnippet(text: text, highlights: highlights)
     }
 
-    static func scan(_ url: URL, from offset: UInt64, budget: Int, lastMessageID: String?) -> (messages: [String], activity: SessionActivity, lastMessageID: String?, offset: UInt64) {
-        guard let handle = try? FileHandle(forReadingFrom: url), (try? handle.seek(toOffset: offset)) != nil else { return ([], SessionActivity(), lastMessageID, offset) }
+    public struct Scan: Sendable {
+        public var messages: [String] = []
+        public var activity = SessionActivity()
+        public var cursor: String?
+        public var offset: UInt64
+    }
 
-        defer { try? handle.close() }
-        var messages: [String] = []
-        var activity = SessionActivity()
-        var lastMessageID = lastMessageID
-        var used = 0
-        var consumed = offset
-        var pending = Data()
+    typealias LineReader = (_ line: Data, _ cursor: inout String?) -> Scan
+
+    static func claudeScan(_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> Scan {
         let decoder = JSONDecoder()
         let timestamps = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        return scanLines(url, from: offset, budget: budget, cursor: cursor, isCandidate: isCandidate) { line, lastMessageID in
+            var scan = Scan(offset: 0)
+            guard let record = try? decoder.decode(Record.self, from: line) else { return scan }
+
+            let messageID = record.message?.id
+            if let usage = record.message?.usage, record.type == "assistant", messageID == nil || messageID != lastMessageID,
+               let date = record.timestamp.flatMap({ try? timestamps.parse($0) }) {
+                lastMessageID = messageID
+                scan.activity.replies.append(SessionActivity.Reply(date: date, tokens: TokenUsage(input: usage.input ?? 0, output: usage.output ?? 0, cacheRead: usage.cacheRead ?? 0, cacheWrite: usage.cacheWrite ?? 0)))
+            }
+            if record.typedPrompt != nil, let date = record.timestamp.flatMap({ try? timestamps.parse($0) }) { scan.activity.prompts.append(date) }
+            guard record.isSidechain != true else { return scan }
+
+            scan.messages = record.typedPrompt.map { [$0] } ?? (record.type == "assistant" ? (record.message?.content ?? []).compactMap { $0.type == "text" ? $0.text : $0.type == "thinking" && TranscriptTail.isNarration(signature: $0.signature) ? $0.thinking : nil } : [])
+            return scan
+        }
+    }
+
+    static func scanLines(_ url: URL, from offset: UInt64, budget: Int, cursor: String?, isCandidate: (UnsafeRawBufferPointer) -> Bool, read: LineReader) -> Scan {
+        var result = Scan(cursor: cursor, offset: offset)
+        guard let handle = try? FileHandle(forReadingFrom: url), (try? handle.seek(toOffset: offset)) != nil else { return result }
+
+        defer { try? handle.close() }
+        var used = 0
+        var pending = Data()
         while let chunk = autoreleasepool(invoking: { try? handle.read(upToCount: 1 << 20) }), !chunk.isEmpty {
             pending.append(chunk)
             let (lines, complete) = pending.withUnsafeBytes { buffer -> ([Data], Int) in
@@ -154,29 +180,20 @@ public struct TranscriptSearchIndex: Sendable {
                 }
                 return (lines, start)
             }
-            consumed += UInt64(complete)
+            result.offset += UInt64(complete)
             pending = Data(pending.dropFirst(complete))
             for line in lines {
-                guard let record = try? decoder.decode(Record.self, from: line) else { continue }
-
-                let messageID = record.message?.id
-                if let usage = record.message?.usage, record.type == "assistant", messageID == nil || messageID != lastMessageID,
-                   let date = record.timestamp.flatMap({ try? timestamps.parse($0) }) {
-                    lastMessageID = messageID
-                    activity.replies.append(SessionActivity.Reply(date: date, tokens: TokenUsage(input: usage.input ?? 0, output: usage.output ?? 0, cacheRead: usage.cacheRead ?? 0, cacheWrite: usage.cacheWrite ?? 0)))
-                }
-                if record.typedPrompt != nil, let date = record.timestamp.flatMap({ try? timestamps.parse($0) }) { activity.prompts.append(date) }
-                guard record.isSidechain != true else { continue }
-
-                let texts = record.typedPrompt.map { [$0] } ?? (record.type == "assistant" ? (record.message?.content ?? []).compactMap { $0.type == "text" ? $0.text : $0.type == "thinking" && TranscriptTail.isNarration(signature: $0.signature) ? $0.thinking : nil } : [])
-                for text in texts where !text.allSatisfy(\.isWhitespace) && used < budget {
+                let parsed = read(line, &result.cursor)
+                result.activity.prompts += parsed.activity.prompts
+                result.activity.replies += parsed.activity.replies
+                for text in parsed.messages where !text.allSatisfy(\.isWhitespace) && used < budget {
                     let kept = String(decoding: text.utf8.prefix(budget - used), as: UTF8.self)
-                    messages.append(kept)
+                    result.messages.append(kept)
                     used += kept.utf8.count
                 }
             }
         }
-        return (messages, activity, lastMessageID, consumed)
+        return result
     }
 
     static func isCandidate(_ line: UnsafeRawBufferPointer) -> Bool {

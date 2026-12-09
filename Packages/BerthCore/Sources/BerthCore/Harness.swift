@@ -66,6 +66,10 @@ public struct Harness: Sendable {
     public typealias Claim = @Sendable (_ opened: Date, _ cwd: String, _ sessions: [SessionSummary], _ claimed: Set<String>) -> SessionSummary?
     public typealias ReadTranscript = @Sendable (_ url: URL, _ offset: Int?, _ queue: [String]) -> TranscriptTail.Chunk?
 
+    public typealias SearchScan = @Sendable (_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> TranscriptSearchIndex.Scan
+    public typealias ReadEditedPaths = @Sendable (_ line: UnsafeRawBufferPointer) -> [String]
+    public typealias ReadImage = @Sendable (_ id: String, _ variant: RemoteImageVariant, _ transcript: URL, _ line: Range<Int>?) -> Data?
+
     public typealias LocateSubagent = @Sendable (_ root: URL, _ session: URL, _ agentID: String?, _ toolUseID: String?) -> Subagent?
 
     public let agent: Agent
@@ -80,6 +84,9 @@ public struct Harness: Sendable {
     public let launchPromptVariable: String?
     public let claim: Claim?
     public let readTranscript: ReadTranscript?
+    public let searchScan: SearchScan
+    public let readEditedPaths: ReadEditedPaths
+    public let readImage: ReadImage
 
     public let approvalKeys: RemoteApprovalKeys
     public let readApproval: (@Sendable (URL) -> PendingApproval?)?
@@ -115,6 +122,9 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: nil,
         readTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
+        searchScan: TranscriptSearchIndex.claudeScan,
+        readEditedPaths: TranscriptEdits.claudePaths,
+        readImage: { TranscriptImages.image(id: $0, variant: $1, in: $2, line: $3) },
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape),
         readApproval: nil,
         readTasks: nil,
@@ -140,6 +150,9 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: { CodexLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: CodexTranscript.read,
+        searchScan: CodexTranscript.scan,
+        readEditedPaths: TranscriptEdits.codexPaths,
+        readImage: CodexTranscript.image,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit3),
         readApproval: CodexTranscript.pendingApproval,
         readTasks: CodexSubagents.tasks,
@@ -165,6 +178,9 @@ public struct Harness: Sendable {
         launchPromptVariable: AntigravityLaunch.promptVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: AntigravityTranscript.read,
+        searchScan: AntigravityTranscript.scan,
+        readEditedPaths: TranscriptEdits.antigravityPaths,
+        readImage: { _, _, _, _ in nil },
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .escape),
         readApproval: AntigravityApproval.pending,
         readTasks: nil,

@@ -4,6 +4,8 @@ public protocol SessionIndex: Sendable {
     var root: URL { get }
 
     func url(ofSession id: String) -> URL?
+
+    var searchSources: [TranscriptSearchIndex.Source] { get }
 }
 
 public struct TranscriptIndex: SessionIndex {

@@ -36,6 +36,10 @@ In agy 1.5.26 the command dialog offers **1** to run, **2** to always allow for 
 
 Berth Remote lists enabled Antigravity sessions and streams their transcripts from the Mac's `brain` watcher. Open tabs accept prompts and Stop through the same Store paths as the Mac. The phone shows approval cards using the existing approval keys and activity payload, and waiting sessions use the shared push path. Starting a session from Remote passes a supplied opening prompt at launch so agy can create the session before the Mac returns its id.
 
+## Search, stats, edited files and notices
+
+Search, Stats and the Review edited scope read `transcript_full.jsonl` through the `Harness` closures. Search text is `USER_INPUT` prompts and `PLANNER_RESPONSE` content. Stats take `input_tokens`, `output_tokens` and `cache_read_tokens` of each `PLANNER_RESPONSE`. Edited files are the `Path` of `write_file` and `edit_file` calls. `SYSTEM_MESSAGE` steps become notice rows. Steps carry no image data and no compaction record, so Antigravity shows no images and no compaction row.
+
 ## Plan usage
 
 With Show plan usage and Antigravity enabled, Berth runs `agy usage` through the login shell at most once every five minutes and terminates it after 20 seconds. It parses the TSV remaining percentages into used percentages for Session (five hours) and Week (seven days), treating epoch-zero resets as idle windows. The meter shows Gemini Models whenever reported and Claude and GPT models when it reports usage. A failed fetch keeps the previous reading, and readings over an hour old dim.
