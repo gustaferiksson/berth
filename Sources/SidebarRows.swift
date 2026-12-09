@@ -428,7 +428,7 @@ struct TaskRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let pullRequest = task.sharedSidebarPullRequest(in: store) {
+                if let pullRequest = store.sharedSidebarPullRequests[task.id] {
                     SidebarPullRequestTag(pullRequest: pullRequest)
                 }
             }
