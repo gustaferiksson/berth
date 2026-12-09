@@ -29,6 +29,11 @@ public enum CodexModels {
         .map(\.model)
     }
 
+    public static func launchModels() -> [LaunchModel] {
+        load(from: CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser))
+            .map { LaunchModel(slug: $0.slug, title: $0.displayName, efforts: $0.efforts) }
+    }
+
     static func context(for summary: SessionSummary) -> RemoteContext? {
         guard let model = summary.modelSettings?.model ?? summary.context?.model else { return nil }
 

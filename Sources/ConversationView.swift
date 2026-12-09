@@ -1014,7 +1014,7 @@ private struct ConversationBottomBar: View {
                 }
             }
             if let target = store.pendingHandoffs[tab.id] {
-                HandoffPendingRow(source: harness, target: target.harness) { store.pendingHandoffs[tab.id] = nil }
+                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store) { store.pendingHandoffs[tab.id] = nil }
                     .transition(.blurReplace)
             }
             VStack(spacing: 2) {

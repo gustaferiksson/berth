@@ -6,6 +6,7 @@ struct ItemPreviewActions {
     var openInBerth: (() -> Void)?
     var openInBerthTitle = "Open in Berth"
     var openInBerthDisabledReason: String?
+    var startSession: (store: Store, start: (LaunchChoice) -> Void)?
     let copyLink: () -> Void
     let openOnGitHub: () -> Void
 }
@@ -23,6 +24,7 @@ struct ItemPreviewView: View {
     @State private var checksExpanded: Bool
     @State private var nodes: [MarkdownNode]?
     @State private var bodyHeight: CGFloat = 0
+    @State private var launch = LaunchChoice()
 
     init(preview: ItemPreview, actions: ItemPreviewActions, checksExpanded: Bool = false, initialNodes: [MarkdownNode]? = nil) {
         self.preview = preview
@@ -408,6 +410,13 @@ struct ItemPreviewView: View {
                         .help(actions.openInBerthTitle)
                     Spacer(minLength: 0)
                 }
+                if let startSession = actions.startSession {
+                    Button(actions.openInBerthTitle) { startSession.start(launch) }
+                        .buttonStyle(.borderedProminent)
+                        .help(actions.openInBerthTitle)
+                    LaunchChip(choice: $launch, agents: Store.enabledAgents, store: startSession.store)
+                    Spacer(minLength: 0)
+                }
                 Button(action: actions.copyLink) {
                     Label("Copy Link", systemImage: "doc.on.doc")
                         .frame(height: 16)
@@ -423,7 +432,7 @@ struct ItemPreviewView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
-            if actions.openInBerth == nil, let reason = actions.openInBerthDisabledReason {
+            if actions.openInBerth == nil, actions.startSession == nil, let reason = actions.openInBerthDisabledReason {
                 Text(reason)
                     .font(.caption)
                     .foregroundStyle(.secondary)

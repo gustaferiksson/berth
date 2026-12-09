@@ -199,6 +199,7 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in store.isAppActive = false }
         .task(id: reviewRoots) { await store.watchReview(reviewRoots) }
+        .task { for agent in Store.enabledAgents { await store.loadLaunchModels(agent) } }
         .task(id: folderWithoutRepository) { store.watchForRepository(in: folderWithoutRepository) }
         .onChange(of: showsPanel) {
             guard showsPanel else { return }

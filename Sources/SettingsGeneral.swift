@@ -21,6 +21,7 @@ struct GeneralSettings: View {
     static let codexModelKey = "launchModel.codex"
     static let codexEffortKey = "launchEffort.codex"
     static let antigravityKey = "antigravityEnabled"
+    static let antigravityModelKey = "launchModel.antigravity"
     static let keepsSessionsRunningKey = "keepsSessionsRunning"
     static let pullRequestPromptKey = "pullRequestPrompt"
     static let defaultPullRequestPrompt = "Summarize PR #{number} ({url})."
@@ -43,6 +44,7 @@ struct GeneralSettings: View {
     @AppStorage(claudeEffortKey) private var claudeEffort = ""
     @AppStorage(codexModelKey) private var codexModel = ""
     @AppStorage(codexEffortKey) private var codexEffort = ""
+    @AppStorage(antigravityModelKey) private var antigravityModel = ""
     @AppStorage(keepsSessionsRunningKey) private var keepsSessionsRunning = false
     @AppStorage(ControlService.enabledKey) private var isControlEnabled = false
     @State private var control = ControlInstaller()
@@ -92,7 +94,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("Agents")
             } footer: {
-                Text("Hold ⌥⇧ in the launcher to start the first enabled agent other than the default. At least one stays on.")
+                Text("Hold ⌥⇧ in the launcher to start the first enabled agent other than the one picked in its agent chip. At least one stays on.")
             }
             AgentSection(
                 harness: .claude,
@@ -118,11 +120,11 @@ struct GeneralSettings: View {
                 harness: .antigravity,
                 isEnabled: $isAntigravityEnabled,
                 isLocked: isLocked,
-                model: .constant(""),
+                model: $antigravityModel,
                 effort: .constant(""),
-                models: [],
+                models: (store.launchModels[.antigravity] ?? []).map { (slug: $0.slug, name: $0.title) },
                 efforts: [],
-                footer: "Lists Antigravity sessions from ~/.gemini/antigravity-cli. Berth never edits its files."
+                footer: "Lists Antigravity sessions from ~/.gemini/antigravity-cli. The model applies to new sessions, and its reasoning effort is part of the model name. Berth never edits its files."
             ) { store.applyAntigravitySetting() }
             Section {
                 Toggle("Keep sessions running when Berth quits", isOn: $keepsSessionsRunning)
@@ -163,6 +165,9 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: isAntigravityEnabled) {
+            if isAntigravityEnabled { await store.loadLaunchModels(.antigravity) }
+        }
         .frame(height: 1000)
     }
 }

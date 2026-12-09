@@ -783,7 +783,7 @@ enum Snapshot {
             print("sidebar: \(store.sidebarGroups.map { "\($0.group.title) \($0.entries.map { "\($0)" })" })")
         }
         if let status = UserDefaults.standard.string(forKey: "snapshotSidebarStatus").flatMap(SidebarStatus.init(rawValue:)) { store.sidebarStatus = status }
-        captureItemPreview(to: output, theme: store.theme)
+        captureItemPreview(to: output, theme: store.theme, store: store)
         captureSessionHovers(to: output, store: store)
         if let filters = UserDefaults.standard.string(forKey: "snapshotSidebarFilter") {
             for filter in filters.split(separator: "|", omittingEmptySubsequences: false).map(String.init) {
@@ -2294,7 +2294,7 @@ enum Snapshot {
             print("launcher first responder \(window.firstResponder.map { "\(type(of: $0))" } ?? "nil")")
             let special: [String: (keyCode: UInt16, characters: String)] = ["down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "enter": (36, "\r"), "alt-enter": (36, "\r"), "alt-shift-enter": (36, "\r"), "tab": (48, "\t"), "ctrl-tab": (48, "\t"), "ctrl-shift-tab": (48, "\t"), "cmd-k": (40, "k"), "esc": (53, "\u{1B}")]
             let letters: [Character: UInt16] = ["h": 4, "u": 32, "b": 11, "x": 7, "i": 34, "-": 27, "r": 15, "o": 31, "n": 45, "d": 2, "#": 20, "p": 35, "a": 0, "t": 17]
-            for token in keys.split(separator: " ").map(String.init) {
+            for token in keys.split(separator: " ").map(String.init) where await !driveLaunchChip(token, store: store) {
                 let held = token.split(separator: "*", maxSplits: 1).map(String.init)
                 let spec = held[0]
                 let presses = held.count > 1 ? Int(held[1]) ?? 1 : 1
@@ -2323,7 +2323,7 @@ enum Snapshot {
             }
             for harness in Harness.all {
                 let calls = store.probeOpened.filter { $0.agent == harness.agent }
-                print("open\(harness.name) calls: \(calls.count) \(calls.map { "\(URL(filePath: $0.cwd).lastPathComponent) \($0.start)" })")
+                print("open\(harness.name) calls: \(calls.count) \(calls.map { "\(URL(filePath: $0.cwd).lastPathComponent) \($0.start) \($0.command)" })")
             }
             for prompt in store.probeOpened.compactMap(\.prompt) { print("session prompt \(prompt)") }
             if !store.probeIssueOpens.added.isEmpty { print("pull requests added to Review: \(store.probeIssueOpens.added.map { "\($0.repository)#\($0.number)" })") }
