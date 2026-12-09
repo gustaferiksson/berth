@@ -1082,18 +1082,23 @@ final class RemoteClient {
                 openTiming?.hasResponse = true
                 log.notice("open \(sessionID, privacy: .public) response received, \(chunk.count) entries, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
             }
+            let entriesBefore = entries[sessionID]?.count ?? 0
+            let mode: String
             if isContinuation {
                 entries[sessionID] = (entries[sessionID] ?? []) + chunk
+                mode = "continuation"
             } else if entries[sessionID] == chunk {
-                log.notice("transcript replace skipped, identical: \(sessionID, privacy: .public), \(chunk.count) entries")
+                mode = "identical"
             } else {
                 entries[sessionID] = chunk
                 transcriptResets[sessionID, default: 0] += 1
-                log.notice("transcript replace \(sessionID, privacy: .public), \(chunk.count) entries, isContinuation \(isContinuation)")
+                mode = "replace"
             }
             self.queued[sessionID] = queued ?? []
             self.activity[sessionID] = activity
             reconcilePending(in: sessionID, dequeued: dequeued ?? [])
+            let turnCount = Turn.turns(from: entries[sessionID] ?? []).count
+            log.notice("transcript \(mode, privacy: .public) \(sessionID, privacy: .public), chunk \(chunk.count), entries \(entriesBefore) to \(self.entries[sessionID]?.count ?? 0), turns \(turnCount), queued \(self.queued[sessionID]?.count ?? 0), pending \(self.pending[sessionID]?.count ?? 0)")
             if dequeued?.isEmpty == false {
                 Task { [weak self] in
                     try? await Task.sleep(for: .seconds(PendingPrompts.grace + 1))

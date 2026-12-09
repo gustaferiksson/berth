@@ -141,10 +141,15 @@ struct SessionView: View {
         .onAppear { SessionTiming.mark("onAppear, \(turns.count) turns") }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in SessionTiming.mark("content height \(Int(height))") }
         #endif
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { _, _ in
+            guard isAtBottom else { return }
+
+            position.scrollTo(edge: .bottom)
+        }
         .id(scrollEpoch)
         .modifier(TranscriptBlankRecovery(logger: scrollLog, sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, queuedCount: queued.count, pendingCount: pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
         .onChange(of: client.transcriptResets[sessionID]) { _, reset in
-            guard reset != nil, isAtBottom || !pending.isEmpty, client.searchJump?.sessionID != sessionID else { return }
+            guard reset != nil, isAtBottom || !pending.isEmpty || !queued.isEmpty, client.searchJump?.sessionID != sessionID else { return }
 
             position.scrollTo(edge: .bottom)
         }
@@ -157,8 +162,8 @@ struct SessionView: View {
 
             position.scrollTo(edge: .bottom)
         }
-        .onChange(of: queued) {
-            guard isAtBottom else { return }
+        .onChange(of: queued) { old, new in
+            guard isAtBottom || new.count > old.count else { return }
 
             position.scrollTo(edge: .bottom)
         }

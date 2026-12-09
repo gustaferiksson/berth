@@ -16,7 +16,7 @@ struct TranscriptBlankRecovery: ViewModifier {
     @Binding var position: ScrollPosition
     @State private var geometry = ScrollGeometry(contentOffset: .zero, contentSize: .zero, contentInsets: EdgeInsets(), containerSize: .zero)
     @State private var phase = ScrollPhase.idle
-    @State private var hasRecoveredBlank = false
+    @State private var rebuilds = 0
 
     private var hasNoVisibleRows: Bool { TranscriptScroll.hasNoVisibleRows(turns: turnCount, visibleRows: visibleRows.count) }
     private var isBlank: Bool { hasNoVisibleRows && phase == .idle }
@@ -26,16 +26,17 @@ struct TranscriptBlankRecovery: ViewModifier {
             .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, value in geometry = value }
             .onScrollPhaseChange { _, value in phase = value }
             .onChange(of: hasNoVisibleRows) {
-                if !hasNoVisibleRows { hasRecoveredBlank = false }
+                if !hasNoVisibleRows { rebuilds = 0 }
             }
-            .task(id: isBlank) {
-                guard isBlank, !hasRecoveredBlank else { return }
+            .onChange(of: epoch) { phase = .idle }
+            .task(id: isBlank ? epoch : -1) {
+                guard isBlank, rebuilds < TranscriptScroll.maxRebuilds else { return }
 
                 try? await Task.sleep(for: TranscriptScroll.blankDelay)
-                guard !Task.isCancelled, isBlank, !hasRecoveredBlank else { return }
+                guard !Task.isCancelled, isBlank else { return }
 
                 logger.notice("no visible transcript rows, rebuilding: offset \(Int(geometry.contentOffset.y)) content \(Int(geometry.contentSize.height)) container \(Int(geometry.containerSize.height)) bottomInset \(Int(geometry.contentInsets.bottom)) session \(sessionID ?? "-", privacy: .public) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) queued \(queuedCount) pending \(pendingCount)")
-                hasRecoveredBlank = true
+                rebuilds += 1
                 visibleRows.removeAll()
                 epoch += 1
             }
