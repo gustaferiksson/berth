@@ -203,6 +203,16 @@ struct PendingPromptsTests {
         #expect(PendingPrompts.reconcile(pending, entries: [unrelated], queued: [], now: sent).isEmpty)
     }
 
+    @Test func holdsAPromptPastGraceUntilItsRecordArrives() {
+        let pending = [PendingPrompt(text: "follow up", sentAt: sent)]
+        let late = sent.addingTimeInterval(PendingPrompts.grace * 6)
+        let recorded = RemoteEntry(id: "u1", kind: .prompt, text: "follow up", date: late)
+
+        #expect(PendingPrompts.reconcile(pending, entries: [], queued: [], holding: true, now: late) == pending)
+        #expect(PendingPrompts.reconcile(pending, entries: [recorded], queued: [], holding: true, now: late).isEmpty)
+        #expect(PendingPrompts.reconcile(pending, entries: [], queued: [], now: late).isEmpty)
+    }
+
     @Test func keepsFailedPromptsPastGraceAndIgnoresMatchingEntries() {
         let pending = [PendingPrompt(text: "continue", sentAt: sent, baseline: 0, isFailed: true)]
         let recorded = RemoteEntry(id: "u0", kind: .prompt, text: "continue")
