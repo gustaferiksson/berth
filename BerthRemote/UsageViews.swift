@@ -160,7 +160,7 @@ private struct UsageRing: View {
     var body: some View {
         let pace = window?.pace(at: now) ?? 0
         let lineWidth: CGFloat = 5
-        let halfGap = 1 / (2 * .pi * radius)
+        let halfGap = 1 / (4 * .pi * radius)
 
         ZStack {
             if window == nil {
@@ -174,7 +174,7 @@ private struct UsageRing: View {
                     .stroke(.primary.opacity(0.3), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             }
             if let window, window.used > 0 {
-                let fill = UsageTrack.fill(for: window, at: now, neutral: .primary.opacity(0.7))
+                let fill = UsageTrack.fill(for: window, at: now, neutral: .primary.opacity(0.92))
                 Circle()
                     .trim(from: 0, to: window.used)
                     .stroke(fill, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
@@ -240,7 +240,7 @@ struct UsageTrack: View {
             ZStack(alignment: .leading) {
                 Rectangle().fill(.primary.opacity(0.14))
                 Rectangle()
-                    .fill(Self.fill(for: window, at: now, neutral: .primary.opacity(0.55)))
+                    .fill(Self.fill(for: window, at: now, neutral: .primary.opacity(0.92)))
                     .frame(width: width * window.used)
                 if window.pace(at: now) > 0 {
                     Capsule()
@@ -255,8 +255,8 @@ struct UsageTrack: View {
                     Rectangle()
                     ForEach(window.dayDividers, id: \.self) { position in
                         Rectangle()
-                            .frame(width: 1.5)
-                            .offset(x: width * position - 0.75)
+                            .frame(width: 0.75)
+                            .offset(x: width * position - 0.375)
                             .blendMode(.destinationOut)
                     }
                 }
