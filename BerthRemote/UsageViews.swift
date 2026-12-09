@@ -176,15 +176,17 @@ private struct UsageRing: View {
             if let window, window.used > 0 {
                 let fill = UsageTrack.fill(for: window, at: now, neutral: .primary.opacity(0.92))
                 let dim = window.isAhead(at: now) ? 0.45 : 1
+                let end = min((1 + window.used) / 2, 1)
+                let split = min(max(pace, 0), end)
                 Circle()
                     .trim(from: 0, to: window.used)
                     .stroke(
                         AngularGradient(stops: [
                             .init(color: fill.opacity(dim), location: 0),
-                            .init(color: fill.opacity(dim), location: pace),
-                            .init(color: fill, location: pace),
-                            .init(color: fill, location: (1 + window.used) / 2),
-                            .init(color: fill.opacity(dim), location: (1 + window.used) / 2),
+                            .init(color: fill.opacity(dim), location: split),
+                            .init(color: fill, location: split),
+                            .init(color: fill, location: end),
+                            .init(color: fill.opacity(dim), location: end),
                         ], center: .center),
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )

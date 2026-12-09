@@ -30,6 +30,7 @@ struct ChangesToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         if !isTrailing {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
             ToolbarItem(id: "session-mode-gap", placement: .primaryAction) {
                 Color.clear.frame(width: gapWidth, height: 24)
                     .accessibilityHidden(true)

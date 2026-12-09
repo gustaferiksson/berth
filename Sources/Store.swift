@@ -644,7 +644,7 @@ final class Store {
         if hasScanned, keptPins != pinnedIDs { pinnedIDs = keptPins }
         if pins.pinned != pinnedSessions { pinnedSessions = pins.pinned }
         let live = grouping.active(snooze.awake, live: liveBySession)
-        let liveRank = Dictionary(uniqueKeysWithValues: liveSessions.enumerated().map { ($1.id, $0) })
+        let liveRank = Dictionary(liveSessions.enumerated().map { ($1.id, $0) }) { first, _ in first }
         let shownLive = isPointerInSidebar ? live.sorted { liveRank[$0.id, default: -1] < liveRank[$1.id, default: -1] } : live
         if shownLive != liveSessions { liveSessions = shownLive }
         let restByID = Dictionary(pins.rest.map { ($0.id, $0) }) { first, _ in first }
@@ -662,11 +662,11 @@ final class Store {
         groupOrder = folders.filter { !known.contains($0) } + groupOrder.filter(folders.contains)
         let automatic = fresh.filter { $0.custom == nil && $0.folder == nil } + groupOrder.compactMap { folder in fresh.first { $0.folder == folder } }
         let ordered = SessionGrouping.place(fresh.filter { $0.custom != nil }, among: automatic)
-        let previous = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+        let previous = Dictionary(groups.map { ($0.id, $0) }) { first, _ in first }
         let shownGroups = ordered.map { group in
             guard isPointerInSidebar, let shown = previous[group.id] else { return group }
 
-            let rank = Dictionary(uniqueKeysWithValues: shown.sessions.enumerated().map { ($1.id, $0) })
+            let rank = Dictionary(shown.sessions.enumerated().map { ($1.id, $0) }) { first, _ in first }
             return SessionGroup(kind: group.kind, sessions: group.sessions.sorted { rank[$0.id, default: -1] < rank[$1.id, default: -1] })
         }
         if shownGroups != groups { groups = shownGroups }
@@ -993,13 +993,13 @@ final class Store {
     }
 
     private func refreshSharedSidebarPullRequests() {
-        let shared = Dictionary(uniqueKeysWithValues: sessionTasksByID.values.compactMap { task -> (String, PullRequest)? in
+        let shared = Dictionary(sessionTasksByID.values.compactMap { task -> (String, PullRequest)? in
             guard let first = task.sessions.first.flatMap({ pullRequests(of: $0).first?.pullRequest }),
                   task.sessions.dropFirst().allSatisfy({ pullRequests(of: $0).first?.pullRequest.url == first.url })
             else { return nil }
 
             return (task.id, first)
-        })
+        }) { first, _ in first }
         if shared != sharedSidebarPullRequests { sharedSidebarPullRequests = shared }
     }
 
@@ -2012,7 +2012,7 @@ final class Store {
 
     var sidebarOrderedTabs: [Tab] {
         let layout = sidebarLayout(filter: "", status: .all)
-        let tabsByID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        let tabsByID = Dictionary(tabs.map { ($0.id, $0) }) { first, _ in first }
         let groupTabs = { (group: SidebarLayout.Group) -> [Tab] in
             group.tabIDs.compactMap { tabsByID[$0] } + group.entries.flatMap { entry in
                 switch entry {
