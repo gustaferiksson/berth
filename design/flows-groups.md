@@ -16,7 +16,8 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
 - In the optional Tasks mode, tasks and loose sessions share one headerless list, newest `lastPrompt`
   first, using each task's newest member. Open Claude tabs without a transcript appear in the list too.
   Live sessions stay in place unless they are waiting, in which case they move to Needs Attention,
-  including sessions in tasks. There is no Active section or Show More.
+  including sessions in tasks. The Active section is hidden. The list shows 40 entries before Show More,
+  counting each task or loose session as one entry.
 - Activity is the default. It uses day groups Today, Yesterday, This Week and Older by `lastPrompt`, newest first,
   with 15 rows each before Show More. Repository uses one group per git root, merging worktrees
   and subfolders, with 5 rows before Show More.
@@ -95,7 +96,7 @@ Custom groups sit among the Activity or Repository groups at `CustomGroup.slot` 
 
 Archive and pins run before grouping. Unread is the blue dot and bold title on the row, not a section. Mark as Done is `Store.archive` (row menu, E in the sidebar list, multi-selection, palette). Snooze (`Store.snooze`, `SessionSnooze`, `snoozedSessions` behind `persistsTabs`, pruned after the first scan) hides a session into a collapsed Snoozed section above Archived, keeps its tab, unpins it, and wakes it as unread when its time passes or it enters waiting.
 
-Activity day groups show 15 entries before Show More. Repository and custom groups show 5. The Tasks list has no limit. Repository roots are resolved from `.git` once per folder in the scan task and cached. Section ids include the git root path, `custom:<uuid>`, `recent:<bucket>`, and `active`. Sections start expanded and `collapsedGroups` lists the collapsed ones.
+Activity day groups show 15 entries before Show More. Repository and custom groups show 5. The Tasks list shows 40 entries before Show More. Repository roots are resolved from `.git` once per folder in the scan task and cached. Section ids include the git root path, `custom:<uuid>`, `recent:<bucket>`, and `active`. Sections start expanded and `collapsedGroups` lists the collapsed ones.
 
 In Activity and Repository, `Store.sidebarActive` takes live sessions out of Pinned and the groups, and includes open Claude tabs without a transcript. Active counts in Collapse/Expand All and in the ⌘1–9 / ⌃⇥ order. In Tasks, `Store.sidebarActive` is nil and `Store.sidebarGroups` carries the tabs without transcripts.
 
