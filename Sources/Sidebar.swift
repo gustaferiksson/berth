@@ -390,7 +390,7 @@ private struct SidebarList: View, Equatable {
             } else if layout.hasNoMatches {
                 ContentUnavailableView.search(text: layout.filter)
             } else if layout.isEmpty {
-                ContentUnavailableView("No Claude Sessions", systemImage: "bubble.left.and.text.bubble.right", description: Text("Start a session with the launcher (⌘N)."))
+                ContentUnavailableView("No Sessions", systemImage: "bubble.left.and.text.bubble.right", description: Text("Start a session with the launcher (⌘N)."))
             }
         }
     }

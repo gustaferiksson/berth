@@ -10,7 +10,7 @@ struct FilesPanel: View {
             FilesList(files: store.filesModel(for: session), review: review)
                 .id(ObjectIdentifier(review))
         } else {
-            ContentUnavailableView("Select a Claude Session", systemImage: "folder", description: Text("Its files show here."))
+            ContentUnavailableView("Select a Session", systemImage: "folder", description: Text("Its files show here."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

@@ -5,7 +5,11 @@ public enum ControlInstall {
         public let message: String
     }
 
-    public static let hookCommand = #"[ -z "$BERTH_TAB_ID" ] || printf 'You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. To hand work to another agent session, see Delegating to a sub-session in the berth skill. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax.\n' "$BERTH_TAB_ID""#
+    private static let hint = "You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. To hand work to another agent session, see Delegating to a sub-session in the berth skill. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax."
+
+    public static let hookCommand = #"[ -z "$BERTH_TAB_ID" ] || printf '\#(hint)\n' "$BERTH_TAB_ID""#
+
+    public static let antigravityHookCommand = #"[ -z "$BERTH_TAB_ID" ] && printf '{}' || printf '{"injectSteps":[{"systemMessage":{"systemMessage":"\#(hint)"}}]}' "$BERTH_TAB_ID""#
 
     public static let skill = """
     ---
@@ -94,14 +98,18 @@ public enum ControlInstall {
 
     private static let hookSignature = #"[ -z "$BERTH_TAB_ID" ] ||"#
 
-    private static let hooks = [("SessionStart", hookCommand), ("PreCompact", compactHookCommand)]
+    private static let antigravityHookName = "berth"
+
+    private static func hooks(for agent: Agent) -> [(String, String)] {
+        agent == .claude ? [("SessionStart", hookCommand), ("PreCompact", compactHookCommand)] : [("SessionStart", hookCommand)]
+    }
 
     /// Brings a skill and hooks that Berth installed earlier up to date, adding the PreCompact hook beside an installed SessionStart one. Installs nothing else that is absent.
-    public static func refreshInstalled(skillFile: URL, settingsFile: URL) throws {
+    public static func refreshInstalled(skillFile: URL, settingsFile: URL, agent: Agent = .claude) throws {
         if let installed = try? String(contentsOf: skillFile, encoding: .utf8), installed.contains("\nname: berth\n"), installed.contains("BERTH_TAB_ID"), installed != skill {
             try Data(skill.utf8).write(to: skillFile, options: .atomic)
         }
-        guard let existing = try? Data(contentsOf: settingsFile), let refreshed = refreshedHook(in: existing) else { return }
+        guard let existing = try? Data(contentsOf: settingsFile), let refreshed = agent == .antigravity ? refreshedAntigravityHook(in: existing) : refreshedHook(in: existing, agent: agent) else { return }
 
         let backup = settingsFile.appendingPathExtension("berth-backup")
         try? FileManager.default.removeItem(at: backup)
@@ -109,11 +117,11 @@ public enum ControlInstall {
         try refreshed.write(to: settingsFile, options: .atomic)
     }
 
-    private static func refreshedHook(in settings: Data) -> Data? {
+    private static func refreshedHook(in settings: Data, agent: Agent) -> Data? {
         guard var root = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any], var hooks = root["hooks"] as? [String: Any], hooks["SessionStart"] is [[String: Any]] else { return nil }
 
         var isChanged = false
-        for (event, current) in Self.hooks {
+        for (event, current) in Self.hooks(for: agent) {
             guard var groups = hooks[event] as? [[String: Any]] else { continue }
 
             for group in groups.indices {
@@ -130,7 +138,7 @@ public enum ControlInstall {
             hooks[event] = groups
         }
         let installsSessionStart = (hooks["SessionStart"] as? [[String: Any]])?.contains { ($0["hooks"] as? [[String: Any]])?.contains { ($0["command"] as? String)?.hasPrefix(hookSignature) == true } == true } == true
-        if installsSessionStart, hooks["PreCompact"] == nil || hooks["PreCompact"] is [[String: Any]], !contains(compactHookCommand, in: hooks["PreCompact"]) {
+        if agent == .claude, installsSessionStart, hooks["PreCompact"] == nil || hooks["PreCompact"] is [[String: Any]], !contains(compactHookCommand, in: hooks["PreCompact"]) {
             hooks["PreCompact"] = (hooks["PreCompact"] as? [[String: Any]] ?? []) + [["hooks": [["type": "command", "command": compactHookCommand]]]]
             isChanged = true
         }
@@ -144,7 +152,39 @@ public enum ControlInstall {
         (groups as? [[String: Any]])?.contains { ($0["hooks"] as? [[String: Any]])?.contains { $0["command"] as? String == command } == true } == true
     }
 
-    public static func settings(adding existing: Data?) throws -> Data {
+    private static func antigravityRoot(of existing: Data?) throws -> [String: Any] {
+        guard let existing, !existing.allSatisfy(\.isASCIIWhitespace) else { return [:] }
+        guard let parsed = (try? JSONSerialization.jsonObject(with: existing)) as? [String: Any] else {
+            throw SettingsError(message: "hooks.json isn't a JSON object, so Berth left it alone")
+        }
+
+        return parsed
+    }
+
+    private static var antigravityEntry: [String: Any] {
+        ["SessionStart": [["type": "command", "command": antigravityHookCommand]]]
+    }
+
+    private static func isAntigravityHook(_ value: Any?) -> Bool {
+        ((value as? [String: Any])?["SessionStart"] as? [[String: Any]])?.contains { $0["command"] as? String == antigravityHookCommand } == true
+    }
+
+    private static func refreshedAntigravityHook(in existing: Data) -> Data? {
+        guard var root = try? antigravityRoot(of: existing), let current = root[antigravityHookName] as? [String: Any], let handlers = current["SessionStart"] as? [[String: Any]], handlers.contains(where: { ($0["command"] as? String)?.hasPrefix(hookSignature) == true }), !isAntigravityHook(current) else { return nil }
+
+        root[antigravityHookName] = antigravityEntry
+        return try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
+    public static func settings(adding existing: Data?, agent: Agent = .claude) throws -> Data {
+        if agent == .antigravity {
+            var root = try antigravityRoot(of: existing)
+            guard !isAntigravityHook(root[antigravityHookName]) else { return existing ?? Data() }
+
+            root[antigravityHookName] = antigravityEntry
+            return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        }
+
         var root: [String: Any] = [:]
         if let existing, !existing.allSatisfy(\.isASCIIWhitespace) {
             guard let parsed = (try? JSONSerialization.jsonObject(with: existing)) as? [String: Any] else {
@@ -158,13 +198,13 @@ public enum ControlInstall {
         }
 
         var hooks = root["hooks"] as? [String: Any] ?? [:]
-        for (event, _) in Self.hooks {
+        for (event, _) in Self.hooks(for: agent) {
             guard hooks[event] == nil || hooks[event] is [[String: Any]] else {
                 throw SettingsError(message: "settings.json has hooks in a shape Berth doesn't recognise, so it left them alone")
             }
         }
 
-        let missing = Self.hooks.filter { !contains($0.1, in: hooks[$0.0]) }
+        let missing = Self.hooks(for: agent).filter { !contains($0.1, in: hooks[$0.0]) }
         guard !missing.isEmpty else { return existing ?? Data() }
 
         for (event, command) in missing {
@@ -174,15 +214,17 @@ public enum ControlInstall {
         return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }
 
-    public static func hasHook(in settings: Data?) -> Bool {
-        guard let settings, let root = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any], let hooks = root["hooks"] as? [String: Any] else { return false }
+    public static func hasHook(in settings: Data?, agent: Agent = .claude) -> Bool {
+        guard let settings, let root = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any] else { return false }
+        guard agent != .antigravity else { return isAntigravityHook(root[antigravityHookName]) }
+        guard let hooks = root["hooks"] as? [String: Any] else { return false }
 
-        return Self.hooks.allSatisfy { contains($0.1, in: hooks[$0.0]) }
+        return Self.hooks(for: agent).allSatisfy { contains($0.1, in: hooks[$0.0]) }
     }
 
     /// What the install adds to settings.json, for the confirmation.
-    public static var hookPreview: String {
-        let entry: [String: Any] = ["hooks": Dictionary(uniqueKeysWithValues: hooks.map { ($0.0, [["hooks": [["type": "command", "command": $0.1]]]]) })]
+    public static func hookPreview(for agent: Agent = .claude) -> String {
+        let entry: [String: Any] = agent == .antigravity ? [antigravityHookName: antigravityEntry] : ["hooks": Dictionary(uniqueKeysWithValues: hooks(for: agent).map { ($0.0, [["hooks": [["type": "command", "command": $0.1]]]]) })]
         let data = try? JSONSerialization.data(withJSONObject: entry, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return data.map { String(decoding: $0, as: UTF8.self) } ?? ""
     }

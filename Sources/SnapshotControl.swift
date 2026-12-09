@@ -11,12 +11,22 @@ extension Snapshot {
         }
 
         let staleHook = #"[ -z "$BERTH_TAB_ID" ] || printf 'stale hint'"#
-        let staleSettings = try? JSONSerialization.data(withJSONObject: ["hooks": ["SessionStart": [["hooks": [["type": "command", "command": staleHook]]]]]])
-        try? FileManager.default.createDirectory(at: ControlInstaller.skillFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data("---\nname: berth\n---\nBERTH_TAB_ID, stale".utf8).write(to: ControlInstaller.skillFile)
-        try? staleSettings?.write(to: ControlInstaller.settingsFile)
+        for agent in Agent.allCases {
+            let handler = ["type": "command", "command": staleHook]
+            let staleRoot: [String: Any] = agent == .antigravity ? ["berth": ["SessionStart": [handler]]] : ["hooks": ["SessionStart": [["hooks": [handler]]]]]
+            let staleSettings = try? JSONSerialization.data(withJSONObject: staleRoot)
+            let skillFile = ControlInstaller.skillFile(for: agent)
+            let hooksFile = ControlInstaller.hooksFile(for: agent)
+            try? FileManager.default.createDirectory(at: skillFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data("---\nname: berth\n---\nBERTH_TAB_ID, stale".utf8).write(to: skillFile)
+            try? staleSettings?.write(to: hooksFile)
+        }
         store.control.update()
-        print("skill refreshed \((try? String(contentsOf: ControlInstaller.skillFile, encoding: .utf8)) == ControlInstall.skill), hook refreshed \(ControlInstall.hasHook(in: try? Data(contentsOf: ControlInstaller.settingsFile)))")
+        for agent in Agent.allCases {
+            let skillRefreshed = (try? String(contentsOf: ControlInstaller.skillFile(for: agent), encoding: .utf8)) == ControlInstall.skill
+            let hookRefreshed = ControlInstall.hasHook(in: try? Data(contentsOf: ControlInstaller.hooksFile(for: agent)), agent: agent)
+            print("\(agent.rawValue) skill refreshed \(skillRefreshed), hook refreshed \(hookRefreshed)")
+        }
         let caller = UUID()
         store.openShell(cwd: NSHomeDirectory(), command: "exec cat", id: caller)
         let environment = store.control.environment(for: caller)

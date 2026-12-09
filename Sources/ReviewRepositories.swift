@@ -680,7 +680,7 @@ struct ReviewBranchCard: View {
     let pullRequest: PullRequest??
     let repository: String?
     let detail: PullRequestDetail?
-    let isClaudeLive: Bool
+    let isAgentLive: Bool
     let createPullRequest: (() -> Void)?
     let showThreads: () -> Void
     @Environment(\.ghosttyTheme) private var theme
@@ -861,8 +861,8 @@ struct ReviewBranchCard: View {
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
-            .disabled(!isClaudeLive)
-            .help(isClaudeLive ? "Paste a prompt asking Claude to push this branch and open a pull request" : "Claude isn’t running in this tab")
+            .disabled(!isAgentLive)
+            .help(isAgentLive ? "Paste a prompt asking the agent to push this branch and open a pull request" : "The agent isn’t running in this tab")
         }
     }
 

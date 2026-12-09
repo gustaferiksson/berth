@@ -89,7 +89,7 @@ struct ContextButton: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Context size unknown until Claude replies")
+                    Text("Context size unknown until the agent replies")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

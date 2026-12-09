@@ -19,7 +19,7 @@ struct ConversationSettings: View {
             Section {
                 Toggle("Conversation view", isOn: $isConversationEnabled)
                 if isConversationEnabled {
-                    Picker("New Claude tabs open in", selection: $conversationView) {
+                    Picker("New tabs open in", selection: $conversationView) {
                         Text("Terminal").tag("terminal")
                         Text("Conversation").tag("conversation")
                     }
@@ -27,7 +27,7 @@ struct ConversationSettings: View {
             } header: {
                 Text("Conversation")
             } footer: {
-                Text("Experimental. The conversation view (⌥⌘J) shows a Claude session as a native transcript in place of the terminal. Claude keeps running in the terminal underneath, so switching back loses nothing.")
+                Text("Experimental. The conversation view (⌥⌘J) shows an agent session as a native transcript in place of the terminal. The agent keeps running in the terminal underneath, so switching back loses nothing.")
             }
             if isConversationEnabled {
                 Section {

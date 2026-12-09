@@ -144,7 +144,7 @@ extension Snapshot {
         report.check("another session cannot use the device", foreign.status == 1 && foreign.output.contains("no simulator"), foreign.output)
 
         let unparented = await sim("devices", environment: store.control.environment(for: outsider))
-        report.check("shell without a Claude parent", unparented.status == 1 && unparented.output.contains("Only a Claude session tab"), unparented.output)
+        report.check("shell without an agent parent", unparented.status == 1 && unparented.output.contains("Only an agent session tab"), unparented.output)
 
         if let streaming {
             try? await Task.sleep(until: streamStart.advanced(by: .seconds(6)), clock: .continuous)

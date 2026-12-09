@@ -423,7 +423,7 @@ final class ConversationModel {
 
         case .effort:
             guard let effort = (pickedEffort?.rawValue ?? context.effort).flatMap(EffortLevel.init) else {
-                notice = "Effort is unknown until Claude has replied"
+                notice = "Effort is unknown until the agent has replied"
                 return
             }
 

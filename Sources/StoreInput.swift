@@ -234,7 +234,7 @@ extension Store {
         for _ in 0..<2 {
             refreshLive()
             guard liveBySession[sessionID]?.status == "idle" else { return .refused("Claude is busy or waiting, so the change wasn’t made") }
-            guard let terminal = tab(forSession: sessionID)?.terminal, let url = index.url(ofSession: sessionID) else { return .refused("Claude isn’t running in a Berth tab for this session") }
+            guard let terminal = tab(forSession: sessionID)?.terminal, let url = index.url(ofSession: sessionID) else { return .refused("The agent isn’t running in a Berth tab for this session") }
 
             let keys: [PickerKey]
             switch (position, setting) {
@@ -324,7 +324,7 @@ extension Store {
         }
 
         refreshLive()
-        guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal else { return .refused("Claude isn’t working in a Berth tab for this session") }
+        guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal else { return .refused("The agent isn’t working in a Berth tab for this session") }
 
         lastKeyInput = .now
         terminal.sendKey(TerminalKeyPress(.escape))
@@ -333,15 +333,15 @@ extension Store {
 
     func stopSubagentThroughTasksDialog(_ task: SessionBackgroundTask, in sessionID: String, among tasks: [SessionBackgroundTask], isStopped: () -> Bool) async -> InputOutcome {
         let noun = task.kind == .monitor ? "monitor" : "subagent"
-        guard let stop = TerminalKeyPress(typing: "x") else { return .refused("Claude isn’t running in a Berth tab for this session") }
+        guard let stop = TerminalKeyPress(typing: "x") else { return .refused("The agent isn’t running in a Berth tab for this session") }
         guard !submittingSessions.contains(sessionID) else { return .refused("The previous message is still being sent, so the \(noun) wasn’t stopped") }
 
         submittingSessions.insert(sessionID)
         defer { submittingSessions.remove(sessionID) }
 
         refreshLive()
-        guard let terminal = tab(forSession: sessionID)?.terminal, let live = liveBySession[sessionID] else { return .refused("Claude isn’t running in a Berth tab for this session") }
-        guard live.status == "idle" else { return .refused("Claude is busy or waiting, so the \(noun) wasn’t stopped") }
+        guard let terminal = tab(forSession: sessionID)?.terminal, let live = liveBySession[sessionID] else { return .refused("The agent isn’t running in a Berth tab for this session") }
+        guard live.status == "idle" else { return .refused("The agent is busy or waiting, so the \(noun) wasn’t stopped") }
         guard SubagentStop.isSupported(version: live.version), let keys = SubagentStop.keys(stopping: task, among: tasks) else { return .refused("This version of Claude isn’t known to show the task list the same way, so the \(noun) wasn’t stopped") }
 
         for key in keys {
@@ -385,7 +385,7 @@ extension Store {
         refreshLive()
         guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal,
               let clear = TerminalKeyPress(typing: "u", modifiers: .ctrl)
-        else { return .refused("Claude isn’t working in a Berth tab for this session, so the queue wasn’t pulled back") }
+        else { return .refused("The agent isn’t working in a Berth tab for this session, so the queue wasn’t pulled back") }
 
         lastKeyInput = .now
         terminal.sendKey(TerminalKeyPress(.arrowUp))

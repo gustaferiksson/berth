@@ -11,7 +11,7 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   beside the terminal on the panel's side (`design/review-panel.md`, layer 1). Panel
   visibility is window state (`Store.showsReviewPanel`, persisted behind `persistsTabs`), not a
   mode: selecting another tab or session keeps it and the panel follows the selected Claude
-  tab; an unowned terminal tab shows "Select a Claude Session" and an owned one shows its session. Harbor hides the panel and the diff. It
+  tab; an unowned terminal tab shows "Select a Session" and an owned one shows its session. Harbor hides the panel and the diff. It
   is not a tab kind, so `Store.tabs` and `openTabs` persistence are untouched, and the
   terminal surfaces are never re-hosted (`-snapshotReviewSurfaces` proves it).
 - Two compares, both from `ReviewGit.changes(in:)`: Uncommitted (HEAD to the working tree,
@@ -299,7 +299,7 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
   says so: `path:lines (as committed)`.
 - Send N Comments pastes `ReviewComment.prompt` (one block per comment: path, line range,
   the snippet, the comment) into the session's claude prompt without submitting it, then
-  focuses the terminal (the panel stays). Sent comments are cleared. If Claude isn't running in the tab,
+  focuses the terminal (the panel stays). Sent comments are cleared. If the agent is not running in the tab,
   nothing is pasted and the comments are kept.
 
 ## Pull request review threads
@@ -313,7 +313,7 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 - Add to Pull Request Review is available from a local line comment's context menu or its row
   in the comment list when a PR is loaded. Berth clears the local comment after GitHub accepts
   it. The user submits the pending review on GitHub.
-- Send to Claude pastes the thread into the current session's prompt for the user to read and
+- Send to Agent pastes the thread into the current session's prompt for the user to read and
   submit, using the same flow as Send N Comments.
 
 ## Pull requests and issues

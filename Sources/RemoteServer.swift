@@ -402,7 +402,7 @@ final class RemoteServer {
             notify(message)
 
         case .turn:
-            notify("Claude is working, so this can’t be stopped on its own. Interrupt the session to stop the whole turn.")
+            notify("The agent is working, so this can’t be stopped on its own. Interrupt the session to stop the whole turn.")
 
         case nil:
             notify("This \(task.kind == .monitor ? "monitor" : "subagent") can’t be stopped from here right now")
