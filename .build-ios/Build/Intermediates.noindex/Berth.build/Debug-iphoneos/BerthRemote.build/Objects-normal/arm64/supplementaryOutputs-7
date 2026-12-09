@@ -1,0 +1,37 @@
+{
+  "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/BerthRemote/PushNotifications.swift" : {
+    "const-values" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/PushNotifications.swiftconstvalues",
+    "dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/PushNotifications.d",
+    "diagnostics" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/PushNotifications.dia",
+    "object" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/PushNotifications.o",
+    "swift-dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/PushNotifications.swiftdeps"
+  },
+  "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/BerthRemote/QuestionSheet.swift" : {
+    "const-values" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuestionSheet.swiftconstvalues",
+    "dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuestionSheet.d",
+    "diagnostics" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuestionSheet.dia",
+    "object" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuestionSheet.o",
+    "swift-dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuestionSheet.swiftdeps"
+  },
+  "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/BerthRemote/QuickReplies.swift" : {
+    "const-values" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuickReplies.swiftconstvalues",
+    "dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuickReplies.d",
+    "diagnostics" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuickReplies.dia",
+    "object" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuickReplies.o",
+    "swift-dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/QuickReplies.swiftdeps"
+  },
+  "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/BerthRemote/RemoteClient.swift" : {
+    "const-values" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemoteClient.swiftconstvalues",
+    "dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemoteClient.d",
+    "diagnostics" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemoteClient.dia",
+    "object" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemoteClient.o",
+    "swift-dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemoteClient.swiftdeps"
+  },
+  "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/Packages/BerthCore/Sources/BerthCore/RemotePairing.swift" : {
+    "const-values" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemotePairing.swiftconstvalues",
+    "dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemotePairing.d",
+    "diagnostics" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemotePairing.dia",
+    "object" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemotePairing.o",
+    "swift-dependencies" : "/Users/gustaf/Repos/Gustaf/berth.worktrees/agent-a30409b3c34ba103d/.build-ios/Build/Intermediates.noindex/Berth.build/Debug-iphoneos/BerthRemote.build/Objects-normal/arm64/RemotePairing.swiftdeps"
+  }
+}

@@ -1,0 +1,4 @@
+module SwiftTreeSitter {
+header "SwiftTreeSitter-Swift.h"
+export *
+}
