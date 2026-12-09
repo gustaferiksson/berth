@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>logFormatVersion</key>
+	<integer>13</integer>
+	<key>logs</key>
+	<dict>
+		<key>8A703D64-D8C4-4ED8-AD14-8F31B0873600</key>
+		<dict>
+			<key>className</key>
+			<string>IDECommandLineBuildLog</string>
+			<key>documentTypeString</key>
+			<string>&lt;nil&gt;</string>
+			<key>domainType</key>
+			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
+			<key>fileName</key>
+			<string>8A703D64-D8C4-4ED8-AD14-8F31B0873600.xcactivitylog</string>
+			<key>hasPrimaryLog</key>
+			<true/>
+			<key>primaryObservable</key>
+			<dict>
+				<key>highLevelStatus</key>
+				<string>S</string>
+				<key>totalNumberOfAnalyzerIssues</key>
+				<integer>0</integer>
+				<key>totalNumberOfErrors</key>
+				<integer>0</integer>
+				<key>totalNumberOfTestFailures</key>
+				<integer>0</integer>
+				<key>totalNumberOfWarnings</key>
+				<integer>0</integer>
+			</dict>
+			<key>schemeIdentifier-containerName</key>
+			<string>Berth project</string>
+			<key>schemeIdentifier-schemeName</key>
+			<string>BerthRemote</string>
+			<key>schemeIdentifier-sharedScheme</key>
+			<integer>1</integer>
+			<key>signature</key>
+			<string>Building project Berth with scheme BerthRemote and configuration Debug</string>
+			<key>timeStartedRecording</key>
+			<real>818549214.89618599</real>
+			<key>timeStoppedRecording</key>
+			<real>818549226.32085896</real>
+			<key>title</key>
+			<string>Building project Berth with scheme BerthRemote and configuration Debug</string>
+			<key>uniqueIdentifier</key>
+			<string>8A703D64-D8C4-4ED8-AD14-8F31B0873600</string>
+		</dict>
+		<key>92A60C88-03FD-45DA-A73C-609F0396DDAB</key>
+		<dict>
+			<key>className</key>
+			<string>IDECommandLineBuildLog</string>
+			<key>documentTypeString</key>
+			<string>&lt;nil&gt;</string>
+			<key>domainType</key>
+			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
+			<key>fileName</key>
+			<string>92A60C88-03FD-45DA-A73C-609F0396DDAB.xcactivitylog</string>
+			<key>hasPrimaryLog</key>
+			<true/>
+			<key>primaryObservable</key>
+			<dict>
+				<key>highLevelStatus</key>
+				<string>W</string>
+				<key>totalNumberOfAnalyzerIssues</key>
+				<integer>0</integer>
+				<key>totalNumberOfErrors</key>
+				<integer>0</integer>
+				<key>totalNumberOfTestFailures</key>
+				<integer>0</integer>
+				<key>totalNumberOfWarnings</key>
+				<integer>1</integer>
+			</dict>
+			<key>schemeIdentifier-containerName</key>
+			<string>Berth project</string>
+			<key>schemeIdentifier-schemeName</key>
+			<string>BerthRemote</string>
+			<key>schemeIdentifier-sharedScheme</key>
+			<integer>1</integer>
+			<key>signature</key>
+			<string>Building project Berth with scheme BerthRemote and configuration Debug</string>
+			<key>timeStartedRecording</key>
+			<real>818548667.67798102</real>
+			<key>timeStoppedRecording</key>
+			<real>818548690.05127001</real>
+			<key>title</key>
+			<string>Building project Berth with scheme BerthRemote and configuration Debug</string>
+			<key>uniqueIdentifier</key>
+			<string>92A60C88-03FD-45DA-A73C-609F0396DDAB</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

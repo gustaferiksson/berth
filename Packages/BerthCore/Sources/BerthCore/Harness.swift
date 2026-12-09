@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum Capability: String, CaseIterable, Sendable {
-    case needsYou, approvals, permissionModes, modelEffortMenu, attachments, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode, sendsWhileWorking
+    case needsYou, approvals, permissionModes, modelEffortMenu, attachments, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode, sendsWhileWorking, questionText
 }
 
 public enum LaunchStart: Sendable {

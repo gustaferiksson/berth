@@ -23,6 +23,7 @@ struct ConversationComposer: View {
     @State private var settledHeight: CGFloat = 0
     @State private var measurement = ConversationComposerField.Measurement()
     @State private var slashPicker = ConversationSlashPicker()
+    @State private var filePicker = ConversationFilePicker()
     @State private var shellCompleter = ConversationShellCompleter()
     @AppStorage(ConversationShellCompleter.enabledKey) private var completesShell = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,6 +46,7 @@ struct ConversationComposer: View {
         let shape = RoundedRectangle(cornerRadius: controlSize / 2 + inset)
         let placeholder = hidesBang ? "Run a shell command" : model.blocksSending ? "Wait for \(harness.name) to finish, or stop it" : waiting != nil ? "Decline with a message…" : isWorking ? "Queue for after this turn…" : "Message \(harness.name)"
         let slashScope = isShell || slashPicker.query == nil ? nil : ConversationSlashPicker.Scope(folder: folder, agent: harness.agent)
+        let fileScope = isShell || filePicker.query == nil ? nil : folder
 
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
@@ -101,6 +103,7 @@ struct ConversationComposer: View {
                             measurement: measurement,
                             externalWrites: model.externalWrites,
                             slashPicker: isShell ? nil : slashPicker,
+                            filePicker: isShell ? nil : filePicker,
                             shellCompleter: isShell && completesShell ? shellCompleter : nil,
                             submit: send,
                             attach: { canAttach ? model.attach($0) : "" },
@@ -154,8 +157,23 @@ struct ConversationComposer: View {
             store.conversationSlashCommands[slashScope] = commands
             slashPicker.commands = commands
         }
+        .task(id: fileScope) {
+            guard let fileScope else { return }
+
+            if let cached = store.conversationFiles[fileScope] { filePicker.setFiles(cached) }
+            let files = await FileCompletion.list(in: fileScope)
+            guard !Task.isCancelled else { return }
+
+            store.conversationFiles[fileScope] = files
+            filePicker.setFiles(files)
+        }
         .onChange(of: isShell) {
-            if isShell { slashPicker.update(query: nil) } else { shellCompleter.reset() }
+            if isShell {
+                slashPicker.update(query: nil)
+                filePicker.update(query: nil)
+            } else {
+                shellCompleter.reset()
+            }
         }
         .onChange(of: completesShell) {
             if !completesShell { shellCompleter.reset() }
@@ -177,7 +195,7 @@ struct ConversationComposer: View {
                 id: \.name,
                 selected: matches.first { $0.name == slashPicker.selectedName }?.name,
                 label: "Slash commands",
-                choose: { _ = slashPicker.accept($0) },
+                choose: { _ = slashPicker.insert($0) },
                 row: { command in
                     ConversationPickerRow(
                         name: command.name,
@@ -185,6 +203,22 @@ struct ConversationComposer: View {
                         symbol: "",
                         source: command.source,
                         help: command.argumentHint.map { "\(command.name) \($0)" } ?? command.summary
+                    )
+                }
+            )
+        } else if !isShell, !filePicker.matches.isEmpty {
+            ConversationPickerMenu(
+                items: filePicker.matches,
+                id: \.self,
+                selected: filePicker.selectedPath,
+                label: "Files",
+                choose: { _ = filePicker.insert($0) },
+                row: { path in
+                    ConversationPickerRow(
+                        name: URL(filePath: path).lastPathComponent,
+                        detail: (path as NSString).deletingLastPathComponent,
+                        symbol: "doc",
+                        help: path
                     )
                 }
             )

@@ -122,6 +122,8 @@ final class RemoteClient {
             taskDetails = [:]
             subagentTranscripts = [:]
             slashCommands = [:]
+            fileMatches = [:]
+            requestedFileQueries = [:]
             requestedSlashCommands = []
             images = images.filter { if case .loaded = $0.value { true } else { false } }
             for (id, upload) in uploads where upload == .uploading { uploads[id] = .failed("The connection dropped") }
@@ -156,6 +158,8 @@ final class RemoteClient {
     private(set) var subagentTranscripts: [String: [RemoteEntry]] = [:]
     private(set) var features: [String] = []
     private(set) var slashCommands: [String: [SlashCommand]] = [:]
+    private(set) var fileMatches: [String: [String]] = [:]
+    private var requestedFileQueries: [String: String] = [:]
     private(set) var usage: PlanUsage?
     private(set) var accessRequests: [RemoteAccessRequest] = []
     private(set) var browserTabs: [String: [RemoteBrowserTab]] = [:]
@@ -853,6 +857,13 @@ final class RemoteClient {
         requestedSlashCommands.insert(sessionID)
     }
 
+    func loadFiles(matching query: String, for sessionID: String) {
+        guard features.contains(RemoteFileMentionsFeature.name) else { return }
+
+        requestedFileQueries[sessionID] = query
+        send(.files(sessionID: sessionID, query: query))
+    }
+
     func loadImage(_ id: String, variant: RemoteImageVariant) {
         let key = ImageKey(id: id, variant: variant)
         guard images[key] == nil, features.contains(RemoteImagesFeature.name), let subscribedSessionID else { return }
@@ -871,8 +882,16 @@ final class RemoteClient {
     }
 
     func press(_ keys: [RemoteKey], in session: RemoteSession) async {
-        for key in keys {
-            guard send(.key(sessionID: session.id, key: key, waitingFor: session.waitingFor, waitingSince: session.waitingSince)) else { return }
+        await answer(keys.map(RemoteQuestion.Step.key), in: session)
+    }
+
+    func answer(_ steps: [RemoteQuestion.Step], in session: RemoteSession) async {
+        for step in steps {
+            let message: RemoteClientMessage = switch step {
+            case let .key(key): .key(sessionID: session.id, key: key, waitingFor: session.waitingFor, waitingSince: session.waitingSince)
+            case let .text(text): .answerText(sessionID: session.id, text: text, waitingFor: session.waitingFor, waitingSince: session.waitingSince)
+            }
+            guard send(message) else { return }
 
             try? await Task.sleep(for: .milliseconds(250))
         }
@@ -1183,6 +1202,11 @@ final class RemoteClient {
 
         case let .commands(sessionID, commands):
             slashCommands[sessionID] = commands.map { SlashCommand($0) }
+
+        case let .files(sessionID, query, paths):
+            guard requestedFileQueries[sessionID] == query else { break }
+
+            fileMatches[sessionID] = paths
 
         case let .launchOptions(options):
             launchOptions = options

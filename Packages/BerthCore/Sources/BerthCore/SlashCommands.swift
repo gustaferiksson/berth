@@ -6,17 +6,30 @@ public struct SlashCommand: Equatable, Sendable {
     public let source: String
     public let requiresArguments: Bool
     public let argumentHint: String?
+    public let dialog: Dialog?
 
-    private init(_ name: String, _ summary: String, source: String = "built-in", requiresArguments: Bool = false, argumentHint: String? = nil) {
+    public enum Dialog: String, Sendable {
+        case always, withoutArguments
+    }
+
+    private init(_ name: String, _ summary: String, source: String = "built-in", requiresArguments: Bool = false, argumentHint: String? = nil, dialog: Dialog? = nil) {
         self.name = name
         self.summary = summary
         self.source = source
         self.requiresArguments = requiresArguments
         self.argumentHint = argumentHint
+        self.dialog = dialog
     }
 
     public init(_ command: RemoteSlashCommand) {
         self.init(command.name, command.summary, source: command.source, requiresArguments: command.requiresArguments, argumentHint: command.argumentHint)
+    }
+
+    public static func opensDialog(_ text: String, in commands: [Self]) -> Self? {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        guard let name = words.first?.lowercased(), let command = commands.first(where: { $0.name == name }), let dialog = command.dialog else { return nil }
+
+        return dialog == .always || words.count == 1 ? command : nil
     }
 
     public static let claudeBuiltIns: [Self] = [
@@ -25,51 +38,148 @@ public struct SlashCommand: Equatable, Sendable {
         Self("/agents", "Show how to create and manage subagents"),
         Self("/auto-mode-setup", "Draft project-specific settings for auto mode"),
         Self("/autocompact", "Set the context threshold for automatic compaction"),
+        Self("/background", "Send this session to the background and free the terminal"),
         Self("/batch", "Run a large code change in parallel worktrees"),
+        Self("/branch", "Create a branch of the current conversation at this point"),
+        Self("/btw", "Ask a side question without interrupting Claude", argumentHint: "<question>"),
+        Self("/cd", "Move this session to a new working directory", requiresArguments: true, argumentHint: "<path>"),
         Self("/claude-api", "Load Claude API and Managed Agents guidance"),
         Self("/clear", "Start a fresh conversation"),
         Self("/code-review", "Check changes for correctness bugs"),
         Self("/color", "Set the session's prompt bar color"),
         Self("/compact", "Summarize the conversation to free up context", argumentHint: "[instructions]"),
-        Self("/config", "View or change Claude Code settings"),
+        Self("/config", "View or change Claude Code settings", dialog: .always),
         Self("/context", "Show context window usage"),
+        Self("/copy", "Copy the last response to the clipboard"),
         Self("/cost", "Show token usage and cost"),
         Self("/debug", "Enable debug logging and troubleshoot the session"),
-        Self("/doctor", "Diagnose Claude Code installation and settings issues"),
-        Self("/effort", "View or change the model's reasoning effort"),
+        Self("/diff", "Toggle the diff panel showing uncommitted changes"),
+        Self("/doctor", "Diagnose Claude Code installation and settings issues", dialog: .always),
+        Self("/effort", "View or change the model's reasoning effort", argumentHint: "[level]", dialog: .withoutArguments),
+        Self("/export", "Export this session to a file or clipboard", dialog: .always),
         Self("/fast", "Toggle fast mode"),
+        Self("/feedback", "Send feedback to Anthropic or report a bug", dialog: .always),
         Self("/fewer-permission-prompts", "Allow commonly used read-only tool calls"),
         Self("/focus", "Toggle a condensed view of the conversation"),
+        Self("/fork", "Copy this conversation into a new background session"),
         Self("/goal", "Set or view a condition for completing the task", argumentHint: "<condition>"),
         Self("/heapdump", "Save a heap snapshot and memory diagnostics"),
+        Self("/help", "Show help and available commands", dialog: .always),
+        Self("/hooks", "View hook configurations for tool events", dialog: .always),
+        Self("/ide", "Manage IDE integrations and show status", dialog: .always),
         Self("/import", "Import configuration from another coding assistant"),
         Self("/init", "Create project instructions in CLAUDE.md"),
         Self("/insights", "Generate a report on recent Claude Code sessions"),
+        Self("/keybindings", "Open your keyboard shortcuts file", dialog: .always),
         Self("/list-agents", "List agents and sessions Claude can message"),
+        Self("/login", "Sign in with your Anthropic account", dialog: .always),
         Self("/loop", "Run a prompt repeatedly during the session"),
-        Self("/mcp", "Manage MCP server connections"),
-        Self("/model", "Change the model for this conversation", requiresArguments: true, argumentHint: "<model>"),
+        Self("/mcp", "Manage MCP server connections", argumentHint: "[reconnect|enable|disable]", dialog: .withoutArguments),
+        Self("/memory", "Edit CLAUDE.md files and memory settings", dialog: .always),
+        Self("/mobile", "Show QR code to download the Claude mobile app", dialog: .always),
+        Self("/model", "Change the model for this conversation", argumentHint: "[model]", dialog: .withoutArguments),
         Self("/output-style", "List or switch output styles"),
+        Self("/permissions", "Manage allow and deny tool permission rules", dialog: .always),
+        Self("/plan", "Turn on plan mode or view the plan", argumentHint: "[description]"),
         Self("/recap", "Summarize the current session in one line"),
+        Self("/release-notes", "View release notes", dialog: .always),
         Self("/reload-plugins", "Apply plugin changes without restarting"),
         Self("/reload-skills", "Rescan skill and command directories"),
         Self("/rename", "Rename the current session", argumentHint: "[name]"),
+        Self("/resume", "Resume a previous session", argumentHint: "[session ID or search term]", dialog: .withoutArguments),
         Self("/review", "Review changes or a pull request"),
+        Self("/rewind", "Restore earlier code, conversation, or both", dialog: .always),
         Self("/run", "Launch and interact with the project's app"),
+        Self("/sandbox", "Configure the command sandbox", dialog: .always),
         Self("/security-review", "Review changes for security vulnerabilities"),
         Self("/simplify", "Find and apply cleanups to changed code"),
         Self("/skill-doctor", "Show context costs and usage for each skill"),
+        Self("/skills", "List available skills", dialog: .always),
+        Self("/status", "Show version, account, model, MCP servers, and setup warnings", dialog: .always),
+        Self("/statusline", "Set up the status line"),
+        Self("/tasks", "View and manage this session's background work", dialog: .always),
         Self("/team-onboarding", "Draft a team onboarding guide from usage history"),
+        Self("/terminal-setup", "Set up Shift+Enter for newlines"),
+        Self("/theme", "Change the theme", dialog: .withoutArguments),
+        Self("/tui", "Set the terminal UI renderer", argumentHint: "<classic|fullscreen>"),
         Self("/update-config", "Edit settings from a plain-language request"),
-        Self("/usage", "Show session cost, usage limits, and activity"),
+        Self("/usage", "Show session cost, usage limits, and activity", dialog: .always),
         Self("/verify", "Build and run the app to confirm a change works"),
+        Self("/voice", "Toggle voice mode"),
     ]
 
     public static let codexBuiltIns: [Self] = [
+        Self("/agents", "Open the agent command center", dialog: .always),
+        Self("/cd", "Change the current working directory", requiresArguments: true, argumentHint: "<path>"),
+        Self("/clear", "Clear the terminal and start a new chat"),
         Self("/compact", "Summarize the conversation to free up context"),
+        Self("/config", "Configure Codex preferences", dialog: .always),
+        Self("/copy", "Copy the last response or part of it"),
+        Self("/diff", "Show git diff, including untracked files"),
+        Self("/experimental", "Toggle experimental features", dialog: .always),
+        Self("/export", "Export the conversation as markdown"),
+        Self("/fast", "Toggle fast mode"),
+        Self("/fork", "Fork the current chat"),
+        Self("/goal", "Set or view the goal for a long-running task"),
+        Self("/hooks", "View and manage lifecycle hooks", dialog: .always),
         Self("/init", "Create project instructions in AGENTS.md"),
-        Self("/review", "Review changes with custom instructions", requiresArguments: true, argumentHint: "<instructions>"),
+        Self("/keymap", "Remap TUI shortcuts", dialog: .always),
+        Self("/memories", "Configure memory use and generation", dialog: .always),
+        Self("/mention", "Mention a file", dialog: .always),
+        Self("/model", "Choose the model and reasoning effort", dialog: .always),
+        Self("/new", "Start a new chat during a conversation"),
+        Self("/permissions", "Choose what Codex is allowed to do", dialog: .always),
+        Self("/plan", "Switch to Plan mode"),
+        Self("/recap", "Summarize the current conversation now"),
+        Self("/rename", "Rename the current thread", argumentHint: "[name]", dialog: .withoutArguments),
+        Self("/resume", "Resume a saved chat", dialog: .always),
+        Self("/review", "Review changes with custom instructions", argumentHint: "[instructions]", dialog: .withoutArguments),
+        Self("/side", "Start a side conversation"),
+        Self("/skills", "Use skills to improve how Codex performs specific tasks", dialog: .always),
         Self("/status", "Show session settings and usage"),
+        Self("/statusline", "Configure which items appear in the status line", dialog: .always),
+        Self("/theme", "Choose a syntax highlighting theme", dialog: .always),
+        Self("/title", "Configure which items appear in the terminal title", dialog: .always),
+        Self("/tui", "Choose the TUI mode for the next launch", dialog: .always),
+        Self("/usage", "View account usage or use a usage limit reset"),
+    ]
+
+    public static let antigravityBuiltIns: [Self] = [
+        Self("/add-dir", "Add a directory to the workspace", requiresArguments: true, argumentHint: "<path>"),
+        Self("/agents", "List available custom agents"),
+        Self("/artifact", "View and review artifacts", dialog: .always),
+        Self("/btw", "Ask a side question without interrupting the current task", argumentHint: "<question>"),
+        Self("/changelog", "Show release notes and changes"),
+        Self("/clear", "Clear conversation and start a new one"),
+        Self("/codesearch", "Search code in the workspace", requiresArguments: true, argumentHint: "<query>"),
+        Self("/compact", "Compact the conversation now"),
+        Self("/config", "Open settings panel", dialog: .always),
+        Self("/context", "Visualize current context usage"),
+        Self("/copy", "Copy the last planner response to the clipboard"),
+        Self("/credits", "Show remaining credits and purchase link"),
+        Self("/diff", "View uncommitted changes and per-turn diffs", dialog: .always),
+        Self("/effort", "Set the reasoning effort", dialog: .withoutArguments),
+        Self("/feedback", "Submit qualitative feedback to improve the agent", dialog: .always),
+        Self("/fork", "Create a branch of the current conversation at this point"),
+        Self("/goal", "Run until the specified goal is completely finished", argumentHint: "<goal>"),
+        Self("/help", "Show available commands and keybindings", dialog: .always),
+        Self("/hooks", "Manage hook configurations for tool events", dialog: .always),
+        Self("/keybindings", "Set custom keybindings", dialog: .always),
+        Self("/mcp", "Manage MCP servers", dialog: .withoutArguments),
+        Self("/model", "Set a model, or run a single prompt on another model", dialog: .withoutArguments),
+        Self("/open", "Open a file or view opened and edited files", dialog: .always),
+        Self("/permissions", "Manage tool permissions", dialog: .always),
+        Self("/plan", "Plan carefully before executing a task", argumentHint: "<task>"),
+        Self("/plugin", "Manage, discover, install and remove plugins", dialog: .always),
+        Self("/projects", "Create and edit projects", dialog: .always),
+        Self("/rename", "Rename the current conversation", argumentHint: "[name]"),
+        Self("/resume", "Browse and resume past conversations", dialog: .always),
+        Self("/rewind", "Rewind conversation to a previous message", dialog: .always),
+        Self("/skills", "List available skills", dialog: .always),
+        Self("/statusline", "Toggle the statusline"),
+        Self("/tasks", "View background tasks", dialog: .always),
+        Self("/theme", "Select the CLI color scheme", dialog: .always),
+        Self("/usage", "View model quota usage", dialog: .always),
     ]
 
     public static func matching(_ query: String, in commands: [Self]) -> [Self] {
@@ -96,6 +206,7 @@ public extension SlashCommand {
     static func builtIns(for harness: Harness) -> [Self] {
         if harness.agent == .codex { return codexBuiltIns }
         if harness.agent == .claude { return claudeBuiltIns }
+        if harness.agent == .antigravity { return antigravityBuiltIns }
         return []
     }
 

@@ -22,20 +22,22 @@ public struct RemoteAgent: Codable, Sendable, Hashable {
     public let canChangeSettings: Bool
     public let canAttach: Bool
     public let canRunBash: Bool?
+    public let canAnswerWithText: Bool?
     public let approvalKeys: RemoteApprovalKeys?
     public let models: [RemoteModelOption]?
 
     private enum CodingKeys: String, CodingKey {
-        case name, canChangeSettings, canAttach, canRunBash, approvalKeys, models
+        case name, canChangeSettings, canAttach, canRunBash, canAnswerWithText, approvalKeys, models
         case asset = "glyph"
     }
 
-    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil, models: [RemoteModelOption]? = nil) {
+    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, canAnswerWithText: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil, models: [RemoteModelOption]? = nil) {
         self.name = name
         self.asset = asset
         self.canChangeSettings = canChangeSettings
         self.canAttach = canAttach
         self.canRunBash = canRunBash
+        self.canAnswerWithText = canAnswerWithText
         self.approvalKeys = approvalKeys
         self.models = models
     }
@@ -505,6 +507,11 @@ public enum RemoteSessionAction: String, Codable, Sendable {
     case flag, unflag, unarchive, snoozeOneHour, snoozeTomorrow, snoozeUntilNeedsYou, unsnooze
 }
 
+public nonisolated enum RemoteFileMentionsFeature {
+    public static let name = "fileMentions"
+    public static let limit = 30
+}
+
 public nonisolated enum RemoteTriageFeature {
     public static let name = "triage"
     public static let snoozedGroupID = "snoozed"
@@ -901,6 +908,8 @@ public enum RemoteClientMessage: Codable, Sendable {
     case image(sessionID: String, id: String, variant: RemoteImageVariant)
     case setting(sessionID: String, setting: RemoteSessionSetting, from: RemoteSessionSetting)
     case commands(sessionID: String)
+    case answerText(sessionID: String, text: String, waitingFor: String?, waitingSince: Double?)
+    case files(sessionID: String, query: String)
     case launchOptions
     case startSession(RemoteSessionStart)
     case inbox
@@ -940,6 +949,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case taskDetail(sessionID: String, taskID: String, detail: RemoteTaskDetail?)
     case image(sessionID: String, id: String, variant: RemoteImageVariant, data: Data?)
     case commands(sessionID: String, commands: [RemoteSlashCommand])
+    case files(sessionID: String, query: String, paths: [String])
     case launchOptions(RemoteLaunchOptions)
     case inbox(RemoteInbox)
     case subagentTranscript(sessionID: String, taskID: String, entries: [RemoteEntry]?)
