@@ -17,6 +17,7 @@ struct UsageBar: View {
     @AppStorage(GeneralSettings.antigravityKey) private var isAntigravityEnabled = false
     @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.doubleRings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsPercentages = true
+    @AppStorage("showsSessionUsageDivisions") private var showsSessionDivisions = false
     @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyDivisions = false
 
     var body: some View {
@@ -104,16 +105,16 @@ struct UsageBar: View {
     private func cell(_ window: UsageWindow, in group: UsageGroup, at now: Date) -> some View {
         let details = usageDetails(for: group, window: window, at: now)
         return HStack(spacing: 4) {
-            UsageTrack(window: window, now: now)
             if showsPercentages {
                 Text("\(window.usedPercent)%")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
-                    .frame(width: 32, alignment: .trailing)
+                    .frame(width: 32, alignment: .leading)
             }
+            UsageTrack(window: window, now: now)
         }
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .help(details.help)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(group.name) \(window.title)")
@@ -132,16 +133,19 @@ struct UsageBar: View {
             .frame(width: 52, height: 52)
 
             if showsPercentages {
-                HStack(spacing: 3) {
-                    ForEach(windows.enumerated(), id: \.offset) { index, window in
-                        if index > 0 { Text("·") }
-                        Text("\(window.usedPercent)%")
-                            .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
+                HStack(spacing: 8) {
+                    ForEach(windows) { window in
+                        VStack(spacing: 0) {
+                            Text("\(window.usedPercent)%")
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(UsageTrack.aheadTint(window, now: now, theme: theme) ?? theme.secondary)
+                            Text(window.title)
+                                .font(.system(size: 9))
+                                .foregroundStyle(theme.secondary)
+                        }
                     }
                 }
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(theme.secondary)
             }
         }
         .opacity(group.staleSince == nil ? 1 : 0.5)
@@ -158,13 +162,19 @@ struct UsageBar: View {
     private func ring(_ window: UsageWindow?, radius: CGFloat, at now: Date) -> some View {
         let pace = window?.pace(at: now) ?? 0
         let lineWidth: CGFloat = 5
-        let halfGap = 1 / (4 * .pi * radius)
+        let halfTick = 1 / (4 * .pi * radius)
+        let dividers = (showsSessionDivisions ? window?.hourDividers ?? [] : []) + (showsWeeklyDivisions ? window?.dayDividers ?? [] : [])
 
         return ZStack {
             if window == nil {
                 Circle().stroke(theme.foreground.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
             } else {
                 Circle().stroke(theme.foreground.opacity(0.14), lineWidth: lineWidth)
+            }
+            ForEach(dividers, id: \.self) { position in
+                Circle()
+                    .trim(from: position - halfTick, to: position + halfTick)
+                    .stroke(theme.foreground.opacity(UsageTrack.dividerOpacity), lineWidth: lineWidth)
             }
             if pace > 0 {
                 Circle()
@@ -190,18 +200,6 @@ struct UsageBar: View {
                     )
             }
         }
-        .mask {
-            ZStack {
-                Circle().stroke(lineWidth: lineWidth + 2)
-                ForEach(showsWeeklyDivisions ? window?.dayDividers ?? [] : [], id: \.self) { position in
-                    Circle()
-                        .trim(from: position - halfGap, to: position + halfGap)
-                        .stroke(lineWidth: lineWidth + 2)
-                        .blendMode(.destinationOut)
-                }
-            }
-            .compositingGroup()
-        }
         .frame(width: 2 * radius, height: 2 * radius)
         .rotationEffect(.degrees(-90))
     }
@@ -223,7 +221,7 @@ struct UsageBar: View {
     }
 
     private func usageDetails(for group: UsageGroup, window: UsageWindow? = nil, at now: Date) -> (help: String, value: String) {
-        let windows = window.map { [$0] } ?? [group.session, group.week].compactMap(\.self)
+        let windows = window.map { [$0] } ?? group.windows
         let model = group.subtitle.map { "\($0) · " } ?? ""
         let summaries = windows.map { window in
             let summary = window.summary(at: now, harness: group.name)
@@ -251,7 +249,11 @@ struct UsageTrack: View {
     @AppStorage("showsWeeklyUsageDivisions") private var showsWeeklyDivisions = false
     @State private var width = 0.0
 
-    private var hours: Int { Int((window.length / 3600).rounded()) }
+    static let dividerOpacity = 0.18
+
+    private var dividers: [Double] {
+        (showsSessionDivisions ? window.hourDividers : []) + (showsWeeklyDivisions ? window.dayDividers : [])
+    }
 
     static func aheadTint(_ window: UsageWindow, now: Date, theme: GhosttyTheme) -> Color? {
         guard window.isAhead(at: now) else { return nil }
@@ -273,13 +275,11 @@ struct UsageTrack: View {
         ZStack(alignment: .leading) {
             ZStack(alignment: .leading) {
                 Color(theme.foreground.opacity(0.14))
-                if showsSessionDivisions, window.length < 2 * 86_400, hours > 1 {
-                    ForEach(1..<hours, id: \.self) { slot in
-                        Rectangle()
-                            .fill(theme.foreground.opacity(0.18))
-                            .frame(width: 1)
-                            .offset(x: width * Double(slot) / Double(hours) - 0.5)
-                    }
+                ForEach(dividers, id: \.self) { position in
+                    Rectangle()
+                        .fill(theme.foreground.opacity(Self.dividerOpacity))
+                        .frame(width: 1)
+                        .offset(x: width * position - 0.5)
                 }
                 Rectangle()
                     .fill(Self.fill(for: window, at: now, theme: theme, neutral: Color.primary.opacity(0.92)))
@@ -292,18 +292,6 @@ struct UsageTrack: View {
                 }
             }
             .clipShape(.capsule)
-            .mask {
-                ZStack(alignment: .leading) {
-                    Rectangle()
-                    ForEach(showsWeeklyDivisions ? window.dayDividers : [], id: \.self) { position in
-                        Rectangle()
-                            .frame(width: 0.75)
-                            .offset(x: width * position - 0.375)
-                            .blendMode(.destinationOut)
-                    }
-                }
-                .compositingGroup()
-            }
         }
         .frame(height: 10)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }

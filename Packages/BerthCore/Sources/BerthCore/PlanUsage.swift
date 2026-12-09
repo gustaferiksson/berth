@@ -37,6 +37,11 @@ public nonisolated struct UsageWindow: Codable, Sendable, Hashable, Identifiable
         length == 7 * 86_400 ? (1..<7).map { Double($0) / 7 } : []
     }
 
+    public var hourDividers: [Double] {
+        let hours = Int((length / 3600).rounded())
+        return length < 2 * 86_400 && hours > 1 ? (1..<hours).map { Double($0) / Double(hours) } : []
+    }
+
     public var usedPercent: Int {
         Int((used * 100).rounded())
     }
