@@ -95,7 +95,7 @@ struct OverviewStatusGlyph: View {
 struct OverviewRowView: View {
     let row: LiveActivityState.Row
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = OverviewStatusGlyph.columnWidth
-    @ScaledMetric(relativeTo: .caption) private var timerWidth = 52
+    @ScaledMetric(relativeTo: .caption2) private var timerWidth = 56
 
     var body: some View {
         let needsYou = row.phase == .approval || row.phase == .input
@@ -106,11 +106,11 @@ struct OverviewRowView: View {
                 OverviewStatusGlyph(phase: row.phase, isCompacting: row.isCompacting == true)
                 HStack(spacing: 6) {
                     Text(verbatim: row.title)
-                        .font(.subheadline.weight(needsYou ? .medium : .regular))
+                        .font(.footnote.weight(needsYou ? .medium : .regular))
                         .foregroundStyle(titleColor)
                         .lineLimit(1, reservesSpace: true)
                     Text(verbatim: row.repo)
-                        .font(.caption)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -118,8 +118,8 @@ struct OverviewRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if let since = row.since {
-                    Text(timerInterval: since...since.addingTimeInterval(86_400), pauseTime: nil, countsDown: false, showsHours: false)
-                        .font(.caption)
+                    Text(timerInterval: since...since.addingTimeInterval(86_400), pauseTime: nil, countsDown: false, showsHours: true)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
@@ -135,7 +135,7 @@ struct OverviewRowView: View {
                     Text(row.phase.label)
                 }
             }
-            .font(.caption)
+            .font(.caption2)
             .foregroundStyle(.secondary)
             .lineLimit(1, reservesSpace: true)
             .padding(.leading, glyphWidth + 8)
@@ -173,17 +173,6 @@ struct OverviewHeadline: View {
     }
 }
 
-struct OverviewUpdatedCaption: View {
-    let updatedAt: Date
-
-    var body: some View {
-        Text("Updated \(updatedAt, style: .time)")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-    }
-}
-
 struct OverviewHeader: View {
     let state: LiveActivityState
     var isStale = false
@@ -212,15 +201,13 @@ struct OverviewLockScreenView: View {
     var isStale = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             OverviewHeader(state: state, isStale: isStale)
-            OverviewRows(state: state, isStale: isStale, spacing: 6)
-            if let updatedAt = state.updatedAt {
-                OverviewUpdatedCaption(updatedAt: updatedAt)
-            }
+            OverviewRows(state: state, isStale: isStale)
         }
-        .padding(14)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
 
@@ -297,13 +284,8 @@ struct OverviewExpandedBottom: View {
     var isStale = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            OverviewRows(state: state, isStale: isStale, limit: 2)
-            if let updatedAt = state.updatedAt {
-                OverviewUpdatedCaption(updatedAt: updatedAt)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 4)
+        OverviewRows(state: state, isStale: isStale, limit: 2)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 4)
     }
 }
