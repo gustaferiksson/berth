@@ -219,7 +219,9 @@ final class RemoteServer {
             let began = ContinuousClock.now
             let data = try? JSONEncoder().encode(sessionsMessage)
             remoteLog.info("sessions list for new client built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms, \(data?.count ?? 0) bytes")
-            return send(data, to: connection, as: "sessions list")
+            send(data, to: connection, as: "sessions list")
+            Task { await loadModelCatalogs(thenSessionsTo: connection) }
+            return
         }
         guard let message = try? JSONDecoder().decode(RemoteClientMessage.self, from: data) else { return connection.cancel() }
 
@@ -768,7 +770,7 @@ final class RemoteServer {
                     pullRequest: store.pullRequest(for: session).map { RemotePullRequest(number: $0.number, state: $0.state.rawValue, url: $0.url, checks: $0.checks?.rawValue) },
                     isUnread: store.isUnread(session),
                     turnStartedAt: store.turnStarts[id],
-                    agent: RemoteAgent(harness: session.agent.harness),
+                    agent: RemoteAgent(harness: session.agent.harness, models: store.modelCatalogs[session.agent]),
                     pullRequestWatch: store.pullRequestWatch(for: id),
                     isPinned: pinned.contains(id),
                     isFlagged: flagged.contains(id),
@@ -782,7 +784,7 @@ final class RemoteServer {
                       let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
 
                 let live = store.liveBySession[id]
-                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil)
+                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness, models: store.modelCatalogs[tab.agent]), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil)
             }
             if group.source.kind == .tasks {
                 let titles = Dictionary(store.sessionTasks.map { ($0.id, $0.title) }) { first, _ in first }
@@ -1017,7 +1019,7 @@ final class RemoteServer {
 
     private func submit(_ text: String, attachments: [String], in sessionID: String, from connection: NWConnection) async {
         let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
-        guard attachments.isEmpty || harness.supports(.modelEffortMenu) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Attachments aren’t available for \(harness.name) sessions")), to: connection) }
+        guard attachments.isEmpty || harness.supports(.attachments) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Attachments aren’t available for \(harness.name) sessions")), to: connection) }
 
         let files = attachments.compactMap { UUID(uuidString: $0).flatMap { uploads[$0.uuidString] }.flatMap { $0.isComplete ? $0.file : nil } }
         guard files.count == attachments.count else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "An attachment didn’t finish uploading, so the message wasn’t sent")), to: connection) }
@@ -1026,8 +1028,22 @@ final class RemoteServer {
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
 
+    private func loadModelCatalogs(thenSessionsTo connection: NWConnection) async {
+        let missing = Harness.all.filter { $0.modelSwitching != nil && store.modelCatalogs[$0.agent] == nil }
+        for harness in missing { await store.loadModelCatalog(for: harness.agent) }
+        guard missing.contains(where: { store.modelCatalogs[$0.agent] != nil }) else { return }
+
+        send(try? JSONEncoder().encode(sessionsMessage), to: connection, as: "sessions list")
+    }
+
     private func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting, in sessionID: String, from connection: NWConnection) async {
         let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
+        if case let .modelSlug(slug) = setting {
+            guard harness.modelSwitching != nil else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Model changes aren’t available for \(harness.name) sessions")), to: connection) }
+            guard case let .refused(message) = await store.switchModel(slug, in: sessionID) else { return streamTranscripts() }
+
+            return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
+        }
         guard harness.supports(.modelEffortMenu) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Model and effort changes aren’t available for \(harness.name) sessions")), to: connection) }
         guard case let .refused(message) = await store.change(setting, from: current, in: sessionID) else { return }
 
@@ -1241,8 +1257,8 @@ final class RemoteServer {
 }
 
 private extension RemoteAgent {
-    init(harness: Harness) {
+    init(harness: Harness, models: [HarnessModel]?) {
         let supportsSettings = harness.supports(.modelEffortMenu)
-        self.init(name: harness.name, asset: harness.asset, canChangeSettings: supportsSettings, canAttach: supportsSettings, canRunBash: harness.supports(.bashMode), approvalKeys: harness.readApproval == nil ? nil : harness.approvalKeys)
+        self.init(name: harness.name, asset: harness.asset, canChangeSettings: supportsSettings, canAttach: harness.supports(.attachments), canRunBash: harness.supports(.bashMode), approvalKeys: harness.readApproval == nil ? nil : harness.approvalKeys, models: harness.modelSwitching == nil ? nil : models?.map { RemoteModelOption(slug: $0.slug, title: $0.title) })
     }
 }

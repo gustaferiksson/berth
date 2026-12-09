@@ -6,6 +6,16 @@ public struct RemoteApprovalKeys: Codable, Sendable, Hashable {
     public let deny: RemoteKey
 }
 
+public struct RemoteModelOption: Codable, Sendable, Hashable {
+    public let slug: String
+    public let title: String
+
+    public init(slug: String, title: String) {
+        self.slug = slug
+        self.title = title
+    }
+}
+
 public struct RemoteAgent: Codable, Sendable, Hashable {
     public let name: String
     public let asset: String
@@ -13,19 +23,21 @@ public struct RemoteAgent: Codable, Sendable, Hashable {
     public let canAttach: Bool
     public let canRunBash: Bool?
     public let approvalKeys: RemoteApprovalKeys?
+    public let models: [RemoteModelOption]?
 
     private enum CodingKeys: String, CodingKey {
-        case name, canChangeSettings, canAttach, canRunBash, approvalKeys
+        case name, canChangeSettings, canAttach, canRunBash, approvalKeys, models
         case asset = "glyph"
     }
 
-    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil) {
+    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil, models: [RemoteModelOption]? = nil) {
         self.name = name
         self.asset = asset
         self.canChangeSettings = canChangeSettings
         self.canAttach = canAttach
         self.canRunBash = canRunBash
         self.approvalKeys = approvalKeys
+        self.models = models
     }
 }
 
@@ -481,6 +493,7 @@ public enum EffortLevel: String, Codable, Sendable, CaseIterable {
 public enum RemoteSessionSetting: Codable, Sendable, Hashable {
     case model(ModelChoice)
     case effort(EffortLevel)
+    case modelSlug(String)
 }
 
 public enum RemoteKey: String, Codable, Sendable, CaseIterable {
