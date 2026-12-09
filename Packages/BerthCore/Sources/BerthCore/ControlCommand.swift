@@ -57,6 +57,7 @@ public enum ControlCommand {
            berth review folders [--json]
            berth send <tab> <text> [--no-enter]
            berth capture <tab>
+           berth read <tab> [--last | --turns <n>] [--json]
            berth close <tab>
            berth wait <tab> [--timeout <seconds>]
     """
@@ -169,6 +170,17 @@ public enum ControlCommand {
                 request.input = argument == "--label" ? .tapLabel(value) : .tapID(value)
                 rest.removeFirst()
 
+            case "--last" where operation == .read:
+                guard request.turns == nil else { throw UsageError(message: "--last and --turns can be passed once") }
+
+                request.turns = 1
+
+            case "--turns" where operation == .read:
+                guard request.turns == nil, let value = rest.first, let count = Int(value), (1...50).contains(count) else { throw UsageError(message: "--turns needs a number from 1 to 50, passed once and not with --last") }
+
+                request.turns = count
+                rest.removeFirst()
+
             case "--timeout" where operation == .wait || operation == .browserWait:
                 guard !rest.isEmpty, let seconds = Double(rest.removeFirst()), seconds.isFinite, seconds >= 0 else { throw UsageError(message: "--timeout needs a nonnegative number of seconds") }
 
@@ -244,7 +256,7 @@ public enum ControlCommand {
 
             return operation
         }
-        guard let operation = [ControlOp.list, .compacting, .openSession, .openURL, .showPullRequest, .send, .capture, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
+        guard let operation = [ControlOp.list, .compacting, .openSession, .openURL, .showPullRequest, .send, .capture, .read, .close, .wait].first(where: { $0.rawValue == name }) ?? (name == "open-terminal" ? .open : name == "open" ? .openPath : nil) else {
             throw UsageError(message: usage)
         }
 
@@ -491,7 +503,7 @@ public enum ControlCommand {
                 throw UsageError(message: "Pass a positive PR number or a GitHub pull request URL")
             }
 
-        case .capture, .close, .wait:
+        case .capture, .read, .close, .wait:
             guard positional.count == 1 else { throw UsageError(message: usage) }
 
             request.tab = positional[0]

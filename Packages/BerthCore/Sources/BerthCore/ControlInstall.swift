@@ -5,19 +5,19 @@ public enum ControlInstall {
         public let message: String
     }
 
-    public static let hookCommand = #"[ -z "$BERTH_TAB_ID" ] || printf 'You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax.\n' "$BERTH_TAB_ID""#
+    public static let hookCommand = #"[ -z "$BERTH_TAB_ID" ] || printf 'You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. To hand work to another agent session, see Delegating to a sub-session in the berth skill. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax.\n' "$BERTH_TAB_ID""#
 
     public static let skill = """
     ---
     name: berth
-    description: Drive the Berth workspace this session runs in. Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, boot and drive an iOS Simulator, open and group sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
+    description: Drive the Berth workspace this session runs in, from any agent (Claude, Codex or Antigravity). Delegate to a sub-session, meaning start, prompt, wait for and read the reply of another agent session, when asked to spin up another agent, hand work off or run a task in parallel. Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, boot and drive an iOS Simulator, open and group sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
     ---
 
     # Berth
 
     This session runs inside a Berth tab when `BERTH_TAB_ID` is set. The `berth` CLI talks to the app over a local socket (`BERTH_SOCKET` and `BERTH_TOKEN`, both already in the environment). Tabs are named by the ids `berth ls` prints.
 
-    - `berth ls [--json]`: every tab (terminals and sessions) with its id, kind, status, title and folder. A leading `*` marks tabs you opened.
+    - `berth ls [--json]`: every tab (terminals and sessions) with its id, kind, status, title and folder. A leading `*` marks tabs you opened. A session's status is `starting`, `working`, `idle`, `waiting:<reason>` or `exited`. With `--json` each tab also has `session` (the session id) and `agent`.
     - `berth open-terminal [--cwd <dir>] [--background] -- <command>`: opens a terminal tab in your folder (or `--cwd`), runs the command and prints the new tab's id. Use `--background` so it doesn't take focus. Without a command it opens a plain shell. The tab closes when the command exits.
     - `berth open-session [--agent claude|codex|antigravity] [--cwd <dir>] [--background] [--json] [-- <prompt words>]` opens a session in your folder or an existing folder given by `--cwd` and prints its tab id. Omit `--agent` to use Berth’s default. Use `--background` to keep the current tab selected. Text after `--` becomes the session’s first prompt. A session you open joins your task automatically. Berth creates a task for both sessions if you have none.
     - Tasks group sessions. `berth task ls [--json]` lists tasks, their members and open ungrouped sessions. `berth task new <name> [<session>...]` creates a task. `berth task add <task> [<session>...]` moves sessions into a task. `berth task remove [<session>...]` removes sessions and keeps them out of that task until explicitly added. Add and remove default to the calling session. `berth task rename <task> <name>` changes the name. Use a task id or unique case-insensitive name, and a session id or unique tab id prefix from `berth ls`.
@@ -51,12 +51,23 @@ public enum ControlInstall {
     - `berth review mark <path>:<start>[-<end>] [--note <text>] ... [--base <ref>] [--json]` opens each file in the current session’s Review diff, scrolls to the first mark and marks the line ranges with a faint tint and a note icon in the gutter. Hovering the icon shows the note. Paths are relative to the session’s repo and line numbers are on the new side of the diff. A `--note` belongs to the mark before it. Pass up to 50 marks in one call, with notes up to 500 characters. The session must be the one shown in Berth. `--base <ref>` (a commit, tag or branch) first narrows Review to what changed since that ref, so marks land on the diff against it; the header shows `since <sha>` and the user clears it there.
     - `berth review marks clear [--json]` removes all marks for the session.
     - `berth review add <folder> [--base <ref>] [--json]` adds another local folder, such as a worktree on a different branch, to the current session’s Review as its own group. It shows the whole branch as one diff: everything since the merge base with the default branch (or `--base`), committed and uncommitted. The folder must be inside a Git work tree and not the session’s own folder. Adding it twice does nothing. `berth review remove <folder>` takes it out again and `berth review folders [--json]` lists the added folders. Berth keeps them for the session.
-    - `berth send <tab> <text> [--no-enter]`: types text into a tab you opened and presses Return.
+    - `berth send <tab> <text> [--no-enter]`: sends text to a tab you opened. A session gets it like a message typed in Berth (multi-line safe, queued while the agent is working where it supports that, refused with the reason while it waits on an approval). A terminal gets the text typed and Return pressed. `--no-enter` only types it.
     - `berth capture <tab>`: prints the tab's recent output. Works only for tabs running behind Berth's session host ("Keep sessions running when Berth quits" on); otherwise it reports that capture is unsupported.
-    - `berth wait <tab> [--timeout <seconds>]`: blocks until the tab's command exits and exits with its status.
+    - `berth read <tab> [--last | --turns <n>] [--json]`: prints the last reply of a session tab you opened, or its last `n` turns (prompt and reply). It adds a `[working]` or `[waiting]` line when the reply may be incomplete or a question or approval is pending. `--json` adds `state`, `turns` and `pending`. It reads the transcript, so it works without the session host.
+    - `berth wait <tab> [--timeout <seconds>]`: for a terminal, blocks until its command exits and exits with its status. For a session, blocks until its turn ends and prints `idle`, `waiting:<reason>` (it needs an answer in Berth, `read` shows the question) or `exited`. A timeout exits non-zero.
     - `berth close <tab>`: closes a tab you opened.
 
-    Sending to, capturing output from or waiting on a session you opened shows it as controlled while it is working.
+    Sending to, reading, capturing output from or waiting on a session you opened shows it as controlled while it is working.
+
+    ## Delegating to a sub-session
+
+    When the user asks you to start a sub-session, delegate, hand off or spin up another agent, do it through Berth instead of a subagent or a new process:
+
+    1. `berth open-session [--agent claude|codex|antigravity] --background -- "<prompt>"` prints the tab id and sends the prompt once the agent is ready. Put everything the sub-session needs in the prompt, it doesn't see this conversation.
+    2. `berth wait <tab> --timeout 1800` blocks until it is `idle` or `waiting:<reason>`.
+    3. `berth read <tab>` prints its reply. If it was `waiting`, the question is printed and only the user can answer it in Berth.
+    4. `berth send <tab> "<follow-up>"` and repeat from step 2.
+    5. `berth close <tab>` when you are done.
 
     When the user asks to see work from another worktree or folder in Review, run `berth review add <path>`. When the user asks to review or check out a PR in Berth, use `berth show-pr` to show it in their current tab. If the user asks for a separate working session, open it with `berth open-session --cwd <worktree> --background -- "<prompt>"` so each session shows in the sidebar.
 
