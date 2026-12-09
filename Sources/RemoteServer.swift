@@ -262,6 +262,10 @@ final class RemoteServer {
 
         case .launchOptions:
             send(try? JSONEncoder().encode(RemoteServerMessage.launchOptions(launchOptions)), to: connection)
+            Task {
+                for agent in remoteAgents { await store.loadLaunchModels(agent) }
+                send(try? JSONEncoder().encode(RemoteServerMessage.launchOptions(launchOptions)), to: connection)
+            }
 
         case let .session(sessionID, action):
             perform(action, on: sessionID, from: connection)
@@ -1146,7 +1150,9 @@ final class RemoteServer {
     private var launchOptions: RemoteLaunchOptions {
         let folders = store.knownFolders.prefix(30).map(\.path)
         let agents = remoteAgents.map { agent in
-            RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) })
+            let defaults = LaunchChoice(agent: agent)
+            let models = store.launchModels[agent]?.map { RemoteLaunchModel(slug: $0.slug, title: $0.title, efforts: $0.efforts) }
+            return RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) }, models: models, defaultModel: defaults.model.isEmpty ? nil : defaults.model, defaultEffort: defaults.effort.isEmpty ? nil : defaults.effort)
         }
         return RemoteLaunchOptions(agents: agents, defaultAgent: defaultRemoteAgent.rawValue, startsInWorktree: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey))
     }
@@ -1228,7 +1234,8 @@ final class RemoteServer {
         case nil: .preferred
         }
         let launchPrompt = sendsOnLaunch ? start.prompt : nil
-        guard let tabID = store.openSession(agent, cwd: start.folder, checkout: checkout, pasting: launchPrompt) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
+        let options = start.model == nil && start.effort == nil ? nil : LaunchOptions(model: start.model, effort: start.effort)
+        guard let tabID = store.openSession(agent, cwd: start.folder, checkout: checkout, pasting: launchPrompt, options: options) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
 
         var sessionID = store.tabs.first { $0.id == tabID }?.sessionID
         for _ in 0..<50 where sessionID == nil {
