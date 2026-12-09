@@ -37,6 +37,7 @@ extension Snapshot {
     private static var showsAntigravityApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationAntigravityApproval") }
     private static var showsSlashCommands: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashCommands") }
     private static var showsSlashRows: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashRows") }
+    private static var showsNotices: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationNotices") }
     private static var showsShellCompletions: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellCompletions") }
     private static var showsShellFileCompletion: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellFile") }
 
@@ -599,6 +600,29 @@ extension Snapshot {
         let usage: [String: Any] = ["input_tokens": 3, "cache_read_input_tokens": 61_000, "cache_creation_input_tokens": 700, "output_tokens": 240]
         let assistant = { (advance: TimeInterval, blocks: [[String: Any]]) in base("assistant", advance, ["role": "assistant", "id": "msg-\(count)", "model": "claude-sonnet-4-5", "content": blocks, "usage": usage]) }
         let text = { (value: String) -> [String: Any] in ["type": "text", "text": value] }
+        if showsNotices {
+            let system = { (subtype: String, fields: [String: Any]) -> [String: Any] in
+                var record = base("system", 1, [:])
+                record.removeValue(forKey: "message")
+                record["subtype"] = subtype
+                return record.merging(fields) { $1 }
+            }
+            let opener = { (origin: [String: Any], content: String) in
+                base("user", 1, ["role": "user", "content": content]).merging(["origin": origin]) { $1 }
+            }
+            return [
+                prompt("Run the ledger export in the background.", 0),
+                assistant(2, [text("Started it. I will report when it finishes.")]),
+                opener(["kind": "task-notification"], "<task-notification><status>completed</status><summary>Ledger export finished</summary></task-notification>"),
+                assistant(2, [text("The export finished and all 412 rows are in place.")]),
+                opener(["kind": "peer", "name": "reviewer", "body": "The totals match last month's report."], "Another session says the totals match."),
+                assistant(2, [text("Good, I will mark the export as verified.")]),
+                system("away_summary", ["content": "Ledger export verified against last month. (turn off recaps in /config)"]),
+                system("informational", ["level": "warning", "content": "Context is 90% full"]),
+                system("scheduled_task_fire", ["prompt": "check the nightly export", "cron": "0 2 * * *"]),
+                system("agents_killed", [:]),
+            ]
+        }
         if showsSlashRows {
             let slash = { (name: String, args: String) in
                 prompt("<command-name>/\(name)</command-name>\n<command-message>\(name)</command-message>\n<command-args>\(args)</command-args>", 1)
@@ -1277,7 +1301,7 @@ extension Snapshot {
 
             try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + suffix))
         }
-        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsLongCode || showsWideTable || showsWatching || showsSlashCommands || showsSlashRows || showsShellCompletions ? "idle" : "busy")
+        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsLongCode || showsWideTable || showsWatching || showsSlashCommands || showsSlashRows || showsNotices || showsShellCompletions ? "idle" : "busy")
         let rawLog = UserDefaults.standard.string(forKey: "snapshotConversationRawLog")
         let title = UserDefaults.standard.string(forKey: "snapshotTerminalTitle") ?? (showsCodexApproval ? "[ ! ] Action Required" : showsCodexTasks ? "Ready" : "")
         let bracketed = UserDefaults.standard.string(forKey: "snapshotConversationRawBracketed") != "NO"

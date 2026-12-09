@@ -526,6 +526,17 @@ struct ConversationTurnView: View {
                     Rectangle().fill(.separator).frame(height: 1)
                 }
             }
+            if let notice = turn.notice, let symbol = turn.noticeSymbol {
+                HStack(spacing: 6) {
+                    Image(systemName: symbol)
+                        .accessibilityHidden(true)
+                    Text(notice.text).lineLimit(1)
+                    if let detail = notice.detail { Text(detail).opacity(0.7) }
+                }
+                .font(.subheadline)
+                .foregroundStyle(theme.secondary)
+                .textSelection(.enabled)
+            }
             if let prompt = turn.prompt {
                 ConversationPrompt(entry: prompt, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty)
             }

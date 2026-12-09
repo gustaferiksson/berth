@@ -34,6 +34,16 @@ struct TurnView: View {
         } ?? []
 
         VStack(alignment: .leading, spacing: 16) {
+            if let notice = turn.notice, let symbol = turn.noticeSymbol {
+                HStack(spacing: 6) {
+                    Image(systemName: symbol)
+                        .accessibilityHidden(true)
+                    Text(notice.text).lineLimit(1)
+                    if let detail = notice.detail { Text(detail).opacity(0.7) }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
             if let prompt = turn.prompt {
                 PromptBubble(entry: prompt)
             }

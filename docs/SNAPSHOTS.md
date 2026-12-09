@@ -329,6 +329,8 @@ Add `-snapshotConversationSlashCommands YES` to capture the Claude composer with
 
 Add `-snapshotConversationSlashRows YES` to show an invented `/reload-skills` command with local output, an `/update-config` command with arguments, a failed Skill call between two Bash calls, a bare skill command with the message tag first, and an assistant reply in the Conversation transcript.
 
+Add `-snapshotConversationNotices YES` to show one-line rows for a task notification, a peer message, a recap, a warning, a scheduled task and killed agents between assistant replies. In BerthRemote, `-snapshotDemoNotices YES` appends the same rows to the demo session.
+
 Add `-snapshotConversationShellCompletions YES` to capture shell mode with `!git ch` and the tine completion popover open. A fake tine socket in a temp path answers with invented items, so the real tine is never contacted. Add `-snapshotTineReal YES` to query the installed tine instead. Add `-snapshotConversationShellFile YES` to open `!ls ` against a fake tine that always offers the file `9`; with `-snapshotConversationDrive "wait:600|shellprobe:open|key:return|wait:800|shellprobe:afterAccept|key:return|wait:800|composerprobe:sent"` it prints the popup state and composer text. Accepting must leave `ls 9 ` with no popup, and the second Return must send. `shellprobe:<label>` prints the popup rows and the field text.
 
 The Claude fixture includes shell-mode stdout and stderr, and `-snapshotConversationExpanded YES` expands the shell output.
