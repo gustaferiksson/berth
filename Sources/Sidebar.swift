@@ -764,7 +764,7 @@ private struct SessionItem: View {
         let session = store.sessionsByID[id]
         let tab = store.tab(forSession: id)
         let live = store.liveBySession[id]
-        let isLocked = tab == nil && store.isLockedElsewhere(live)
+        let isLocked = tab == nil && !store.isRestoringTabs && store.isLockedElsewhere(live)
         let suggestionLabel = store.taskSuggestions[id].flatMap { suggestionText($0, in: store) }
         let pullRequests = session.map(store.pullRequests(of:)) ?? []
         let watch = store.pullRequestWatch(for: id, pullRequests: pullRequests)

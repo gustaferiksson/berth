@@ -760,7 +760,7 @@ final class RemoteServer {
                     waitingFor: live?.waitingFor,
                     waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil,
                     isOpen: open.contains(id),
-                    isLocked: store.isLockedElsewhere(live) && !open.contains(id),
+                    isLocked: !store.isRestoringTabs && store.isLockedElsewhere(live) && !open.contains(id),
                     lastPrompt: session.lastPrompt,
                     pullRequest: store.pullRequest(for: session).map { RemotePullRequest(number: $0.number, state: $0.state.rawValue, url: $0.url, checks: $0.checks?.rawValue) },
                     isUnread: store.isUnread(session),

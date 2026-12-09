@@ -9,20 +9,25 @@ enum ProcessAncestry {
     }
 
     nonisolated static func isDescendant(_ pid: Int32, of ancestor: Int32) -> Bool {
+        pid != ancestor && self.ancestor(of: pid, in: [ancestor]) != nil
+    }
+
+    nonisolated static func ancestor(of pid: Int32, in candidates: Set<Int32>) -> Int32? {
         var current = pid
         for _ in 0..<16 {
+            if candidates.contains(current) { return current }
+
             var info = kinfo_proc()
             var size = MemoryLayout<kinfo_proc>.stride
             var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, current]
-            guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return false }
+            guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
 
             let parent = info.kp_eproc.e_ppid
-            if parent == ancestor { return true }
-            guard parent > 1 else { return false }
+            guard parent > 1 else { return nil }
 
             current = parent
         }
-        return false
+        return candidates.contains(current) ? current : nil
     }
 
     nonisolated static func workingDirectory(of pid: Int32) -> String? {
