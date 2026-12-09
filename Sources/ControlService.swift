@@ -18,6 +18,7 @@ final class ControlService {
     @ObservationIgnored private var server: ControlServer?
     @ObservationIgnored private var token = ""
     @ObservationIgnored private var openedBy: [UUID: UUID] = [:]
+    @ObservationIgnored private var pendingTurns: [UUID: Date] = [:]
     @ObservationIgnored private var deferredBrowserSelections: [String: (tab: BrowserTab.ID, visible: BrowserTab.ID?)] = [:]
 
     init(store: Store) {
@@ -56,6 +57,7 @@ final class ControlService {
         try? FileManager.default.removeItem(atPath: Self.directory + "/token")
         failure = nil
         openedBy = [:]
+        pendingTurns = [:]
         deferredBrowserSelections = [:]
     }
 
@@ -117,7 +119,7 @@ final class ControlService {
         guard matches.count == 1, let target = matches.first else { return .failure(matches.isEmpty ? "No tab \(tab)" : "\(tab) matches more than one tab") }
 
         let drivesChild = target.kind == .claude && openedBy[target.id] == caller
-        if drivesChild, request.operation == .send || request.operation == .capture {
+        if drivesChild, request.operation == .send || request.operation == .capture || request.operation == .read {
             store.controlDrives.record(target.id.uuidString, now: .now)
             store.refreshControlDrives()
         }
@@ -135,6 +137,10 @@ final class ControlService {
             return ControlResponse()
         }
 
+        if request.operation == .read { return await read(target, turns: request.turns ?? 1) }
+
+        if target.kind == .claude, request.enter != false { return await submit(request.text ?? "", to: target) }
+
         store.lastKeyInput = .now
         guard target.terminal.paste(text: request.text ?? "") else { return .failure("The tab didn’t accept the text") }
 
@@ -144,15 +150,17 @@ final class ControlService {
     }
 
     private func list(for caller: UUID) -> ControlResponse {
-        ControlResponse(tabs: store.tabs.map { tab in
+        store.refreshLive()
+        return ControlResponse(tabs: store.tabs.map { tab in
             ControlTab(
                 id: Self.shortID(tab.id),
                 kind: tab.kind.rawValue,
                 title: tab.title(terminalTitle: tab.terminal.title, sessionTitle: store.sessionTitle(of: tab)),
                 cwd: tab.folder,
                 session: tab.sessionID,
-                status: tab.sessionID.flatMap { store.liveBySession[$0]?.status },
-                openedByYou: openedBy[tab.id] == caller
+                status: sessionState(of: tab),
+                openedByYou: openedBy[tab.id] == caller,
+                agent: tab.kind == .claude ? tab.agent.rawValue : nil
             )
         })
     }
@@ -168,10 +176,15 @@ final class ControlService {
             let agent = request.agent ?? Store.defaultAgent
             let name = agent.harness.name
             guard Store.isEnabled(agent) else { return .failure("\(name) is disabled. Turn on Enabled in Settings > General > \(name).") }
-            guard let opened = store.openSession(agent, cwd: cwd, checkout: .main, pasting: request.text, selectsTab: request.background != true) else { return .failure("Couldn’t open a \(name) session in \(cwd)") }
+
+            let startsWithPrompt = agent.harness.launchPromptVariable != nil
+            guard let opened = store.openSession(agent, cwd: cwd, checkout: .main, pasting: startsWithPrompt ? request.text : nil, selectsTab: request.background != true) else { return .failure("Couldn’t open a \(name) session in \(cwd)") }
 
             id = opened
-            if let prompt = request.text, agent.harness.claimsNewSession, agent.harness.launchPromptVariable == nil { Task { await store.deliver(prompt, to: opened) } }
+            if let prompt = request.text {
+                pendingTurns[opened] = .now
+                if !startsWithPrompt { Task { await store.deliver(prompt, to: opened) } }
+            }
             if let parent = browserSession(for: caller) { store.linkChildTab(id, to: parent) }
         } else {
             id = UUID()
@@ -482,6 +495,8 @@ final class ControlService {
             }
         }
 
+        if store.tabs.first(where: { $0.id == id })?.kind == .claude { return await waitForTurn(id, timeout: timeout) }
+
         let file = Self.exitsDirectory + "/" + id.uuidString
         let deadline = timeout.map { Date.now.addingTimeInterval($0) }
         while store.tabs.contains(where: { $0.id == id }), !FileManager.default.fileExists(atPath: file) {
@@ -495,6 +510,100 @@ final class ControlService {
 
         if store.tabs.contains(where: { $0.id == id && $0.taskTitle != nil && $0.parentTabID != nil }) { store.terminalTaskExitStatuses[id] = status }
         return ControlResponse(exit: status)
+    }
+
+    private func sessionState(of tab: Tab) -> String? {
+        guard tab.kind == .claude else { return nil }
+        guard let sessionID = tab.sessionID else { return "starting" }
+
+        return store.liveBySession[sessionID]?.controlState ?? (tab.opened.timeIntervalSinceNow > -20 ? "starting" : "exited")
+    }
+
+    private func submit(_ text: String, to tab: Tab) async -> ControlResponse {
+        let outcome = if let sessionID = tab.sessionID { await store.submit(text, files: [], to: sessionID) } else { await store.submit(text, files: [], toUnclaimedTab: tab.id) }
+        if case let .refused(message) = outcome { return .failure(message) }
+
+        pendingTurns[tab.id] = .now
+        return ControlResponse()
+    }
+
+    private func transcriptURL(of tab: Tab) async -> URL? {
+        guard let sessionID = tab.sessionID else { return nil }
+
+        if let url = store.sessionIndex(for: tab.agent).url(ofSession: sessionID) { return url }
+
+        store.refresh()
+        await store.waitForScan()
+        return store.sessionIndex(for: tab.agent).url(ofSession: sessionID)
+    }
+
+    private func pendingQuestion(of tab: Tab, live: LiveSession, transcript url: URL) async -> String {
+        let harness = tab.agent.harness
+        if let readApproval = harness.readApproval {
+            let approval = await Task.detached { readApproval(url) }.value
+            return approval.map { ControlSessionRead.describe($0, waitingFor: live.waitingFor) } ?? live.waitingFor ?? "waiting for an answer"
+        }
+
+        guard let read = harness.readTranscript, let entries = await Task.detached(operation: { read(url, nil, [])?.entries }).value else { return live.waitingFor ?? "waiting for an answer" }
+
+        return ControlSessionRead.describe(PendingApproval.resolve(waitingFor: live.waitingFor, call: Turn.turns(from: entries).last?.openCall), waitingFor: live.waitingFor)
+    }
+
+    private func read(_ tab: Tab, turns count: Int) async -> ControlResponse {
+        guard tab.kind == .claude, let read = tab.agent.harness.readTranscript else { return .failure("Only a session tab has a transcript to read") }
+        guard let url = await transcriptURL(of: tab) else { return .failure("The session hasn’t written a transcript yet. Try again in a moment.") }
+        guard let entries = await Task.detached(operation: { read(url, nil, [])?.entries }).value else { return .failure("The session’s transcript couldn’t be read") }
+
+        store.refreshLive()
+        let live = tab.sessionID.flatMap { store.liveBySession[$0] }
+        let state = live?.controlState ?? "exited"
+        let pending = live.flatMap { $0.status == "waiting" ? $0 : nil }
+        let question = if let pending { await pendingQuestion(of: tab, live: pending, transcript: url) } else { nil as String? }
+        let turns = ControlSessionRead.turns(from: entries, last: count)
+        return ControlResponse(text: ControlSessionRead.text(of: turns, pending: question, state: state), state: state, turns: turns, pending: question)
+    }
+
+    private func waitForTurn(_ id: UUID, timeout: Double?) async -> ControlResponse {
+        let deadline = timeout.map { Date.now.addingTimeInterval($0) }
+        var sawWorking = false
+        var liveSince: Date?
+        var missingSince: Date?
+        var state = "starting"
+        while let tab = store.tabs.first(where: { $0.id == id }) {
+            store.refreshLive()
+            if let live = tab.sessionID.flatMap({ store.liveBySession[$0] }) {
+                missingSince = nil
+                liveSince = liveSince ?? .now
+                state = live.controlState
+                sawWorking = sawWorking || state == "working"
+                if live.status == "waiting" {
+                    pendingTurns[id] = nil
+                    guard let url = await transcriptURL(of: tab) else { return ControlResponse(text: state, state: state, pending: live.waitingFor) }
+
+                    return await ControlResponse(text: state, state: state, pending: pendingQuestion(of: tab, live: live, transcript: url))
+                }
+                if state == "idle", await hasStartedTurn(tab, sawWorking: sawWorking, liveSince: liveSince) {
+                    pendingTurns[id] = nil
+                    return ControlResponse(text: state, state: state)
+                }
+            } else {
+                missingSince = missingSince ?? .now
+                state = tab.sessionID == nil ? "starting" : "missing"
+                if tab.sessionID != nil, Date.now.timeIntervalSince(missingSince ?? .now) > 5, tab.opened.timeIntervalSinceNow < -20 { break }
+            }
+            if let deadline, Date.now > deadline { return .failure("Timed out, the session is still \(state)") }
+
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        pendingTurns[id] = nil
+        return ControlResponse(text: "exited", state: "exited")
+    }
+
+    private func hasStartedTurn(_ tab: Tab, sawWorking: Bool, liveSince: Date?) async -> Bool {
+        guard let sentAt = pendingTurns[tab.id], !sawWorking, Date.now.timeIntervalSince(max(sentAt, liveSince ?? sentAt)) <= 20 else { return true }
+        guard let url = await transcriptURL(of: tab), let read = tab.agent.harness.readTranscript, let entries = await Task.detached(operation: { read(url, nil, [])?.entries }).value else { return false }
+
+        return entries.contains { $0.kind == .prompt && ($0.date ?? .distantPast) >= sentAt }
     }
 
     static func terminalExitStatus(of id: UUID) -> Int32? {
