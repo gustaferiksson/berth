@@ -483,8 +483,8 @@ final class Store {
             defaults.removeObject(forKey: "showsCustomGroups")
             defaults.removeObject(forKey: "showsTriage")
         }
-        if groupingMode == .flat { groupingMode = .tasks }
-        defaults.set(groupingMode.rawValue, forKey: "groupingMode")
+        let migratedMode = SidebarLayoutMigration.migratedGroupingMode(stored: defaults.string(forKey: "groupingMode"), version: version)
+        groupingMode = SidebarLayoutMigration.groupingMode(stored: migratedMode)
         defaults.set(SidebarLayoutMigration.version, forKey: "sidebarLayoutVersion")
     }
 

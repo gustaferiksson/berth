@@ -105,16 +105,35 @@ struct SidebarLayoutTests {
         #expect(grouping.groups([]).isEmpty)
     }
 
-    @Test func storedGroupingModesIncludeTheNewDefaultAndLegacyValues() {
+    @Test func storedGroupingModesIncludeTheDefaultAndLegacyValues() {
         #expect(GroupingMode.allCases == [.tasks, .flat, .repository])
-        #expect(SidebarLayoutMigration.version == 2)
-        #expect(SidebarLayoutMigration.groupingMode(stored: nil) == .tasks)
+        #expect(SidebarLayoutMigration.version == 3)
+        #expect(SidebarLayoutMigration.groupingMode(stored: nil) == .flat)
         #expect(SidebarLayoutMigration.groupingMode(stored: "tasks") == .tasks)
         #expect(SidebarLayoutMigration.groupingMode(stored: "flat") == .flat)
         #expect(SidebarLayoutMigration.groupingMode(stored: "recent") == .flat)
         #expect(SidebarLayoutMigration.groupingMode(stored: "unknown") == .flat)
         #expect(SidebarLayoutMigration.groupingMode(stored: "project") == .repository)
         #expect(SidebarLayoutMigration.groupingMode(stored: "repository") == .repository)
+    }
+
+    @Test func groupingModeMigrationRestoresActivityFromVersionTwoTasks() {
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "tasks", version: 2) == "flat")
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "flat", version: 2) == "flat")
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "repository", version: 2) == "repository")
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "project", version: 2) == "repository")
+    }
+
+    @Test func groupingModeMigrationPreservesActivityAndTasksBeforeVersionTwo() {
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "tasks", version: 1) == "tasks")
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "flat", version: 1) == "flat")
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: nil, version: 0) == "flat")
+    }
+
+    @Test func groupingModeMigrationLeavesCurrentAndFutureVersionsUntouched() {
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "tasks", version: 3) == "tasks")
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: nil, version: 3) == nil)
+        #expect(SidebarLayoutMigration.migratedGroupingMode(stored: "future", version: 4) == "future")
     }
 
     @Test func hiddenCustomGroupsBecomeCollapsedAndOldBucketsAndTasksAreDropped() {
