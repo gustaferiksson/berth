@@ -105,11 +105,14 @@ final class Store {
 
     var tabs: [Tab] = [] {
         didSet {
+            tabsBySessionID = Dictionary(tabs.compactMap { tab in tab.sessionID.map { ($0, tab) } }) { first, _ in first }
             saveOpenTabs()
             prepareReviewModel()
             syncConversations()
         }
     }
+
+    private var tabsBySessionID: [String: Tab] = [:]
 
     var selectedTabID: Tab.ID? {
         didSet {
@@ -290,6 +293,8 @@ final class Store {
         }
     }
 
+    var usesTaskRows: Bool { groupingMode != .repository }
+
     var customGroups = (UserDefaults.standard.string(forKey: "customGroups")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([CustomGroup].self, from: $0) } ?? [] {
         didSet {
             if persistsTabs, let data = try? JSONEncoder().encode(customGroups) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "customGroups") }
@@ -303,7 +308,19 @@ final class Store {
         }
     }
 
-    private(set) var sessionTasks: [SessionTask] = []
+    private(set) var sessionTasks: [SessionTask] = [] {
+        didSet {
+            sessionTasksByID = Dictionary(sessionTasks.map { ($0.id, $0) }) { first, _ in first }
+            singleSessionTasksBySessionID = Dictionary(sessionTasks.compactMap { task in
+                task.sessions.count == 1 ? (task.sessions[0].id, task) : nil
+            }) { first, _ in first }
+            refreshSharedSidebarPullRequests()
+        }
+    }
+
+    private(set) var sessionTasksByID: [String: SessionTask] = [:]
+    private(set) var singleSessionTasksBySessionID: [String: SessionTask] = [:]
+    private(set) var sharedSidebarPullRequests: [String: PullRequest] = [:]
     private(set) var liveSessions: [SessionSummary] = []
     private(set) var taskSuggestions: [String: TaskSuggestion] = [:]
     private(set) var groups: [SessionGroup] = []
@@ -348,8 +365,24 @@ final class Store {
 
     private(set) var hasScanned = false
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
-    private(set) var pullRequests = Snapshot.fixturePullRequests { didSet { if oldValue != pullRequests { prepareReviewModel() } } }
-    private(set) var linkedPullRequests = Snapshot.fixtureLinkedPullRequests { didSet { if oldValue != linkedPullRequests { prepareReviewModel() } } }
+    private(set) var pullRequests = Snapshot.fixturePullRequests {
+        didSet {
+            guard oldValue != pullRequests else { return }
+
+            refreshSharedSidebarPullRequests()
+            prepareReviewModel()
+        }
+    }
+
+    private(set) var linkedPullRequests = Snapshot.fixtureLinkedPullRequests {
+        didSet {
+            guard oldValue != linkedPullRequests else { return }
+
+            refreshSharedSidebarPullRequests()
+            prepareReviewModel()
+        }
+    }
+
     private(set) var inbox = Snapshot.fixtureInbox
     private(set) var isInboxLoading = Snapshot.launcherLoading
     private(set) var issueInbox = Snapshot.fixtureIssueInbox
@@ -391,14 +424,30 @@ final class Store {
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var themeWatcher: FileWatcher?
     @ObservationIgnored private var summaries: [SessionSummary] = []
-    @ObservationIgnored private(set) var shownTasks: [StoredTask] = []
+    @ObservationIgnored private(set) var shownTasks: [StoredTask] = [] {
+        didSet {
+            tasksBySessionID = Dictionary(shownTasks.flatMap { task in task.sessionIDs.map { ($0, task) } }) { first, _ in first }
+        }
+    }
+
+    private var tasksBySessionID: [String: StoredTask] = [:]
     @ObservationIgnored private var formation = TaskFormationMemo()
     @ObservationIgnored private var unreadableTasks = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
-    @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:]
+    @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:] {
+        didSet { if oldValue != repositoryRoots { refreshSharedSidebarPullRequests() } }
+    }
+
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
-    private(set) var repositories = Snapshot.fixtureRepositories { didSet { if oldValue != repositories { prepareReviewModel() } } }
+    private(set) var repositories = Snapshot.fixtureRepositories {
+        didSet {
+            guard oldValue != repositories else { return }
+
+            refreshSharedSidebarPullRequests()
+            prepareReviewModel()
+        }
+    }
 
     #if DEBUG
     func injectLinkedPullRequests(_ injected: [PullRequestLink: PullRequest]) {
@@ -629,7 +678,7 @@ final class Store {
         let visible = grouping.visible(summaries)
         let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession))
         if result.state != tasks { tasks = result.state }
-        shownTasks = result.shown
+        if result.shown != shownTasks { shownTasks = result.shown }
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
         if suggestions != taskSuggestions { taskSuggestions = suggestions }
         applyGroups()
@@ -664,22 +713,12 @@ final class Store {
         return task.name ?? task.issue.flatMap { issueTitles[$0] } ?? newest?.title ?? "Task"
     }
 
-    func pullRequestCount(of members: [SessionSummary], in task: StoredTask) -> Int {
-        Set(members.flatMap { currentPullRequests(of: $0, in: task) }.map { "\($0.repository.lowercased())#\($0.number)" }).count
-    }
-
-    func currentPullRequests(of session: SessionSummary, in task: StoredTask?) -> [SessionPullRequest] {
-        PullRequestSelection.current(pullRequests(of: session), branch: session.branches.first) { candidate in
-            task?.issue.map { issue in candidate.pullRequest.closingIssues.contains { $0.ref == issue } } ?? false
-        }
-    }
-
     func repositoryRoot(ofSession sessionID: String) -> String? {
         sessionsByID[sessionID].flatMap { repositoryRoots[$0.checkout] }
     }
 
     func task(containing sessionID: String) -> StoredTask? {
-        shownTasks.first { $0.sessionIDs.contains(sessionID) }
+        tasksBySessionID[sessionID]
     }
 
     func renameTask(_ id: String, to name: String) {
@@ -953,52 +992,15 @@ final class Store {
         }
     }
 
-    func pullRequests(of session: SessionSummary) -> [SessionPullRequest] {
-        let repository = repositoryRoots[session.checkout].flatMap { repositories[$0] ?? nil }
-        let linked = session.pullRequests.compactMap { link in linkedPullRequests[link].map { SessionPullRequest(repository: link.repository, pullRequest: $0, head: $0.headRefName) } }
-        let looked = repository.map { repository in session.branches.compactMap { branch in (pullRequests[PullRequestBranch(repository: repository, branch: branch)] ?? nil).map { SessionPullRequest(repository: repository, pullRequest: $0, head: branch) } } } ?? []
-        return PullRequestSelection.order(linked + looked, currentRepository: repository, branches: session.branches)
-    }
+    private func refreshSharedSidebarPullRequests() {
+        let shared = Dictionary(uniqueKeysWithValues: sessionTasksByID.values.compactMap { task -> (String, PullRequest)? in
+            guard let first = task.sessions.first.flatMap({ pullRequests(of: $0).first?.pullRequest }),
+                  task.sessions.dropFirst().allSatisfy({ pullRequests(of: $0).first?.pullRequest.url == first.url })
+            else { return nil }
 
-    func pullRequestWatch(for sessionID: String) -> PullRequestWatch? {
-        #if DEBUG
-        if let fixture = fakeWatches[sessionID] { return fixture }
-        #endif
-        guard let watch = transcriptWatches[sessionID], let live = liveBySession[sessionID],
-              watch.since >= (live.startedAt.map { Date(timeIntervalSince1970: $0 / 1000) } ?? .distantPast),
-              Date.now < watch.expiresAt
-        else { return nil }
-
-        let session = sessionsByID[sessionID]
-        let repo = watch.repository ?? session.flatMap { repositoryRoots[$0.checkout] }.flatMap { repositories[$0] ?? nil }
-        let target = if let number = watch.number {
-            repo.flatMap { linkedPullRequests[PullRequestLink(repository: $0.lowercased(), number: number)] }
-                ?? session.flatMap { pullRequests(of: $0).first { $0.number == number && (repo == nil || $0.repository.lowercased() == repo?.lowercased()) }?.pullRequest }
-        } else {
-            session.flatMap { pullRequest(for: $0) }
-        }
-        if let target, [.merged, .closed].contains(target.state) {
-            if watch.number != nil || target.closedAt.map({ $0 >= watch.since }) == true { return nil }
-
-            return watch
-        }
-        return PullRequestWatch(number: watch.number ?? target?.number, repository: repo, since: watch.since)
-    }
-
-    func pullRequest(for session: SessionSummary) -> PullRequest? {
-        pullRequests(of: session).first?.pullRequest
-    }
-
-    func pullRequestTarget(forSession sessionID: String) -> (repository: String, pullRequest: PullRequest)? {
-        guard let first = sessionsByID[sessionID].flatMap({ pullRequests(of: $0).first }) else { return nil }
-
-        return (first.repository, first.pullRequest)
-    }
-
-    func pullRequest(in folder: String, branch: String) -> (repository: String, pullRequest: PullRequest?)? {
-        guard let repository = repositoryRoots[folder].flatMap({ repositories[$0] ?? nil }), let pullRequest = pullRequests[PullRequestBranch(repository: repository, branch: branch)] else { return nil }
-
-        return (repository, pullRequest)
+            return (task.id, first)
+        })
+        if shared != sharedSidebarPullRequests { sharedSidebarPullRequests = shared }
     }
 
     private func pullRequestBranches(of session: SessionSummary) -> [PullRequestBranch] {
@@ -1173,7 +1175,7 @@ final class Store {
         let lastClaude = recentTabIDs.first { id in tabs.contains { $0.id == id && $0.kind == .claude && $0.agent.harness.supports(.idleUnload) } }
         let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
         let lastActivity = Dictionary(activeSessions.map { ($0.id, $0.lastActivity) }) { first, _ in first }
-        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap(pullRequestWatch(for:)) == nil { close(id) }
+        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil { close(id) }
     }
 
     private var fakeLive: [LiveSession] {
@@ -1197,7 +1199,7 @@ final class Store {
     }
 
     func tab(forSession id: String) -> Tab? {
-        tabs.first { $0.sessionID == id }
+        tabsBySessionID[id]
     }
 
     var busySessionCount: Int {

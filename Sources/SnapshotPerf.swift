@@ -344,10 +344,11 @@ extension Snapshot {
         let id = session.id
         guard let session = store.sessionsByID[id] else { return 0 }
 
+        let tab = store.tab(forSession: id)
         let pullRequests = store.pullRequests(of: session)
-        let watch = store.pullRequestWatch(for: id)
+        let watch = store.pullRequestWatch(for: id, pullRequests: pullRequests)
         let task = store.task(containing: id)
-        let heading = task.flatMap { task in store.sessionTasks.first { $0.id == task.id } }
+        let heading = task.flatMap { store.sessionTasksByID[$0.id] }
         let members = heading?.sessions ?? []
         let hasPullRequest = !pullRequests.isEmpty
         let detail = TaskRowDetail(
@@ -358,12 +359,12 @@ extension Snapshot {
             taskTitle: nil,
             isInNeedsAttention: false
         )
-        let showsPullRequest = !hasPullRequest || heading?.sharedSidebarPullRequest(in: store) == nil
-        let morePullRequests = max(store.currentPullRequests(of: session, in: task).count - 1, 0)
-        let issue = store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue
+        let showsPullRequest = !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
+        let morePullRequests = max(store.currentPullRequests(of: session, in: task, pullRequests: pullRequests).count - 1, 0)
+        let issue = store.singleSessionTasksBySessionID[id]?.issue
         let detailCount = (detail.repository == nil ? 0 : 1) + (detail.harness == nil ? 0 : 1) + (detail.branch == nil ? 0 : 1)
         return pullRequests.count + morePullRequests + detailCount
-            + (watch == nil ? 0 : 1) + (issue == nil ? 0 : 1) + (showsPullRequest ? 1 : 0)
+            + (tab == nil ? 0 : 1) + (watch == nil ? 0 : 1) + (issue == nil ? 0 : 1) + (showsPullRequest ? 1 : 0)
     }
 
     private static let conversationSignposter = OSSignposter(subsystem: "com.berth.snapshot", category: "Conversation Performance")

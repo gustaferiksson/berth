@@ -711,7 +711,7 @@ private struct TabItem: View {
 
     var body: some View {
         let tab = store.tabs.first { $0.id == id }
-        let watch = tab?.sessionID.flatMap(store.pullRequestWatch(for:))
+        let watch = tab?.sessionID.flatMap { store.pullRequestWatch(for: $0) }
         Group {
             HStack(spacing: 0) {
                 if let tab, tab.kind == .shell {
@@ -765,9 +765,9 @@ private struct SessionItem: View {
         let tab = store.tab(forSession: id)
         let live = store.liveBySession[id]
         let isLocked = tab == nil && store.isLockedElsewhere(live)
-        let suggestionLabel = store.taskSuggestions[id].flatMap(suggestionText)
+        let suggestionLabel = store.taskSuggestions[id].flatMap { suggestionText($0, in: store) }
         let pullRequests = session.map(store.pullRequests(of:)) ?? []
-        let watch = store.pullRequestWatch(for: id)
+        let watch = store.pullRequestWatch(for: id, pullRequests: pullRequests)
         let task = store.task(containing: id)
         Group {
             VStack(alignment: .leading, spacing: 0) {
@@ -785,10 +785,10 @@ private struct SessionItem: View {
                         isFlagged: store.flaggedIDs.contains(id),
                         context: tab != nil || live != nil ? session.context : nil,
                         pullRequest: pullRequests.first?.pullRequest,
-                        morePullRequests: max(store.currentPullRequests(of: session, in: task).count - 1, 0),
+                        morePullRequests: max(store.currentPullRequests(of: session, in: task, pullRequests: pullRequests).count - 1, 0),
                         isMorePullRequestsAtLeast: store.pullRequestMemory.isFull(id),
                         suggestion: suggestionLabel,
-                        issue: store.sessionTasks.first { $0.sessions.count == 1 && $0.sessions[0].id == id }?.issue,
+                        issue: store.singleSessionTasksBySessionID[id]?.issue,
                         isArchived: place == .archived,
                         isSnoozed: place == .snoozed,
                         handoff: store.handoffLinks[id],
@@ -805,28 +805,15 @@ private struct SessionItem: View {
             })
             .help(place == .snoozed ? snoozeHelp : "")
             .contextMenu {
-                if store.multiSelection.contains(.session(id)) {
-                    MultiSelectionMenu()
-                } else if place == .archived {
-                    if watch != nil { SidebarStopWatchingButton(sessionID: id) }
-                    if let tab { Button("New Terminal") { store.newTerminal(for: tab.id) } }
-                    Button("Mark as Not Done") { store.unarchive(id) }
-                    if store.task(containing: id) != nil { Button("Mark Task as Not Done") { store.markTaskNotDone(containing: id) } }
-                    flagButton
-                    Divider()
-                    CopySessionIDButton(sessionID: id)
-                } else if let session {
-                    if watch != nil { SidebarStopWatchingButton(sessionID: id) }
-                    menu(session, tab: tab)
-                }
+                SessionItemMenu(id: id, place: place, session: session, tab: tab, isWatching: watch != nil)
             }
         }
     }
 
     private func taskPresentation(for session: SessionSummary, in task: StoredTask?, hasPullRequest: Bool) -> SessionRow.TaskPresentation? {
-        guard store.groupingMode == .tasks, place == .group || place == .attention || place == .pinned else { return nil }
+        guard store.usesTaskRows else { return nil }
 
-        let heading = task.flatMap { task in store.sessionTasks.first { $0.id == task.id } }
+        let heading = task.flatMap { store.sessionTasksByID[$0.id] }
         let isCardMember = place == .group && card != nil
         let members: [SessionSummary] = if isCardMember {
             heading?.sessions ?? []
@@ -846,7 +833,7 @@ private struct SessionItem: View {
         return SessionRow.TaskPresentation(
             detail: detail,
             isAgentStarted: store.parentLinks[id] != nil,
-            showsPullRequest: !isCardMember || !hasPullRequest || heading?.sharedSidebarPullRequest(in: store) == nil
+            showsPullRequest: !isCardMember || !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         )
     }
 
@@ -856,16 +843,42 @@ private struct SessionItem: View {
         return URL(filePath: session.checkout).lastPathComponent
     }
 
-    private func suggestionText(_ suggestion: TaskSuggestion) -> String? {
-        guard let taskID = suggestion.taskID else { return "Make a task from \(suggestion.sessionIDs.count + 1) sessions?" }
-
-        return store.sessionTasks.first { $0.id == taskID }.map { "Join “\($0.title)”?" }
-    }
-
     private var snoozeHelp: String {
         guard case let .until(date) = store.snooze(of: id) else { return "Back when it needs you" }
 
         return "Back \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+private func suggestionText(_ suggestion: TaskSuggestion, in store: Store) -> String? {
+    guard let taskID = suggestion.taskID else { return "Make a task from \(suggestion.sessionIDs.count + 1) sessions?" }
+
+    return store.sessionTasksByID[taskID].map { "Join “\($0.title)”?" }
+}
+
+private struct SessionItemMenu: View {
+    let id: String
+    let place: SessionItem.Place
+    let session: SessionSummary?
+    let tab: Tab?
+    let isWatching: Bool
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if store.multiSelection.contains(.session(id)) {
+            MultiSelectionMenu()
+        } else if place == .archived {
+            if isWatching { SidebarStopWatchingButton(sessionID: id) }
+            if let tab { Button("New Terminal") { store.newTerminal(for: tab.id) } }
+            Button("Mark as Not Done") { store.unarchive(id) }
+            if store.task(containing: id) != nil { Button("Mark Task as Not Done") { store.markTaskNotDone(containing: id) } }
+            flagButton
+            Divider()
+            CopySessionIDButton(sessionID: id)
+        } else if let session {
+            if isWatching { SidebarStopWatchingButton(sessionID: id) }
+            menu(session, tab: tab)
+        }
     }
 
     @ViewBuilder
@@ -895,7 +908,7 @@ private struct SessionItem: View {
         if store.task(containing: id) != nil || store.taskSuggestions[id] != nil {
             Divider()
             if store.task(containing: id) != nil { Button("Remove from Task") { store.removeFromTask(id) } }
-            if let suggestion = store.taskSuggestions[id], let text = suggestionText(suggestion) {
+            if let suggestion = store.taskSuggestions[id], let text = suggestionText(suggestion, in: store) {
                 Button(String(text.dropLast())) { store.accept(suggestion) }
                 Button("Not Related") { store.dismiss(suggestion) }
             }
@@ -1209,7 +1222,7 @@ private struct TaskItem: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        let task = store.sessionTasks.first { $0.id == id }
+        let task = store.sessionTasksByID[id]
         // A layout container makes the row one static view, so List builds only the visible rows.
         HStack(spacing: 0) {
             if let task {

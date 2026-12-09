@@ -54,12 +54,16 @@ public struct LiveSession: Sendable, Hashable, Decodable {
         kind == "bg" ? jobId : nil
     }
 
-    static func parseProcStart(_ procStart: String) -> Date? {
+    private static let procStartFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-        return formatter.date(from: procStart.split(separator: " ").joined(separator: " "))
+        return formatter
+    }()
+
+    static func parseProcStart(_ procStart: String) -> Date? {
+        procStartFormatter.date(from: procStart.split(separator: " ").joined(separator: " "))
     }
 
     public var isOwnedByRunningProcess: Bool {

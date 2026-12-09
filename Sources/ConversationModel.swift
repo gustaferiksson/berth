@@ -127,7 +127,7 @@ final class ConversationModel {
     }
 
     var pullRequestWatch: PullRequestWatch? {
-        sessionID.flatMap(store.pullRequestWatch(for:))
+        sessionID.flatMap { store.pullRequestWatch(for: $0) }
     }
 
     func stopWatching() async {

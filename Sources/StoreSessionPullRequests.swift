@@ -2,6 +2,64 @@ import BerthCore
 import Foundation
 
 extension Store {
+    func pullRequests(of session: SessionSummary) -> [SessionPullRequest] {
+        let repository = repositoryRoots[session.checkout].flatMap { repositories[$0] ?? nil }
+        let linked = session.pullRequests.compactMap { link in linkedPullRequests[link].map { SessionPullRequest(repository: link.repository, pullRequest: $0, head: $0.headRefName) } }
+        let looked = repository.map { repository in session.branches.compactMap { branch in (pullRequests[PullRequestBranch(repository: repository, branch: branch)] ?? nil).map { SessionPullRequest(repository: repository, pullRequest: $0, head: branch) } } } ?? []
+        return PullRequestSelection.order(linked + looked, currentRepository: repository, branches: session.branches)
+    }
+
+    func pullRequestCount(of members: [SessionSummary], in task: StoredTask) -> Int {
+        Set(members.flatMap { currentPullRequests(of: $0, in: task) }.map { "\($0.repository.lowercased())#\($0.number)" }).count
+    }
+
+    func currentPullRequests(of session: SessionSummary, in task: StoredTask?, pullRequests: [SessionPullRequest]? = nil) -> [SessionPullRequest] {
+        PullRequestSelection.current(pullRequests ?? self.pullRequests(of: session), branch: session.branches.first) { candidate in
+            task?.issue.map { issue in candidate.pullRequest.closingIssues.contains { $0.ref == issue } } ?? false
+        }
+    }
+
+    func pullRequestWatch(for sessionID: String, pullRequests: [SessionPullRequest]? = nil) -> PullRequestWatch? {
+        #if DEBUG
+        if let fixture = fakeWatches[sessionID] { return fixture }
+        #endif
+        guard let watch = transcriptWatches[sessionID], let live = liveBySession[sessionID],
+              watch.since >= (live.startedAt.map { Date(timeIntervalSince1970: $0 / 1000) } ?? .distantPast),
+              Date.now < watch.expiresAt
+        else { return nil }
+
+        let session = sessionsByID[sessionID]
+        let repo = watch.repository ?? session.flatMap { repositoryRoots[$0.checkout] }.flatMap { repositories[$0] ?? nil }
+        let target = if let number = watch.number {
+            repo.flatMap { linkedPullRequests[PullRequestLink(repository: $0.lowercased(), number: number)] }
+                ?? (pullRequests ?? session.map(self.pullRequests(of:)) ?? []).first { $0.number == number && (repo == nil || $0.repository.lowercased() == repo?.lowercased()) }?.pullRequest
+        } else {
+            (pullRequests ?? session.map(self.pullRequests(of:)))?.first?.pullRequest
+        }
+        if let target, [.merged, .closed].contains(target.state) {
+            if watch.number != nil || target.closedAt.map({ $0 >= watch.since }) == true { return nil }
+
+            return watch
+        }
+        return PullRequestWatch(number: watch.number ?? target?.number, repository: repo, since: watch.since)
+    }
+
+    func pullRequest(for session: SessionSummary) -> PullRequest? {
+        pullRequests(of: session).first?.pullRequest
+    }
+
+    func pullRequestTarget(forSession sessionID: String) -> (repository: String, pullRequest: PullRequest)? {
+        guard let first = sessionsByID[sessionID].flatMap({ pullRequests(of: $0).first }) else { return nil }
+
+        return (first.repository, first.pullRequest)
+    }
+
+    func pullRequest(in folder: String, branch: String) -> (repository: String, pullRequest: PullRequest?)? {
+        guard let repository = repositoryRoots[folder].flatMap({ repositories[$0] ?? nil }), let pullRequest = pullRequests[PullRequestBranch(repository: repository, branch: branch)] else { return nil }
+
+        return (repository, pullRequest)
+    }
+
     func sessions(for pullRequest: PullRequestLink) -> [SessionSummary] {
         let repository = pullRequest.repository.lowercased()
         return (activeSessions + archivedSessions)
