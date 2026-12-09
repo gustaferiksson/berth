@@ -505,6 +505,11 @@ public enum RemoteSessionAction: String, Codable, Sendable {
     case flag, unflag, unarchive, snoozeOneHour, snoozeTomorrow, snoozeUntilNeedsYou, unsnooze
 }
 
+public nonisolated enum RemoteFileMentionsFeature {
+    public static let name = "fileMentions"
+    public static let limit = 30
+}
+
 public nonisolated enum RemoteTriageFeature {
     public static let name = "triage"
     public static let snoozedGroupID = "snoozed"
@@ -751,13 +756,15 @@ public struct RemoteSlashCommand: Codable, Equatable, Sendable {
     public let source: String
     public let requiresArguments: Bool
     public let argumentHint: String?
+    public let dialog: String?
 
-    public init(name: String, summary: String, source: String, requiresArguments: Bool, argumentHint: String?) {
+    public init(name: String, summary: String, source: String, requiresArguments: Bool, argumentHint: String?, dialog: String? = nil) {
         self.name = name
         self.summary = summary
         self.source = source
         self.requiresArguments = requiresArguments
         self.argumentHint = argumentHint
+        self.dialog = dialog
     }
 }
 
@@ -901,6 +908,8 @@ public enum RemoteClientMessage: Codable, Sendable {
     case image(sessionID: String, id: String, variant: RemoteImageVariant)
     case setting(sessionID: String, setting: RemoteSessionSetting, from: RemoteSessionSetting)
     case commands(sessionID: String)
+    case answerText(sessionID: String, text: String, waitingFor: String?, waitingSince: Double?)
+    case files(sessionID: String, query: String)
     case launchOptions
     case startSession(RemoteSessionStart)
     case inbox
@@ -940,6 +949,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case taskDetail(sessionID: String, taskID: String, detail: RemoteTaskDetail?)
     case image(sessionID: String, id: String, variant: RemoteImageVariant, data: Data?)
     case commands(sessionID: String, commands: [RemoteSlashCommand])
+    case files(sessionID: String, query: String, paths: [String])
     case launchOptions(RemoteLaunchOptions)
     case inbox(RemoteInbox)
     case subagentTranscript(sessionID: String, taskID: String, entries: [RemoteEntry]?)

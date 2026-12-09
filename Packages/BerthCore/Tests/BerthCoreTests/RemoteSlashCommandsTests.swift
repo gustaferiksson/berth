@@ -40,7 +40,16 @@ struct RemoteSlashCommandsTests {
             RemoteSlashCommand(name: "/compare", summary: "Compare two revisions.", source: "project", requiresArguments: false, argumentHint: nil),
             RemoteSlashCommand(name: "/coverage", summary: "Generate a coverage report.", source: "user", requiresArguments: false, argumentHint: "[suite]"),
         ]))
-        #expect(decoded.first { $0.name == "/model" }?.requiresArguments == true)
+        #expect(decoded.first { $0.name == "/add-dir" }?.requiresArguments == true)
         #expect(decoded.map { SlashCommand($0) } == discovered)
+    }
+
+    @Test func dialogMetadataTravelsAndOlderPayloadsDecode() throws {
+        let command = SlashCommand.claudeBuiltIns.first { $0.name == "/model" }!
+        let decoded = try JSONDecoder().decode(RemoteSlashCommand.self, from: JSONEncoder().encode(RemoteSlashCommand(command)))
+        let older = #"{"name":"/model","summary":"Change the model","source":"built-in","requiresArguments":false}"#
+
+        #expect(SlashCommand(decoded).dialog == .withoutArguments)
+        #expect(try SlashCommand(JSONDecoder().decode(RemoteSlashCommand.self, from: Data(older.utf8))).dialog == nil)
     }
 }
