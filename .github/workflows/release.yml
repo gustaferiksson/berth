@@ -31,7 +31,7 @@ jobs:
         echo "8cdae72ea524e7c79c5a61bdfb5004cdab0082074f5fb558f1dba270f91e26b2  $RUNNER_TEMP/git-restore-mtime" | shasum -a 256 -c
         python3 "$RUNNER_TEMP/git-restore-mtime" --quiet
         HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
-        CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM=82K3YC8HVF \
+        BERTH_BUILD_CACHE="$PWD/.build" CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM=82K3YC8HVF \
           MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" ./build.sh
 
   ios:
