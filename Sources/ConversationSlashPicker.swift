@@ -3,8 +3,15 @@ import BerthCore
 import Observation
 import os
 
+@MainActor
+protocol ConversationCompletionPicker: AnyObject {
+    func move(by offset: Int) -> Bool
+    func dismiss() -> Bool
+    func accept() -> Bool
+}
+
 @Observable
-final class ConversationSlashPicker {
+final class ConversationSlashPicker: ConversationCompletionPicker {
     struct Scope: Hashable, Sendable {
         let folder: String
         let agent: Agent
@@ -50,9 +57,12 @@ final class ConversationSlashPicker {
         return true
     }
 
-    func accept(_ command: SlashCommand? = nil) -> Bool {
-        let matches = matches
-        guard let command = command ?? matches.first(where: { $0.name == selectedName }) ?? matches.first,
+    func accept() -> Bool {
+        insert(matches.first { $0.name == selectedName } ?? matches.first)
+    }
+
+    func insert(_ command: SlashCommand?) -> Bool {
+        guard let command,
               let field, let completion = field.slashCompletion, completion.query == query else { return false }
 
         field.window?.makeFirstResponder(field)

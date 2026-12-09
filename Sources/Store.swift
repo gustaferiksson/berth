@@ -155,7 +155,9 @@ final class Store {
         didSet { syncConversations() }
     }
 
+    @ObservationIgnored var conversationDialogTabs: Set<Tab.ID> = []
     var conversationDrafts: [Tab.ID: ConversationDraft] = [:]
+    @ObservationIgnored var conversationFiles: [String: [String]] = [:]
     @ObservationIgnored var conversationSlashCommands: [ConversationSlashPicker.Scope: [SlashCommand]] = [:]
     private(set) var conversationModels: [Tab.ID: ConversationModel] = [:]
     @ObservationIgnored private var recentConversationModels: [Tab.ID: (model: ConversationModel, sessionID: String?, agent: Agent, shownAt: ContinuousClock.Instant)] = [:]
@@ -1391,15 +1393,6 @@ final class Store {
         isConversationEnabled && !isHarborShown && sessionTab?.agent.harness.supports(.conversation) == true
     }
 
-    func setConversation(_ isShown: Bool) {
-        guard let id = sessionTab?.id else { return }
-
-        conversationSuspended.remove(id)
-        if isShown { conversationTabIDs.insert(id) } else { conversationTabIDs.remove(id) }
-        endTerminalSearch()
-        DispatchQueue.main.async { [weak self] in self?.focusSelected() }
-    }
-
     func focusSelected() {
         guard launcherMode == nil, let tab = tabs.first(where: { $0.id == selectedTabID }) else { return }
 
@@ -1415,7 +1408,7 @@ final class Store {
     }
 
     private func resumeSuspendedConversations() {
-        let resumable = conversationSuspended.filter { id in tabs.first { $0.id == id }.map { ConversationFallback.canLeaveTerminal(live: $0.sessionID.flatMap { liveBySession[$0] }) } ?? true }
+        let resumable = conversationSuspended.subtracting(conversationDialogTabs).filter { id in tabs.first { $0.id == id }.map { ConversationFallback.canLeaveTerminal(live: $0.sessionID.flatMap { liveBySession[$0] }) } ?? true }
         guard !resumable.isEmpty else { return }
 
         conversationSuspended.subtract(resumable)
@@ -2339,6 +2332,7 @@ final class Store {
         }
         conversationTabIDs.remove(id)
         conversationSuspended.remove(id)
+        conversationDialogTabs.remove(id)
         conversationDrafts[id] = nil
         if let closing = tabs.first(where: { $0.id == id && $0.kind == .claude }) { browser.release(BrowserModel.key(of: closing)) }
         sessionPanes[id] = nil

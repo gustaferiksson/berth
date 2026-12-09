@@ -121,7 +121,7 @@ struct ConversationView: View {
                     composerFocus: $composerFocus,
                     jump: { _ = scrollToLatest() },
                     answer: { _ = answer($0, waiting) },
-                    answerAll: { keys in Task { await model.answer(keys, waitingFor: waiting?.waitingFor, since: waiting?.since) } },
+                    answerAll: { steps in Task { await model.answer(steps, waitingFor: waiting?.waitingFor, since: waiting?.since) } },
                     deny: { _ = deny(denial) }
                 )
             }
@@ -937,7 +937,7 @@ private struct ConversationBottomBar: View {
     @Binding var composerFocus: Int
     let jump: () -> Void
     let answer: (RemoteKey) -> Void
-    let answerAll: ([RemoteKey]) -> Void
+    let answerAll: ([RemoteQuestion.Step]) -> Void
     let deny: () -> Void
 
     @Environment(Store.self) private var store

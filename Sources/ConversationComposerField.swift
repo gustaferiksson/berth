@@ -17,6 +17,7 @@ struct ConversationComposerField: NSViewRepresentable {
     let measurement: Measurement
     let externalWrites: Int
     let slashPicker: ConversationSlashPicker?
+    let filePicker: ConversationFilePicker?
     let shellCompleter: ConversationShellCompleter?
     let submit: () -> Void
     let attach: ([URL]) -> String
@@ -143,9 +144,11 @@ struct ConversationComposerField: NSViewRepresentable {
         textView.onStop = stop
         textView.onLeaveShell = leaveShell
         textView.hiddenPrefix = hidesBang ? "!" : ""
-        let pickerChanged = textView.slashPicker !== slashPicker || textView.shellCompleter !== shellCompleter
+        let pickerChanged = textView.slashPicker !== slashPicker || textView.filePicker !== filePicker || textView.shellCompleter !== shellCompleter
         textView.slashPicker = slashPicker
         slashPicker?.field = textView
+        textView.filePicker = filePicker
+        filePicker?.field = textView
         textView.shellCompleter = shellCompleter
         shellCompleter?.field = textView
         let imageTagsChanged = textView.rendersImageTags != rendersImageTags
@@ -306,16 +309,17 @@ final class ComposerTextView: NSTextView {
     var hiddenPrefix = ""
     var rendersImageTags = true
     weak var slashPicker: ConversationSlashPicker?
+    weak var filePicker: ConversationFilePicker?
     weak var shellCompleter: ConversationShellCompleter?
 
     private var measured: (size: CGSize?, font: NSFont, used: CGFloat, height: CGFloat)?
-    private var cachedSlash: (location: Int, completion: (query: String, replacementRange: NSRange)?)?
+    private var cachedCompletions: [Character: (location: Int, completion: (query: String, replacementRange: NSRange)?)] = [:]
     private var isHandlingKey = false
 
     @objc func storageDidEdit(_ notification: Notification) {
         measured = nil
         if let storage = notification.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters) {
-            cachedSlash = nil
+            cachedCompletions = [:]
         }
     }
 
@@ -392,31 +396,40 @@ final class ComposerTextView: NSTextView {
         return true
     }
 
-    var slashCompletion: (query: String, replacementRange: NSRange)? {
+    var slashCompletion: (query: String, replacementRange: NSRange)? { completion(trigger: "/") }
+
+    var fileCompletion: (query: String, replacementRange: NSRange)? { completion(trigger: "@") }
+
+    private func completion(trigger: Character) -> (query: String, replacementRange: NSRange)? {
         let selection = selectedRange()
         guard !hasMarkedText(), selection.length == 0 else { return nil }
 
-        if let cachedSlash, cachedSlash.location == selection.location { return cachedSlash.completion }
+        if let cached = cachedCompletions[trigger], cached.location == selection.location { return cached.completion }
 
         guard let text = textStorage?.mutableString, selection.location <= text.length else { return nil }
 
         let lineRange = text.lineRange(for: selection)
         let relativeSelection = NSRange(location: selection.location - lineRange.location, length: 0)
-        cachedSlash = (selection.location, nil)
+        cachedCompletions[trigger] = (selection.location, nil)
         guard relativeSelection.location > 0 else { return nil }
 
         let line = text.substring(with: lineRange).replacing(Self.attachmentCharacter, with: "\t")
         guard let caret = Range(relativeSelection, in: line)?.lowerBound,
-              let token = SlashToken.find(in: line, caret: caret) else { return nil }
+              let token = SlashToken.find(in: line, caret: caret, trigger: trigger) else { return nil }
 
         let range = NSRange(token.replacing, in: line)
         let completion = (query: token.query, replacementRange: NSRange(location: lineRange.location + range.location, length: range.length))
-        cachedSlash = (selection.location, completion)
+        cachedCompletions[trigger] = (selection.location, completion)
         return completion
     }
 
+    private func updatePickers() {
+        slashPicker?.update(query: slashCompletion?.query)
+        filePicker?.update(query: fileCompletion?.query)
+    }
+
     func refreshCompletions() {
-        if !isHandlingKey { slashPicker?.update(query: slashCompletion?.query) }
+        if !isHandlingKey { updatePickers() }
         guard let shellCompleter, !hasMarkedText(), selectedRange().length == 0 else { return }
 
         shellCompleter.update(draft: hiddenPrefix + string, caret: selectedRange().location + hiddenPrefix.utf16.count)
@@ -475,16 +488,20 @@ final class ComposerTextView: NSTextView {
         isHandlingKey = true
         defer {
             isHandlingKey = false
-            slashPicker?.update(query: slashCompletion?.query)
+            updatePickers()
         }
-        if let slashPicker, navigatesPicker || acceptsPicker {
-            slashPicker.update(query: slashCompletion?.query)
-            if navigatesPicker {
-                if event.keyCode == 126, slashPicker.move(by: -1) { return }
-                if event.keyCode == 125, slashPicker.move(by: 1) { return }
-                if event.keyCode == 53, slashPicker.dismiss() { return }
+        if navigatesPicker || acceptsPicker {
+            updatePickers()
+            for picker in [slashPicker, filePicker] as [(any ConversationCompletionPicker)?] {
+                guard let picker else { continue }
+
+                if navigatesPicker {
+                    if event.keyCode == 126, picker.move(by: -1) { return }
+                    if event.keyCode == 125, picker.move(by: 1) { return }
+                    if event.keyCode == 53, picker.dismiss() { return }
+                }
+                if acceptsPicker, picker.accept() { return }
             }
-            if acceptsPicker, slashPicker.accept() { return }
         }
         if let shellCompleter, shellCompleter.isShowing, isUnmodified {
             if event.keyCode == 126, shellCompleter.move(by: -1) { return }

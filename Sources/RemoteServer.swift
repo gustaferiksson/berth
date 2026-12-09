@@ -242,6 +242,14 @@ final class RemoteServer {
         case let .key(sessionID, key, waitingFor, waitingSince):
             press(key, in: sessionID, answering: waitingFor, since: waitingSince, from: connection)
 
+        case let .answerText(sessionID, text, waitingFor, waitingSince):
+            guard case let .refused(message) = store.pasteAnswer(text, in: sessionID, answering: waitingFor, since: waitingSince) else { return }
+
+            send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
+
+        case let .files(sessionID, query):
+            Task { await sendFiles(matching: query, of: sessionID, to: connection) }
+
         case let .permissionMode(sessionID, target):
             Task { await setPermissionMode(target, in: sessionID, from: connection) }
 
@@ -421,6 +429,14 @@ final class RemoteServer {
             return try? JSONEncoder().encode(reply)
         }.value
         send(data, to: connection)
+    }
+
+    private func sendFiles(matching query: String, of sessionID: String, to connection: NWConnection) async {
+        guard let folder = store.sessionsByID[sessionID]?.cwd ?? store.tab(forSession: sessionID)?.cwd else { return }
+
+        let files = await FileCompletion.list(in: folder)
+        let paths = await Task.detached { FileCompletion.matching(query, in: files, limit: RemoteFileMentionsFeature.limit) }.value
+        send(try? JSONEncoder().encode(RemoteServerMessage.files(sessionID: sessionID, query: query, paths: paths)), to: connection)
     }
 
     private func sendImage(_ imageID: String, variant: RemoteImageVariant, in sessionID: String, to connection: NWConnection) async {
@@ -823,7 +839,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1027,7 +1043,10 @@ final class RemoteServer {
 
         let files = attachments.compactMap { UUID(uuidString: $0).flatMap { uploads[$0.uuidString] }.flatMap { $0.isComplete ? $0.file : nil } }
         guard files.count == attachments.count else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "An attachment didn’t finish uploading, so the message wasn’t sent")), to: connection) }
-        guard case let .refused(message) = await store.submit(text, files: files, to: sessionID) else { return }
+        guard case let .refused(message) = await store.submit(text, files: files, to: sessionID) else {
+            if let tab = store.tab(forSession: sessionID) { store.suspendForDialog(afterSending: text, in: tab.id) }
+            return
+        }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
@@ -1266,6 +1285,6 @@ final class RemoteServer {
 private extension RemoteAgent {
     init(harness: Harness, models: [HarnessModel]?) {
         let supportsSettings = harness.supports(.modelEffortMenu)
-        self.init(name: harness.name, asset: harness.asset, canChangeSettings: supportsSettings, canAttach: harness.supports(.attachments), canRunBash: harness.supports(.bashMode), approvalKeys: harness.readApproval == nil ? nil : harness.approvalKeys, models: harness.modelSwitching == nil ? nil : models?.map { RemoteModelOption(slug: $0.slug, title: $0.title) })
+        self.init(name: harness.name, asset: harness.asset, canChangeSettings: supportsSettings, canAttach: harness.supports(.attachments), canRunBash: harness.supports(.bashMode), canAnswerWithText: harness.supports(.questionText), approvalKeys: harness.readApproval == nil ? nil : harness.approvalKeys, models: harness.modelSwitching == nil ? nil : models?.map { RemoteModelOption(slug: $0.slug, title: $0.title) })
     }
 }

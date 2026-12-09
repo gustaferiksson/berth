@@ -20,7 +20,7 @@ public enum FileCompletion {
 
 #if os(macOS)
 public extension FileCompletion {
-    static let maxFiles = 20000
+    static let maxFiles = 20_000
 
     static func list(in folder: String) async -> [String] {
         if let files = try? await ReviewGit.files(in: folder) { return Array(files.prefix(maxFiles)) }

@@ -22,7 +22,7 @@ public struct SlashCommand: Equatable, Sendable {
     }
 
     public init(_ command: RemoteSlashCommand) {
-        self.init(command.name, command.summary, source: command.source, requiresArguments: command.requiresArguments, argumentHint: command.argumentHint, dialog: command.dialog.flatMap(Dialog.init))
+        self.init(command.name, command.summary, source: command.source, requiresArguments: command.requiresArguments, argumentHint: command.argumentHint)
     }
 
     public static func opensDialog(_ text: String, in commands: [Self]) -> Self? {
@@ -198,7 +198,7 @@ public struct SlashCommand: Equatable, Sendable {
 #if os(macOS)
 public extension RemoteSlashCommand {
     init(_ command: SlashCommand) {
-        self.init(name: command.name, summary: command.summary, source: command.source, requiresArguments: command.requiresArguments, argumentHint: command.argumentHint, dialog: command.dialog?.rawValue)
+        self.init(name: command.name, summary: command.summary, source: command.source, requiresArguments: command.requiresArguments, argumentHint: command.argumentHint)
     }
 }
 

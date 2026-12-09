@@ -56,7 +56,7 @@ public enum PendingApproval: Equatable, Sendable {
                 let optionCounts = (input?["questions"] as? [[String: Any]] ?? []).map { ($0["options"] as? [Any])?.count ?? 0 }
                 return .unrepresentable(reason: "AskUserQuestion questions \(optionCounts.count) options \(optionCounts)")
             }
-            guard questions.count == 1, !questions[0].isMultiSelect else { return .questions(questions) }
+            guard questions.count == 1, !questions[0].isMultiSelect, questions[0].options.allSatisfy({ $0.preview == nil }) else { return .questions(questions) }
 
             return .question(questions[0].text, questions[0].options.map { Option(label: $0.label, detail: $0.detail) })
         }

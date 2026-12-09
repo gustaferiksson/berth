@@ -22,20 +22,22 @@ public struct RemoteAgent: Codable, Sendable, Hashable {
     public let canChangeSettings: Bool
     public let canAttach: Bool
     public let canRunBash: Bool?
+    public let canAnswerWithText: Bool?
     public let approvalKeys: RemoteApprovalKeys?
     public let models: [RemoteModelOption]?
 
     private enum CodingKeys: String, CodingKey {
-        case name, canChangeSettings, canAttach, canRunBash, approvalKeys, models
+        case name, canChangeSettings, canAttach, canRunBash, canAnswerWithText, approvalKeys, models
         case asset = "glyph"
     }
 
-    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil, models: [RemoteModelOption]? = nil) {
+    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, canAnswerWithText: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil, models: [RemoteModelOption]? = nil) {
         self.name = name
         self.asset = asset
         self.canChangeSettings = canChangeSettings
         self.canAttach = canAttach
         self.canRunBash = canRunBash
+        self.canAnswerWithText = canAnswerWithText
         self.approvalKeys = approvalKeys
         self.models = models
     }
@@ -756,15 +758,13 @@ public struct RemoteSlashCommand: Codable, Equatable, Sendable {
     public let source: String
     public let requiresArguments: Bool
     public let argumentHint: String?
-    public let dialog: String?
 
-    public init(name: String, summary: String, source: String, requiresArguments: Bool, argumentHint: String?, dialog: String? = nil) {
+    public init(name: String, summary: String, source: String, requiresArguments: Bool, argumentHint: String?) {
         self.name = name
         self.summary = summary
         self.source = source
         self.requiresArguments = requiresArguments
         self.argumentHint = argumentHint
-        self.dialog = dialog
     }
 }
 

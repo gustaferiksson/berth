@@ -845,6 +845,8 @@ extension Snapshot {
 
         case "questions": call = use("tp", "AskUserQuestion", ["questions": [["question": "Which format should the export use?", "header": "Format", "multiSelect": false, "options": [["label": "CSV", "description": "Opens in any spreadsheet"], ["label": "JSON", "description": "Keeps nested fields"]]], ["question": "Which fields should it include?", "header": "Fields", "multiSelect": true, "options": [["label": "Name"], ["label": "Email"], ["label": "Plan", "description": "The account's plan name"]]]]])
 
+        case "previews": call = use("tp", "AskUserQuestion", ["questions": [["question": "Which layout should the export use?", "header": "Layout", "multiSelect": false, "options": [["label": "Flat", "description": "One row per entry", "preview": "date,name,plan\n2026-12-01,Ada,pro\n2026-12-02,Lin,free"], ["label": "Nested", "description": "Grouped by account", "preview": "{\n  \"ada\": [\"2026-12-01\"],\n  \"lin\": [\"2026-12-02\"]\n}"]]]]])
+
         case "planless": call = use("tp", "ExitPlanMode", [:])
 
         case "plan": call = use("tp", "ExitPlanMode", ["plan": "## Plan\n\n1. Add a `planName` column to `Row`\n2. Fill it in `exportRows(for:)` from the account\n3. Update the CSV header and the two export tests\n\nNothing else reads `Row`, so the change stays inside `Export.swift` and `ExportTests.swift`.\n\n```swift\nlet planName: String\n```"])
@@ -875,11 +877,13 @@ extension Snapshot {
             return
         }
 
-        let picks = argument.split(separator: ";", omittingEmptySubsequences: false).map { $0.split(separator: ",").compactMap { Int($0) } }
+        let picks = argument.split(separator: ";", omittingEmptySubsequences: false).map { segment in
+            segment.hasPrefix("t:") ? RemoteQuestion.Answer(other: String(segment.dropFirst(2))) : RemoteQuestion.Answer(picked: segment.split(separator: ",").compactMap { Int($0) })
+        }
         let live = store.liveBySession[conversationSession]
-        guard case let .questions(questions)? = store.conversationModels[tab.id]?.approval(for: live, harness: .claude), let keys = RemoteQuestion.keys(answering: questions, with: picks) else { return print("  answers: no question set") }
+        guard case let .questions(questions)? = store.conversationModels[tab.id]?.approval(for: live, harness: .claude), let steps = RemoteQuestion.steps(answering: questions, with: picks) else { return print("  answers: no question set") }
 
-        await store.conversationModels[tab.id]?.answer(keys, waitingFor: shown?.waitingFor, since: shown?.since)
+        await store.conversationModels[tab.id]?.answer(steps, waitingFor: shown?.waitingFor, since: shown?.since)
     }
 
     private static func previewFirstPromptImage(store: Store, tab: Tab) async {
@@ -1395,7 +1399,7 @@ extension Snapshot {
         }
         if showsSlashCommands { save(".slash-open.png") }
         if showsSlashCommands, UserDefaults.standard.bool(forKey: "snapshotConversationSlashAccept"), let composer {
-            print("slash accepted \(composer.slashPicker?.accept() ?? false)")
+            print("slash accepted \(composer.slashPicker?.accept() == true || composer.filePicker?.accept() == true)")
             try? await Task.sleep(for: .seconds(1))
             print("slash text \(composer.string.debugDescription) caret \(composer.selectedRange().location)")
             save(".slash-accepted.png")

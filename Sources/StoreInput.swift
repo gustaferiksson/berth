@@ -146,16 +146,57 @@ extension Store {
         return .sent
     }
 
-    func press(_ key: RemoteKey, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
-        if key == .shiftTab, waitingFor == nil { return cycleMode(sessionID) }
+    func setConversation(_ isShown: Bool) {
+        guard let id = sessionTab?.id else { return }
 
+        conversationDialogTabs.remove(id)
+        conversationSuspended.remove(id)
+        if isShown { conversationTabIDs.insert(id) } else { conversationTabIDs.remove(id) }
+        endTerminalSearch()
+        DispatchQueue.main.async { [weak self] in self?.focusSelected() }
+    }
+
+    func suspendForDialog(afterSending text: String, in tabID: Tab.ID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), SlashCommand.opensDialog(text, in: SlashCommand.builtIns(for: tab.agent.harness)) != nil else { return }
+
+        conversationDialogTabs.insert(tabID)
+        suspendConversation(tabID)
+    }
+
+    private struct Refusal: Error {
+        let message: String
+    }
+
+    private func approvalTab(in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) throws(Refusal) -> Tab {
         refreshLive()
         let tab = tab(forSession: sessionID)
         let harness = (tab?.agent ?? sessionsByID[sessionID]?.agent ?? .claude).harness
-        guard harness.supports(.approvals) else { return .refused("Answer \(harness.name) in the terminal") }
-        guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { return .refused("\(harness.name)’s question changed, so the key wasn’t sent") }
-        guard let tab else { return .refused("\(harness.name) isn’t running in a Berth tab for this session") }
+        guard harness.supports(.approvals) else { throw Refusal(message: "Answer \(harness.name) in the terminal") }
+        guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { throw Refusal(message: "\(harness.name)’s question changed, so the key wasn’t sent") }
+        guard let tab else { throw Refusal(message: "\(harness.name) isn’t running in a Berth tab for this session") }
 
+        return tab
+    }
+
+    func pasteAnswer(_ text: String, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
+        let tab: Tab
+        do { tab = try approvalTab(in: sessionID, answering: waitingFor, since: waitingSince) } catch { return .refused(error.message) }
+
+        guard tab.agent.harness.supports(.questionText) else { return .refused("Type the answer in \(tab.agent.harness.name) on your Mac") }
+
+        lastKeyInput = .now
+        let line = text.unicodeScalars.prefix(RemoteQuestionTextFeature.maxLength).map { $0.properties.generalCategory == .control ? " " : Character($0) }
+        tab.terminal.paste(text: String(line))
+        return .sent
+    }
+
+    func press(_ key: RemoteKey, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
+        if key == .shiftTab, waitingFor == nil { return cycleMode(sessionID) }
+
+        let tab: Tab
+        do { tab = try approvalTab(in: sessionID, answering: waitingFor, since: waitingSince) } catch { return .refused(error.message) }
+
+        let harness = tab.agent.harness
         let mappedKey = key == .escape ? harness.approvalKeys.deny : key
         if key == .escape, mappedKey != .escape, let readApproval = harness.readApproval {
             guard let url = sessionIndex(for: tab.agent).url(ofSession: sessionID), case .permission? = readApproval(url) else {

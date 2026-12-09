@@ -270,6 +270,7 @@ final class ConversationModel {
 
         let outcome = if let sessionID { await store.submit(sent.text, files: sent.orderedFiles, to: sessionID) } else { await store.submit(sent.text, files: sent.orderedFiles, toUnclaimedTab: tabID) }
         guard case let .refused(message) = outcome else {
+            store.suspendForDialog(afterSending: text, in: tabID)
             finishSubmitting(sentAt: sentAt)
             return
         }
@@ -522,11 +523,15 @@ final class ConversationModel {
         notice = message
     }
 
-    func answer(_ keys: [RemoteKey], waitingFor: String?, since: Double?) async {
-        for key in keys {
+    func answer(_ steps: [RemoteQuestion.Step], waitingFor: String?, since: Double?) async {
+        for step in steps {
             guard let sessionID else { return }
 
-            if case let .refused(message) = store.press(key, in: sessionID, answering: waitingFor, since: since) {
+            let outcome = switch step {
+            case let .key(key): store.press(key, in: sessionID, answering: waitingFor, since: since)
+            case let .text(text): store.pasteAnswer(text, in: sessionID, answering: waitingFor, since: since)
+            }
+            if case let .refused(message) = outcome {
                 notice = message
                 return
             }

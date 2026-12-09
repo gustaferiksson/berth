@@ -7,7 +7,7 @@ struct ConversationApprovalCard: View {
     let harness: Harness
     let since: Date?
     let answer: (RemoteKey) -> Void
-    let answerAll: ([RemoteKey]) -> Void
+    let answerAll: ([RemoteQuestion.Step]) -> Void
     let deny: (() -> Void)?
     let declineWithMessage: () -> Void
     let showTerminal: () -> Void
@@ -138,6 +138,13 @@ struct ConversationApprovalCard: View {
                     }
                 }
             }
+            if harness.supports(.questionText) {
+                ConversationOtherAnswer(question: RemoteQuestion(id: 0, header: nil, text: question, isMultiSelect: false, options: options.map { .init(label: $0.label, detail: $0.detail) }), send: answerAll)
+            } else {
+                Text("For a different answer, choose Show Terminal in the More menu.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             dismissButton
 
         case let .questions(questions):
@@ -199,6 +206,27 @@ struct ConversationApprovalCard: View {
             Text(verbatim: key)
                 .opacity(0.6)
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct ConversationOtherAnswer: View {
+    let question: RemoteQuestion
+    let send: ([RemoteQuestion.Step]) -> Void
+
+    @State private var text = ""
+
+    var body: some View {
+        let steps = RemoteQuestion.steps(answering: [question], with: [.init(other: text)])
+
+        HStack(spacing: 8) {
+            TextField("Something else", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { if let steps { send(steps) } }
+            Button("Send") {
+                if let steps { send(steps) }
+            }
+            .disabled(steps == nil)
         }
     }
 }
