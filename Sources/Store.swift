@@ -417,8 +417,8 @@ final class Store {
     @ObservationIgnored var watchScanRequested = false
     @ObservationIgnored var watchExpiry: Task<Void, Never>?
     var transcriptWatches: [String: PullRequestWatch] = [:]
-    @ObservationIgnored private(set) var index = TranscriptIndex(root: Snapshot.launcherSearchRoot ?? claudeDirectory.appending(path: "projects"))
-    @ObservationIgnored private(set) var codexIndex = CodexIndex(root: codexDirectory)
+    @ObservationIgnored private(set) var index = TranscriptIndex(root: Snapshot.launcherSearchRoot ?? claudeDirectory.appending(path: "projects"), cache: scanCache(named: "claude"))
+    @ObservationIgnored private(set) var codexIndex = CodexIndex(root: codexDirectory, cache: scanCache(named: "codex"))
     @ObservationIgnored private(set) var antigravityIndex = AntigravityIndex(root: antigravityDirectory)
 
     @ObservationIgnored var codexWatcher: FileWatcher?

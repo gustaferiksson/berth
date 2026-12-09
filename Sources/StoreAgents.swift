@@ -80,6 +80,14 @@ extension Store {
         if let usage { antigravityUsage = usage }
     }
 
+    static func scanCache(named name: String) -> URL? {
+        guard Snapshot.output == nil || Snapshot.cachesScans else { return nil }
+
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth")
+            .appending(path: "scan-\(name).json")
+    }
+
     func applyCodexSetting() {
         let paths = ["sessions", "session_index.jsonl"].map { Self.codexDirectory.appending(path: $0).path }
         codexWatcher = isCodexEnabled ? FileWatcher(paths: paths, latency: 1) { [weak self] _ in

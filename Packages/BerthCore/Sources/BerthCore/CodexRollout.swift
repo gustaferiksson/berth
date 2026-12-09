@@ -62,6 +62,9 @@ public enum CodexRollout {
         )
     }
 
+    static let pullKeyword = Data("/pull/".utf8)
+    static let outputKeywords = ["function_call_output", "custom_tool_call_output", "item_completed"].map { Data($0.utf8) }
+
     static func pullRequests(in url: URL, from offset: Int) -> (links: [PullRequestLink], end: Int) {
         guard let handle = try? FileHandle(forReadingFrom: url), (try? handle.seek(toOffset: UInt64(max(0, offset)))) != nil else { return ([], offset) }
 
@@ -82,30 +85,27 @@ public enum CodexRollout {
             }
 
             let consumed = newline + 1
-            let complete = data.prefix(consumed)
-            if complete.range(of: Data("/pull/".utf8)) != nil {
-                for line in complete.split(separator: UInt8(ascii: "\n")).dropFirst(dropping ? 1 : 0) {
-                    guard let record = try? decoder.decode(CodexTranscript.Record.self, from: Data(line)) else { continue }
+            for line in linesMentioningPullRequests(in: data.prefix(consumed), dropFirst: dropping) {
+                guard let record = try? decoder.decode(CodexTranscript.Record.self, from: line) else { continue }
 
-                    let payload = record.payload
-                    let output: String
-                    if record.type == "response_item", payload.type == "function_call_output" || payload.type == "custom_tool_call_output" {
-                        output = payload.output?.text ?? ""
-                    } else if record.type == "event_msg", payload.type == "item_completed", payload.item?.type == "CommandExecution" {
-                        output = payload.item?.aggregatedOutput ?? ""
-                    } else {
-                        continue
-                    }
-                    for text in output.components(separatedBy: "\n") {
-                        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard text.range(of: #"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$"#, options: .regularExpression) != nil else { continue }
+                let payload = record.payload
+                let output: String
+                if record.type == "response_item", payload.type == "function_call_output" || payload.type == "custom_tool_call_output" {
+                    output = payload.output?.text ?? ""
+                } else if record.type == "event_msg", payload.type == "item_completed", payload.item?.type == "CommandExecution" {
+                    output = payload.item?.aggregatedOutput ?? ""
+                } else {
+                    continue
+                }
+                for text in output.components(separatedBy: "\n") {
+                    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard text.range(of: #"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$"#, options: .regularExpression) != nil else { continue }
 
-                        let parts = text.split(separator: "/")
-                        guard let number = parts.last.flatMap({ Int($0) }) else { continue }
+                    let parts = text.split(separator: "/")
+                    guard let number = parts.last.flatMap({ Int($0) }) else { continue }
 
-                        let link = PullRequestLink(repository: "\(parts[2])/\(parts[3])", number: number)
-                        if seen.insert(link).inserted { links.append(link) }
-                    }
+                    let link = PullRequestLink(repository: "\(parts[2])/\(parts[3])", number: number)
+                    if seen.insert(link).inserted { links.append(link) }
                 }
             }
             dropping = false
@@ -113,6 +113,32 @@ public enum CodexRollout {
             guard (try? handle.seek(toOffset: UInt64(end))) != nil else { break }
         }
         return (links, end)
+    }
+
+    static func linesMentioningPullRequests(in data: Data, dropFirst: Bool) -> [Data] {
+        data.withUnsafeBytes { buffer in
+            guard let base = buffer.baseAddress else { return [] }
+
+            let contains = { (line: UnsafeRawBufferPointer, keyword: Data) in
+                keyword.withUnsafeBytes { memmem(line.baseAddress, line.count, $0.baseAddress, keyword.count) != nil }
+            }
+            var lines: [Data] = []
+            var start = 0
+            var skipping = dropFirst
+            while start < buffer.count {
+                let end = memchr(base + start, 0x0A, buffer.count - start).map { base.distance(to: $0) } ?? buffer.count
+                defer { start = end + 1 }
+                guard end > start else { continue }
+
+                if skipping {
+                    skipping = false
+                    continue
+                }
+                let line = UnsafeRawBufferPointer(rebasing: buffer[start..<end])
+                if contains(line, pullKeyword), outputKeywords.contains(where: { contains(line, $0) }) { lines.append(Data(line)) }
+            }
+            return lines
+        }
     }
 
     static func isInteractive(_ meta: Record.Payload) -> Bool {
@@ -283,7 +309,7 @@ public enum CodexRollout {
 }
 
 public struct CodexIndex: SessionIndex {
-    struct Entry: Sendable {
+    struct Entry: Codable, Equatable, Sendable {
         let modified: Date
         let size: Int
         let name: String?
@@ -302,10 +328,15 @@ public struct CodexIndex: SessionIndex {
     }
 
     public let root: URL
+    private let cacheURL: URL?
     private var entries: [String: Entry] = [:]
+    private var isLoaded = false
+    private var isUnsaved = false
+    private var savedAt = Date.distantPast
 
-    public init(root: URL) {
+    public init(root: URL, cache: URL? = nil) {
         self.root = root
+        cacheURL = cache
     }
 
     public static func home(environment: [String: String], user: URL) -> URL {
@@ -314,6 +345,8 @@ public struct CodexIndex: SessionIndex {
 
     public mutating func refresh() -> [SessionSummary] {
         ScanStats.record(refreshes: 1)
+        if !isLoaded, let cacheURL { entries = ScanCache.load(from: cacheURL) }
+        isLoaded = true
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         let names = Self.names(in: root.appending(path: "session_index.jsonl"))
         let files = FileManager.default.enumerator(at: root.appending(path: "sessions"), includingPropertiesForKeys: keys)?
@@ -334,13 +367,27 @@ public struct CodexIndex: SessionIndex {
             ScanStats.record(parsed: 1)
             let cached = entries[file.path]
             let reset = size < (cached?.size ?? 0)
-            let scanned = CodexRollout.pullRequests(in: file, from: reset ? 0 : cached?.scannedEnd ?? 0)
-            let links = scanned.links.reduce(into: reset ? [] : cached?.pullRequests ?? []) { links, link in
+            let earlier = reset ? [] : cached?.pullRequests ?? []
+            let earlierEnd = reset ? 0 : cached?.scannedEnd ?? 0
+            guard var summary = CodexRollout.summary(of: file, name: name, pullRequests: earlier) else {
+                result[file.path] = Entry(modified: modified, size: size, name: name, summary: cached?.summary, pullRequests: earlier, scannedEnd: earlierEnd)
+                return
+            }
+
+            let scanned = CodexRollout.pullRequests(in: file, from: earlierEnd)
+            let links = scanned.links.reduce(into: earlier) { links, link in
                 if !links.contains(link) { links.append(link) }
             }
-            result[file.path] = Entry(modified: modified, size: size, name: name, summary: CodexRollout.summary(of: file, name: name, pullRequests: links) ?? cached?.summary, pullRequests: links, scannedEnd: scanned.end)
+            summary.pullRequests = links
+            result[file.path] = Entry(modified: modified, size: size, name: name, summary: summary, pullRequests: links, scannedEnd: scanned.end)
         }
+        isUnsaved = isUnsaved || next != entries
         entries = next
+        if let cacheURL, isUnsaved, Date.now.timeIntervalSince(savedAt) >= ScanCache.saveInterval {
+            ScanCache.save(entries, to: cacheURL)
+            isUnsaved = false
+            savedAt = .now
+        }
         return next.values.compactMap(\.summary)
     }
 

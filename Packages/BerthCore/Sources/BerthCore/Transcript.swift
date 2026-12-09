@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SessionContext: Sendable, Hashable {
+public struct SessionContext: Sendable, Hashable, Codable {
     public let model: String
     public let tokens: Int
     public var window: Int?
@@ -16,7 +16,7 @@ public struct SessionContext: Sendable, Hashable {
     }
 }
 
-public struct PullRequestLink: Sendable, Hashable {
+public struct PullRequestLink: Sendable, Hashable, Codable {
     public let repository: String
     public let number: Int
 
@@ -51,12 +51,12 @@ public struct PullRequestLink: Sendable, Hashable {
     }
 }
 
-public struct SessionModelSettings: Sendable, Hashable {
+public struct SessionModelSettings: Sendable, Hashable, Codable {
     public let model: String
     public let effort: String?
 }
 
-public struct SessionSummary: Sendable, Hashable, Identifiable {
+public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let id: String
     public let cwd: String
     public let title: String
