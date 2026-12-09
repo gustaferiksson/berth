@@ -55,6 +55,9 @@ public enum CodexRollout {
             lastTypedPrompt: lastTyped,
             branch: branch,
             pullRequests: pullRequests ?? Self.pullRequests(in: url, from: 0).links,
+            issueRefs: (headRecords + tailRecords).compactMap(\.prompt).flatMap(IssueRef.typed).reduce(into: []) { refs, ref in
+                if !refs.contains(ref) { refs.append(ref) }
+            },
             context: context,
             modelSettings: settings,
             agent: .codex,

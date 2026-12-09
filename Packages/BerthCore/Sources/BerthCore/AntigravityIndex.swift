@@ -30,6 +30,9 @@ public struct AntigravityIndex: SessionIndex {
         let annotationModified: Date?
         let title: String?
         let context: SessionContext?
+        let pullRequests: [PullRequestLink]
+        let issueRefs: [IssueRef]
+        let scannedEnd: Int
     }
 
     public let root: URL
@@ -57,11 +60,18 @@ public struct AntigravityIndex: SessionIndex {
             let annotationModified = (try? annotation.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let cached = titles[id]
             if cached == nil || cached?.transcript != transcript || cached?.annotationModified != annotationModified {
+                let earlier = cached.flatMap { $0.transcript?.url == transcript?.url && $0.scannedEnd <= transcript?.size ?? 0 ? $0 : nil }
+                let found = transcript?.references(from: earlier?.scannedEnd ?? 0)
+                let knownPullRequests = earlier?.pullRequests ?? []
+                let knownIssues = earlier?.issueRefs ?? []
                 titles[id] = CachedTitle(
                     transcript: transcript, annotationModified: annotationModified,
                     title: (annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }
                         ?? transcript?.firstPrompt()).map(Self.displayTitle),
-                    context: transcript?.lastContext()
+                    context: transcript?.lastContext(),
+                    pullRequests: knownPullRequests + (found?.pullRequests ?? []).filter { !knownPullRequests.contains($0) },
+                    issueRefs: knownIssues + (found?.issueRefs ?? []).filter { !knownIssues.contains($0) },
+                    scannedEnd: found?.end ?? 0
                 )
             }
 
@@ -74,6 +84,8 @@ public struct AntigravityIndex: SessionIndex {
                 lastActivity: transcript?.modified ?? lastPrompt ?? started,
                 lastPrompt: lastPrompt ?? started,
                 lastTypedPrompt: lastPrompt,
+                pullRequests: titles[id]?.pullRequests ?? [],
+                issueRefs: titles[id]?.issueRefs ?? [],
                 context: titles[id]?.context,
                 agent: .antigravity,
                 startedAt: started

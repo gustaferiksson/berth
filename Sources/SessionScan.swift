@@ -58,6 +58,10 @@ nonisolated struct SessionScan: Sendable {
         let summaries = (fixtures ?? refreshed).map { summary in
             var summary = summary
             summary.checkout = checkouts[summary.cwd] ?? summary.originalCwd ?? summary.cwd
+            if summary.branch == nil, let branch = RepositoryRoot.currentBranch(summary.cwd) {
+                summary.branch = branch
+                summary.branches = [branch]
+            }
             let resolvesWindow = summary.agent.harness.supports(.contextSize) && summary.context?.window == nil
             let model = resolvesWindow ? summary.context.flatMap { catalog[$0.model] } : nil
             if resolvesWindow {

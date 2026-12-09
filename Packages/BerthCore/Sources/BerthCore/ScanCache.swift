@@ -2,7 +2,7 @@ import Foundation
 import os
 
 enum ScanCache {
-    static let schema = 1
+    static let schema = 2
     static let saveInterval: TimeInterval = 30
 
     private struct Stored<Value: Codable>: Codable {

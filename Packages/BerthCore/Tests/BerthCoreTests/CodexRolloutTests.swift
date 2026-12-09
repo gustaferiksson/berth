@@ -51,6 +51,11 @@ struct CodexRolloutTests {
         #expect(summary.context == SessionContext(model: "gpt-test", tokens: 50_000, window: 200_000, modelName: "gpt-test"))
     }
 
+    @Test func typedIssueReferencesInPromptsBecomeIssueRefs() throws {
+        let url = try write([meta(), prompt("Fix https://github.com/example/app/issues/7 and https://github.com/example/app/issues/7 again", at: "2026-01-02T10:00:02.000Z")], in: scratch())
+        #expect(CodexRollout.summary(of: url)?.issueRefs == [IssueRef(repository: "example/app", number: 7)])
+    }
+
     @Test func aRenamedSessionTakesItsName() throws {
         let url = try write([meta(), prompt("first prompt", at: "2026-01-02T10:00:02.000Z")], in: scratch())
         #expect(CodexRollout.summary(of: url, name: "Release   notes")?.title == "Release notes")
