@@ -13,6 +13,13 @@ struct ProcessShellsTests {
         return process
     }
 
+    private func waitForShells(session: String, count: Int = 1) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ProcessShells.running(under: getpid(), session: session).count < count, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     @Test func listsChildrenWritingToTheSessionTasksFolderUntilTheyExit() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "process-shells-\(UUID())")
         let tasks = root.appending(path: "-example-project/session-1/tasks")
@@ -25,7 +32,7 @@ struct ProcessShellsTests {
             watcher.terminate()
             elsewhere.terminate()
         }
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitForShells(session: "session-1")
 
         let found = ProcessShells.running(under: getpid(), session: "session-1")
         #expect(found.map(\.id) == ["bwatch1"])
@@ -46,7 +53,7 @@ struct ProcessShellsTests {
 
         let watcher = try spawn(["-c", "sleep 30; true"], writingTo: tasks.appending(path: "bwatch1.output"))
         defer { watcher.terminate() }
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitForShells(session: "session-stop")
         #expect(ProcessShells.running(under: getpid(), session: "session-stop").map(\.id) == ["bwatch1"])
         #expect(await !ProcessShells.stop(id: "missing", under: getpid(), session: "session-stop"))
 
@@ -70,7 +77,7 @@ struct ProcessShellsTests {
             foreground.terminate()
             background.terminate()
         }
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitForShells(session: "session-sub", count: 2)
         let transcript = project.appending(path: "session-sub.jsonl")
         try "{}\n".write(to: transcript, atomically: true, encoding: .utf8)
         let moved = #"{"type":"queue-operation","content":"<event kind=\"repl-eval\" eval=\"3\">It went on as task bbackground1, writing to \#(tasks.path)/bbackground1.output.</event>"}"#
@@ -90,7 +97,7 @@ struct ProcessShellsTests {
         try "sleep 5\n".write(to: script, atomically: true, encoding: .utf8)
         let shell = try spawn(["-c", "bash \(script.path); true"], writingTo: tasks.appending(path: "bgnli8pjp.output"))
         defer { shell.terminate() }
-        try await Task.sleep(for: .milliseconds(400))
+        try await waitForShells(session: "session-repl")
 
         let found = ProcessShells.running(under: getpid(), session: "session-repl")
         #expect(found.map(\.id) == ["bgnli8pjp"])
