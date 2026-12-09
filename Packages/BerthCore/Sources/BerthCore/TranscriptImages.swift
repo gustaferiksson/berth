@@ -114,6 +114,10 @@ public enum TranscriptImages {
     }
 
     static func line(containing needles: [String], in data: Data) -> [String: Any]? {
+        lineData(containing: needles, in: data).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
+
+    static func lineData(containing needles: [String], in data: Data) -> Data? {
         guard let first = needles.first.map({ Data($0.utf8) }) else { return nil }
 
         var end = data.endIndex
@@ -121,7 +125,7 @@ public enum TranscriptImages {
             let start = data[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? data.startIndex
             let stop = data[hit.upperBound...].firstIndex(of: UInt8(ascii: "\n")) ?? data.endIndex
             let line = data[start..<stop]
-            if needles.dropFirst().allSatisfy({ line.range(of: Data($0.utf8)) != nil }) { return try? JSONSerialization.jsonObject(with: line) as? [String: Any] }
+            if needles.dropFirst().allSatisfy({ line.range(of: Data($0.utf8)) != nil }) { return Data(line) }
 
             end = start
         }

@@ -74,6 +74,7 @@ public struct Harness: Sendable {
 
     public typealias SearchScan = @Sendable (_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> TranscriptSearchIndex.Scan
     public typealias ReadEditedPaths = @Sendable (_ line: UnsafeRawBufferPointer) -> [String]
+    public typealias ReadToolOutput = @Sendable (_ toolID: String, _ transcript: URL) -> RemoteToolOutput?
     public typealias ReadImage = @Sendable (_ id: String, _ variant: RemoteImageVariant, _ transcript: URL, _ line: Range<Int>?) -> Data?
 
     public typealias LocateSubagent = @Sendable (_ root: URL, _ session: URL, _ agentID: String?, _ toolUseID: String?) -> Subagent?
@@ -93,6 +94,7 @@ public struct Harness: Sendable {
     public let searchScan: SearchScan
     public let readEditedPaths: ReadEditedPaths
     public let readImage: ReadImage
+    public let readToolOutput: ReadToolOutput
 
     public let approvalKeys: RemoteApprovalKeys
     public let readApproval: (@Sendable (URL) -> PendingApproval?)?
@@ -132,6 +134,7 @@ public struct Harness: Sendable {
         searchScan: TranscriptSearchIndex.claudeScan,
         readEditedPaths: TranscriptEdits.claudePaths,
         readImage: { TranscriptImages.image(id: $0, variant: $1, in: $2, line: $3) },
+        readToolOutput: TranscriptTail.toolOutput,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape),
         readApproval: nil,
         readTasks: nil,
@@ -161,6 +164,7 @@ public struct Harness: Sendable {
         searchScan: CodexTranscript.scan,
         readEditedPaths: TranscriptEdits.codexPaths,
         readImage: CodexTranscript.image,
+        readToolOutput: CodexTranscript.toolOutput,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit3),
         readApproval: CodexTranscript.pendingApproval,
         readTasks: CodexSubagents.tasks,
@@ -190,6 +194,7 @@ public struct Harness: Sendable {
         searchScan: AntigravityTranscript.scan,
         readEditedPaths: TranscriptEdits.antigravityPaths,
         readImage: { _, _, _, _ in nil },
+        readToolOutput: AntigravityTranscript.toolOutput,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .escape),
         readApproval: AntigravityApproval.pending,
         readTasks: nil,

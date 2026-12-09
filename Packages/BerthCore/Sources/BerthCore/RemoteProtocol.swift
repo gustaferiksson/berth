@@ -271,6 +271,10 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
     public var shellOutput: String?
     public var shellError: String?
     public var parentID: String?
+    public var fullLength: Int?
+    public var lineCount: Int?
+    public var hunks: [RemoteHunk]?
+    public var issueCount: Int?
 
     public init(id: String, kind: Kind, text: String, toolID: String? = nil, name: String? = nil, command: String? = nil, filePath: String? = nil, oldText: String? = nil, newText: String? = nil, isError: Bool = false, date: Date? = nil, detail: String? = nil, images: [Data]? = nil, imageNumbers: [Int]? = nil, imageRefs: [RemoteImageRef]? = nil) {
         self.id = id
@@ -288,6 +292,56 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
         self.images = images
         self.imageNumbers = imageNumbers
         self.imageRefs = imageRefs
+    }
+}
+
+public struct RemoteHunk: Codable, Sendable, Hashable {
+    public let oldStart: Int
+    public let newStart: Int
+    public let lines: [String]
+
+    public init(oldStart: Int, newStart: Int, lines: [String]) {
+        self.oldStart = oldStart
+        self.newStart = newStart
+        self.lines = lines
+    }
+}
+
+public struct RemoteToolOutput: Codable, Sendable, Hashable {
+    public var text: String?
+    public var oldText: String?
+    public var newText: String?
+
+    public init(text: String? = nil, oldText: String? = nil, newText: String? = nil) {
+        self.text = text
+        self.oldText = oldText
+        self.newText = newText
+    }
+}
+
+public nonisolated enum RemoteToolOutputFeature {
+    public static let name = "toolOutput"
+    public static let maxFieldCharacters = 200_000
+}
+
+public extension String {
+    // Lines as a reader counts them: a trailing newline does not start another one
+    var physicalLineCount: Int {
+        isEmpty ? 0 : split(separator: "\n", omittingEmptySubsequences: false).count - (hasSuffix("\n") ? 1 : 0)
+    }
+}
+
+public extension RemoteEntry {
+    // text and newText are cut to the transcript cap; fullLength and lineCount describe what was cut
+    var totalLineCount: Int { lineCount ?? (newText ?? text).physicalLineCount }
+
+    var hiddenCharacters: Int { fullLength.map { max(0, $0 - (newText ?? text).count) } ?? 0 }
+
+    mutating func markCut(full: String, limit: Int) {
+        guard full.count > limit else { return }
+
+        fullLength = full.count
+        lineCount = full.physicalLineCount
     }
 }
 
@@ -454,6 +508,10 @@ public struct RemoteContext: Codable, Sendable, Hashable {
     public let compactions: Int
     public let lastCompaction: Date?
     public let effort: String?
+    public var costUSD: Double?
+    public var linesAdded: Int?
+    public var linesRemoved: Int?
+    public var isCostPartial: Bool?
 
     public init(model: String, tokens: Int?, window: Int?, date: Date, compactions: Int, lastCompaction: Date?, effort: String? = nil) {
         self.model = model
@@ -902,6 +960,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case pullRequestDiff(sessionID: String, number: Int?, path: String)
     case pullRequestCommits(sessionID: String, number: Int?)
     case editedFile(sessionID: String, path: String)
+    case toolOutput(sessionID: String, toolID: String)
     case usage
     case codexUsage
     case taskDetail(sessionID: String, taskID: String)
@@ -944,6 +1003,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case pullRequestDiff(sessionID: String, number: Int?, path: String, diff: RemoteFileDiff?)
     case pullRequestCommits(sessionID: String, number: Int?, commits: [RemotePullRequestCommit]?)
     case editedFile(sessionID: String, path: String, diff: RemoteFileDiff?)
+    case toolOutput(sessionID: String, toolID: String, output: RemoteToolOutput?)
     case usage(PlanUsage?)
     case codexUsage(CodexUsage?)
     case taskDetail(sessionID: String, taskID: String, detail: RemoteTaskDetail?)
