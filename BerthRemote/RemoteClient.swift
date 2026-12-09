@@ -123,6 +123,7 @@ final class RemoteClient {
             subagentTranscripts = [:]
             slashCommands = [:]
             fileMatches = [:]
+            requestedFileQueries = [:]
             requestedSlashCommands = []
             images = images.filter { if case .loaded = $0.value { true } else { false } }
             for (id, upload) in uploads where upload == .uploading { uploads[id] = .failed("The connection dropped") }
@@ -158,6 +159,7 @@ final class RemoteClient {
     private(set) var features: [String] = []
     private(set) var slashCommands: [String: [SlashCommand]] = [:]
     private(set) var fileMatches: [String: [String]] = [:]
+    private var requestedFileQueries: [String: String] = [:]
     private(set) var usage: PlanUsage?
     private(set) var accessRequests: [RemoteAccessRequest] = []
     private(set) var browserTabs: [String: [RemoteBrowserTab]] = [:]
@@ -858,6 +860,7 @@ final class RemoteClient {
     func loadFiles(matching query: String, for sessionID: String) {
         guard features.contains(RemoteFileMentionsFeature.name) else { return }
 
+        requestedFileQueries[sessionID] = query
         send(.files(sessionID: sessionID, query: query))
     }
 
@@ -1200,7 +1203,9 @@ final class RemoteClient {
         case let .commands(sessionID, commands):
             slashCommands[sessionID] = commands.map { SlashCommand($0) }
 
-        case let .files(sessionID, _, paths):
+        case let .files(sessionID, query, paths):
+            guard requestedFileQueries[sessionID] == query else { break }
+
             fileMatches[sessionID] = paths
 
         case let .launchOptions(options):
