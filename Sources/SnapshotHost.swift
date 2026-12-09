@@ -40,6 +40,34 @@ extension Snapshot {
             print("tab hosted \(store.tabs.first { $0.id == id }?.isHosted ?? false)")
             try? await Task.sleep(for: .seconds(2))
             _ = identity("after reattach")
+        } else if mode == "rekey" {
+            guard let child = identity("before restore") else { exit(1) }
+
+            let oldID = "00000000-0000-4000-8000-0000000000a1"
+            let newID = "00000000-0000-4000-8000-0000000000b2"
+            let sessions = URL(filePath: NSHomeDirectory()).appending(path: ".claude/sessions")
+            try? FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+            let live = #"{"pid":\#(child),"sessionId":"\#(newID)","cwd":"\#(NSHomeDirectory())","kind":"interactive","status":"idle","startedAt":1000}"#
+            try? Data(live.utf8).write(to: sessions.appending(path: "\(child).json"))
+            let saved = #"[{"id":"\#(id.uuidString)","kind":"claude","cwd":"\#(NSHomeDirectory())","sessionID":"\#(oldID)","isSelected":true,"agent":"claude"}]"#
+            UserDefaults.standard.setVolatileDomain(UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain).merging(["openTabs": Data(saved.utf8)]) { $1 }, forName: UserDefaults.argumentDomain)
+            func report(_ label: String) {
+                store.refreshLive()
+                let shown = store.liveBySession[newID].map { !store.isRestoringTabs && store.isLockedElsewhere($0) && store.tab(forSession: newID) == nil }
+                print("\(label): live \(shown != nil), shown locked \(shown ?? false), isLockedElsewhere \(store.isLockedElsewhere(store.liveBySession[newID])), tab for live session \(store.tab(forSession: newID) != nil), tab session \(store.tabs.first { $0.id == id }?.sessionID.map { $0 == newID ? "rekeyed" : $0 } ?? "no tab")")
+            }
+            store.isRestoringTabs = true
+            report("between launch and restore")
+            await store.probeSavedHosts()
+            await store.restoreOpenTabs()
+            store.isRestoringTabs = false
+            report("after restore")
+            try? await Task.sleep(for: .seconds(1))
+            report("one second later")
+            let passed = store.tab(forSession: newID) != nil && !store.isLockedElsewhere(store.liveBySession[newID])
+            print("host rekey \(passed ? "PASS" : "FAIL")")
+            try? FileManager.default.removeItem(at: sessions.appending(path: "\(child).json"))
+            if !passed { exit(1) }
         } else if mode == "close" {
             store.reattach(id: id, kind: .shell, cwd: NSHomeDirectory(), sessionID: nil, parent: parent)
             try? await Task.sleep(for: .seconds(1))
