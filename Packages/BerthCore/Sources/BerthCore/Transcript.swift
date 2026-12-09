@@ -119,6 +119,7 @@ public enum Transcript {
 
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: headBytes)) ?? Data()
+        ScanStats.record(bytesRead: head.count)
         guard let (tailOffset, firstLineEnd, tailRecords, tailCreated) = tail(of: handle, size: size) else { return nil }
 
         let known = known.flatMap { $0.size <= size ? $0 : nil }
@@ -211,6 +212,7 @@ public enum Transcript {
             guard (try? handle.seek(toOffset: UInt64(offset))) != nil else { return nil }
 
             let data = (try? handle.readToEnd()) ?? Data()
+            ScanStats.record(bytesRead: data.count)
             let records = records(in: data, dropFirst: offset > 0, dropLast: false)
             let hasTitle = records.contains { $0.customTitle != nil || $0.aiTitle != nil || $0.summary != nil || $0.agentName != nil }
             if offset == 0 || window >= maxTailBytes || hasTitle && lastConversation(in: records) != nil {
@@ -236,6 +238,8 @@ public enum Transcript {
         while end > floor {
             let start = max(floor, end - tailBytes)
             guard (try? handle.seek(toOffset: UInt64(start))) != nil, let chunk = try? handle.read(upToCount: end - start) else { return nil }
+
+            ScanStats.record(bytesRead: chunk.count)
 
             let lines = (chunk + carry).split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
             carry = start > floor ? Data(lines.first ?? Data()) : Data()

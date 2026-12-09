@@ -21,6 +21,7 @@ public struct TranscriptIndex: SessionIndex {
     }
 
     public mutating func refresh() -> [SessionSummary] {
+        ScanStats.record(refreshes: 1)
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         let projects = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         let files = projects.flatMap { project in
@@ -34,8 +35,10 @@ public struct TranscriptIndex: SessionIndex {
 
             if let cached = entries[file.path], cached.modified == modified, cached.size == size {
                 result[file.path] = cached
+                ScanStats.record(hits: 1)
                 return
             }
+            ScanStats.record(parsed: 1)
             let known = entries[file.path].flatMap { entry in entry.summary.map { (size: entry.size, lastPrompt: $0.lastPrompt, branches: $0.branches, pullRequests: $0.pullRequests, issueRefs: $0.issueRefs, context: $0.context) } }
             result[file.path] = Entry(modified: modified, size: size, summary: Transcript.summary(of: file, after: known, createdIssues: entries[file.path]?.summary?.createdIssues ?? []) ?? entries[file.path]?.summary)
         }

@@ -19,6 +19,7 @@ public enum CodexRollout {
 
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: headBytes)) ?? Data()
+        ScanStats.record(bytesRead: head.count)
         let headRecords = records(in: head, dropFirst: false, dropLast: size > head.count)
         guard let meta = headRecords.first(where: { $0.type == "session_meta" })?.payload, isInteractive(meta),
               let tailRecords = tail(of: handle, size: size)
@@ -72,6 +73,7 @@ public enum CodexRollout {
         var end = max(0, offset)
         var dropping = false
         while let data = try? handle.read(upToCount: limit), !data.isEmpty {
+            ScanStats.record(bytesRead: data.count)
             guard let newline = data.lastIndex(of: UInt8(ascii: "\n")) else {
                 if data.count < limit { break }
                 dropping = true
@@ -127,7 +129,9 @@ public enum CodexRollout {
             let offset = max(0, size - window)
             guard (try? handle.seek(toOffset: UInt64(offset))) != nil else { return nil }
 
-            let found = records(in: (try? handle.readToEnd()) ?? Data(), dropFirst: offset > 0, dropLast: false)
+            let data = (try? handle.readToEnd()) ?? Data()
+            ScanStats.record(bytesRead: data.count)
+            let found = records(in: data, dropFirst: offset > 0, dropLast: false)
             if offset == 0 || window >= maxTailBytes || found.contains(where: { $0.prompt != nil }) && found.contains(where: { $0.type == "turn_context" }) { return found }
 
             window *= 2
@@ -309,6 +313,7 @@ public struct CodexIndex: SessionIndex {
     }
 
     public mutating func refresh() -> [SessionSummary] {
+        ScanStats.record(refreshes: 1)
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         let names = Self.names(in: root.appending(path: "session_index.jsonl"))
         let files = FileManager.default.enumerator(at: root.appending(path: "sessions"), includingPropertiesForKeys: keys)?
@@ -323,8 +328,10 @@ public struct CodexIndex: SessionIndex {
             let name = names[id]
             if let cached = entries[file.path], cached.modified == modified, cached.size == size, cached.name == name {
                 result[file.path] = cached
+                ScanStats.record(hits: 1)
                 return
             }
+            ScanStats.record(parsed: 1)
             let cached = entries[file.path]
             let reset = size < (cached?.size ?? 0)
             let scanned = CodexRollout.pullRequests(in: file, from: reset ? 0 : cached?.scannedEnd ?? 0)

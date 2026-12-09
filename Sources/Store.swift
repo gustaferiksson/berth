@@ -367,7 +367,7 @@ final class Store {
         }
     }
 
-    private(set) var hasScanned = false
+    private(set) var hasScanned = false { didSet { if hasScanned { LaunchTiming.mark("scanDone") } } }
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
     private(set) var pullRequests = Snapshot.fixturePullRequests {
         didSet {
@@ -427,7 +427,7 @@ final class Store {
     @ObservationIgnored private(set) var searchIndexTask: Task<Void, Never>?
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var themeWatcher: FileWatcher?
-    @ObservationIgnored private var summaries: [SessionSummary] = []
+    @ObservationIgnored private(set) var summaries: [SessionSummary] = [] { didSet { if !summaries.isEmpty { LaunchTiming.mark("firstSessions") } } }
     @ObservationIgnored private(set) var shownTasks: [StoredTask] = [] {
         didSet {
             tasksBySessionID = Dictionary(shownTasks.flatMap { task in task.sessionIDs.map { ($0, task) } }) { first, _ in first }
@@ -1031,6 +1031,7 @@ final class Store {
     }
 
     func refresh() {
+        LaunchTiming.count("refresh")
         #if DEBUG
         let fakeContexts = fakeContexts
         #else
@@ -1045,7 +1046,7 @@ final class Store {
                 var index = index
                 var codex = startingCodex
                 var antigravity = startingAntigravity
-                let refreshed = (claudeEnabled ? index.refresh() : []) + (codexEnabled ? codex.refresh() : []) + (antigravityEnabled ? antigravity.refresh() : [])
+                let refreshed = (claudeEnabled ? LaunchTiming.measure("claude") { index.refresh() } : []) + (codexEnabled ? LaunchTiming.measure("codex") { codex.refresh() } : []) + (antigravityEnabled ? LaunchTiming.measure("antigravity") { antigravity.refresh() } : [])
                 let unchecked = Set((fixtures ?? refreshed).map(\.cwd)).filter { checkouts[$0] == nil && FileManager.default.fileExists(atPath: $0) }
                 let checkouts = checkouts.merging(unchecked.map { ($0, RepositoryRoot.checkout($0)) }) { $1 }
                 let missing = Set(refreshed.filter { $0.agent.harness.supports(.contextSize) && $0.context?.window == nil }.compactMap(\.context?.model)).subtracting(known.keys)
