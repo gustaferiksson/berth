@@ -337,6 +337,8 @@ Add `-snapshotConversationShellCompletions YES` to capture shell mode with `!git
 
 The Claude fixture includes shell-mode stdout and stderr, and `-snapshotConversationExpanded YES` expands the shell output.
 
+`-snapshotConversationTools YES` replaces the Claude transcript with an Edit that carries a structured patch (line numbers) and a diagnostics attachment (the "2 new issues" chip), a Bash result and a Write over the 4000 character cap (the "more characters" row and Show All, which reads the fixture transcript), a hidden ToolSearch, an EnterWorktree, an MCP call and a CronCreate, plus a `cost-state` record for the context popover.
+
 `-snapshotConversationQuotes YES` replaces the Claude transcript with an assistant reply holding a quoted email draft (bare `>` separator lines), a quote right after a paragraph and a quote under a bullet.
 
 `-snapshotConversationLongCode YES` replaces the default Claude transcript with a prompt containing a 60-line shell block and a reply containing a 40-line Swift block. Both blocks start collapsed. Add `-snapshotConversationExpanded YES -snapshotConversationHeight 2400` to capture both expanded blocks in the same image. Run `-snapshotConversationSelect YES` separately against the default or heavy fixture.
