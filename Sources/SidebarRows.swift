@@ -470,7 +470,7 @@ struct TabRow: View {
 
     var body: some View {
         let state = store.rowState(of: live)
-        let usesTaskLayout = store.groupingMode == .tasks
+        let usesTaskLayout = store.usesTaskRows
         let height = usesTaskLayout ? SidebarRowLayout.twoLineHeight : tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {

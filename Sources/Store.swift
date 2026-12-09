@@ -290,6 +290,8 @@ final class Store {
         }
     }
 
+    var usesTaskRows: Bool { groupingMode != .repository }
+
     var customGroups = (UserDefaults.standard.string(forKey: "customGroups")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([CustomGroup].self, from: $0) } ?? [] {
         didSet {
             if persistsTabs, let data = try? JSONEncoder().encode(customGroups) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "customGroups") }

@@ -824,7 +824,7 @@ private struct SessionItem: View {
     }
 
     private func taskPresentation(for session: SessionSummary, in task: StoredTask?, hasPullRequest: Bool) -> SessionRow.TaskPresentation? {
-        guard store.groupingMode == .tasks, place == .group || place == .attention || place == .pinned else { return nil }
+        guard store.usesTaskRows, place == .group || place == .attention || place == .pinned else { return nil }
 
         let heading = task.flatMap { task in store.sessionTasks.first { $0.id == task.id } }
         let isCardMember = place == .group && card != nil
