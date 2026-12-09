@@ -34,6 +34,16 @@ struct TurnView: View {
         } ?? []
 
         VStack(alignment: .leading, spacing: 16) {
+            if turn.isCompaction {
+                HStack(spacing: 12) {
+                    Divider()
+                    Text("Conversation compacted")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                    Divider()
+                }
+            }
             if let notice = turn.notice, let symbol = turn.noticeSymbol {
                 HStack(spacing: 6) {
                     Image(systemName: symbol)

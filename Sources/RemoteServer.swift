@@ -31,6 +31,7 @@ final class RemoteServer {
         var agentLogs: [String: AgentLog] = [:]
         var sentActivity: RemoteActivity?
         var readingSessionID: String?
+        var isReadingEarlier = false
         var needsRead = false
         var searchQuery: String?
         var wantsPlanUsage = false
@@ -251,6 +252,9 @@ final class RemoteServer {
         case let .files(sessionID, query):
             Task { await sendFiles(matching: query, of: sessionID, to: connection) }
 
+        case let .earlier(sessionID, before):
+            Task { await sendEarlier(before: before, of: sessionID, to: id) }
+
         case let .permissionMode(sessionID, target):
             Task { await setPermissionMode(target, in: sessionID, from: connection) }
 
@@ -441,6 +445,33 @@ final class RemoteServer {
         let files = await FileCompletion.list(in: folder)
         let paths = await Task.detached { FileCompletion.matching(query, in: files, limit: RemoteFileMentionsFeature.limit) }.value
         send(try? JSONEncoder().encode(RemoteServerMessage.files(sessionID: sessionID, query: query, paths: paths)), to: connection)
+    }
+
+    private func sendEarlier(before: Int, of sessionID: String, to id: ObjectIdentifier) async {
+        guard let client = clients[id], client.sessionID == sessionID, !client.isReadingEarlier, let url = client.transcript, before > 0 else { return }
+
+        let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        guard let readEarlier = agent.harness.readEarlier else { return }
+
+        let folder = store.sessionsByID[sessionID]?.cwd ?? store.tab(forSession: sessionID)?.cwd
+        clients[id]?.isReadingEarlier = true
+        let chunk = await Task.detached {
+            readEarlier(url, before, RemoteHistoryFeature.maxBytes).map { chunk in
+                var chunk = chunk
+                chunk.entries = chunk.entries.map { entry in folder.map { FileMentions.resolve(entry, folder: $0) } ?? entry }
+                return chunk
+            }
+        }.value
+        clients[id]?.isReadingEarlier = false
+        guard let current = clients[id], current.sessionID == sessionID, current.transcript == url else { return }
+        guard let chunk else {
+            send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Couldn’t read earlier messages")), to: current.connection)
+            send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: [], start: before)), to: current.connection)
+            return
+        }
+
+        imageLines[sessionID] = (imageLines[sessionID] ?? [:]).merging(chunk.imageLines) { $1 }
+        send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: chunk.entries, start: chunk.start > 0 ? chunk.start : nil)), to: current.connection, as: "earlier \(sessionID)")
     }
 
     private func sendImage(_ imageID: String, variant: RemoteImageVariant, in sessionID: String, to connection: NWConnection) async {
@@ -854,7 +885,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -984,7 +1015,7 @@ final class RemoteServer {
         let harness = agent.harness
         let index = store.sessionIndex(for: agent)
         guard let readTranscript = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
-            if client.end == nil { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], dequeued: nil, activity: nil)), to: client.connection) }
+            if client.end == nil { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], dequeued: nil, activity: nil, earlierStart: nil)), to: client.connection) }
             clients[id]?.end = 0
             return
         }
@@ -1003,7 +1034,8 @@ final class RemoteServer {
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
         let (chunk, activity, logs, report) = await Task.detached { () -> (TranscriptTail.Chunk?, TranscriptActivity, [String: AgentLog], RemoteActivity?) in
-            let chunk = readTranscript(url, after, queue).map { chunk in
+            let read = harness.usesTranscriptActivity ? { (url: URL, offset: Int?, queue: [String]) in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) } : readTranscript
+            let chunk = read(url, after, queue).map { chunk in
                 guard let folder else { return chunk }
 
                 var chunk = chunk
@@ -1046,7 +1078,7 @@ final class RemoteServer {
                 clients[id]?.sentActivity = report
             }
             if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report)), to: current.connection, as: "transcript \(sessionID)")
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }
