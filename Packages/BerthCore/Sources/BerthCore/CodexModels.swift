@@ -34,6 +34,17 @@ public enum CodexModels {
             .map { LaunchModel(slug: $0.slug, title: $0.displayName, efforts: $0.efforts) }
     }
 
+    public static func choices() async -> [HarnessModel] {
+        load(from: CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)).prefix(9).map { HarnessModel(slug: $0.slug, title: $0.displayName) }
+    }
+
+    // The /model picker lists the visible models in priority order and numbers rows 1 to 9; s applies the pick to this session only.
+    public static func switchAction(slug: String, catalog: [HarnessModel]) -> ModelSwitchAction? {
+        guard let index = catalog.prefix(9).firstIndex(where: { $0.slug == slug }) else { return nil }
+
+        return .picker(command: "/model", keys: [.digit(index + 1), .sessionOnly])
+    }
+
     static func context(for summary: SessionSummary) -> RemoteContext? {
         guard let model = summary.modelSettings?.model ?? summary.context?.model else { return nil }
 

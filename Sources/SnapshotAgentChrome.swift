@@ -8,12 +8,11 @@ extension Snapshot {
 
         let harness = tab.agent.harness
         let parts = mode.split(separator: ":", maxSplits: 1).map(String.init)
-        if harness.modelSwitching != nil {
-            store.modelCatalogs[tab.agent] = [HarnessModel(slug: "gemini-4-neon-high", title: "Gemini 4 Neon (High)"), HarnessModel(slug: "gemini-4-neon-low", title: "Gemini 4 Neon (Low)")]
-        }
+        let catalog = [HarnessModel(slug: "gemini-4-neon-high", title: "Gemini 4 Neon (High)"), HarnessModel(slug: "gemini-4-neon-low", title: "Gemini 4 Neon (Low)")]
+        if harness.modelSwitching != nil { store.modelCatalogs[tab.agent] = catalog }
         try? await Task.sleep(for: .seconds(2))
         let context = model.context.map { "\($0.model) \($0.tokens.map(String.init) ?? "-")/\($0.window.map(String.init) ?? "-")" } ?? "none"
-        print("chrome \(tab.agent.name) context \(context), mode \(model.shownPermissionMode ?? "none"), model switching \(harness.modelSwitching != nil), effort menu \(harness.supports(.modelEffortMenu)), handoff targets \(store.handoffTargets(from: tab).map(\.name))")
+        print("chrome \(tab.agent.name) context \(context), mode \(model.shownPermissionMode ?? "none"), model switching \(harness.modelSwitching != nil), effort menu \(harness.supports(.modelEffortMenu)), attachments \(harness.supports(.attachments)), bash mode \(harness.supports(.bashMode)), permission modes \(harness.supports(.permissionModes)), handoff targets \(store.handoffTargets(from: tab).map(\.name))")
         let log = UserDefaults.standard.string(forKey: "snapshotConversationRawLog")
         let received = { (log.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? "").replacing("\u{1B}[201~", with: "").replacing("\u{1B}[200~", with: "") }
         store.fakeLiveSessions.append(LiveSession(pid: getpid(), sessionId: sessionID, cwd: tab.cwd, status: "idle", statusUpdatedAt: Date.now.timeIntervalSince1970 * 1000, startedAt: Date.now.timeIntervalSince1970 * 1000, version: "1.0.0"))
@@ -23,7 +22,12 @@ extension Snapshot {
             await model.chooseModel(parts[1])
             try? await Task.sleep(for: .seconds(1))
             let bytes = received()
-            print("chrome model notice \(model.notice ?? "none"), shown \(model.shownModelSlug ?? "none"), pty \(bytes.debugDescription) \(bytes == "/model \(parts[1])\r" && model.shownModelSlug == parts[1] ? "PASS" : "FAIL")")
+            let expected = switch harness.modelSwitching?.action(parts[1], catalog) {
+            case let .submit(text)?: text + "\r"
+            case let .picker(command, keys)?: command + "\r" + keys.map { key in if case let .digit(number) = key { String(number) } else { "s" } }.joined()
+            case nil: ""
+            }
+            print("chrome model notice \(model.notice ?? "none"), shown \(model.shownModelSlug ?? "none"), pty \(bytes.debugDescription) \(bytes == expected && model.shownModelSlug == parts[1] ? "PASS" : "FAIL")")
         } else if parts[0] == "mode", let count = parts.last.flatMap(Int.init) {
             var shown = [model.shownPermissionMode ?? "none"]
             for _ in 0..<count {

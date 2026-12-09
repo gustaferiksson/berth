@@ -1,7 +1,7 @@
 import Foundation
 
 public enum PickerKey: Sendable, Equatable {
-    case up, down, left, right, sessionOnly
+    case up, down, left, right, sessionOnly, digit(Int)
 }
 
 public enum SessionPicker {

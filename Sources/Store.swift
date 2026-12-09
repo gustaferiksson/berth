@@ -486,6 +486,7 @@ final class Store {
     var handoffLaunch: [Tab.ID: LaunchChoice] = [:]
     var launcherLaunch = LaunchChoice()
     var trackedModes: [Tab.ID: String] = [:]
+    @ObservationIgnored var seededModes: [Tab.ID: String] = [:]
     var handoffLinks = (UserDefaults.standard.string(forKey: "handoffLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: HandoffLink].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(handoffLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "handoffLinks") } }
     }

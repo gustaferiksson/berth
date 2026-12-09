@@ -164,6 +164,15 @@ public enum CodexRollout {
         }
     }
 
+    public static func mode(of url: URL) -> String? {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 0,
+              let handle = try? FileHandle(forReadingFrom: url)
+        else { return nil }
+
+        defer { try? handle.close() }
+        return tail(of: handle, size: size)?.last { $0.type == "turn_context" && $0.payload?.collaborationMode?.mode != nil }?.payload?.collaborationMode?.mode
+    }
+
     static func turnState(of url: URL) -> (isOpen: Bool, modified: Date)? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
@@ -228,6 +237,7 @@ public enum CodexRollout {
     }
 
     struct CollaborationMode: Decodable {
+        let mode: String?
         let settings: Settings?
     }
 
