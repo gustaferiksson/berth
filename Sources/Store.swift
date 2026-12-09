@@ -2364,12 +2364,13 @@ final class Store {
     func saveOpenTabs() {
         guard persistsTabs else { return }
 
-        let saved = tabs.map { SavedTab(id: $0.id, kind: $0.kind, cwd: $0.folder, sessionID: $0.sessionID, isSelected: $0.id == selectedTabID, agent: $0.agent, parentID: $0.parentTabID, isTaskTerminal: $0.taskTitle == nil ? nil : true, showsConversation: isConversationEnabled && $0.kind == .claude ? conversationTabIDs.contains($0.id) : nil) }
+        var seen = Set<Tab.ID>()
+        let saved = tabs.filter { seen.insert($0.id).inserted }.map { SavedTab(id: $0.id, kind: $0.kind, cwd: $0.folder, sessionID: $0.sessionID, isSelected: $0.id == selectedTabID, agent: $0.agent, parentID: $0.parentTabID, isTaskTerminal: $0.taskTitle == nil ? nil : true, showsConversation: isConversationEnabled && $0.kind == .claude ? conversationTabIDs.contains($0.id) : nil) }
         UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "openTabs")
     }
 
     func reattach(id: UUID, kind: Tab.Kind, cwd: String, sessionID: String?, agent: Agent = .claude, parent: Tab.ID? = nil, taskTitle: String? = nil, showsConversation: Bool? = nil) {
-        guard let command = attachCommand(of: id) else { return }
+        guard !tabs.contains(where: { $0.id == id }), let command = attachCommand(of: id) else { return }
 
         let environment = sessionID.map { [ClaudeLaunch.sessionVariable: $0] } ?? [:]
         tabs.append(Tab(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parent, terminal: terminal(id: id, cwd: cwd, command: command, environment: environment) { [weak self] in self?.close(id) }, isHosted: true, taskTitle: taskTitle))
@@ -2383,8 +2384,11 @@ final class Store {
 
     private func restoreOpenTabs() async {
         guard let data = UserDefaults.standard.data(forKey: "openTabs"),
-              let saved = try? JSONDecoder().decode([SavedTab].self, from: data)
+              let decoded = try? JSONDecoder().decode([SavedTab].self, from: data)
         else { return }
+
+        var seen = Set<UUID>()
+        let saved = decoded.filter { $0.id.map { seen.insert($0).inserted } ?? true }
 
         let threshold = GeneralSettings.unloadIdleThreshold
         var selected: Tab.ID?
