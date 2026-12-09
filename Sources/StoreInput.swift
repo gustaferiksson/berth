@@ -180,6 +180,25 @@ extension Store {
         return .sent
     }
 
+    func loadModelCatalog(for agent: Agent) async {
+        guard let list = agent.harness.modelSwitching?.list, modelCatalogs[agent] == nil else { return }
+
+        let models = await list()
+        if !models.isEmpty { modelCatalogs[agent] = models }
+    }
+
+    func switchModel(_ slug: String, in sessionID: String) async -> InputOutcome {
+        guard let tab = tab(forSession: sessionID), let switching = tab.agent.harness.modelSwitching else { return .refused("Open the session in a tab first, so the model wasn’t changed") }
+
+        let name = tab.agent.name
+        guard modelCatalogs[tab.agent]?.contains(where: { $0.slug == slug }) == true else { return .refused("\(name) doesn’t list that model, so it wasn’t changed") }
+
+        refreshLive()
+        guard liveBySession[sessionID]?.status == "idle" else { return .refused("\(name) is busy or waiting, so the model wasn’t changed") }
+
+        return await submit(switching.command(slug), files: [], to: sessionID)
+    }
+
     func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting, in sessionID: String) async -> InputOutcome {
         guard !submittingSessions.contains(sessionID) else { return .refused("The previous message is still being sent, so the change wasn’t made") }
 
@@ -355,7 +374,9 @@ extension Store {
     func setMode(_ sessionID: String, to target: String, reportedMode: String?) async -> InputOutcome {
         let shownMode = tab(forSession: sessionID).flatMap { conversationModels[$0.id]?.shownPermissionMode }
         guard let current = shownMode ?? reportedMode else { return .refused("Berth doesn’t know this session’s mode yet, so the key wasn’t sent") }
-        guard let presses = permissionModeCycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
+
+        let cycle = tab(forSession: sessionID)?.agent.harness.modeTracking?.cycle ?? permissionModeCycle
+        guard let presses = cycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
         guard presses > 0 else { return .sent }
 
         remoteLog.info("permissionMode \(sessionID, privacy: .public) from \(current, privacy: .public) to \(target, privacy: .public), \(presses, privacy: .public) presses")
@@ -375,7 +396,14 @@ extension Store {
 
         lastKeyInput = .now
         tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
+        if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedModes[tab.id] ?? tracking.start) { trackedModes[tab.id] = next }
         return .sent
+    }
+
+    func trackedMode(of id: Tab.ID) -> String? {
+        guard let tab = tabs.first(where: { $0.id == id }), let tracking = tab.agent.harness.modeTracking else { return nil }
+
+        return trackedModes[id] ?? tracking.start
     }
 
     private func refusalWhileWaiting(_ sessionID: String) -> InputOutcome? {

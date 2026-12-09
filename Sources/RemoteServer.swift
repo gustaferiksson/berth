@@ -958,6 +958,7 @@ final class RemoteServer {
         let live = store.liveBySession[sessionID]
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         let modeCycle = store.permissionModeCycle
+        let trackedMode = tab.flatMap { store.trackedMode(of: $0.id) }
         let previous = url == client.transcript ? client.activity : activities[url]?.activity ?? TranscriptActivity(scope: .sinceLastCompaction)
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
@@ -978,7 +979,7 @@ final class RemoteServer {
 
                     return RemoteApproval(call: call, waitingSince: session.statusUpdatedAt)
                 }
-                return (chunk, previous, previousLogs, RemoteActivity(tasks: tasks, context: context, approval: approval))
+                return (chunk, previous, previousLogs, RemoteActivity(tasks: tasks, context: context, approval: approval, permissionMode: trackedMode, permissionModes: trackedMode.flatMap { mode in harness.modeTracking?.cycle.reachable(from: mode) }))
             }
 
             let result = TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, modeCycle: modeCycle)
@@ -1036,7 +1037,10 @@ final class RemoteServer {
 
         let isModeChange = key == .shiftTab && waitingFor == nil
         guard harness.supports(isModeChange ? .permissionModes : .approvals) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: isModeChange ? "\(harness.name) has no permission modes to switch" : "Answer \(harness.name) on your Mac")), to: connection) }
-        guard case let .refused(message) = store.press(key, in: sessionID, answering: waitingFor, since: waitingSince) else { return }
+        guard case let .refused(message) = store.press(key, in: sessionID, answering: waitingFor, since: waitingSince) else {
+            if isModeChange, harness.modeTracking != nil { streamTranscripts() }
+            return
+        }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
@@ -1048,7 +1052,10 @@ final class RemoteServer {
         let reportedMode = clients.values.first { $0.sessionID == sessionID }?.activity.permissionMode
         let outcome = await store.setMode(sessionID, to: target, reportedMode: reportedMode)
         remoteLog.info("permissionMode \(sessionID, privacy: .public) to \(target, privacy: .public), reported \(reportedMode ?? "none", privacy: .public), \(String(describing: outcome), privacy: .public)")
-        guard case let .refused(message) = outcome else { return }
+        guard case let .refused(message) = outcome else {
+            if harness.modeTracking != nil { streamTranscripts() }
+            return
+        }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }

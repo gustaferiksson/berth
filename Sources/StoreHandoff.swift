@@ -6,7 +6,7 @@ extension Store {
     func handoffTargets(from tab: Tab?) -> [Agent] {
         guard let tab, isConversationEnabled, tab.kind == .claude, tab.sessionID != nil, tab.agent.harness.readTranscript != nil else { return [] }
 
-        return Agent.allCases.filter { $0 != tab.agent && Self.isEnabled($0) && $0.harness.supports(.conversation) && $0.harness.launchPromptVariable == nil }
+        return Agent.allCases.filter { $0 != tab.agent && Self.isEnabled($0) && $0.harness.supports(.conversation) }
     }
 
     func beginHandoff(from id: Tab.ID, to target: Agent) {
@@ -32,12 +32,13 @@ extension Store {
         else { return "\(name)’s transcript couldn’t be read, so the handoff wasn’t started" }
 
         let prompt = Handoff.prompt(for: message, turns: Turn.turns(from: chunk.entries), source: tab.agent, sessionID: sessionID, transcript: url, hasEarlier: chunk.start > 0)
-        guard let newID = openSession(target, cwd: tab.cwd, checkout: .main) else { return "The folder is missing" }
+        let startsWithPrompt = target.harness.launchPromptVariable != nil
+        guard let newID = openSession(target, cwd: tab.cwd, checkout: .main, pasting: startsWithPrompt ? prompt : nil) else { return "The folder is missing" }
 
         let link = HandoffLink(source: tab.agent, sessionID: sessionID)
         if let newSession = tabs.first(where: { $0.id == newID })?.sessionID { handoffLinks[newSession] = link } else { handoffClaims[newID] = link }
         pendingHandoffs[id] = nil
-        Task { await deliver(prompt, to: newID) }
+        if !startsWithPrompt { Task { await deliver(prompt, to: newID) } }
         return nil
     }
 

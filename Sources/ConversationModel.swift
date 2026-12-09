@@ -77,6 +77,7 @@ final class ConversationModel {
     private(set) var isLoadingEarlier = false
     private(set) var isSending = false
     private(set) var pickedModel: ModelChoice?
+    private var pickedModelSlug: (slug: String, date: Date)?
     private(set) var pickedEffort: EffortLevel?
     private(set) var advisorModel: String?
     var openSubagent: ConversationSubagentModel?
@@ -444,10 +445,38 @@ final class ConversationModel {
         }
     }
 
-    var shownPermissionMode: String? { pickedMode ?? permissionMode }
+    var harness: Harness? { store.tabs.first { $0.id == tabID }?.agent.harness }
+
+    var shownModelSlug: String? {
+        guard let picked = pickedModelSlug, picked.date >= context?.date ?? .distantPast else { return nil }
+
+        return picked.slug
+    }
+
+    func chooseModel(_ slug: String) async {
+        guard let sessionID, !isSending else { return }
+
+        isSending = true
+        notice = nil
+        defer { isSending = false }
+
+        let started = Date.now
+        if case let .refused(message) = await store.switchModel(slug, in: sessionID) {
+            notice = message
+            return
+        }
+        pickedModelSlug = (slug, started)
+    }
+
+    var shownPermissionMode: String? { pickedMode ?? permissionMode ?? store.trackedMode(of: tabID) }
 
     func cycleMode() {
         guard let sessionID, let shown = shownPermissionMode else { return }
+
+        if harness?.modeTracking != nil {
+            if case let .refused(message) = store.cycleMode(sessionID) { notice = message }
+            return
+        }
 
         let start = ContinuousClock.now
         let previous = pickedMode
@@ -564,6 +593,7 @@ final class ConversationModel {
         processShells.removeAll()
         foreground = nil
         pickedModel = nil
+        pickedModelSlug = nil
         pickedEffort = nil
         pickedMode = nil
         modeClicks = 0
