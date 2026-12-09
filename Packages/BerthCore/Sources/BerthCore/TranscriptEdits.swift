@@ -63,7 +63,7 @@ public struct TranscriptEdits: Sendable {
               let changes = isPatch ? payload.changes : payload.item?.changes
         else { return [] }
 
-        return changes.flatMap { [$0.key] + ($0.value.movePath.map { [$0] } ?? []) }
+        return changes.sorted { $0.key < $1.key }.flatMap { [$0.key] + ($0.value.movePath.map { [$0] } ?? []) }
     }
 
     static func antigravityPaths(in line: UnsafeRawBufferPointer) -> [String] {

@@ -178,6 +178,7 @@ struct ConversationSubagentTranscript: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .modifier(FollowsLatestOutput())
+        .environment(\.conversationToolOutput, nil)
         .environment(\.conversationSelection, selection)
         .environment(\.conversationExpansion, expansion)
         #if DEBUG

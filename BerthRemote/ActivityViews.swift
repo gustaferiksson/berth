@@ -538,6 +538,20 @@ struct ContextSheet: View {
                 } footer: {
                     Text("The size of \(agentName)’s last request, \(Text(context.date, style: .relative)) ago: system prompt, tools and conversation.")
                 }
+                if let usd = context.costUSD {
+                    Section {
+                        LabeledContent("Cost", value: usd.formatted(.currency(code: "USD")))
+                        if let added = context.linesAdded, let removed = context.linesRemoved {
+                            LabeledContent("Lines Changed", value: "+\(added.formatted()) −\(removed.formatted())")
+                        }
+                    } footer: {
+                        if context.isCostPartial == true { Text("Some models have no price, so the real cost is higher.") }
+                    }
+                } else {
+                    Section {} footer: {
+                        Text("\(agentName) doesn’t record a session cost on the Mac, or this Mac is older than the cost feature.")
+                    }
+                }
                 Section {
                     LabeledContent("Model", value: context.model)
                     LabeledContent("Compactions", value: context.compactions.formatted())

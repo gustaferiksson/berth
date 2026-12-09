@@ -27,6 +27,7 @@ extension Snapshot {
     private static var advisorFixture: String? { UserDefaults.standard.string(forKey: "snapshotConversationAdvisor") }
     private static var showsWorktrees: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationWorktrees") }
     private static var showsApiError: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationApiError") }
+    private static var showsTools: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationTools") }
     private static var showsQuotes: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationQuotes") }
     private static var showsLongCode: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationLongCode") }
     private static var showsWideTable: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationWideTable") }
@@ -648,6 +649,30 @@ extension Snapshot {
                 call("s3", "Bash", ["command": "ls exports/archive"]), outcome("s3", "2025.csv", false),
                 bareSkill,
                 assistant(2, [text("Export previews are now enabled for this workspace.")]),
+            ]
+        }
+        if showsTools {
+            let use = { (id: String, name: String, input: [String: Any]) -> [String: Any] in ["type": "tool_use", "id": id, "name": name, "input": input] }
+            let outcome = { (id: String, output: String, extra: [String: Any]) -> [String: Any] in
+                base("user", 1, ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": output]]]).merging(extra) { $1 }
+            }
+            let file = "\(conversationFolder)/Sources/Export.swift"
+            let patch: [[String: Any]] = [["oldStart": 41, "oldLines": 4, "newStart": 41, "newLines": 4, "lines": ["     let rows = try fetchRows(for: account)", "-    return rows.map(Row.init)", "+    return try rows.map(Row.init)", " }"]]]
+            let longOutput = (1...400).map { "row \($0): \(String(repeating: "x", count: 24))" }.joined(separator: "\n")
+            let longFile = (1...300).map { "let value\($0) = \($0) // generated" }.joined(separator: "\n")
+            let diagnostics = base("attachment", 1, [:]).merging(["attachment": ["type": "diagnostics", "isNew": true, "files": [["uri": "file://\(file)", "diagnostics": [["message": "Call can throw", "severity": "Error"], ["message": "Unused variable", "severity": "Warning"]]]]]]) { $1 }
+            return [
+                prompt("Tighten the export code and show me the log.", 0),
+                assistant(2, [use("f1", "Edit", ["file_path": file, "old_string": "return rows.map(Row.init)", "new_string": "return try rows.map(Row.init)"])]),
+                outcome("f1", "The file has been updated.", ["toolUseResult": ["structuredPatch": patch]]),
+                diagnostics,
+                assistant(2, [use("f2", "Bash", ["command": "cat build.log"])]),
+                outcome("f2", longOutput, [:]),
+                assistant(2, [use("f3", "Write", ["file_path": "\(conversationFolder)/Generated.swift", "content": longFile])]),
+                outcome("f3", "File created", [:]),
+                assistant(2, [use("f4", "ToolSearch", ["query": "select:Export"]), use("f5", "EnterWorktree", ["name": "export-fix"]), use("f6", "mcp__github__list_issues", [:]), use("f7", "CronCreate", ["cron": "*/10 * * * *", "prompt": "check the export"])]),
+                assistant(2, [text("The export now throws instead of crashing, the log is above and the generated file is written.")]),
+                ["type": "cost-state", "sessionId": conversationSession, "totalCostUSD": 3.42, "totalLinesAdded": 412, "totalLinesRemoved": 38, "hasUnknownModelCost": false],
             ]
         }
         if showsQuotes {
@@ -1305,7 +1330,7 @@ extension Snapshot {
 
             try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + suffix))
         }
-        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsLongCode || showsWideTable || showsWatching || showsSlashCommands || showsSlashRows || showsNotices || showsShellCompletions ? "idle" : "busy")
+        let status = UserDefaults.standard.string(forKey: "snapshotConversationStatus") ?? (showsEmptyConversation || showsQuotes || showsTools || showsLongCode || showsWideTable || showsWatching || showsSlashCommands || showsSlashRows || showsNotices || showsShellCompletions ? "idle" : "busy")
         let rawLog = UserDefaults.standard.string(forKey: "snapshotConversationRawLog")
         let title = UserDefaults.standard.string(forKey: "snapshotTerminalTitle") ?? (showsCodexApproval ? "[ ! ] Action Required" : showsCodexTasks ? "Ready" : "")
         let bracketed = UserDefaults.standard.string(forKey: "snapshotConversationRawBracketed") != "NO"

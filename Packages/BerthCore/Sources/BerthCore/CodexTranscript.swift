@@ -121,9 +121,12 @@ public enum CodexTranscript {
         let stdout: String?
         let stderr: String?
         let path: String?
+        let query: String?
+        let results: [Content]?
+        let revisedPrompt: String?
 
         enum CodingKeys: String, CodingKey {
-            case type, id, kind, content, command, status, changes, stdout, stderr, path
+            case type, id, kind, content, command, status, changes, stdout, stderr, path, query, results, revisedPrompt
             case agentThreadID = "agent_thread_id", agentPath = "agent_path"
             case aggregatedOutput = "aggregated_output", exitCode = "exit_code"
         }
@@ -178,6 +181,20 @@ public enum CodexTranscript {
             let parsed = entries(in: lines.map { Data($0) }, itemsEra: itemsEra)
             return TranscriptTail.Chunk(entries: parsed.entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: parsed.isTurnOpen)
         }
+    }
+
+    public static func toolOutput(of toolID: String, in transcript: URL) -> RemoteToolOutput? {
+        guard !toolID.isEmpty, !toolID.contains(where: { $0 == "\"" || $0 == "\\" }), let data = try? Data(contentsOf: transcript, options: .alwaysMapped) else { return nil }
+
+        let itemsEra = data.prefix(CodexRollout.headBytes).range(of: Data("item_completed".utf8)) != nil
+        let needles = [toolID, toolID.replacing(/-\d+$/, with: "")].map { Data($0.utf8) }
+        let lines = data.split(separator: UInt8(ascii: "\n")).filter { line in needles.contains { line.range(of: $0) != nil } }.map { Data($0) }
+        let parsed = entries(in: lines, itemsEra: itemsEra, textLimit: .max).entries
+        let use = parsed.last { $0.kind == .toolUse && $0.toolID == toolID }
+        let result = parsed.last { $0.kind == .toolResult && $0.toolID == toolID }
+        guard use != nil || result != nil else { return nil }
+
+        return RemoteToolOutput(text: result?.text, oldText: use?.oldText, newText: use?.newText)
     }
 
     static func scriptStrings(_ input: String, after prefix: String, decoder: JSONDecoder) -> [String] {
@@ -270,7 +287,26 @@ public enum CodexTranscript {
         return source.flatMap { TranscriptImages.rendered($0, variant: variant) }
     }
 
-    static func entries(in lines: [Data], itemsEra: Bool) -> (entries: [RemoteEntry], isTurnOpen: Bool?) {
+    // A change's unified diff as hunks, so the row can show line numbers and context
+    static func hunks(fromUnifiedDiff diff: String) -> [RemoteHunk]? {
+        var hunks: [RemoteHunk] = []
+        var current: (oldStart: Int, newStart: Int, lines: [String])?
+        let finish = {
+            if let current, !current.lines.isEmpty { hunks.append(RemoteHunk(oldStart: current.oldStart, newStart: current.newStart, lines: current.lines)) }
+        }
+        for line in diff.components(separatedBy: "\n") {
+            if let header = line.firstMatch(of: /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/), let oldStart = Int(header.1), let newStart = Int(header.2) {
+                finish()
+                current = (oldStart, newStart, [])
+            } else if current != nil, let first = line.first, " +-".contains(first), !line.hasPrefix("--- "), !line.hasPrefix("+++ ") {
+                current?.lines.append(String(line.prefix(TranscriptTail.maxText)))
+            }
+        }
+        finish()
+        return hunks.isEmpty ? nil : hunks
+    }
+
+    static func entries(in lines: [Data], itemsEra: Bool, textLimit: Int = TranscriptTail.maxText) -> (entries: [RemoteEntry], isTurnOpen: Bool?) {
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -348,8 +384,15 @@ public enum CodexTranscript {
                         if line.hasPrefix(" ") || line.hasPrefix("+") { new.append(String(line.dropFirst())) }
                     }
                     let toolID = "\(callID ?? record.timestamp)-\(index)"
-                    entries.append(RemoteEntry(id: callID == nil ? "\(record.timestamp)-\(index * 2)" : toolID, kind: .toolUse, text: "", toolID: toolID, name: change.type == "add" ? "Write" : "Edit", filePath: String(path.prefix(TranscriptTail.maxText)), oldText: change.type == "add" ? nil : String(old.joined(separator: "\n").prefix(TranscriptTail.maxText)), newText: String((change.type == "add" ? change.content ?? "" : change.type == "delete" ? "" : new.joined(separator: "\n")).prefix(TranscriptTail.maxText)), date: date, detail: change.movePath.map { String("moved to \($0)".prefix(TranscriptTail.maxDetail)) }))
-                    entries.append(RemoteEntry(id: callID == nil ? "\(record.timestamp)-\(index * 2 + 1)" : "\(toolID)-result", kind: .toolResult, text: String((success ? stdout ?? "" : stderr.flatMap { $0.isEmpty ? nil : $0 } ?? "Failed").prefix(TranscriptTail.maxText)), toolID: toolID, isError: !success, date: date))
+                    let oldFull = change.type == "add" ? nil : old.joined(separator: "\n")
+                    let newFull = change.type == "add" ? change.content ?? "" : change.type == "delete" ? "" : new.joined(separator: "\n")
+                    var use = RemoteEntry(id: callID == nil ? "\(record.timestamp)-\(index * 2)" : toolID, kind: .toolUse, text: "", toolID: toolID, name: change.type == "add" ? "Write" : "Edit", filePath: String(path.prefix(TranscriptTail.maxText)), oldText: oldFull.map { String($0.prefix(textLimit)) }, newText: String(newFull.prefix(textLimit)), date: date, detail: change.movePath.map { String("moved to \($0)".prefix(TranscriptTail.maxDetail)) })
+                    use.markCut(full: [newFull, oldFull ?? ""].max { $0.count < $1.count } ?? "", limit: textLimit)
+                    let output = success ? stdout ?? "" : stderr.flatMap { $0.isEmpty ? nil : $0 } ?? "Failed"
+                    var result = RemoteEntry(id: callID == nil ? "\(record.timestamp)-\(index * 2 + 1)" : "\(toolID)-result", kind: .toolResult, text: String(output.prefix(textLimit)), toolID: toolID, isError: !success, date: date)
+                    result.markCut(full: output, limit: textLimit)
+                    if success, change.type == "update" { result.hunks = change.unifiedDiff.flatMap(hunks(fromUnifiedDiff:)) }
+                    entries += [use, result]
                 }
                 continue
             }
@@ -358,7 +401,22 @@ public enum CodexTranscript {
                 let text = command.count > 2 && ["-lc", "-c"].contains(command[1]) ? command[2] : command.joined(separator: " ")
                 let raw = String(decoding: (try? encoder.encode(["command": text])) ?? Data(), as: UTF8.self)
                 entries.append(RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: callID, name: "Bash", command: String(text.prefix(TranscriptTail.maxText)), date: date))
-                entries.append(RemoteEntry(id: callID.map { "\($0)-result" } ?? "\(record.timestamp)-1", kind: .toolResult, text: String((item.aggregatedOutput ?? "").prefix(TranscriptTail.maxText)), toolID: callID, isError: item.exitCode.map { $0 != 0 } == true || item.status == "failed", date: date))
+                var result = RemoteEntry(id: callID.map { "\($0)-result" } ?? "\(record.timestamp)-1", kind: .toolResult, text: String((item.aggregatedOutput ?? "").prefix(textLimit)), toolID: callID, isError: item.exitCode.map { $0 != 0 } == true || item.status == "failed", date: date)
+                result.markCut(full: item.aggregatedOutput ?? "", limit: textLimit)
+                entries.append(result)
+                continue
+            }
+            if record.type == "event_msg", type == "item_completed", item?.type == "Extension", let item, item.kind == "web.search" || item.kind == "image_gen.generation" {
+                if item.kind == "web.search" {
+                    let raw = String(decoding: (try? encoder.encode(["query": item.query ?? ""])) ?? Data(), as: UTF8.self)
+                    entries.append(RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: callID, name: "WebSearch", date: date, detail: item.query.map { String($0.prefix(TranscriptTail.maxDetail)) }))
+                    let text = (item.results ?? []).prefix(8).map { "\($0.title ?? "") \($0.url ?? "")" }.joined(separator: "\n")
+                    entries.append(RemoteEntry(id: callID.map { "\($0)-result" } ?? "\(record.timestamp)-1", kind: .toolResult, text: String(text.prefix(TranscriptTail.maxText)), toolID: callID, date: date))
+                } else {
+                    let failed = item.status == "failed"
+                    entries.append(RemoteEntry(id: id, kind: .toolUse, text: "", toolID: callID, name: "ImageGen", date: date, detail: item.revisedPrompt.map { String($0.prefix(TranscriptTail.maxDetail)) }))
+                    entries.append(RemoteEntry(id: callID.map { "\($0)-result" } ?? "\(record.timestamp)-1", kind: .toolResult, text: failed ? "Image generation failed" : "", toolID: callID, isError: failed, date: date))
+                }
                 continue
             }
             if record.type == "event_msg", type == "web_search_end" {
@@ -419,7 +477,9 @@ public enum CodexTranscript {
             if case let .blocks(blocks)? = payload.output {
                 refs = blocks.filter { $0.type == "input_image" }.enumerated().compactMap { index, block in block.imageURL.map { RemoteImageRef(id: "\(id)#\(index)", bytes: $0.utf8.count * 3 / 4) } }
             }
-            entries.append(RemoteEntry(id: id, kind: .toolResult, text: String(output.prefix(TranscriptTail.maxText)), toolID: callID, isError: isError, date: date, imageRefs: refs.isEmpty ? nil : refs))
+            var result = RemoteEntry(id: id, kind: .toolResult, text: String(output.prefix(textLimit)), toolID: callID, isError: isError, date: date, imageRefs: refs.isEmpty ? nil : refs)
+            result.markCut(full: output, limit: textLimit)
+            entries.append(result)
         }
         return (entries, isTurnOpen)
     }

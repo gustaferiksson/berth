@@ -39,7 +39,7 @@ struct CodexTranscriptTests {
             RemoteEntry(id: "code", kind: .toolUse, text: #"{"command":"echo \"one\"\necho two"}"#, toolID: "code", name: "Bash", command: "echo \"one\"\necho two", date: date),
             RemoteEntry(id: "code", kind: .toolResult, text: "one\ntwo", toolID: "code", date: date),
             RemoteEntry(id: "patch-0", kind: .toolUse, text: "", toolID: "patch-0", name: "Edit", filePath: "/work/a", oldText: "same\nold", newText: "same\nnew", date: date, detail: "moved to /work/b"),
-            RemoteEntry(id: "patch-0-result", kind: .toolResult, text: "ok", toolID: "patch-0", date: date),
+            RemoteEntry(id: "patch-0-result", kind: .toolResult, text: "ok", toolID: "patch-0", date: date).with(hunks: [RemoteHunk(oldStart: 1, newStart: 1, lines: [" same", "-old", "+new"])]),
             RemoteEntry(id: "patch-1", kind: .toolUse, text: "", toolID: "patch-1", name: "Write", filePath: "/work/z", newText: "created", date: date),
             RemoteEntry(id: "patch-1-result", kind: .toolResult, text: "ok", toolID: "patch-1", date: date),
             RemoteEntry(id: "web", kind: .toolUse, text: #"{"query":"fixture docs"}"#, toolID: "web", name: "WebSearch", date: date, detail: "fixture docs"),
@@ -89,7 +89,7 @@ struct CodexTranscriptTests {
             RemoteEntry(id: "files-0", kind: .toolUse, text: "", toolID: "files-0", name: "Write", filePath: "/work/new", newText: "new", date: date),
             RemoteEntry(id: "files-0-result", kind: .toolResult, text: "saved", toolID: "files-0", date: date),
             RemoteEntry(id: "files-1", kind: .toolUse, text: "", toolID: "files-1", name: "Edit", filePath: "/work/old", oldText: "before", newText: "after", date: date),
-            RemoteEntry(id: "files-1-result", kind: .toolResult, text: "saved", toolID: "files-1", date: date),
+            RemoteEntry(id: "files-1-result", kind: .toolResult, text: "saved", toolID: "files-1", date: date).with(hunks: [RemoteHunk(oldStart: 1, newStart: 1, lines: ["-before", "+after"])]),
         ])
         #expect(Turn.turns(from: chunk.entries).first?.fileChanges?.files == 2)
     }
@@ -177,5 +177,13 @@ struct CodexTranscriptTests {
             RemoteEntry(id: "new", kind: .toolUse, text: #"{"command":"echo continued"}"#, toolID: "new", name: "Bash", command: "echo continued", date: date),
             RemoteEntry(id: "new-result", kind: .toolResult, text: "continued", toolID: "new", date: date),
         ])
+    }
+}
+
+private extension RemoteEntry {
+    func with(hunks: [RemoteHunk]) -> Self {
+        var entry = self
+        entry.hunks = hunks
+        return entry
     }
 }

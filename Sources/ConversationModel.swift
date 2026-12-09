@@ -540,6 +540,13 @@ final class ConversationModel {
         }
     }
 
+    func toolOutput(of toolID: String) async -> RemoteToolOutput? {
+        guard let url, let tab = store.tabs.first(where: { $0.id == tabID }) else { return nil }
+
+        let read = tab.agent.harness.readToolOutput
+        return await Task.detached { read(toolID, url) }.value
+    }
+
     func promptImage(entryID: String, index: Int) async -> Data? {
         guard let url, let line = imageLines[TranscriptImages.promptImageID(entryID: entryID, index: index)] else { return nil }
 

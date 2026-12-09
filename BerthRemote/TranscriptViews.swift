@@ -718,6 +718,11 @@ private struct ToolCallRow: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
+            if let issues = call.issueCount, issues > 0 {
+                Label("\(issues) new \(issues == 1 ? "issue" : "issues")", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             if let refs = call.result?.imageRefs {
                 ToolImageRow(refs: refs)
             }
@@ -728,26 +733,71 @@ private struct ToolCallRow: View {
 private struct ToolCallDetail: View {
     let call: ToolCall
 
+    @Environment(RemoteClient.self) private var client
+
     var body: some View {
+        let toolID = call.use.toolID
+        let load = toolID.flatMap { client.toolOutput($0) }
+        let loaded: RemoteToolOutput? = if case let .loaded(output)? = load { output } else { nil }
+        let hunks = call.result?.isError == false ? call.result?.hunks : nil
+
         VStack(alignment: .leading, spacing: 8) {
             if let command = call.use.command {
                 CodeBox(text: command, syntax: "bash")
-            } else if let newText = call.use.newText {
+            } else if let hunks {
                 VStack(spacing: 0) {
-                    ForEach(EditHunk(old: call.use.oldText, new: newText).rows) { row in
+                    ForEach(EditHunk.rows(of: hunks)) { row in
                         DiffLine(row: row, highlighted: nil)
                     }
                 }
                 .background(.fill.quaternary)
                 .clipShape(.rect(cornerRadius: 12))
+            } else if let newText = loaded?.newText ?? call.use.newText {
+                VStack(spacing: 0) {
+                    ForEach(EditHunk(old: loaded?.oldText ?? call.use.oldText, new: newText).rows) { row in
+                        DiffLine(row: row, highlighted: nil)
+                    }
+                }
+                .background(.fill.quaternary)
+                .clipShape(.rect(cornerRadius: 12))
+                if loaded == nil { ShowAllRow(hidden: call.use.hiddenCharacters, toolID: toolID, load: load) }
             } else if call.kind != .agent, let detail = call.use.detail ?? (call.kind == .other ? call.use.text : nil) {
                 Text(detail)
                     .font([.search, .web, .other].contains(call.kind) ? .footnote.monospaced() : .footnote)
                     .foregroundStyle(.secondary)
             }
             if let result = call.result, !result.text.isEmpty, call.kind != .edit || result.isError {
-                CodeBox(text: result.text, tint: result.isError ? .red : nil, maxHeight: 240)
+                CodeBox(text: loaded?.text ?? result.text, tint: result.isError ? .red : nil, maxHeight: 240)
+                if loaded?.text == nil { ShowAllRow(hidden: result.hiddenCharacters, toolID: toolID, load: load) }
             }
+        }
+    }
+}
+
+private struct ShowAllRow: View {
+    let hidden: Int
+    let toolID: String?
+    let load: RemoteClient.ToolOutputLoad?
+
+    @Environment(RemoteClient.self) private var client
+
+    var body: some View {
+        if hidden > 0 {
+            HStack(spacing: 8) {
+                Text("\(hidden.formatted()) more characters")
+                    .foregroundStyle(.secondary)
+                if load == .loading {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if let toolID, client.features.contains(RemoteToolOutputFeature.name) {
+                    Button(load == .failed ? "Try Again" : "Show All") { client.loadToolOutput(toolID) }
+                        .buttonStyle(.borderless)
+                } else {
+                    Text("Update Berth on your Mac to see the rest")
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .font(.caption)
         }
     }
 }
