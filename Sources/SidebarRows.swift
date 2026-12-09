@@ -101,7 +101,7 @@ struct SessionRow: View {
     private func taskContent(_ presentation: TaskPresentation) -> some View {
         let state = store.rowState(of: live)
         let detail = presentation.detail
-        let metadata = [detail.taskTitle, detail.repository, detail.harness].compactMap(\.self).joined(separator: " · ")
+        let metadata = [detail.taskTitle, detail.repository].compactMap(\.self).joined(separator: " · ")
         let caption = Text(verbatim: metadata)
         let details = detail.branch.map { branch in
             let separator = metadata.isEmpty ? "" : " · "
@@ -126,6 +126,7 @@ struct SessionRow: View {
                         .help("Started by an agent")
                         .accessibilityLabel("Started by an agent")
                 }
+                if let agent = detail.agent { HarnessGlyph(harness: agent.harness) }
                 details
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -219,6 +220,20 @@ struct SessionRow: View {
         } else {
             RowActionButton(title: "Mark as Done", symbol: "checkmark") { store.archive(session.id) }
         }
+    }
+}
+
+struct HarnessGlyph: View {
+    let harness: Harness
+
+    var body: some View {
+        Image(harness.asset)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 12, height: 12)
+            .foregroundStyle(.secondary)
+            .help(harness.name)
+            .accessibilityLabel(harness.name)
     }
 }
 

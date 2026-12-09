@@ -362,7 +362,7 @@ extension Snapshot {
         let showsPullRequest = !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         let morePullRequests = max(store.currentPullRequests(of: session, in: task, pullRequests: pullRequests).count - 1, 0)
         let issue = store.singleSessionTasksBySessionID[id]?.issue
-        let detailCount = (detail.repository == nil ? 0 : 1) + (detail.harness == nil ? 0 : 1) + (detail.branch == nil ? 0 : 1)
+        let detailCount = (detail.repository == nil ? 0 : 1) + (detail.agent == nil ? 0 : 1) + (detail.branch == nil ? 0 : 1)
         return pullRequests.count + morePullRequests + detailCount
             + (tab == nil ? 0 : 1) + (watch == nil ? 0 : 1) + (issue == nil ? 0 : 1) + (showsPullRequest ? 1 : 0)
     }
