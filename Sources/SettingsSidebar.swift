@@ -25,7 +25,6 @@ struct SidebarSettings: View {
             } header: {
                 Text("Layout")
             }
-            SidebarRowEditor()
             Section {
                 Picker("Finished members", selection: $finishedMembers) {
                     ForEach(FinishedMembers.allCases, id: \.self) { Text($0.title).tag($0) }

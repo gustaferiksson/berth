@@ -173,7 +173,6 @@ private struct SidebarFilterField: View {
 
 private struct SidebarList: View, Equatable {
     let layout: SidebarLayout
-    @AppStorage(SessionRowLayout.key) private var rowLayout = SessionRowLayout.standard.json
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
@@ -333,7 +332,6 @@ private struct SidebarList: View, Equatable {
             }
         }
         .environment(\.sidebarRowSize, .small)
-        .environment(\.sessionRowLayout, SessionRowLayout(json: rowLayout))
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
