@@ -397,9 +397,7 @@ enum Snapshot {
         static let exportIssue = IssueRef(repository: "acme/billing", number: 57)
 
         var tasks: TaskState {
-            let scaled = (0..<max(0, UserDefaults.standard.integer(forKey: "snapshotBusyTasks"))).map { index in
-                StoredTask(id: "task:scale-\(index)", name: "Scale task \(index)", origin: .local, sessionIDs: (0..<8).map { "scale-\(index * 8 + $0)" })
-            }
+            let scaled = (0..<max(0, UserDefaults.standard.integer(forKey: "snapshotBusyTasks"))).map { index in StoredTask(id: "task:scale-\(index)", name: "Scale task \(index)", origin: .local, sessionIDs: (0..<8).map { "scale-\(index * 8 + $0)" }) }
             if UserDefaults.standard.bool(forKey: "snapshotInlineTasks") {
                 return TaskState(tasks: [
                     StoredTask(id: Self.webhookTask, name: "Webhook signatures", origin: .local, sessionIDs: ["busy-api-needs", "busy-infra-working"]),
