@@ -1,4 +1,3 @@
-/// An ordered list whose element ids are unique. Adding an id that is already present is a no-op: the first element wins.
 public struct UniqueList<Element: Identifiable>: RandomAccessCollection {
     private var elements: [Element] = []
 
