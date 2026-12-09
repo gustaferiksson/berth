@@ -291,6 +291,10 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotRememberedSizes") { await probeRememberedSizes(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotModeSwitch") { await probeModeSwitch(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotToolbarProbe") { await captureToolbarProbe(store: store, window: window) }
+        if let prefix = UserDefaults.standard.string(forKey: "snapshotToolbarSweep") {
+            let widths = (UserDefaults.standard.string(forKey: "snapshotToolbarWidths") ?? "").split(separator: ",").compactMap { Double($0) }
+            await captureToolbarSweep(store: store, window: window, prefix: prefix, widths: widths)
+        }
         if showsHistoryList {
             let host = NSHostingView(rootView: BrowserHistoryView(browser: store.browser).background(Color(nsColor: .windowBackgroundColor)).environment(\.ghosttyTheme, store.theme).preferredColorScheme(store.theme.isDark ? .dark : .light))
             host.sizingOptions = []
