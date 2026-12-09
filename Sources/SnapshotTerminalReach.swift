@@ -20,7 +20,7 @@ extension Snapshot {
     private static func openFixtureClaudeTab(_ session: SessionSummary, in store: Store) -> Tab.ID {
         let id = UUID()
         store.openShell(cwd: session.cwd, id: id)
-        store.tabs = store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 })
         return id
     }
 

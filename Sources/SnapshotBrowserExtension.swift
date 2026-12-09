@@ -28,7 +28,7 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(defaults.double(forKey: "snapshotBrowserExtensionDelay")))
         let parent = UUID()
         store.openShell(cwd: session.cwd, id: parent)
-        store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 })
         store.activate(.tab(parent))
         for index in (defaults.string(forKey: "snapshotBrowserExtensionPinned") ?? "").split(separator: ",").compactMap({ Int($0) }) where extensions.entries.indices.contains(index) {
             extensions.setPinned(true, for: extensions.entries[index].id)
@@ -42,7 +42,7 @@ extension Snapshot {
         if defaults.bool(forKey: "snapshotBrowserExtensionSwitch") {
             let other = UUID()
             store.openShell(cwd: session.cwd, id: other)
-            store.tabs = store.tabs.map { $0.id == other ? Tab(id: other, kind: .claude, cwd: session.cwd, sessionID: "\(session.id)-other", terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == other ? Tab(id: other, kind: .claude, cwd: session.cwd, sessionID: "\(session.id)-other", terminal: $0.terminal) : $0 })
             store.activate(.tab(parent))
             store.activate(.tab(other))
             print("extension switched to \(session.id)-other")

@@ -26,7 +26,7 @@ extension Snapshot {
         guard let shell = store.tabs.first(where: { $0.id == session }) else { fail("missing fixture terminal") }
 
         store.openShell(cwd: home, command: "exec cat", id: other)
-        store.tabs = store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: home, sessionID: $0.id.uuidString, terminal: $0.terminal) }
+        store.tabs.replaceAll(store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: home, sessionID: $0.id.uuidString, terminal: $0.terminal) })
         store.activate(.tab(session))
         store.browser.setAgentAccess(.allowed, for: session.uuidString)
         try? await Task.sleep(for: .milliseconds(500))

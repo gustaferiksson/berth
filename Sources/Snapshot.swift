@@ -721,7 +721,7 @@ enum Snapshot {
             for (step, waiting) in [false, true, true, false, true].enumerated() {
                 if step == 2, let session = store.groups.first(where: { !$0.sessions.isEmpty })?.sessions.first {
                     store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path)
-                    store.tabs = store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) }
+                    store.tabs.replaceAll(store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) })
                 }
                 print("fake first session waiting: \(waiting), in a Berth tab: \(step >= 2)")
                 store.fakeWaiting = waiting
@@ -736,7 +736,7 @@ enum Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotSessionTerminals") { prepareSessionTerminals(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotClaudeTab") {
             store.openShell(cwd: store.activeSessions.first?.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path)
-            store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: nil, terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: nil, terminal: $0.terminal) : $0 })
         }
         if let path = UserDefaults.standard.string(forKey: "snapshotShellCd"), let shell = store.terminals.first {
             Task {
@@ -806,7 +806,7 @@ enum Snapshot {
             })
             let opened = sessions.suffix(2)
             for _ in opened { store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path) }
-            store.tabs = store.tabs.dropLast(opened.count) + zip(store.tabs.suffix(opened.count), opened).map { Tab(id: $0.id, kind: .claude, cwd: $1.cwd, sessionID: $1.id, terminal: $0.terminal) }
+            store.tabs.replaceAll(store.tabs.dropLast(opened.count) + zip(store.tabs.suffix(opened.count), opened).map { Tab(id: $0.id, kind: .claude, cwd: $1.cwd, sessionID: $1.id, terminal: $0.terminal) })
             store.selectedTabID = store.tabs.last?.id
             store.refresh()
             await store.waitForScan()
@@ -822,12 +822,12 @@ enum Snapshot {
         if let forced = forcedSelection(in: store.groups) { store.sidebarCursor = forced }
         if UserDefaults.standard.bool(forKey: "snapshotArchiveTab") {
             for _ in 0..<2 { store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path) }
-            store.tabs = store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: UUID().uuidString.lowercased(), terminal: $0.terminal) }
+            store.tabs.replaceAll(store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: UUID().uuidString.lowercased(), terminal: $0.terminal) })
         }
         if UserDefaults.standard.bool(forKey: "snapshotHarbor") {
             let faked = store.liveBySession.values.filter { $0.pid == 1 }
             for _ in faked { store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path, command: UserDefaults.standard.string(forKey: "snapshotRemoteLog").map { "/usr/bin/tee -a '\($0)'" }) }
-            store.tabs = zip(store.tabs, faked).map { Tab(id: $0.id, kind: .claude, cwd: $1.cwd, sessionID: $1.sessionId, terminal: $0.terminal) }
+            store.tabs.replaceAll(zip(store.tabs, faked).map { Tab(id: $0.id, kind: .claude, cwd: $1.cwd, sessionID: $1.sessionId, terminal: $0.terminal) })
             store.selectedTabID = store.tabs.first?.id
             store.isHarborShown = true
             print("harbor tabs: \(store.tabs.compactMap(\.sessionID).compactMap { store.liveBySession[$0]?.status }), busy sessions \(store.busySessionCount)")
@@ -845,7 +845,7 @@ enum Snapshot {
                 return try? JSONDecoder().decode(LiveSession.self, from: Data(json.utf8))
             }
             for _ in labels { store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path) }
-            store.tabs = zip(store.tabs, ids).map { Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: $1, terminal: $0.terminal) }
+            store.tabs.replaceAll(zip(store.tabs, ids).map { Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: $1, terminal: $0.terminal) })
             store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path)
             let terminal = store.selectedTabID
             store.activate(.tab(store.tabs[2].id))
@@ -889,7 +889,7 @@ enum Snapshot {
                 store.fakeLiveSessions = [live]
                 store.refreshLive()
             }
-            store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: reviewFolder, sessionID: "snapshot-review", terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: reviewFolder, sessionID: "snapshot-review", terminal: $0.terminal) : $0 })
             if UserDefaults.standard.bool(forKey: "snapshotReviewHidePanel") { store.showsReviewPanel = false } else if AppAction.showChanges.isAvailable(in: store) { AppAction.showChanges.perform(on: store) }
             if UserDefaults.standard.bool(forKey: "snapshotReviewConversation"), let id = store.selectedTabID { store.conversationTabIDs.insert(id) }
             if !UserDefaults.standard.bool(forKey: "snapshotReviewNoComment") { store.reviewModels["snapshot-review"]?.comments = [ReviewComment(id: "fixture", path: "README.md", line: 3, endLine: 5, text: "Fixture comment: tighten this paragraph.", snippet: "")] }
@@ -1893,7 +1893,7 @@ enum Snapshot {
             let row = { (token: String) in Int(token.trimmingPrefix(/shift|term/)).map { $0 - 1 } ?? -1 }
             for session in rows.filter({ !$0.hasPrefix("term") }).map(row).filter(topSessions.indices.contains).map({ topSessions[$0] }) {
                 store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path)
-                store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+                store.tabs.replaceAll(store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 })
             }
             for token in rows {
                 let index = row(token)
@@ -2029,7 +2029,7 @@ enum Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotActivateFocus") {
             for step in ["open tab", "new tab"] {
                 store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path)
-                store.tabs = store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: nil, terminal: $0.terminal) }
+                store.tabs.replaceAll(store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: $0.cwd, sessionID: nil, terminal: $0.terminal) })
                 if step == "open tab" { try? await Task.sleep(for: .seconds(2)) }
                 guard let target = store.tabs.last else { continue }
 
@@ -2386,7 +2386,7 @@ enum Snapshot {
         for file in files { FileManager.default.createFile(atPath: file.path, contents: Data()) }
         let names = ["tab-1", "tab-2", "shell-1", "shell-2"]
         for name in names { store.openShell(cwd: folder.path, command: "/bin/sh -c 'stty -echo; cat > \(folder.path)/\(name)'") }
-        store.tabs = store.tabs.enumerated().map { $0 < 2 ? Tab(id: $1.id, kind: .claude, cwd: $1.cwd, sessionID: nil, terminal: $1.terminal) : $1 }
+        store.tabs.replaceAll(store.tabs.enumerated().map { $0 < 2 ? Tab(id: $1.id, kind: .claude, cwd: $1.cwd, sessionID: nil, terminal: $1.terminal) : $1 })
         try? await Task.sleep(for: .seconds(2))
         let terminals = store.tabs.map(\.terminal)
         for index in [0, 2, 1] {

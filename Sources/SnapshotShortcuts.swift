@@ -56,7 +56,7 @@ extension Snapshot {
 
         let session = UUID()
         store.openShell(cwd: home, command: "exec cat", id: session)
-        store.tabs = store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: home, sessionID: $0.id.uuidString, terminal: $0.terminal) }
+        store.tabs.replaceAll(store.tabs.map { Tab(id: $0.id, kind: .claude, cwd: home, sessionID: $0.id.uuidString, terminal: $0.terminal) })
         store.activate(.tab(session))
         try? await Task.sleep(for: .milliseconds(800))
         guard let claude = store.tabs.first(where: { $0.id == session }), let terminal = claude.terminal.attachedPlatformView, terminal.window === window else { fail("fixture terminal did not mount") }

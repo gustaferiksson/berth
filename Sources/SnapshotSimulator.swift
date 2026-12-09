@@ -73,7 +73,7 @@ extension Snapshot {
 
         let parent = UUID()
         store.openShell(cwd: session.cwd, id: parent)
-        store.tabs = store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == parent ? Tab(id: parent, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 })
         store.activate(.tab(parent))
         if state != "none" { model.pick(udid: simulatorSelected.udid, for: session.id) }
         if state == "booted", let frame = simulatorFrame() { model.frames.push(frame) }

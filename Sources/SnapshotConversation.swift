@@ -1278,7 +1278,7 @@ extension Snapshot {
         case .codex: codexConversationSession
         case .antigravity: antigravityConversationSession
         }
-        store.tabs = store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: conversationFolder, sessionID: sessionID, agent: agent, terminal: $0.terminal) : $0 }
+        store.tabs.replaceAll(store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: conversationFolder, sessionID: sessionID, agent: agent, terminal: $0.terminal) : $0 })
         let waitingFor = UserDefaults.standard.string(forKey: "snapshotConversationWaitingFor") ?? "permission prompt"
         if usesCodexConversation {
             seedCodexConversationFixture()

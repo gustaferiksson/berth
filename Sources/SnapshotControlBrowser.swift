@@ -104,11 +104,11 @@ extension Snapshot {
         for id in [session, otherSession] {
             store.openShell(cwd: folder.path, command: "exec cat", id: id)
         }
-        store.tabs = store.tabs.map { tab in
+        store.tabs.replaceAll(store.tabs.map { tab in
             guard tab.id == session || tab.id == otherSession else { return tab }
 
             return Tab(id: tab.id, kind: .claude, cwd: folder.path, sessionID: tab.id.uuidString, terminal: tab.terminal)
-        }
+        })
         store.openShell(cwd: folder.path, command: "exec cat", id: caller, parent: session)
         store.openShell(cwd: folder.path, command: "exec cat", id: outsider)
         let environment = store.control.environment(for: caller)
@@ -306,11 +306,11 @@ extension Snapshot {
             let id = UUID()
             let caller = UUID()
             store.openShell(cwd: folder.path, command: "exec cat", id: id)
-            store.tabs = store.tabs.map { tab in
+            store.tabs.replaceAll(store.tabs.map { tab in
                 guard tab.id == id else { return tab }
 
                 return Tab(id: id, kind: .claude, cwd: folder.path, sessionID: id.uuidString, terminal: tab.terminal)
-            }
+            })
             store.openShell(cwd: folder.path, command: "exec cat", id: caller, parent: id)
             return (id.uuidString, store.control.environment(for: caller))
         }

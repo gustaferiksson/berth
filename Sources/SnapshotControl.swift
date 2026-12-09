@@ -67,7 +67,7 @@ extension Snapshot {
             let sessionTab = UUID()
             let sessionID = "snapshot-control-review"
             store.openShell(cwd: sessionClone, command: "exec cat", id: sessionTab)
-            store.tabs = store.tabs.map { $0.id == sessionTab ? Tab(id: $0.id, kind: .claude, cwd: sessionClone, sessionID: sessionID, terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == sessionTab ? Tab(id: $0.id, kind: .claude, cwd: sessionClone, sessionID: sessionID, terminal: $0.terminal) : $0 })
             let owned = UUID()
             store.openShell(cwd: sessionClone, command: "exec cat", id: owned, parent: sessionTab)
             let ownedEnvironment = store.control.environment(for: owned)
@@ -103,7 +103,7 @@ extension Snapshot {
             let sessionTab = UUID()
             let sessionID = "snapshot-control-review-folder"
             store.openShell(cwd: sessionClone, command: "exec cat", id: sessionTab)
-            store.tabs = store.tabs.map { $0.id == sessionTab ? Tab(id: $0.id, kind: .claude, cwd: sessionClone, sessionID: sessionID, terminal: $0.terminal) : $0 }
+            store.tabs.replaceAll(store.tabs.map { $0.id == sessionTab ? Tab(id: $0.id, kind: .claude, cwd: sessionClone, sessionID: sessionID, terminal: $0.terminal) : $0 })
             store.activate(.tab(sessionTab))
             store.showsReviewPanel = true
             let owned = UUID()
