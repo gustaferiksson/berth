@@ -173,7 +173,6 @@ private struct SidebarFilterField: View {
 
 private struct SidebarList: View, Equatable {
     let layout: SidebarLayout
-    @AppStorage(SessionRowLayout.key) private var rowLayout = SessionRowLayout.standard.json
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
@@ -333,7 +332,6 @@ private struct SidebarList: View, Equatable {
             }
         }
         .environment(\.sidebarRowSize, .small)
-        .environment(\.sessionRowLayout, SessionRowLayout(json: rowLayout))
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
@@ -775,7 +773,6 @@ private struct SessionItem: View {
                     let presentation = taskPresentation(for: session, in: task, hasPullRequest: !pullRequests.isEmpty)
                     SessionRow(
                         session: session,
-                        projectName: projectName(for: session),
                         live: live,
                         watch: watch,
                         isOpen: tab != nil,
@@ -835,12 +832,6 @@ private struct SessionItem: View {
             isAgentStarted: store.parentLinks[id] != nil,
             showsPullRequest: !isCardMember || !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         )
-    }
-
-    private func projectName(for session: SessionSummary) -> String? {
-        guard place == .attention || place == .pinned else { return nil }
-
-        return URL(filePath: session.checkout).lastPathComponent
     }
 
     private var snoozeHelp: String {

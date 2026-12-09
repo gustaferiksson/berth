@@ -93,12 +93,6 @@ struct SnapshotTasksFirst {
         }
         store.refreshControlDrives()
         store.refreshLive()
-
-        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        if arguments[SessionRowLayout.key] == nil, arguments["sidebarSecondaryLine"] == nil, arguments["sidebarTwoLineRows"] == nil {
-            let layout = SessionRowLayout(title: [.status, .title, .space, .age], below: [.repository, .harness, .branch, .space, .pullRequest])
-            Snapshot.setRowLayoutInMemory(layout.json)
-        }
     }
 }
 #endif

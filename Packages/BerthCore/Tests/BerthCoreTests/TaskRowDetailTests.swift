@@ -17,12 +17,12 @@ struct TaskRowDetailTests {
         #expect(shared.repository == nil)
         #expect(shared.branch == nil)
         #expect(shared.taskTitle == nil)
-        #expect(shared.harness == "Codex")
+        #expect(shared.agent == .codex)
 
         let differing = TaskRowDetail(session: web, peers: [api, web, same], repositoryRoots: roots, hasPullRequest: false, taskTitle: "Export", isInNeedsAttention: false)
         #expect(differing.repository == "web")
         #expect(differing.branch == "main")
-        #expect(differing.harness == nil)
+        #expect(differing.agent == nil)
         #expect(TaskRowDetail.repositoryNames(of: [api, web, same], repositoryRoots: roots) == ["api", "web"])
     }
 

@@ -4,17 +4,6 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var showsRowActions = false
-    @Entry var sessionRowLayout = SessionRowLayout.standard
-}
-
-extension SessionRowElement {
-    var rowPriority: Double {
-        switch self {
-        case .title, .repository, .statusText: 1
-        case .space: -1
-        default: 0
-        }
-    }
 }
 
 enum SidebarRowLayout {
@@ -24,11 +13,6 @@ enum SidebarRowLayout {
     static let verticalPadding = 8.0
     static let lineGap = 1.0
     static let twoLineHeight = titleLineHeight + lineGap + extraLineHeight + verticalPadding * 2
-    static let terminalHeight = 28.0
-
-    static func height(for layout: SessionRowLayout) -> Double {
-        titleLineHeight + (extraLineHeight + lineGap) * Double(layout.extraLineCount) + verticalPadding * 2
-    }
 }
 
 struct SessionRow: View {
@@ -39,7 +23,6 @@ struct SessionRow: View {
     }
 
     let session: SessionSummary
-    let projectName: String?
     let live: LiveSession?
     let watch: PullRequestWatch?
     let isOpen: Bool
@@ -58,49 +41,32 @@ struct SessionRow: View {
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
     @Binding var showsLockedNotice: Bool
-    @Environment(\.sessionRowLayout) private var layout
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.showsRowActions) private var showsActions
     private static let columnSpacing = 6.0
 
     var body: some View {
-        Group {
-            if let taskPresentation {
-                taskContent(taskPresentation)
-            } else {
-                content
+        taskContent(taskPresentation ?? loosePresentation)
+            .frame(height: SidebarRowLayout.twoLineHeight)
+            .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
+                Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
+                    .font(.callout)
+                    .frame(width: 280)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(16)
             }
-        }
-        .frame(height: taskPresentation == nil ? SidebarRowLayout.height(for: layout) : SidebarRowLayout.twoLineHeight)
-        .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
-            Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
-                .font(.callout)
-                .frame(width: 280)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(16)
-        }
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
-            if !layout.above.isEmpty {
-                line(in: .above)
-                    .frame(height: SidebarRowLayout.extraLineHeight)
-            }
-            titleLines
-                .frame(height: SidebarRowLayout.titleLineHeight)
-            if !layout.below.isEmpty {
-                line(in: .below)
-                    .frame(height: SidebarRowLayout.extraLineHeight)
-            }
-        }
+    private var loosePresentation: TaskPresentation {
+        let detail = TaskRowDetail(session: session, peers: [], repositoryRoots: store.repositoryRoots, hasPullRequest: pullRequest != nil, taskTitle: nil, isInNeedsAttention: false)
+        return TaskPresentation(detail: detail, isAgentStarted: false, showsPullRequest: true)
     }
 
     private func taskContent(_ presentation: TaskPresentation) -> some View {
         let state = store.rowState(of: live)
         let detail = presentation.detail
-        let metadata = [detail.taskTitle, detail.repository, detail.harness].compactMap(\.self).joined(separator: " · ")
+        let metadata = [detail.taskTitle, detail.repository, taskPresentation == nil ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
         let caption = Text(verbatim: metadata)
         let details = detail.branch.map { branch in
             let separator = metadata.isEmpty ? "" : " · "
@@ -108,12 +74,11 @@ struct SessionRow: View {
         } ?? caption
         return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: Self.columnSpacing) {
-                view(for: .status, state: state, in: .title)
+                StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
                 titleContent
                 if let handoff { handoffButton(handoff) }
                 Spacer(minLength: 0)
-                if isVisible(.flag) { view(for: .flag, state: state, in: .title) }
-                view(for: .contextRing, state: state, in: .title)
+                flagsAndContext
                 ageAndActions
             }
             .frame(height: SidebarRowLayout.titleLineHeight)
@@ -126,6 +91,7 @@ struct SessionRow: View {
                         .help("Started by an agent")
                         .accessibilityLabel("Started by an agent")
                 }
+                if let agent = detail.agent { HarnessGlyph(harness: agent.harness) }
                 details
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -138,17 +104,6 @@ struct SessionRow: View {
         }
     }
 
-    @ViewBuilder private var titleLines: some View {
-        if projectName != nil, layout.title.contains(.repository) {
-            ViewThatFits(in: .horizontal) {
-                line(in: .title, showsProject: true)
-                line(in: .title, showsProject: false)
-            }
-        } else {
-            line(in: .title, showsProject: false)
-        }
-    }
-
     private var titleContent: some View {
         HStack(spacing: Self.columnSpacing) {
             RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
@@ -158,36 +113,6 @@ struct SessionRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue([session.agent.harness.isOptIn ? session.agent.harness.name : nil, isLocked ? "locked, running in another terminal" : nil].compactMap(\.self).joined(separator: ", "))
-    }
-
-    private func line(in slot: SessionRowSlot, showsProject: Bool = true) -> some View {
-        let state = store.rowState(of: live)
-        let elements = layout.elements(in: slot).filter { isVisible($0) && (showsProject || slot != .title || $0 != .repository) }
-        return HStack(spacing: 0) {
-            ForEach(Array(elements.enumerated()), id: \.offset) { index, element in
-                view(for: element, state: state, in: slot)
-                    .padding(.leading, index > 0 && element != .space ? Self.columnSpacing : 0)
-                    .layoutPriority(element.rowPriority)
-            }
-            if slot == .title {
-                titleTail
-            }
-        }
-        .padding(.leading, layout.reservesStatusColumn && elements.first != .status ? StatusSlot.width + Self.columnSpacing : 0)
-    }
-
-    @ViewBuilder private var titleTail: some View {
-        if let handoff {
-            handoffButton(handoff)
-                .padding(.leading, Self.columnSpacing)
-        }
-        if !layout.contains(.age) {
-            if !layout.title.contains(.space) {
-                Spacer(minLength: 0)
-            }
-            trailingActions
-                .padding(.leading, Self.columnSpacing)
-        }
     }
 
     private func handoffButton(_ link: HandoffLink) -> some View {
@@ -209,97 +134,13 @@ struct SessionRow: View {
         .accessibilityLabel("Continued from \(link.source.name)")
     }
 
-    private func isVisible(_ element: SessionRowElement) -> Bool {
-        switch element {
-        case .repository: layout.slot(of: .repository) == .title ? projectName != nil : true
-        case .branch: session.branch != nil
-        case .status, .title, .space, .age, .harness: true
-        case .lastActivity: lastActivity != nil
-        case .statusText: statusText != nil
-        case .pullRequest: pullRequest != nil || (watch != nil && live == nil)
-        case .flag: isFlagged || isLocked
-        case .contextRing: ringWindow != nil
+    @ViewBuilder private var flagsAndContext: some View {
+        if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
+        if isLocked {
+            RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
+                .accessibilityHidden(true)
         }
-    }
-
-    @ViewBuilder
-    private func view(for element: SessionRowElement, state: RowState?, in slot: SessionRowSlot) -> some View {
-        switch element {
-        case .status:
-            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
-
-        case .title:
-            titleContent
-
-        case .space:
-            Spacer(minLength: 0)
-
-        case .repository:
-            if slot == .title, let projectName {
-                Text(projectName)
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .help(projectName)
-            } else {
-                caption(URL(filePath: session.checkout).lastPathComponent, style: HierarchicalShapeStyle.secondary, truncation: .middle)
-            }
-
-        case .branch:
-            if let branch = session.branch { caption(branch, style: HierarchicalShapeStyle.tertiary, truncation: .middle) }
-
-        case .lastActivity:
-            if let lastActivity { caption(lastActivity, style: HierarchicalShapeStyle.secondary, truncation: .tail) }
-
-        case .statusText:
-            if let statusText { caption(statusText, style: theme.needsYou, truncation: .tail) }
-
-        case .age:
-            ageAndActions
-
-        case .pullRequest:
-            pullRequestOrWatch(state: state)
-
-        case .flag:
-            HStack(spacing: Self.columnSpacing) {
-                if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
-                if isLocked {
-                    RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
-                        .accessibilityHidden(true)
-                }
-            }
-
-        case .contextRing:
-            if let context, let window = ringWindow { ContextRing(context: context, window: window) }
-
-        case .harness:
-            Image(session.agent.harness.asset)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 12, height: 12)
-                .help(session.agent.harness.name)
-                .accessibilityLabel(session.agent.harness.name)
-        }
-    }
-
-    private func caption(_ text: String, style: some ShapeStyle, truncation: Text.TruncationMode) -> some View {
-        Text(verbatim: text)
-            .font(.caption)
-            .foregroundStyle(style)
-            .lineLimit(1)
-            .truncationMode(truncation)
-    }
-
-    private var lastActivity: String? {
-        if case let .needsInput(reason?) = live?.activity { return reason }
-        return session.recap
-    }
-
-    private var statusText: String? {
-        guard case let .needsInput(reason) = live?.activity else { return nil }
-
-        return reason == "needs input" ? "Input" : "Approval"
+        if let context, let window = ringWindow { ContextRing(context: context, window: window) }
     }
 
     private var ringWindow: Int? {
@@ -338,21 +179,26 @@ struct SessionRow: View {
         .fixedSize()
     }
 
-    private var trailingActions: some View {
-        HStack(spacing: 6) { actions }
-            .opacity(showsActions ? 1 : 0)
-            .allowsHitTesting(showsActions)
-            .accessibilityHidden(!showsActions)
-            .frame(minWidth: 14, alignment: .trailing)
-            .fixedSize()
-    }
-
     @ViewBuilder private var actions: some View {
         if isArchived {
             RowActionButton(title: "Mark as Not Done", symbol: "arrow.uturn.backward") { store.unarchive(session.id) }
         } else {
             RowActionButton(title: "Mark as Done", symbol: "checkmark") { store.archive(session.id) }
         }
+    }
+}
+
+struct HarnessGlyph: View {
+    let harness: Harness
+
+    var body: some View {
+        Image(harness.asset)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 12, height: 12)
+            .foregroundStyle(.secondary)
+            .help(harness.name)
+            .accessibilityLabel(harness.name)
     }
 }
 
@@ -466,13 +312,10 @@ struct TabRow: View {
     let live: LiveSession?
     var watch: PullRequestWatch?
     @ObservedObject var terminal: TerminalViewState
-    @Environment(\.sessionRowLayout) private var layout
     @Environment(Store.self) private var store
 
     var body: some View {
         let state = store.rowState(of: live)
-        let usesTaskLayout = store.usesTaskRows
-        let height = usesTaskLayout ? SidebarRowLayout.twoLineHeight : tab.kind == .shell ? SidebarRowLayout.terminalHeight : SidebarRowLayout.height(for: layout)
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
@@ -483,17 +326,15 @@ struct TabRow: View {
                     RowGlyph(symbol: "eye", title: watch.title)
                 }
             }
-            .frame(height: usesTaskLayout ? SidebarRowLayout.titleLineHeight : height)
-            if usesTaskLayout {
-                Text(verbatim: URL(filePath: tab.folder).lastPathComponent)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.leading, StatusSlot.width + 6)
-                    .frame(height: SidebarRowLayout.extraLineHeight)
-            }
+            .frame(height: SidebarRowLayout.titleLineHeight)
+            Text(verbatim: URL(filePath: tab.folder).lastPathComponent)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, StatusSlot.width + 6)
+                .frame(height: SidebarRowLayout.extraLineHeight)
         }
-        .frame(height: height)
+        .frame(height: SidebarRowLayout.twoLineHeight)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }
 }

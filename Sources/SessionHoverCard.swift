@@ -209,11 +209,14 @@ struct SessionHoverCard: View {
 
     private var branchRow: some View {
         let project = URL(filePath: session.checkout).lastPathComponent
-        return Text([session.agent.harness.isOptIn ? session.agent.harness.name : nil, project, session.branch].compactMap(\.self).joined(separator: " · "))
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
+        return HStack(spacing: 4) {
+            if session.agent.harness.isOptIn { HarnessGlyph(harness: session.agent.harness) }
+            Text([project, session.branch].compactMap(\.self).joined(separator: " · "))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
     }
 
     private func pullRequestRow(for item: SessionPullRequest) -> some View {

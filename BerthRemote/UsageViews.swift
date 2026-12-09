@@ -77,16 +77,16 @@ struct UsageCard: View {
                     ForEach(0..<2, id: \.self) { column in
                         if let window = column == 0 ? group.session : group.week {
                             HStack(spacing: 4) {
-                                UsageTrack(window: window, now: now)
                                 if showsPercentages {
                                     Text("\(window.usedPercent)%")
                                         .font(.caption)
                                         .monospacedDigit()
                                         .foregroundStyle(UsageTrack.aheadTint(window, now: now) ?? .secondary)
-                                        .frame(width: percentageWidth, alignment: .trailing)
+                                        .frame(width: percentageWidth, alignment: .leading)
                                 }
+                                UsageTrack(window: window, now: now)
                             }
-                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("\(group.name) \(window.title)")
                             .accessibilityValue(group.spoken(window, at: now))
@@ -111,16 +111,19 @@ struct UsageCard: View {
             .frame(width: 52, height: 52)
 
             if showsPercentages {
-                HStack(spacing: 4) {
-                    ForEach(windows.enumerated(), id: \.offset) { index, window in
-                        if index > 0 { Text("·") }
-                        Text("\(window.usedPercent)%")
-                            .foregroundStyle(UsageTrack.aheadTint(window, now: now) ?? .secondary)
+                HStack(spacing: 8) {
+                    ForEach(windows) { window in
+                        VStack(spacing: 0) {
+                            Text("\(window.usedPercent)%")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(UsageTrack.aheadTint(window, now: now) ?? .secondary)
+                            Text(window.title)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity)
@@ -160,13 +163,18 @@ private struct UsageRing: View {
     var body: some View {
         let pace = window?.pace(at: now) ?? 0
         let lineWidth: CGFloat = 5
-        let halfGap = 1 / (4 * .pi * radius)
+        let halfTick = 1 / (4 * .pi * radius)
 
         ZStack {
             if window == nil {
                 Circle().stroke(.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
             } else {
                 Circle().stroke(.primary.opacity(0.14), lineWidth: lineWidth)
+            }
+            ForEach(window?.dayDividers ?? [], id: \.self) { position in
+                Circle()
+                    .trim(from: position - halfTick, to: position + halfTick)
+                    .stroke(.primary.opacity(UsageTrack.dividerOpacity), lineWidth: lineWidth)
             }
             if pace > 0 {
                 Circle()
@@ -192,18 +200,6 @@ private struct UsageRing: View {
                     )
             }
         }
-        .mask {
-            ZStack {
-                Circle().stroke(lineWidth: lineWidth + 2)
-                ForEach(window?.dayDividers ?? [], id: \.self) { position in
-                    Circle()
-                        .trim(from: position - halfGap, to: position + halfGap)
-                        .stroke(lineWidth: lineWidth + 2)
-                        .blendMode(.destinationOut)
-                }
-            }
-            .compositingGroup()
-        }
         .frame(width: 2 * radius, height: 2 * radius)
         .rotationEffect(.degrees(-90))
     }
@@ -211,7 +207,7 @@ private struct UsageRing: View {
 
 extension UsageGroup {
     func spoken(_ window: UsageWindow? = nil, at now: Date, modelName: String? = nil) -> String {
-        let windows = window.map { [$0] } ?? [session, week].compactMap(\.self)
+        let windows = window.map { [$0] } ?? windows
         let model = (modelName ?? subtitle).map { "\($0) · " } ?? ""
         let current = windows.map { usage in
             let title = window == nil ? "\(usage.title) · " : ""
@@ -225,6 +221,7 @@ extension UsageGroup {
 
 struct UsageTrack: View {
     nonisolated static let height: CGFloat = 10
+    nonisolated static let dividerOpacity = 0.18
 
     let window: UsageWindow
     let now: Date
@@ -251,6 +248,12 @@ struct UsageTrack: View {
         ZStack(alignment: .leading) {
             ZStack(alignment: .leading) {
                 Rectangle().fill(.primary.opacity(0.14))
+                ForEach(window.dayDividers, id: \.self) { position in
+                    Rectangle()
+                        .fill(.primary.opacity(Self.dividerOpacity))
+                        .frame(width: 1)
+                        .offset(x: width * position - 0.5)
+                }
                 Rectangle()
                     .fill(Self.fill(for: window, at: now, neutral: .primary.opacity(0.92)))
                     .frame(width: width * window.used)
@@ -262,18 +265,6 @@ struct UsageTrack: View {
                 }
             }
             .clipShape(.capsule)
-            .mask {
-                ZStack(alignment: .leading) {
-                    Rectangle()
-                    ForEach(window.dayDividers, id: \.self) { position in
-                        Rectangle()
-                            .frame(width: 0.75)
-                            .offset(x: width * position - 0.375)
-                            .blendMode(.destinationOut)
-                    }
-                }
-                .compositingGroup()
-            }
         }
         .frame(height: Self.height)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }

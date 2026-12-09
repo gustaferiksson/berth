@@ -31,7 +31,6 @@ enum SettingsSnapshot {
             }
             try? await Task.sleep(for: .seconds(0.5))
         }
-        if UserDefaults.standard.bool(forKey: "snapshotRowLayoutProbe") { probeRowLayout() }
         print("terminal overrides: issue \(GhosttyConfig.overrideIssue ?? "none"), font-size \(GhosttyConfig.appliedValues["font-size"] ?? "unset"), theme \(GhosttyConfig.themeName ?? "unset")")
         if let sheet = window.attachedSheet, let sheetImage = image(of: sheet) {
             let sheetOutput = output.deletingPathExtension().appendingPathExtension("sheet.png")
@@ -51,23 +50,6 @@ enum SettingsSnapshot {
             extensions.setEnabled(isEnabled, for: id)
             extensions.setPinned(name == "Page Notes", for: id)
         }
-    }
-
-    private static func probeRowLayout() {
-        var layout = SessionRowLayout.standard
-        print("row layout start \(layout.json)")
-        let drops: [(String, SessionRowSlot?, Int)] = [
-            ("repository", .above, 0), ("age", .above, 1), ("branch", .below, 0), ("lastActivity", .below, 0),
-            ("space", .above, 1), ("space", .above, 1), ("status", .above, 0), ("above:0", .title, 3),
-            ("title:0", .above, 0), ("title", .below, 0), ("bogus", .title, 0),
-        ]
-        for (payload, slot, index) in drops {
-            let accepted = layout.drop(payload, to: slot, at: index)
-            print("row layout drop \(payload) to \(slot?.rawValue ?? "palette") at \(index) accepted \(accepted) -> \(layout.json) unplaced \(layout.unplaced.map(\.rawValue))")
-        }
-        print("row layout lenient \(SessionRowLayout(json: #"{"above":["repository","bogus","repository"],"title":["age","repository"]}"#).json)")
-        print("row layout corrupt \(SessionRowLayout(json: "{").json == SessionRowLayout.standard.json)")
-        for legacy in ["single", "repository", "activity", "both"] { print("row layout legacy \(legacy) \(SessionRowLayout(legacySecondaryLine: legacy).json)") }
     }
 
     static func keepWindowsOffScreen() {
