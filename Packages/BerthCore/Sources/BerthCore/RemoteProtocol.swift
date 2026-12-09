@@ -275,6 +275,7 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
     public var lineCount: Int?
     public var hunks: [RemoteHunk]?
     public var issueCount: Int?
+    public var recordID: String?
 
     public init(id: String, kind: Kind, text: String, toolID: String? = nil, name: String? = nil, command: String? = nil, filePath: String? = nil, oldText: String? = nil, newText: String? = nil, isError: Bool = false, date: Date? = nil, detail: String? = nil, images: [Data]? = nil, imageNumbers: [Int]? = nil, imageRefs: [RemoteImageRef]? = nil) {
         self.id = id
@@ -568,6 +569,11 @@ public enum RemoteSessionAction: String, Codable, Sendable {
 public nonisolated enum RemoteFileMentionsFeature {
     public static let name = "fileMentions"
     public static let limit = 30
+}
+
+public nonisolated enum RemoteHistoryFeature {
+    public static let name = "history"
+    public static let maxBytes = 2 << 20
 }
 
 public nonisolated enum RemoteTriageFeature {
@@ -969,6 +975,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case commands(sessionID: String)
     case answerText(sessionID: String, text: String, waitingFor: String?, waitingSince: Double?)
     case files(sessionID: String, query: String)
+    case earlier(sessionID: String, before: Int)
     case launchOptions
     case startSession(RemoteSessionStart)
     case inbox
@@ -991,7 +998,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case challenge(nonce: Data)
     case sessions(groups: [RemoteGroup], folders: [String], features: [String]?)
     // swiftlint:disable:next enum_case_associated_values_count
-    case transcript(sessionID: String, entries: [RemoteEntry], isContinuation: Bool, queued: [String]?, dequeued: [String]?, activity: RemoteActivity?)
+    case transcript(sessionID: String, entries: [RemoteEntry], isContinuation: Bool, queued: [String]?, dequeued: [String]?, activity: RemoteActivity?, earlierStart: Int?)
     case opened(sessionID: String)
     case notice(message: String)
     case uploaded(id: String, error: String?)
@@ -1010,6 +1017,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case image(sessionID: String, id: String, variant: RemoteImageVariant, data: Data?)
     case commands(sessionID: String, commands: [RemoteSlashCommand])
     case files(sessionID: String, query: String, paths: [String])
+    case earlier(sessionID: String, before: Int, entries: [RemoteEntry], start: Int?)
     case launchOptions(RemoteLaunchOptions)
     case inbox(RemoteInbox)
     case subagentTranscript(sessionID: String, taskID: String, entries: [RemoteEntry]?)

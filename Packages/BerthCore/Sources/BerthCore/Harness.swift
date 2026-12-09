@@ -72,6 +72,8 @@ public struct Harness: Sendable {
     public typealias Claim = @Sendable (_ opened: Date, _ cwd: String, _ sessions: [SessionSummary], _ claimed: Set<String>) -> SessionSummary?
     public typealias ReadTranscript = @Sendable (_ url: URL, _ offset: Int?, _ queue: [String]) -> TranscriptTail.Chunk?
 
+    public typealias ReadEarlier = @Sendable (_ url: URL, _ before: Int, _ maxBytes: Int) -> TranscriptTail.Chunk?
+
     public typealias SearchScan = @Sendable (_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> TranscriptSearchIndex.Scan
     public typealias ReadEditedPaths = @Sendable (_ line: UnsafeRawBufferPointer) -> [String]
     public typealias ReadToolOutput = @Sendable (_ toolID: String, _ transcript: URL) -> RemoteToolOutput?
@@ -91,6 +93,7 @@ public struct Harness: Sendable {
     public let launchPromptVariable: String?
     public let claim: Claim?
     public let readTranscript: ReadTranscript?
+    public let readEarlier: ReadEarlier?
     public let searchScan: SearchScan
     public let readEditedPaths: ReadEditedPaths
     public let readImage: ReadImage
@@ -131,6 +134,7 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: nil,
         readTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
+        readEarlier: { TranscriptTail.readEarlier($0, before: $1, maxBytes: $2) },
         searchScan: TranscriptSearchIndex.claudeScan,
         readEditedPaths: TranscriptEdits.claudePaths,
         readImage: { TranscriptImages.image(id: $0, variant: $1, in: $2, line: $3) },
@@ -161,6 +165,7 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: { CodexLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: CodexTranscript.read,
+        readEarlier: CodexTranscript.readEarlier,
         searchScan: CodexTranscript.scan,
         readEditedPaths: TranscriptEdits.codexPaths,
         readImage: CodexTranscript.image,
@@ -191,6 +196,7 @@ public struct Harness: Sendable {
         launchPromptVariable: AntigravityLaunch.promptVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: AntigravityTranscript.read,
+        readEarlier: AntigravityTranscript.readEarlier,
         searchScan: AntigravityTranscript.scan,
         readEditedPaths: TranscriptEdits.antigravityPaths,
         readImage: { _, _, _, _ in nil },

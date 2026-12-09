@@ -105,7 +105,14 @@ struct AntigravityTranscript: Equatable, Sendable {
             let consumed = data.lastIndex(of: newline).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
             let lines = data.prefix(consumed).split(separator: newline, omittingEmptySubsequences: false).dropFirst(dropFirst ? 1 : 0)
             let entries = Self.entries(in: lines)
-            return TranscriptTail.Chunk(entries: entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: nil)
+            return TranscriptTail.Chunk(entries: entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: nil, start: TranscriptTail.loadedStart(of: data, dropFirst: dropFirst, windowStart: start))
+        }
+    }
+
+    static func readEarlier(_ url: URL, before: Int, maxBytes: Int) -> TranscriptTail.Chunk? {
+        TranscriptTail.readEarlier(url, before: before, maxBytes: maxBytes, boundary: nil) { data, start in
+            let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            return TranscriptTail.Chunk(entries: Self.entries(in: lines[...]), end: before, isContinuation: false, queue: [], imageLines: [:], isTurnOpen: nil, start: start)
         }
     }
 

@@ -47,22 +47,35 @@ public enum TranscriptTail {
         }
     }
 
-    // Reads the lines before `before` back to the previous compact boundary (whose record opens the chunk), or at most `maxBytes`, without touching the rest of the file
     public static func readEarlier(_ url: URL, before: Int, maxBytes: Int = earlierBytes) -> Chunk? {
+        readEarlier(url, before: before, maxBytes: maxBytes, boundary: TranscriptActivity.compactionMarker) { lines, start in
+            let parsed = entries(in: lines, dropFirst: false, queue: [], baseOffset: start, includesCompaction: true, maxLineBytes: TranscriptActivity.maxLineBytes)
+            return Chunk(entries: parsed.entries, end: before, isContinuation: false, queue: [], imageLines: parsed.imageLines, start: start)
+        }
+    }
+
+    // Reads the lines before `before` back to the previous `boundary` record (which opens the chunk), or at most `maxBytes`, without touching the rest of the file
+    static func readEarlier(_ url: URL, before: Int, maxBytes: Int, boundary: Data?, parse: (_ lines: Data, _ start: Int) -> Chunk) -> Chunk? {
         guard before > 0, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
 
         defer { try? handle.close() }
         let windowStart = max(0, before - maxBytes)
         guard (try? handle.seek(toOffset: UInt64(windowStart))) != nil, let window = try? handle.read(upToCount: before - windowStart), window.count == before - windowStart else { return nil }
 
-        let lower = earlierLowerBound(in: window, windowStart: windowStart)
+        let lower = earlierLowerBound(in: window, windowStart: windowStart, boundary: boundary)
         let start = lower == window.endIndex ? windowStart : windowStart + lower
-        let parsed = entries(in: window[lower...], dropFirst: false, queue: [], baseOffset: start, includesCompaction: true, maxLineBytes: TranscriptActivity.maxLineBytes)
-        return Chunk(entries: parsed.entries, end: before, isContinuation: false, queue: [], imageLines: parsed.imageLines, start: start)
+        return parse(window[lower...], start)
     }
 
-    private static func earlierLowerBound(in window: Data, windowStart: Int) -> Int {
-        if let hit = window.range(of: TranscriptActivity.compactionMarker, options: .backwards), let newline = window[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")) { return newline + 1 }
+    // Where a chunk's first complete line starts: a window that begins mid-file drops its partial first line
+    static func loadedStart(of data: Data, dropFirst: Bool, windowStart: Int) -> Int {
+        guard dropFirst else { return windowStart }
+
+        return windowStart + (data.firstIndex(of: UInt8(ascii: "\n")).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? data.count)
+    }
+
+    private static func earlierLowerBound(in window: Data, windowStart: Int, boundary: Data?) -> Int {
+        if let boundary, let hit = window.range(of: boundary, options: .backwards), let newline = window[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")) { return newline + 1 }
 
         guard windowStart > 0 else { return 0 }
 
@@ -223,9 +236,22 @@ public enum TranscriptTail {
                 return result
             }
         }
-        let parsed = lines.map { line in
+        let scanned = lines.map { line in
             let start = baseOffset + line.startIndex - data.startIndex
-            return (entries: line.count > maxLineBytes ? [] : entriesOf(line), range: start..<start + line.count)
+            return (entries: line.count > maxLineBytes ? [] : entriesOf(line), range: start..<start + line.count, link: TranscriptLinks.link(of: line))
+        }
+        let links = Dictionary(scanned.compactMap(\.link).map { ($0.uuid, $0.parent) }) { $1 }
+        let entryRecords = Set(scanned.lazy.filter { !$0.entries.isEmpty }.compactMap { $0.link?.uuid })
+        let parsed = scanned.map { line in
+            guard let link = line.link else { return (entries: line.entries, range: line.range) }
+
+            let parentID = TranscriptLinks.nearestEntryAncestor(of: link.parent, links: links, entryRecords: entryRecords)
+            return (entries: line.entries.map { entry in
+                var entry = entry
+                entry.recordID = link.uuid
+                entry.parentID = parentID
+                return entry
+            }, range: line.range)
         }
         let entries = parsed.flatMap(\.entries)
         let readImages = Set(entries.lazy.filter { $0.kind == .toolUse && $0.name == "Read" && TranscriptImages.isImagePath($0.filePath) }.compactMap(\.toolID))
