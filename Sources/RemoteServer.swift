@@ -202,6 +202,7 @@ final class RemoteServer {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func handle(_ data: Data, from connection: NWConnection) {
         let id = ObjectIdentifier(connection)
         guard let client = clients[id] else { return connection.cancel() }
