@@ -324,6 +324,15 @@ final class RemoteClient {
             SessionTiming.mark("entries set (\(count))")
         }
         #endif
+        if UserDefaults.standard.bool(forKey: "snapshotDemoNotices") {
+            entries[session.id]?.append(contentsOf: [
+                RemoteEntry(id: "notice-task", kind: .toolResult, text: "Ledger export finished", name: "notice", command: "task", detail: "completed"),
+                RemoteEntry(id: "notice-reply", kind: .reply, text: "The export finished and all 412 rows are in place."),
+                RemoteEntry(id: "notice-peer", kind: .toolResult, text: "The totals match last month's report.", name: "notice", command: "peer", detail: "reviewer"),
+                RemoteEntry(id: "notice-recap", kind: .toolResult, text: "Ledger export verified against last month.", name: "notice", command: "recap"),
+                RemoteEntry(id: "notice-warning", kind: .toolResult, text: "Context is 90% full", name: "notice", command: "warning"),
+            ])
+        }
         if UserDefaults.standard.bool(forKey: "snapshotDemoCode") {
             let path = String(repeating: "/Users/x/Repos/berth/git/refs/heads/browser-read-access", count: 3)
             let command = "cd /tmp && for i in 408 409 410 412 325; do gh issue close $i -R gustaferiksson/berth -r completed; done; gh pr close 381 -R gustaferiksson/berth; gh pr close 382 -R gustaferiksson/berth; gh api -X DELETE repos/gustaferiksson/berth/git/refs/heads/browser-read-access"
