@@ -208,6 +208,8 @@ Fixture: `Packages/BerthCore` with a scratch type error, or a copy of the packag
 
 `-snapshotPerfSteps resize,scroll` adds an opt-in scroll step that times 40 steps from bottom to top and 40 back in the window’s tallest scroll document. The Conversation snapshot also accepts `-snapshotPerfSteps scroll`.
 
+`-snapshotLaunchTiming YES` (with `-snapshot /abs/unused.png`, a temporary `CFFIXED_USER_HOME` whose `.claude/projects`, `.codex` and `~/Library/Caches` are real or copied directories, and `-codexEnabled YES`) runs the real scan with no fixture, waits for the first complete scan and prints time to the first session rows and to scan done (ms since app init), session counts, `Store.refresh` calls, index refreshes, files parsed versus cache hits and MB read. It never prints transcript content. The scan cache is written only here and only under that temporary home. Time Release builds compiled with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG`; Debug JSON decoding is several times slower. Signposts: subsystem is the bundle id, category `launch`.
+
 ## Fixture homes, URLs and window state
 
 To test folder following against real transcript records, point a fixture home at `CFFIXED_USER_HOME=/abs/home` (Store reads `~/.claude` through it) holding `projects/<slug>/snapshot-review.jsonl`, and don't pass `-snapshotReviewPullRequest` (fixture sessions replace the scan). With a scratch repo nested in the checkout, export `GIT_CEILING_DIRECTORIES` so a broken scratch repo doesn't resolve to the parent. Snapshot modes swallow `openURL` (PR and issue chips, cards, `Link`s) and print `snapshot openURL <url>`, so nothing reaches the browser.

@@ -33,6 +33,7 @@ struct BerthApp: App {
         arguments["AppleShowScrollBars"] = "WhenScrolling"
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
 
+        LaunchTiming.mark("appInit")
         Snapshot.prepareReviewImages()
         guard Snapshot.output != nil, UserDefaults.standard.string(forKey: "snapshotReview") != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") else { return }
 
@@ -372,11 +373,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         #if DEBUG
         Snapshot.seedConversationFixture()
-        store.persistsTabs = SnapshotPullRequests.persists
+        store.persistsTabs = SnapshotPullRequests.persists && !Snapshot.timesLaunch
         #else
         store.persistsTabs = false
         #endif
         store.start(restoringTabs: false)
+        #if DEBUG
+        if Snapshot.timesLaunch {
+            Task { await Snapshot.captureLaunchTiming(store: store) }
+            return
+        }
+        #endif
         Task { await Snapshot.capture(to: output, store: store) }
     }
 

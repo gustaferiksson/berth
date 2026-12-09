@@ -367,7 +367,7 @@ final class Store {
         }
     }
 
-    private(set) var hasScanned = false
+    private(set) var hasScanned = false { didSet { if hasScanned { LaunchTiming.mark("scanDone") } } }
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
     private(set) var pullRequests = Snapshot.fixturePullRequests {
         didSet {
@@ -417,17 +417,18 @@ final class Store {
     @ObservationIgnored var watchScanRequested = false
     @ObservationIgnored var watchExpiry: Task<Void, Never>?
     var transcriptWatches: [String: PullRequestWatch] = [:]
-    @ObservationIgnored private(set) var index = TranscriptIndex(root: Snapshot.launcherSearchRoot ?? claudeDirectory.appending(path: "projects"))
-    @ObservationIgnored private(set) var codexIndex = CodexIndex(root: codexDirectory)
+    @ObservationIgnored private(set) var index = TranscriptIndex(root: Snapshot.launcherSearchRoot ?? claudeDirectory.appending(path: "projects"), cache: scanCache(named: "claude"))
+    @ObservationIgnored private(set) var codexIndex = CodexIndex(root: codexDirectory, cache: scanCache(named: "codex"))
     @ObservationIgnored private(set) var antigravityIndex = AntigravityIndex(root: antigravityDirectory)
 
     @ObservationIgnored var codexWatcher: FileWatcher?
     @ObservationIgnored var antigravityWatcher: FileWatcher?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var isScanQueued = false
     @ObservationIgnored private(set) var searchIndexTask: Task<Void, Never>?
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var themeWatcher: FileWatcher?
-    @ObservationIgnored private var summaries: [SessionSummary] = []
+    @ObservationIgnored private(set) var summaries: [SessionSummary] = [] { didSet { if !summaries.isEmpty { LaunchTiming.mark("firstSessions") } } }
     @ObservationIgnored private(set) var shownTasks: [StoredTask] = [] {
         didSet {
             tasksBySessionID = Dictionary(shownTasks.flatMap { task in task.sessionIDs.map { ($0, task) } }) { first, _ in first }
@@ -1031,79 +1032,77 @@ final class Store {
     }
 
     func refresh() {
+        LaunchTiming.count("refresh")
+        isScanQueued = true
+        guard refreshTask == nil else { return }
+
+        refreshTask = Task {
+            while isScanQueued {
+                isScanQueued = false
+                await scan()
+            }
+            refreshTask = nil
+        }
+    }
+
+    private func scan() async {
         #if DEBUG
         let fakeContexts = fakeContexts
         #else
         let fakeContexts: [String: SessionContext] = [:]
         #endif
-        let claudeEnabled = Self.isEnabled(.claude)
-        let codexEnabled = isCodexEnabled
-        let antigravityEnabled = isAntigravityEnabled
-        refreshTask = Task { [previous = refreshTask, index, startingCodex = codexIndex, startingAntigravity = antigravityIndex] in
-            await previous?.value
-            let (indexes, summaries, roots, checkouts, catalog) = await Task.detached { [roots = repositoryRoots, checkouts = checkouts, known = catalogModels, fixtures = Snapshot.fixtureSessions, catalogDirectory = Self.claudeDirectory.appending(path: "cache/model-catalog")] () -> ((TranscriptIndex, CodexIndex, AntigravityIndex), [SessionSummary], [String: String], [String: String], [String: (window: Int?, name: String?)]) in
-                var index = index
-                var codex = startingCodex
-                var antigravity = startingAntigravity
-                let refreshed = (claudeEnabled ? index.refresh() : []) + (codexEnabled ? codex.refresh() : []) + (antigravityEnabled ? antigravity.refresh() : [])
-                let unchecked = Set((fixtures ?? refreshed).map(\.cwd)).filter { checkouts[$0] == nil && FileManager.default.fileExists(atPath: $0) }
-                let checkouts = checkouts.merging(unchecked.map { ($0, RepositoryRoot.checkout($0)) }) { $1 }
-                let missing = Set(refreshed.filter { $0.agent.harness.supports(.contextSize) && $0.context?.window == nil }.compactMap(\.context?.model)).subtracting(known.keys)
-                let catalogs = missing.isEmpty ? [] : ((try? FileManager.default.contentsOfDirectory(at: catalogDirectory, includingPropertiesForKeys: nil)) ?? []).compactMap { try? Data(contentsOf: $0) }
-                let catalog = known.merging(missing.map { ($0, TranscriptActivity.catalogModel($0, catalogs: catalogs)) }) { $1 }
-                let summaries = (fixtures ?? refreshed).map { summary in
-                    var summary = summary
-                    summary.checkout = checkouts[summary.cwd] ?? summary.originalCwd ?? summary.cwd
-                    let resolvesWindow = summary.agent.harness.supports(.contextSize) && summary.context?.window == nil
-                    let model = resolvesWindow ? summary.context.flatMap { catalog[$0.model] } : nil
-                    if resolvesWindow {
-                        summary.context?.window = model?.window
-                        summary.context?.modelName = model?.name
-                    }
-                    summary.context = fakeContexts[summary.id] ?? summary.context
-                    return summary
-                }
-                let unresolved = Set(summaries.map(\.checkout)).filter { roots[$0] == nil }
-                return ((index, codex, antigravity), summaries, roots.merging(unresolved.map { ($0, RepositoryRoot.resolve($0)) }) { $1 }, checkouts, catalog)
-            }.value
-            (self.index, codexIndex, antigravityIndex) = indexes
-            guard claudeEnabled == Self.isEnabled(.claude), codexEnabled == Self.isEnabled(.codex), antigravityEnabled == Self.isEnabled(.antigravity) else { return }
+        let enabled = Set(Agent.allCases.filter(Self.isEnabled))
+        let result = await SessionScan(
+            indexes: .init(claude: index, codex: codexIndex, antigravity: antigravityIndex),
+            enabled: enabled,
+            roots: repositoryRoots,
+            checkouts: checkouts,
+            knownModels: catalogModels,
+            fixtures: Snapshot.fixtureSessions,
+            fakeContexts: fakeContexts,
+            catalogDirectory: Self.claudeDirectory.appending(path: "cache/model-catalog")
+        ).run()
+        let summaries = result.summaries
+        let roots = result.roots
+        let checkouts = result.checkouts
+        let catalog = result.catalog
+        (index, codexIndex, antigravityIndex) = (result.indexes.claude, result.indexes.codex, result.indexes.antigravity)
+        guard enabled == Set(Agent.allCases.filter(Self.isEnabled)) else { return }
 
-            refreshConversations()
-            self.checkouts = checkouts
-            catalogModels = catalog
-            let listed = Set(summaries.map(\.id))
-            let continued = Dictionary(summaries.compactMap { summary in summary.continuedIn.flatMap { listed.contains($0) ? (summary.id, $0) : nil } }) { first, _ in first }
-            self.summaries = rememberingPullRequests(in: summaries.filter { continued[$0.id] == nil }, continued: continued, listed: listed)
-            for index in tabs.indices {
-                guard let target = tabs[index].sessionID.flatMap({ continued[$0] }) else { continue }
+        refreshConversations()
+        self.checkouts = checkouts
+        catalogModels = catalog
+        let listed = Set(summaries.map(\.id))
+        let continued = Dictionary(summaries.compactMap { summary in summary.continuedIn.flatMap { listed.contains($0) ? (summary.id, $0) : nil } }) { first, _ in first }
+        self.summaries = rememberingPullRequests(in: summaries.filter { continued[$0.id] == nil }, continued: continued, listed: listed)
+        for index in tabs.indices {
+            guard let target = tabs[index].sessionID.flatMap({ continued[$0] }) else { continue }
 
-                browser.rekey(from: BrowserModel.key(of: tabs[index]), to: target)
-                tabs[index].sessionID = target
-            }
-            let pins = pinnedIDs.map { continued[$0] ?? $0 }
-            if pins != pinnedIDs { pinnedIDs = pins }
-            let flags = Set(flaggedIDs.map { continued[$0] ?? $0 })
-            if flags != flaggedIDs { flaggedIDs = flags }
-            var followed = tasks
-            followed.continuing(continued)
-            if followed != tasks { tasks = followed }
-            repositoryRoots = roots
-            for index in tabs.indices {
-                guard let cwd = self.summaries.first(where: { $0.id == tabs[index].sessionID })?.cwd, cwd != tabs[index].cwd else { continue }
-
-                tabs[index].cwd = cwd
-            }
-            claimNewSessions()
-            if !hasScanned { hasScanned = true }
-            formTasks()
-            refreshLive()
-            refreshPullRequestWatches()
-            if searchIndexTask != nil { updateSearchIndex() }
-            resolvePullRequests()
-            refreshLocalClones()
-            refreshEditedRepositories()
+            browser.rekey(from: BrowserModel.key(of: tabs[index]), to: target)
+            tabs[index].sessionID = target
         }
+        let pins = pinnedIDs.map { continued[$0] ?? $0 }
+        if pins != pinnedIDs { pinnedIDs = pins }
+        let flags = Set(flaggedIDs.map { continued[$0] ?? $0 })
+        if flags != flaggedIDs { flaggedIDs = flags }
+        var followed = tasks
+        followed.continuing(continued)
+        if followed != tasks { tasks = followed }
+        repositoryRoots = roots
+        for index in tabs.indices {
+            guard let cwd = self.summaries.first(where: { $0.id == tabs[index].sessionID })?.cwd, cwd != tabs[index].cwd else { continue }
+
+            tabs[index].cwd = cwd
+        }
+        claimNewSessions()
+        if !hasScanned { hasScanned = true }
+        formTasks()
+        refreshLive()
+        refreshPullRequestWatches()
+        if searchIndexTask != nil { updateSearchIndex() }
+        resolvePullRequests()
+        refreshLocalClones()
+        refreshEditedRepositories()
     }
 
     func updateSearchIndex() {
