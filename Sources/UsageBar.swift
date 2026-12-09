@@ -172,7 +172,7 @@ struct UsageBar: View {
                     .stroke(theme.foreground.opacity(0.3), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             }
             if let window, window.used > 0 {
-                let fill = UsageTrack.fill(for: window, at: now, theme: theme, neutral: theme.foreground.opacity(0.92))
+                let fill = UsageTrack.fill(for: window, at: now, theme: theme, neutral: Color.primary.opacity(0.92))
                 Circle()
                     .trim(from: 0, to: window.used)
                     .stroke(fill, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
@@ -270,7 +270,7 @@ struct UsageTrack: View {
                     }
                 }
                 Rectangle()
-                    .fill(Self.fill(for: window, at: now, theme: theme, neutral: theme.foreground.opacity(0.92)))
+                    .fill(Self.fill(for: window, at: now, theme: theme, neutral: Color.primary.opacity(0.92)))
                     .frame(width: width * window.used)
                 if window.pace(at: now) > 0 {
                     Capsule()
