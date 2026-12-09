@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum ControlOp: String, Codable, Sendable {
-    case list = "ls", open, openSession = "open-session", openPath = "open-path", openURL = "open-url", send, capture, close, wait, showPullRequest = "show-pr"
+    case list = "ls", open, openSession = "open-session", openPath = "open-path", openURL = "open-url", send, capture, close, wait, read, showPullRequest = "show-pr"
     case compacting, reviewMark = "review-mark", reviewClearMarks = "review-marks-clear"
     case reviewAddFolder = "review-add", reviewRemoveFolder = "review-remove", reviewFolders = "review-folders"
     case taskList = "task-ls", taskNew = "task-new", taskAdd = "task-add", taskRemove = "task-remove", taskRename = "task-rename"
@@ -53,8 +53,9 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var lastSeconds: Int?
     public var agent: Agent?
     public var sessions: [String]?
+    public var turns: Int?
 
-    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil, input: SimulatorInput? = nil, arguments: [String]? = nil, process: String? = nil, lastSeconds: Int? = nil, agent: Agent? = nil, sessions: [String]? = nil) {
+    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil, input: SimulatorInput? = nil, arguments: [String]? = nil, process: String? = nil, lastSeconds: Int? = nil, agent: Agent? = nil, sessions: [String]? = nil, turns: Int? = nil) {
         self.token = token
         self.caller = caller
         self.operation = operation
@@ -86,6 +87,7 @@ public struct ControlRequest: Codable, Equatable, Sendable {
         self.lastSeconds = lastSeconds
         self.agent = agent
         self.sessions = sessions
+        self.turns = turns
     }
 }
 
@@ -97,8 +99,10 @@ public struct ControlTab: Codable, Equatable, Sendable {
     public var session: String?
     public var status: String?
     public var openedByYou: Bool
+    public var agent: String?
 
-    public init(id: String, kind: String, title: String, cwd: String, session: String? = nil, status: String? = nil, openedByYou: Bool = false) {
+    public init(id: String, kind: String, title: String, cwd: String, session: String? = nil, status: String? = nil, openedByYou: Bool = false, agent: String? = nil) {
+        self.agent = agent
         self.id = id
         self.kind = kind
         self.title = title
@@ -205,8 +209,11 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var folders: [ControlReviewFolder]?
     public var tasks: [ControlTask]?
     public var ungrouped: [ControlTaskSession]?
+    public var state: String?
+    public var turns: [ControlTurn]?
+    public var pending: String?
 
-    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil, tasks: [ControlTask]? = nil, ungrouped: [ControlTaskSession]? = nil) {
+    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil, tasks: [ControlTask]? = nil, ungrouped: [ControlTaskSession]? = nil, state: String? = nil, turns: [ControlTurn]? = nil, pending: String? = nil) {
         self.succeeded = succeeded
         self.error = error
         self.tabs = tabs
@@ -220,6 +227,9 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.folders = folders
         self.tasks = tasks
         self.ungrouped = ungrouped
+        self.state = state
+        self.turns = turns
+        self.pending = pending
     }
 
     public static func failure(_ message: String) -> Self {

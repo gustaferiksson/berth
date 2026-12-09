@@ -57,6 +57,7 @@ public enum ControlCommand {
            berth review folders [--json]
            berth send <tab> <text> [--no-enter]
            berth capture <tab>
+           berth read <tab> [--last | --turns <n>] [--json]
            berth close <tab>
            berth wait <tab> [--timeout <seconds>]
     """
@@ -79,6 +80,10 @@ public enum ControlCommand {
 
         if arguments.first == "review" {
             return try parseReview(arguments.dropFirst(), token: token, caller: caller, socketPath: socketPath, currentDirectory: currentDirectory)
+        }
+
+        if arguments.first == "read" {
+            return try parseRead(arguments.dropFirst(), token: token, caller: caller, socketPath: socketPath)
         }
 
         let operation = try parseOperation(arguments)
@@ -289,6 +294,33 @@ public enum ControlCommand {
         return Invocation(request: request, socketPath: socketPath, json: json, follow: false)
     }
 
+    private static func parseRead(_ arguments: ArraySlice<String>, token: String, caller: String, socketPath: String) throws -> Invocation {
+        var rest = arguments
+        var request = ControlRequest(token: token, caller: caller, operation: .read)
+        var json = false
+        var tab: String?
+        while let argument = rest.popFirst() {
+            switch argument {
+            case "--json": json = true
+
+            case "--last", "--turns":
+                let count = argument == "--last" ? 1 : rest.popFirst().flatMap { Int($0) }
+                guard request.turns == nil, let count, (1...50).contains(count) else { throw UsageError(message: "--turns needs a number from 1 to 50, and --last and --turns can be passed once between them") }
+
+                request.turns = count
+
+            default:
+                guard !argument.hasPrefix("--"), tab == nil else { throw UsageError(message: usage) }
+
+                tab = argument
+            }
+        }
+        guard let tab else { throw UsageError(message: usage) }
+
+        request.tab = tab
+        return Invocation(request: request, socketPath: socketPath, json: json, follow: false)
+    }
+
     private static func parseReview(_ arguments: ArraySlice<String>, token: String, caller: String, socketPath: String, currentDirectory: String) throws -> Invocation {
         var rest = arguments
         let operation: ControlOp
@@ -373,7 +405,7 @@ public enum ControlCommand {
 
     private static func applyPositionals(_ positional: [String], to request: inout ControlRequest, currentDirectory: String) throws {
         switch request.operation {
-        case .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders, .taskList, .taskNew, .taskAdd, .taskRemove, .taskRename:
+        case .read, .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders, .taskList, .taskNew, .taskAdd, .taskRemove, .taskRename:
             throw UsageError(message: usage)
 
         case .compacting, .simDevices, .simShutdown, .simDelete, .simSnapshot:
