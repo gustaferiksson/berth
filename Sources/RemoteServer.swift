@@ -744,7 +744,7 @@ final class RemoteServer {
         let open = Set(store.tabs.compactMap(\.sessionID))
         let pinned = Set(store.pinnedSessions.map(\.id))
         let flagged = store.flaggedIDs
-        let tabs = Dictionary(uniqueKeysWithValues: store.tabs.map { ($0.id, $0) })
+        let tabs = Dictionary(store.tabs.map { ($0.id, $0) }) { first, _ in first }
         func sessions(_ ids: [String]) -> [RemoteSession] {
             ids.compactMap { id in
                 guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote) else { return nil }
