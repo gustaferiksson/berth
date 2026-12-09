@@ -46,7 +46,8 @@ struct ContentView: View {
         let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
         // The measured toolbar adds 12 pt to the switcher and 8 pt per inset or item boundary.
         let switcherToolbarWidth = modeSwitcher.minimumWidth + 12
-        let modeGap = !isTrailing && showsPanelSidebar ? max(0, paneSidebarWidth - switcherToolbarWidth - 2 * 8) : 0
+        // A toolbar item is at least 36 pt wide; the extra 8 pt is the item boundary of the gap item. Whole points only, so the toolbar never relayouts for sub-point drift.
+        let modeGap = isTrailing ? 0 : (max(36, showsPanelSidebar ? min(paneSidebarWidth - switcherToolbarWidth - 2 * 8, 400) : 0) + 8).rounded()
         NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelSidebar ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
             if isTrailing {
                 measuredSessionPanel
@@ -302,9 +303,9 @@ extension ContentView {
                 guard showsPanelSidebar, width >= 220 else { return }
 
                 if store.persistsTabs, isDraggedByUser, abs(width - panelSidebarWidth) >= 0.5 { DispatchQueue.main.async { panelSidebarWidth = width } }
-                guard abs(width - paneSidebarWidth) >= 0.5 else { return }
+                guard abs(width.rounded() - paneSidebarWidth) >= 1 else { return }
 
-                DispatchQueue.main.async { paneSidebarWidth = width }
+                DispatchQueue.main.async { paneSidebarWidth = width.rounded() }
             }
     }
 
