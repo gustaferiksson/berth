@@ -58,6 +58,62 @@ extension Store {
         }
     }
 
+    struct SavedTab: Codable {
+        let id: UUID?
+        let kind: Tab.Kind
+        let cwd: String
+        let sessionID: String?
+        let isSelected: Bool?
+        let agent: Agent?
+        let parentID: Tab.ID?
+        let isTaskTerminal: Bool?
+        let showsConversation: Bool?
+    }
+
+    func savedTabs() -> [SavedTab] {
+        guard let data = UserDefaults.standard.data(forKey: "openTabs"), let decoded = try? JSONDecoder().decode([SavedTab].self, from: data) else { return [] }
+
+        var seen = Set<UUID>()
+        return decoded.filter { $0.id.map { seen.insert($0).inserted } ?? true }
+    }
+
+    func hostedTabs(of sessions: [LiveSession]) -> [String: Tab.ID] {
+        let tabsByHostChild = Dictionary(hostChildren.map { ($0.value, $0.key) }) { first, _ in first }
+        return Dictionary(sessions.compactMap { session in
+            ProcessAncestry.ancestor(of: session.pid, in: Set(tabsByHostChild.keys)).flatMap { tabsByHostChild[$0] }.map { (session.sessionId, $0) }
+        }) { first, _ in first }
+    }
+
+    func probeSavedHosts() async {
+        await hostChildren.merge(probeHosts(of: savedTabs().compactMap(\.id))) { _, probed in probed }
+        refreshLive()
+    }
+
+    func probeNewHosts() {
+        let unknown = tabs.filter { $0.isHosted && $0.kind == .claude && hostChildren[$0.id] == nil }.map(\.id)
+        guard !unknown.isEmpty, !isProbingHosts else { return }
+
+        isProbingHosts = true
+        Task {
+            await hostChildren.merge(probeHosts(of: unknown)) { _, probed in probed }
+            isProbingHosts = false
+        }
+    }
+
+    private func probeHosts(of ids: [Tab.ID]) async -> [Tab.ID: Int32] {
+        let sockets = ids.compactMap { id in hostSocket(of: id).map { (id, $0) } }
+        return await withTaskGroup(of: (Tab.ID, Int32)?.self) { group in
+            for (id, socket) in sockets {
+                group.addTask { SessionHost.probe(socketPath: socket).map { (id, $0.child) } }
+            }
+            var children: [Tab.ID: Int32] = [:]
+            for await probed in group {
+                if let (id, child) = probed { children[id] = child }
+            }
+            return children
+        }
+    }
+
     func hangUpHost(of id: UUID) {
         guard let socket = hostSocket(of: id) else { return }
 

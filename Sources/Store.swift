@@ -162,6 +162,10 @@ final class Store {
     var conversationFocusRequests = 0
     var isConversationTranscriptFocused = false
     private(set) var orphanedSessionIDs: Set<String> = []
+    private(set) var hostedSessionIDs: Set<String> = []
+    var isRestoringTabs = false
+    @ObservationIgnored var hostChildren: [Tab.ID: Int32] = [:]
+    @ObservationIgnored var isProbingHosts = false
     @ObservationIgnored private var resumingOrphans: Set<String> = []
     var sidebarCursor: SidebarItem?
     var multiSelection: [SidebarItem] = []
@@ -598,9 +602,12 @@ final class Store {
         guard restoringTabs else { return }
 
         browser.restore()
+        isRestoringTabs = true
         Task {
+            await probeSavedHosts()
             await refreshTask?.value
             await restoreOpenTabs()
+            isRestoringTabs = false
         }
     }
 
@@ -1154,12 +1161,19 @@ final class Store {
         if orphans != orphanedSessionIDs { orphanedSessionIDs = orphans }
         let starts = turnStarts.updated(live: liveBySession, sessions: sessionsByID)
         if starts != turnStarts { turnStarts = starts }
+        let hostedTabs = hostedTabs(of: processSessions)
+        if Set(hostedTabs.keys) != hostedSessionIDs { hostedSessionIDs = Set(hostedTabs.keys) }
+        probeNewHosts()
         let claimed = Set(tabs.compactMap(\.sessionID))
         for session in live where session.pid > 0 && !claimed.contains(session.sessionId) {
-            guard let position = tabs.firstIndex(where: { tab in
+            let ownPosition = tabs.firstIndex(where: { tab in
                 tab.kind == .claude && tab.agent.harness.liveSource == .sessionFiles && tab.cwd == session.cwd && tab.sessionID.map { liveBySession[$0] == nil } ?? true
                     && session.startedAt.map { Date(timeIntervalSince1970: $0 / 1000) >= tab.opened } ?? false
-            }), ProcessAncestry.isDescendant(session.pid, of: getpid()) else { continue }
+            }).flatMap { ProcessAncestry.isDescendant(session.pid, of: getpid()) ? $0 : nil }
+            let hostedPosition = tabs.firstIndex { tab in
+                tab.id == hostedTabs[session.sessionId] && tab.kind == .claude && tab.agent.harness.liveSource == .sessionFiles && tab.sessionID.map { liveBySession[$0] == nil } ?? true
+            }
+            guard let position = ownPosition ?? hostedPosition else { continue }
 
             browser.rekey(from: BrowserModel.key(of: tabs[position]), to: session.sessionId)
             tabs[position].sessionID = session.sessionId
@@ -1273,7 +1287,7 @@ final class Store {
     }
 
     func isLockedElsewhere(_ live: LiveSession?) -> Bool {
-        live.map { $0.pid > 0 && $0.attachID == nil && !orphanedSessionIDs.contains($0.sessionId) } ?? false
+        live.map { $0.pid > 0 && $0.attachID == nil && !orphanedSessionIDs.contains($0.sessionId) && !hostedSessionIDs.contains($0.sessionId) } ?? false
     }
 
     private func resumeFolder(of session: SessionSummary) -> String {
@@ -2304,6 +2318,7 @@ final class Store {
         let processes = ProcessAncestry.descendants()
         let sessionID = tabs.first { $0.id == id }?.sessionID
         if !isTerminating, tabs.first(where: { $0.id == id })?.isHosted == true { hangUpHost(of: id) }
+        hostChildren[id] = nil
         if let pid = sessionID.flatMap({ liveBySession[$0]?.pid }), pid > 0, ProcessAncestry.isDescendant(pid, of: getpid()) {
             for signal in [SIGHUP, SIGTERM] { kill(pid, signal) }
         }
@@ -2349,18 +2364,6 @@ final class Store {
         focusSelected()
     }
 
-    private struct SavedTab: Codable {
-        let id: UUID?
-        let kind: Tab.Kind
-        let cwd: String
-        let sessionID: String?
-        let isSelected: Bool?
-        let agent: Agent?
-        let parentID: Tab.ID?
-        let isTaskTerminal: Bool?
-        let showsConversation: Bool?
-    }
-
     func saveOpenTabs() {
         guard persistsTabs else { return }
 
@@ -2381,20 +2384,16 @@ final class Store {
         applyConversationView(to: id, agent: agent, saved: showsConversation)
     }
 
-    private func restoreOpenTabs() async {
-        guard let data = UserDefaults.standard.data(forKey: "openTabs"),
-              let decoded = try? JSONDecoder().decode([SavedTab].self, from: data)
-        else { return }
-
-        var seen = Set<UUID>()
-        let saved = decoded.filter { $0.id.map { seen.insert($0).inserted } ?? true }
+    func restoreOpenTabs() async {
+        let saved = savedTabs()
+        guard !saved.isEmpty else { return }
 
         let threshold = GeneralSettings.unloadIdleThreshold
         var selected: Tab.ID?
         var restored: [Tab.ID: Tab.ID] = [:]
         for tab in saved {
             let parent = tab.parentID.flatMap { restored[$0] }.flatMap { id in tabs.contains { $0.id == id && $0.kind == .claude } ? id : nil }
-            if let id = tab.id, let socket = hostSocket(of: id), SessionHost.probe(socketPath: socket) != nil {
+            if let id = tab.id, hostChildren[id] != nil {
                 reattach(id: id, kind: tab.kind, cwd: tab.cwd, sessionID: tab.sessionID, agent: tab.agent ?? .claude, parent: parent, taskTitle: tab.isTaskTerminal == true ? "Session terminal" : nil, showsConversation: tab.showsConversation)
                 if tabs.contains(where: { $0.id == id }) { restored[id] = id }
                 if tab.isSelected == true { selected = id }

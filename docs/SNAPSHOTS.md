@@ -405,7 +405,7 @@ CFFIXED_USER_HOME="$trace_home" xcrun xctrace export --input "$out/conversation.
 
 Snapshot mode never uses the session host (no hosted launch, reattach or hang-up, whatever `keepsSessionsRunning` says), so a snapshot can't spawn or touch the real hosts in Application Support; only `-snapshotHost` enables it, and that already requires a temp `CFFIXED_USER_HOME`.
 
-`-snapshotHost new|reattach|close -snapshotHostID <uuid> -keepsSessionsRunning YES` (short `CFFIXED_USER_HOME`; end with `close`). Add `-snapshotHostNested YES` to open or reattach the hosted shell under a Claude tab; it then selects it and prints whether it is in the window, its frame and whether the Terminal pane shows it.
+`-snapshotHost new|reattach|close -snapshotHostID <uuid> -keepsSessionsRunning YES` (short `CFFIXED_USER_HOME`; end with `close`). `-snapshotHost rekey` (after a `new` run, same `-snapshotHostID`, `-keepsSessionsRunning YES`) saves a Claude tab under an old session id, plants a live session file under a different id whose pid is the host's child, and prints the sidebar lock state between launch and restore, after restore and a second later, ending with `host rekey PASS` or `FAIL` (exit 1). The tab must be rekeyed to the live id and the session must never show locked. Add `-snapshotHostNested YES` to open or reattach the hosted shell under a Claude tab; it then selects it and prints whether it is in the window, its frame and whether the Terminal pane shows it.
 
 ### Agent control
 
