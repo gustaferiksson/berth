@@ -6,7 +6,7 @@ struct HarnessTests {
     @Test func capabilitiesMatchTheAdapters() {
         #expect(Capability.allCases.allSatisfy { Harness.claude.supports($0) })
         #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking])
-        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking])
+        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes])
     }
 
     @Test func approvalKeysMatchEachHarness() {
@@ -77,7 +77,7 @@ struct HarnessTests {
         #expect(Harness.antigravity.readTasks == nil)
         #expect(Harness.antigravity.locateSubagent(url, url, nil, nil) == nil)
         #expect(Harness.antigravity.readSubagentTranscript(url, nil, []) == nil)
-        #expect(Harness.antigravity.summaryContext == nil)
+        #expect(Harness.antigravity.summaryContext != nil)
         #expect(Harness.antigravity.readyTerminalProcess == nil)
     }
 }

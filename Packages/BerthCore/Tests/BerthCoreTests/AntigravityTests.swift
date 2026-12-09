@@ -345,6 +345,39 @@ struct AntigravityTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == before)
     }
 
+    @Test func contextComesFromTheLastPlannerResponse() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory(#"{"display":"Hi","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        _ = try fixture.writeTranscript(id: first, lines: [
+            prompt("Hi"),
+            #"{"step_index":2,"type":"PLANNER_RESPONSE","model":"gemini-4-neon-low","input_tokens":1000,"cache_read_tokens":0,"content":"Older"}"#,
+            #"{"step_index":3,"type":"GENERIC","status":"DONE","content":"ok"}"#,
+            #"{"step_index":4,"type":"PLANNER_RESPONSE","model":"gemini-4-neon-high","input_tokens":84000,"cache_read_tokens":16000,"output_tokens":9,"content":"Newest"}"#,
+            #"{"step_index":5,"type":"GENERIC","status":"DONE","content":"ok"}"#,
+        ])
+        var index = AntigravityIndex(root: fixture.root)
+        let context = try #require(index.refresh().first?.context)
+        #expect(context.model == "gemini-4-neon-high")
+        #expect(context.tokens == 100_000)
+        #expect(context.window == 1_000_000)
+        #expect(try Harness.antigravity.summaryContext?(#require(index.refresh().first))?.model == "gemini-4-neon-high")
+    }
+
+    @Test func unknownModelFamiliesHaveNoWindowAndCatalogParsesTabs() {
+        #expect(AntigravityModels.window(for: "claude-sonnet-5-5-high") == 200_000)
+        #expect(AntigravityModels.window(for: "mystery-1") == nil)
+        let catalog = AntigravityModels.parseCatalog("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nbad slug\tNope\n")
+        #expect(catalog == [HarnessModel(slug: "gemini-4-neon-high", title: "Gemini 4 Neon (High)")])
+    }
+
+    @Test func trackedModesCycleInTheOrderShiftTabVisits() {
+        let tracking = Harness.antigravity.modeTracking
+        #expect(tracking?.start == "auto")
+        #expect(tracking?.cycle.reachable(from: "auto") == ["auto", "plan", "default", "acceptEdits"])
+        #expect(tracking?.cycle.next(after: "acceptEdits") == "auto")
+    }
+
     private func prompt(_ text: String) -> String {
         #"{"step_index":1,"type":"USER_INPUT","content":"<USER_REQUEST>\n\#(text)\n</USER_REQUEST>\n<ADDITIONAL_METADATA>Ignore this</ADDITIONAL_METADATA>"}"#
     }

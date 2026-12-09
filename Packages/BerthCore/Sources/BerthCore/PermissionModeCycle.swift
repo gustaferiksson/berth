@@ -4,6 +4,7 @@ public nonisolated struct PermissionModeCycle: Sendable {
     private static let requiredModes = ["default", "acceptEdits", "plan"]
     private static let optionalModes = ["bypassPermissions", "auto"]
     private let available: Set<String>
+    private let fixedOrder: [String]?
     private var successors: [String: String] = [:]
 
     public init() {
@@ -12,6 +13,12 @@ public nonisolated struct PermissionModeCycle: Sendable {
 
     public init(available: Set<String>) {
         self.available = available
+        fixedOrder = nil
+    }
+
+    public init(fixedOrder: [String]) {
+        available = Set(fixedOrder)
+        self.fixedOrder = fixedOrder
     }
 
     public func next(after mode: String) -> String? {
@@ -48,6 +55,11 @@ public nonisolated struct PermissionModeCycle: Sendable {
     }
 
     private func next(after mode: String, available: Set<String>) -> String? {
+        if let fixedOrder {
+            guard let index = fixedOrder.firstIndex(of: mode) else { return nil }
+
+            return fixedOrder[(index + 1) % fixedOrder.count]
+        }
         if let next = successors[mode] { return next }
 
         let order = Self.requiredModes + Self.optionalModes.filter { $0 == mode || available.contains($0) }

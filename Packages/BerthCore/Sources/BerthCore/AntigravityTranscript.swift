@@ -41,12 +41,23 @@ struct AntigravityTranscript: Equatable, Sendable {
         let error: String?
         let thinking: String?
         let createdAt: String?
+        let model: String?
+        let inputTokens: Int?
+        let cacheReadTokens: Int?
 
         enum CodingKeys: String, CodingKey {
-            case type, content, status, error, thinking
+            case type, content, status, error, thinking, model
             case index = "step_index"
+            case inputTokens = "input_tokens"
+            case cacheReadTokens = "cache_read_tokens"
             case toolCalls = "tool_calls"
             case createdAt = "created_at"
+        }
+
+        var context: SessionContext? {
+            guard type == "PLANNER_RESPONSE", let model, !model.isEmpty else { return nil }
+
+            return SessionContext(model: model, tokens: (inputTokens ?? 0) + (cacheReadTokens ?? 0), window: AntigravityModels.window(for: model))
         }
 
         var prompt: String? {
@@ -169,6 +180,11 @@ struct AntigravityTranscript: Equatable, Sendable {
         let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
         let complete = size > data.count ? lines.dropLast() : lines[...]
         return complete.lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first { $0.type == "USER_INPUT" }?.prompt
+    }
+
+    func lastContext() -> SessionContext? {
+        let decoder = JSONDecoder()
+        return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0).context }.first
     }
 
     func lastStepEndsTurn() -> Bool {
