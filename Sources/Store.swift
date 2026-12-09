@@ -1883,11 +1883,9 @@ final class Store {
     func refreshEditedRepositories() {
         guard showsReviewPanel, UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let tab = sessionTab, let sessionID = tab.sessionID, let url = sessionIndex(for: tab.agent).url(ofSession: sessionID) else { return }
 
-        let agent = tab.agent
-
         editedTask = Task { [previous = editedTask] in
             await previous?.value
-            let cached = editedTranscripts[sessionID].flatMap { $0.url == url ? $0.edits : nil } ?? TranscriptEdits(agent: agent)
+            let cached = editedTranscripts[sessionID].flatMap { $0.url == url ? $0.edits : nil } ?? TranscriptEdits(agent: tab.agent)
             let (edits, files) = await Task.detached {
                 var edits = cached
                 edits.read(url)
