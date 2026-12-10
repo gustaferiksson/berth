@@ -409,7 +409,8 @@ public struct Turn: Identifiable, Sendable {
         return scripts
     }
 
-    public static func turns(from entries: [RemoteEntry]) -> [Self] {
+    public static func turns(from allEntries: [RemoteEntry]) -> [Self] {
+        let entries = removingAbandonedBranches(from: allEntries)
         let hiddenScripts = scriptsWithInnerCalls(in: entries)
         let results = Dictionary(entries.filter { $0.kind == .toolResult }.compactMap { entry in entry.toolID.map { ($0, entry) } }) { _, last in last }
         var turns: [Self] = []
@@ -452,9 +453,56 @@ public struct Turn: Identifiable, Sendable {
         // Tool records can change earlier turns by resolving a result or revealing a script's inner calls.
         guard entries.allSatisfy({ $0.kind == .prompt || $0.kind == .reply }) else { return nil }
 
+        // A prompt sharing a parent with an earlier prompt is a rewind or an edit, which can hide the branch it replaced.
+        let parents = Set(turns.compactMap { $0.prompt?.parentID })
+        guard !entries.contains(where: { $0.kind == .prompt && $0.parentID.map(parents.contains) == true }) else { return nil }
+
         var turns = turns
         append(entries, to: &turns, hiddenScripts: [], results: [:])
         return turns
+    }
+
+    // A rewind or an edit-and-resend writes a second typed prompt under the same parent and leaves the first branch in the file.
+    // Parallel tool calls fork the chain too, so only a typed prompt's subtree is hidden, and only when it is one unbroken run of entries
+    // that ends where its later sibling starts and has no descendant after it. A broken chain (a parent in another chunk) keeps everything.
+    static func removingAbandonedBranches(from entries: [RemoteEntry]) -> [RemoteEntry] {
+        var firstIndex: [String: Int] = [:]
+        var promptsByParent: [String: [String]] = [:]
+        for (index, entry) in entries.enumerated() {
+            guard let record = entry.recordID, firstIndex[record] == nil else { continue }
+
+            firstIndex[record] = index
+            let isTypedPrompt = entry.kind == .prompt && !entry.text.hasPrefix("[Request interrupted by user")
+            if isTypedPrompt, let parent = entry.parentID { promptsByParent[parent, default: []].append(record) }
+        }
+        var hidden = Set<String>()
+        for siblings in promptsByParent.values {
+            for (earlier, later) in zip(siblings, siblings.dropFirst()) {
+                guard let start = firstIndex[earlier], let next = firstIndex[later], let branch = branch(rootedAt: earlier, from: start, endingAt: next, in: entries) else { continue }
+
+                hidden.formUnion(branch)
+            }
+        }
+        return hidden.isEmpty ? entries : entries.filter { $0.recordID.map { !hidden.contains($0) } ?? true }
+    }
+
+    private static func branch(rootedAt root: String, from start: Int, endingAt end: Int, in entries: [RemoteEntry]) -> Set<String>? {
+        var records: Set = [root]
+        for index in start..<entries.count {
+            guard let record = entries[index].recordID else {
+                if index < end { return nil }
+
+                continue
+            }
+
+            let isChild = entries[index].parentID.map(records.contains) == true
+            if records.contains(record) { continue }
+
+            if isChild, index >= end { return nil }
+
+            if isChild { records.insert(record) } else if index < end { return nil }
+        }
+        return records
     }
 
     private static func append(_ entries: [RemoteEntry], to turns: inout [Self], hiddenScripts: Set<String>, results: [String: RemoteEntry], issues: [String: Int] = [:]) {

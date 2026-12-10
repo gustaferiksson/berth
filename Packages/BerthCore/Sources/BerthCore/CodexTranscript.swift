@@ -169,17 +169,29 @@ public enum CodexTranscript {
         let payload: Payload
     }
 
-    public static func read(_ url: URL, after offset: Int?, queue: [String]) -> TranscriptTail.Chunk? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    private static func isItemsEra(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
 
         let head = (try? handle.read(upToCount: CodexRollout.headBytes)) ?? Data()
         try? handle.close()
-        let itemsEra = head.range(of: Data("item_completed".utf8)) != nil
+        return head.range(of: Data("item_completed".utf8)) != nil
+    }
+
+    public static func read(_ url: URL, after offset: Int?, queue: [String]) -> TranscriptTail.Chunk? {
+        let itemsEra = isItemsEra(url)
         return TranscriptTail.readWindow(url, after: offset) { data, dropFirst, start, continuation in
             let consumed = data.lastIndex(of: UInt8(ascii: "\n")).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
             let lines = data.prefix(consumed).split(separator: UInt8(ascii: "\n")).dropFirst(dropFirst ? 1 : 0)
             let parsed = entries(in: lines.map { Data($0) }, itemsEra: itemsEra)
-            return TranscriptTail.Chunk(entries: parsed.entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: parsed.isTurnOpen)
+            return TranscriptTail.Chunk(entries: parsed.entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: parsed.isTurnOpen, start: TranscriptTail.loadedStart(of: data, dropFirst: dropFirst, windowStart: start))
+        }
+    }
+
+    public static func readEarlier(_ url: URL, before: Int, maxBytes: Int) -> TranscriptTail.Chunk? {
+        let itemsEra = isItemsEra(url)
+        return TranscriptTail.readEarlier(url, before: before, maxBytes: maxBytes, boundary: Data(#""type":"compacted""#.utf8)) { data, start in
+            let lines = data.split(separator: UInt8(ascii: "\n")).filter { $0.count <= TranscriptActivity.maxLineBytes }.map { Data($0) }
+            return TranscriptTail.Chunk(entries: entries(in: lines, itemsEra: itemsEra).entries, end: before, isContinuation: false, queue: [], imageLines: [:], start: start)
         }
     }
 

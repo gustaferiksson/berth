@@ -156,6 +156,10 @@ final class RemoteClient {
     private(set) var inbox: RemoteInbox?
     private(set) var entries: [String: [RemoteEntry]] = [:]
     private(set) var transcriptResets: [String: Int] = [:]
+    private(set) var earlierStart: [String: Int] = [:]
+    private(set) var loadingEarlier: Set<String> = []
+    @ObservationIgnored private var tailStart: [String: Int] = [:]
+    @ObservationIgnored private var prependedCount: [String: Int] = [:]
     private(set) var queued: [String: [String]] = [:]
     private(set) var pending: [String: [PendingPrompt]] = [:]
     @ObservationIgnored private(set) var pendingAttachments: [String: [Date: [Attachment]]] = [:]
@@ -731,6 +735,10 @@ final class RemoteClient {
         pendingAttachments = [:]
         entries = [:]
         transcriptResets = [:]
+        earlierStart = [:]
+        loadingEarlier = []
+        tailStart = [:]
+        prependedCount = [:]
         queued = [:]
         subscribedSessionID = nil
         usage = nil
@@ -867,6 +875,35 @@ final class RemoteClient {
         guard features.contains(RemoteSlashCommand.feature), !requestedSlashCommands.contains(sessionID), send(.commands(sessionID: sessionID)) else { return }
 
         requestedSlashCommands.insert(sessionID)
+    }
+
+    private func store(_ chunk: [RemoteEntry], isContinuation: Bool, tailOffset: Int?, in sessionID: String) -> String {
+        let held = prependedCount[sessionID] ?? 0
+        let keepsEarlier = !isContinuation && held > 0 && tailStart[sessionID] == tailOffset ?? 0
+        let current = entries[sessionID] ?? []
+        if !isContinuation {
+            loadingEarlier.remove(sessionID)
+            if !keepsEarlier {
+                tailStart[sessionID] = tailOffset ?? 0
+                prependedCount[sessionID] = 0
+                earlierStart[sessionID] = tailOffset
+            }
+        }
+        if isContinuation {
+            entries[sessionID] = current + chunk
+            return "continuation"
+        }
+        if entries[sessionID] != nil, current.dropFirst(keepsEarlier ? held : 0) == chunk[...] { return "identical" }
+
+        entries[sessionID] = (keepsEarlier ? Array(current.prefix(held)) : []) + chunk
+        transcriptResets[sessionID, default: 0] += 1
+        return "replace"
+    }
+
+    func showEarlier(in sessionID: String) {
+        guard features.contains(RemoteHistoryFeature.name), let before = earlierStart[sessionID], !loadingEarlier.contains(sessionID), send(.earlier(sessionID: sessionID, before: before)) else { return }
+
+        loadingEarlier.insert(sessionID)
     }
 
     func loadFiles(matching query: String, for sessionID: String) {
@@ -1126,28 +1163,19 @@ final class RemoteClient {
             loadUsage()
             loadAccessRequests()
             if self.features.contains(RemotePushFeature.name) { enablePush() }
+            loadingEarlier = []
             if let subscribedSessionID {
                 log.notice("open \(subscribedSessionID, privacy: .public) request sent after connecting, \(self.openTiming.map { Int((ContinuousClock.now - $0.tappedAt) / .milliseconds(1)) } ?? 0) ms after tap")
                 send(.subscribe(sessionID: subscribedSessionID))
             }
 
-        case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity):
+        case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity, tailOffset):
             if let timing = openTiming, timing.sessionID == sessionID, !timing.hasResponse {
                 openTiming?.hasResponse = true
                 log.notice("open \(sessionID, privacy: .public) response received, \(chunk.count) entries, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
             }
             let entriesBefore = entries[sessionID]?.count ?? 0
-            let mode: String
-            if isContinuation {
-                entries[sessionID] = (entries[sessionID] ?? []) + chunk
-                mode = "continuation"
-            } else if entries[sessionID] == chunk {
-                mode = "identical"
-            } else {
-                entries[sessionID] = chunk
-                transcriptResets[sessionID, default: 0] += 1
-                mode = "replace"
-            }
+            let mode = store(chunk, isContinuation: isContinuation, tailOffset: tailOffset, in: sessionID)
             self.queued[sessionID] = queued ?? []
             self.activity[sessionID] = activity
             reconcilePending(in: sessionID, dequeued: dequeued ?? [])
@@ -1236,6 +1264,16 @@ final class RemoteClient {
             guard requestedFileQueries[sessionID] == query else { break }
 
             fileMatches[sessionID] = paths
+
+        case let .earlier(sessionID, before, chunk, start):
+            loadingEarlier.remove(sessionID)
+            guard earlierStart[sessionID] == before, start != before else { break }
+
+            let known = Set((entries[sessionID] ?? []).map(\.id))
+            let fresh = chunk.filter { !known.contains($0.id) }
+            entries[sessionID] = fresh + (entries[sessionID] ?? [])
+            prependedCount[sessionID, default: 0] += fresh.count
+            earlierStart[sessionID] = start
 
         case let .launchOptions(options):
             launchOptions = options

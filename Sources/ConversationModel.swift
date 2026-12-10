@@ -89,6 +89,7 @@ final class ConversationModel {
     @ObservationIgnored private var earlierTurns: [Turn] = []
     @ObservationIgnored private var earlierDetails: [String: ToolCallDetails] = [:]
     @ObservationIgnored private var url: URL?
+    @ObservationIgnored private var readEarlier: Harness.ReadEarlier?
     @ObservationIgnored private var imageLines: [String: Range<Int>] = [:]
     @ObservationIgnored private var end: Int?
     @ObservationIgnored private var queue: [String] = []
@@ -703,6 +704,7 @@ final class ConversationModel {
         }
 
         missingTranscriptRetries = 0
+        readEarlier = harness.readEarlier
 
         let readTranscript: Harness.ReadTranscript = if harness.usesTranscriptActivity {
             { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }
@@ -825,13 +827,13 @@ final class ConversationModel {
     }
 
     func showEarlier() async {
-        guard let url, let before = earlierStart, !isLoadingEarlier else { return }
+        guard let url, let readEarlier, let before = earlierStart, !isLoadingEarlier else { return }
 
         isLoadingEarlier = true
         defer { isLoadingEarlier = false }
 
         let loaded = await Task.detached { () -> (start: Int, imageLines: [String: Range<Int>], turns: [Turn], details: [String: ToolCallDetails])? in
-            guard let chunk = TranscriptTail.readEarlier(url, before: before) else { return nil }
+            guard let chunk = readEarlier(url, before, TranscriptTail.earlierBytes) else { return nil }
 
             let turns = Turn.turns(from: chunk.entries)
             return (chunk.start, chunk.imageLines, turns, Dictionary(Self.calls(in: turns).map { ($0.id, $0.details) }) { $1 })
