@@ -44,12 +44,26 @@ extension Store {
         return await checkOutReviewPullRequest(pullRequest, replacing: root, in: sessionID)
     }
 
+    @discardableResult
+    func showAgentTab(_ sessionID: String) -> Bool {
+        guard sessionID != selectedSessionID, openDocumentTab(ReviewDocument(path: "", compare: nil, agent: sessionID)), let model = reviewModel, let id = model.selectedTabID else { return false }
+
+        model.keep(id)
+        return true
+    }
+
     private func showItemDetails(_ document: ReviewDocument) -> Bool {
-        guard UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let session = sessionTab, let model = reviewModel, let sessionID = selectedSessionID else { return false }
+        guard openDocumentTab(document), let sessionID = selectedSessionID else { return false }
+
+        reviewScopes[sessionID] = ReviewScope.pullRequests.rawValue
+        return true
+    }
+
+    private func openDocumentTab(_ document: ReviewDocument) -> Bool {
+        guard UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let session = sessionTab, let model = reviewModel else { return false }
 
         sessionPanes[session.id] = nil
         showsReviewPanel = true
-        reviewScopes[sessionID] = ReviewScope.pullRequests.rawValue
         model.open(document)
         return true
     }

@@ -161,6 +161,7 @@ final class Store {
     @ObservationIgnored var conversationFiles: [String: [String]] = [:]
     @ObservationIgnored var conversationSlashCommands: [ConversationSlashPicker.Scope: [SlashCommand]] = [:]
     private(set) var conversationModels: [Tab.ID: ConversationModel] = [:]
+    var sideConversationModels: [Tab.ID: ConversationModel] = [:]
     @ObservationIgnored private var recentConversationModels: [Tab.ID: (model: ConversationModel, sessionID: String?, agent: Agent, shownAt: ContinuousClock.Instant)] = [:]
     var conversationFocusRequests = 0
     var launcherFocusRequests = 0
@@ -1934,6 +1935,7 @@ final class Store {
         let isSelected = id == model.selectedTabID
         model.tabs.first { $0.id == id }.map { clearReviewMarks(path: $0.document.path) }
         model.close(id)
+        pruneSideConversations()
         if model.tabs.isEmpty, let sessionID = selectedSessionID { activeReviewRoots[sessionID] = nil }
         if model.tabs.isEmpty { focusSelected() } else if isSelected { model.focusesEditor = true }
     }

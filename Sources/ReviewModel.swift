@@ -14,8 +14,9 @@ struct ReviewDocument: Hashable {
     var pullRequestTab: PullRequestTab?
     var pullRequestOrigin: ReviewPullRequestOrigin?
     var issue: IssueRef?
+    var agent: String?
 
-    var showsItemDetails: Bool { issue != nil || pullRequestTab == .details }
+    var showsItemDetails: Bool { issue != nil || agent != nil || pullRequestTab == .details }
     var pullRequestNumber: Int? { pullRequestLink?.number ?? pullRequestOrigin?.link.number }
 }
 
@@ -489,7 +490,7 @@ final class ReviewModel {
     func existing(_ document: ReviewDocument) -> ReviewDocument? {
         guard let changes else { return nil }
 
-        if document.pullRequestTab != nil || document.issue != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
+        if document.showsItemDetails || document.pullRequestTab != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
 
         return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
     }
@@ -645,7 +646,7 @@ final class ReviewModel {
     }
 
     func isReadOnly(_ document: ReviewDocument) -> Bool {
-        if document.pullRequestTab != nil || document.issue != nil { return true }
+        if document.pullRequestTab != nil || document.showsItemDetails { return true }
 
         return switch document.compare {
         case .commit, .range: true
