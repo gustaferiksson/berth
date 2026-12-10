@@ -10,9 +10,17 @@ struct TranscriptBranchTests {
         return entry
     }
 
-    private func line(_ uuid: String, parent: String?, type: String, body: String) -> String {
+    private func line(_ uuid: String, parent: String?, type: String, body: String, after: String = "") -> String {
         let parentJSON = parent.map { #""\#($0)""# } ?? "null"
-        return #"{"parentUuid":\#(parentJSON),"isSidechain":false,\#(body),"type":"\#(type)","uuid":"\#(uuid)","timestamp":"2026-01-01T10:00:00.000Z"}"#
+        return #"{"parentUuid":\#(parentJSON),"isSidechain":false,\#(body),"type":"\#(type)","uuid":"\#(uuid)","timestamp":"2026-01-01T10:00:00.000Z"\#(after)}"#
+    }
+
+    private func toolResult(_ uuid: String, parent: String, toolID: String) -> String {
+        line(uuid, parent: parent, type: "user", body: #""message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"\#(toolID)","content":"ok"}]}"#, after: #","toolUseResult":{"uuid":"nested-\#(uuid)","stdout":"\#(String(repeating: "x", count: 5000))"}"#)
+    }
+
+    private func toolUse(_ uuid: String, parent: String, toolID: String) -> String {
+        line(uuid, parent: parent, type: "assistant", body: #""message":{"content":[{"type":"tool_use","id":"\#(toolID)","name":"Bash","input":{"command":"ls"}}]}"#)
     }
 
     private func user(_ uuid: String, parent: String?, text: String) -> String {
@@ -44,6 +52,45 @@ struct TranscriptBranchTests {
         #expect(entries.map(\.recordID) == ["u1", "a1", "u2", "u3"])
         #expect(entries.map(\.parentID) == [nil, "u1", "a1", "missing"])
         #expect(entries[1].id == "a1-0")
+    }
+
+    @Test func findsTheTopLevelUUIDAfterALargeToolResultWithUUIDsOfItsOwn() {
+        let entries = parse([
+            user("u1", parent: nil, text: "Run it"),
+            toolUse("a1", parent: "u1", toolID: "t1"),
+            toolResult("r1", parent: "a1", toolID: "t1"),
+            assistant("a2", parent: "r1", text: "Done"),
+        ])
+
+        #expect(entries.map(\.recordID) == ["u1", "a1", "r1", "a2"])
+        #expect(entries.map(\.parentID) == [nil, "u1", "a1", "r1"])
+    }
+
+    @Test func neverHidesMoreThanTheAbandonedBranchWhenTheChainIsSplitAcrossChunks() {
+        let attachment = line("att", parent: "a2", type: "attachment", body: #""attachment":{"type":"hook_success"}"#)
+        let lines = [
+            user("u1", parent: nil, text: "First"),
+            toolUse("a1", parent: "u1", toolID: "t1"),
+            toolResult("r1", parent: "a1", toolID: "t1"),
+            assistant("a2", parent: "r1", text: "Reply"),
+            attachment,
+            user("old", parent: "att", text: "Old wording"),
+            toolUse("a3", parent: "old", toolID: "t2"),
+            toolResult("r2", parent: "a3", toolID: "t2"),
+            assistant("a4", parent: "r2", text: "Old reply"),
+            user("new", parent: "att", text: "New wording"),
+            assistant("a5", parent: "new", text: "New reply"),
+        ]
+        let whole = Turn.removingAbandonedBranches(from: parse(lines))
+        let abandoned: Set = ["old", "a3-0", "r2-0", "a4-0"]
+
+        #expect(Set(parse(lines).map(\.id)).subtracting(whole.map(\.id)) == abandoned)
+        for split in 1..<lines.count {
+            let combined = parse(Array(lines[..<split])) + parse(Array(lines[split...]))
+            let hidden = Set(combined.map(\.id)).subtracting(Turn.removingAbandonedBranches(from: combined).map(\.id))
+
+            #expect(hidden.isSubset(of: abandoned), "split at \(split) hid \(hidden.subtracting(abandoned))")
+        }
     }
 
     @Test func hidesTheBranchARewindLeftBehind() {

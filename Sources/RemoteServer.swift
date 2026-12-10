@@ -448,10 +448,12 @@ final class RemoteServer {
     }
 
     private func sendEarlier(before: Int, of sessionID: String, to id: ObjectIdentifier) async {
-        guard let client = clients[id], client.sessionID == sessionID, !client.isReadingEarlier, let url = client.transcript, before > 0 else { return }
+        guard let client = clients[id], client.sessionID == sessionID, !client.isReadingEarlier else { return }
 
         let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
-        guard let readEarlier = agent.harness.readEarlier else { return }
+        guard let url = client.transcript, before > 0, let readEarlier = agent.harness.readEarlier else {
+            return send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: [], start: before)), to: client.connection)
+        }
 
         let folder = store.sessionsByID[sessionID]?.cwd ?? store.tab(forSession: sessionID)?.cwd
         clients[id]?.isReadingEarlier = true
