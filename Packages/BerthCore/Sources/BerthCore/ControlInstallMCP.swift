@@ -31,13 +31,8 @@ public extension ControlInstall {
         return entry["command"] as? String
     }
 
-    /// The inline server definition Claude takes through --mcp-config.
     static func claudeMCPConfig(command: String) -> String {
         let entry: [String: Any] = ["mcpServers": [mcpServerName: ["command": command, "args": ["mcp"]]]]
         return (try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? ""
-    }
-
-    static func mcpPreview(command: String) -> String {
-        (try? mcpConfig(adding: nil, command: command)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }

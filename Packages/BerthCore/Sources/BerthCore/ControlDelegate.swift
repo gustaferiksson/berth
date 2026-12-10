@@ -18,6 +18,19 @@ public enum DelegateStatus: String, Codable, Sendable {
     public var isRunning: Bool { self == .starting || self == .working || self == .waiting }
 }
 
+public struct DelegateRefusal: Error, Equatable {
+    public let message: String
+}
+
+public enum DelegatePermission {
+    public static func startsInPlan(parentMode: String?, child: Agent) throws(DelegateRefusal) -> Bool {
+        guard parentMode == "plan" else { return false }
+        guard child != .codex else { throw DelegateRefusal(message: "Codex can't start in plan mode, so it wasn't started. Switch this session out of plan mode or pick another harness.") }
+
+        return true
+    }
+}
+
 public struct ControlDelegateOptions: Codable, Equatable, Sendable {
     public var model: String?
     public var effort: String?
@@ -97,14 +110,13 @@ public struct ControlCapabilities: Codable, Equatable, Sendable {
     public init(harnesses: [Harness]) {
         self.harnesses = harnesses
         isolation = ["shared", "worktree"]
-        permission = "inherit: a delegate starts in its harness's default permission mode, so every sensitive action asks the user in Berth and it is never broader than yours"
+        permission = "inherit: a delegate starts in plan mode when you are in plan mode (refused for Codex, which has no plan launch flag), and otherwise in its harness's default mode, where sensitive actions ask the user in Berth"
         maxRunningChildren = DelegatePolicy.maxRunningChildren
         maxDepth = DelegatePolicy.maxDepth
         maxWaitSeconds = Int(DelegatePolicy.maxWaitSeconds)
     }
 }
 
-/// Limits, prompt wrapping and the wake message for tasks one session delegates to another through Berth's MCP server.
 public enum DelegatePolicy {
     public static let maxRunningChildren = 4
     public static let maxDepth = 2

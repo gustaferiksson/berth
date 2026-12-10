@@ -7,6 +7,8 @@ struct DelegateRecord {
     let title: String?
     var isCancelled = false
     var isReported = false
+    var sentAt = Date.now
+    var hasLanded = false
     var lastStatus = DelegateStatus.starting
     var lastSummary: String?
 }
@@ -74,7 +76,14 @@ extension ControlService {
         let options = request.delegate ?? ControlDelegateOptions()
         guard options.permission == nil || options.permission == "inherit" else { return .failure("permission must be inherit") }
 
-        let launch = LaunchOptions(model: options.model, effort: options.effort)
+        let startsInPlan: Bool
+        do {
+            startsInPlan = try DelegatePermission.startsInPlan(parentMode: store.conversationModels[parent.id]?.shownPermissionMode ?? store.trackedMode(of: parent.id), child: agent)
+        } catch {
+            return .failure(error.message)
+        }
+
+        let launch = LaunchOptions(model: options.model, effort: options.effort, startsInPlan: startsInPlan)
         guard launch.model == options.model, launch.effort == options.effort else { return .failure("model and effort may only hold letters, digits, dots, dashes and underscores") }
 
         var running = 0
@@ -113,13 +122,20 @@ extension ControlService {
 
         store.refreshLive()
         let status = DelegateStatus(sessionState: sessionState(of: tab) ?? "starting")
-        if status == .idle, pendingTurns[id] != nil {
-            guard await hasStartedTurn(tab, sawWorking: false, liveSince: nil) else { return .working }
+        if status == .working { delegates[id]?.hasLanded = true }
+        if status == .idle, !record.hasLanded {
+            guard await promptLanded(tab, since: record.sentAt) else { return Date.now.timeIntervalSince(record.sentAt) < 180 ? .working : .failed }
 
-            pendingTurns[id] = nil
+            delegates[id]?.hasLanded = true
         }
         delegates[id]?.lastStatus = status
         return status
+    }
+
+    private func promptLanded(_ tab: Tab, since: Date) async -> Bool {
+        guard let url = await transcriptURL(of: tab), let read = tab.agent.harness.readTranscript, let entries = await Task.detached(operation: { read(url, nil, [])?.entries }).value else { return false }
+
+        return entries.contains { $0.kind == .prompt && ($0.date.map { $0 >= since } ?? true) }
     }
 
     private func snapshot(of id: Tab.ID, withSummary: Bool = true) async -> ControlDelegate {
@@ -172,6 +188,8 @@ extension ControlService {
         guard sent.succeeded else { return sent }
 
         delegates[id]?.isReported = false
+        delegates[id]?.hasLanded = false
+        delegates[id]?.sentAt = .now
         delegates[id]?.lastStatus = .working
         watch(id)
         return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .working, harness: delegates[id]?.agent.rawValue ?? "", title: delegates[id]?.title, note: Self.startedNote))
@@ -199,18 +217,14 @@ extension ControlService {
     }
 
     private func settleAndWake(_ id: Tab.ID) async {
-        while delegates[id]?.isCancelled == false, let tab = store.tabs.first(where: { $0.id == id }) {
-            let state = await waitForTurn(id, timeout: nil).state ?? "exited"
-            guard delegates[id]?.isCancelled == false, !Task.isCancelled else { return }
-
-            if state.hasPrefix("waiting") {
-                while !Task.isCancelled, let waiting = store.tabs.first(where: { $0.id == tab.id }), sessionState(of: waiting)?.hasPrefix("waiting") == true {
-                    try? await Task.sleep(for: .seconds(1))
-                }
-                continue
+        while !Task.isCancelled, delegates[id]?.isCancelled == false, store.tabs.contains(where: { $0.id == id }) {
+            let status = await status(of: id)
+            if status.isSettled, status != .waiting {
+                await wake(id)
+                return
             }
-            await wake(id)
-            return
+
+            try? await Task.sleep(for: .seconds(1))
         }
         if delegates[id]?.isCancelled == false, delegates[id]?.lastStatus.isRunning == true { await wake(id) }
     }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A stdio MCP server (newline-delimited JSON-RPC) that exposes Berth's delegation tools by forwarding them to the control socket.
 public struct MCPServer: Sendable {
     public typealias Send = @Sendable (ControlRequest) throws -> ControlResponse
 
@@ -40,25 +39,25 @@ public struct MCPServer: Sendable {
 
     public func respond(to line: String) -> String? {
         guard let message = try? JSONDecoder().decode(Message.self, from: Data(line.utf8)) else {
-            return Self.encode(Reply(id: nil, error: RPCError(code: -32_700, message: "Parse error")))
+            return Self.json(Reply(id: nil, error: RPCError(code: -32_700, message: "Parse error")))
         }
         guard let id = message.id else { return nil }
 
         switch message.method {
         case "initialize":
-            return Self.encode(Reply(id: id, result: InitializeResult(protocolVersion: message.params?.protocolVersion ?? Self.fallbackProtocol)))
+            return Self.json(Reply(id: id, result: InitializeResult(protocolVersion: message.params?.protocolVersion ?? Self.fallbackProtocol)))
 
         case "ping":
-            return Self.encode(Reply(id: id, result: [String: String]()))
+            return Self.json(Reply(id: id, result: [String: String]()))
 
         case "tools/list":
-            return Self.encode(Reply(id: id, result: ["tools": Self.tools]))
+            return Self.json(Reply(id: id, result: ["tools": Self.tools]))
 
         case "tools/call":
-            return Self.encode(Reply(id: id, result: call(message.params?.name, message.params?.arguments ?? Arguments())))
+            return Self.json(Reply(id: id, result: call(message.params?.name, message.params?.arguments ?? Arguments())))
 
         default:
-            return Self.encode(Reply(id: id, error: RPCError(code: -32_601, message: "Method not found")))
+            return Self.json(Reply(id: id, error: RPCError(code: -32_601, message: "Method not found")))
         }
     }
 
@@ -126,10 +125,6 @@ public struct MCPServer: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) }
-    }
-
-    private static func encode(_ reply: some Encodable) -> String? {
-        json(reply)
     }
 
     private static let outsideBerth = #"{"insideBerth":false,"message":"This process was not started by a Berth tab, so no sessions can be delegated to. delegate_task and the other delegate tools work only in a session that Berth started with Agent control on."}"#
@@ -280,7 +275,7 @@ public struct MCPServer: Sendable {
                 "title": .init(type: "string", description: "A short label for the delegate in results and lists"),
                 "isolation": .init(type: "string", description: "worktree starts the delegate in its own git worktree. Defaults to shared, your folder", enumeration: ["shared", "worktree"]),
                 "cwd": .init(type: "string", description: "An existing folder to run in. Defaults to your folder"),
-                "permission": .init(type: "string", description: "inherit is the only value: the delegate never gets more permission than you", enumeration: ["inherit"]),
+                "permission": .init(type: "string", description: "inherit is the only value: a plan-mode parent starts the delegate in plan mode", enumeration: ["inherit"]),
                 "mode": .init(type: "string", description: "async returns at once. wait holds for up to timeoutSec", enumeration: ["async", "wait"]),
                 "timeoutSec": waitSeconds,
             ], required: ["prompt"])

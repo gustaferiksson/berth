@@ -16,7 +16,7 @@ Results are pushed. When a child settles to idle (or fails), Berth queues a `<be
 
 Limits live in `DelegatePolicy` (pure, unit tested): 4 running children per parent, where running means starting, working or waiting, and depth 2, meaning a session that is itself two delegation levels below a user session cannot delegate again.
 
-Permission: a delegate starts in its harness's default permission mode, where sensitive actions ask the user in Berth, so it is never broader than the parent. `delegate_task` accepts only `permission: inherit`. No harness has a launch flag Berth can map a parent's mode onto, and matching a plan or accept-edits parent would need key presses after start.
+Permission: `delegate_task` accepts only `permission: inherit`. Modes are not comparable across harnesses (Antigravity's auto is not Claude's auto), so the one clamp that is sound is for plan: a parent in plan mode (read from the Conversation model or `Store.trackedMode`) starts its delegate in plan (`--permission-mode plan` for Claude, `--mode plan` for Antigravity), and Codex, which has no plan launch flag, is refused. Otherwise the delegate starts in its harness's default mode, where sensitive actions ask the user in Berth. An unknown parent mode is treated as no clamp.
 
 ## Wiring
 

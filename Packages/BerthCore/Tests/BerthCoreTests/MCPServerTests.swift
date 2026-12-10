@@ -122,6 +122,14 @@ struct DelegatePolicyTests {
         #expect(try #require(DelegatePolicy.summary(of: String(repeating: "x", count: 5000))).count < 4200)
     }
 
+    @Test func aPlanParentStartsDelegatesInPlanOrRefusesWhereThereIsNoFlag() throws {
+        #expect(try DelegatePermission.startsInPlan(parentMode: "plan", child: .claude))
+        #expect(try DelegatePermission.startsInPlan(parentMode: "plan", child: .antigravity))
+        #expect(throws: DelegateRefusal.self) { try DelegatePermission.startsInPlan(parentMode: "plan", child: .codex) }
+        #expect(try !DelegatePermission.startsInPlan(parentMode: "default", child: .codex))
+        #expect(try !DelegatePermission.startsInPlan(parentMode: nil, child: .antigravity))
+    }
+
     @Test func sessionStatesMapToDelegateStatuses() {
         #expect(DelegateStatus(sessionState: "idle") == .idle)
         #expect(DelegateStatus(sessionState: "waiting:permission") == .waiting)
@@ -149,6 +157,13 @@ struct BerthMCPLaunchTests {
         let args = try String(contentsOf: directory.appending(path: "claude.args"), encoding: .utf8).split(separator: "\0", omittingEmptySubsequences: false).dropLast()
 
         #expect(args == ["--session-id", "session", "--mcp-config", config[...], "--allowedTools", "mcp__berth__*"])
+    }
+
+    @Test func planStartsReachClaudeAndAntigravityAsTheirOwnFlags() {
+        #expect(ClaudeLaunch.command(.new, LaunchOptions(startsInPlan: true)).contains(" --permission-mode plan ||"))
+        #expect(ClaudeLaunch.command(.attach, LaunchOptions(startsInPlan: true)) == ClaudeLaunch.command(.attach))
+        #expect(Harness.antigravity.command(.new, LaunchOptions(startsInPlan: true)).contains(" --mode plan "))
+        #expect(!CodexLaunch.command(.new, LaunchOptions(startsInPlan: true)).contains("plan"))
     }
 
     @Test func attachingAndPlainLaunchesAddNothing() {

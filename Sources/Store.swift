@@ -2069,7 +2069,7 @@ final class Store {
         let id = UUID()
         let mcp = control.mcpEnvironment(for: agent)
         let chosen = options ?? LaunchChoice(agent: agent).options
-        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty)
+        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, startsInPlan: chosen.startsInPlan)
         #if DEBUG
         if opensAreProbed {
             probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))

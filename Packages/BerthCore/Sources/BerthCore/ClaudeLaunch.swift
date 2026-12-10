@@ -17,7 +17,8 @@ public enum ClaudeLaunch {
         let joins = start == .attach
         let model = options.model.flatMap { joins ? nil : " --model \($0)" } ?? ""
         let effort = options.effort.flatMap { joins ? nil : " --effort \($0)" } ?? ""
+        let permission = options.startsInPlan && !joins ? " --permission-mode plan" : ""
         let mcp = options.berthMCP && !joins ? " --mcp-config \"$\(mcpConfigVariable)\" --allowedTools \"mcp__berth__*\"" : ""
-        return "/bin/zsh -ilc 'claude \(flag) \"$\(sessionVariable)\"\(start == .newInWorktree ? " -w" : "")\(model)\(effort)\(mcp) || exec /bin/zsh -il'"
+        return "/bin/zsh -ilc 'claude \(flag) \"$\(sessionVariable)\"\(start == .newInWorktree ? " -w" : "")\(model)\(effort)\(permission)\(mcp) || exec /bin/zsh -il'"
     }
 }

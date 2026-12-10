@@ -218,6 +218,8 @@ extension Snapshot {
         let nested = await eventually(60) { childSession.map { store.parentLinks[$0] == parent.session && store.task(containing: $0)?.id == store.task(containing: parent.session)?.id && store.task(containing: $0) != nil } == true }
         report("\(label) nested under the parent and in its task", nested != nil, "parentLink \(childSession.flatMap { store.parentLinks[$0] } == parent.session)")
         store.close(childID)
+        try? await Task.sleep(for: .seconds(2))
+        report("\(label) child's link survives closing the child", childSession.map { store.parentLinks[$0] == parent.session } == true)
         store.close(parent.id)
         try? await Task.sleep(for: .seconds(2))
         report("\(label) no leftover tabs", !store.tabs.contains { $0.id == childID || $0.id == parent.id } && store.parentClaims[childID] == nil)
@@ -241,8 +243,8 @@ extension Snapshot {
             let drained = await eventually(15) { store.control.wakeQueues[parent.id] == nil }
             report("wake delivered once the parent was idle", delivered != nil && drained != nil, delivered.map { "after \(Int($0)) s" } ?? "never")
 
-        case "timeout":
-            let waited = await mcpCall("delegate_task", #"{\#(pong),"mode":"wait","timeoutSec":3}"#, environment: env)
+        case "timeout", "slowstart":
+            let waited = await mcpCall("delegate_task", #"{\#(pong),"mode":"wait","timeoutSec":\#(name == "timeout" ? 3 : 30)}"#, environment: env)
             let status = delegated(waited.text)?.status ?? "none"
             let id = delegated(waited.text)?.delegateId
             let child = store.control.delegates.first { $0.value.parent == parent.id }
