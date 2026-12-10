@@ -39,6 +39,10 @@ nonisolated struct SessionPullRequest: PullRequestCandidate, Hashable {
     var state: PullRequestState { pullRequest.state }
 }
 
+nonisolated struct ItemActionFailure: Error, Sendable {
+    let message: String
+}
+
 nonisolated struct PullRequestBranch: Sendable, Hashable {
     let repository: String
     let branch: String
@@ -364,6 +368,25 @@ nonisolated enum PullRequestStatus {
         else { return nil }
 
         return ItemPreviewQuery.parse(output)
+    }
+
+    static func page(repository: String, number: Int, includesProjects: Bool) -> ItemPage? {
+        guard let gh, let arguments = ItemPageQuery.arguments(repository: repository, number: number, includesProjects: includesProjects),
+              let output = run(gh, arguments: arguments, requireSuccess: true)
+        else { return nil }
+
+        return ItemPageQuery.parse(output)
+    }
+
+    static func perform(_ arguments: [String]) -> Result<Void, ItemActionFailure> {
+        guard let gh else { return .failure(.init(message: "GitHub CLI (gh) is unavailable")) }
+        guard let result = runProcess(gh, arguments: arguments, capturesStderr: true) else { return .failure(.init(message: "Couldn’t run the GitHub CLI (gh)")) }
+        guard result.succeeded else {
+            let message = String(decoding: result.stderr, as: UTF8.self).split(separator: "\n").first.map(String.init) ?? "The GitHub CLI (gh) failed"
+            return .failure(.init(message: message))
+        }
+
+        return .success(())
     }
 
     static func reply(repository: String, threadID: String, body: String) -> Bool {

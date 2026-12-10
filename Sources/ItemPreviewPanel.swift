@@ -12,8 +12,14 @@ nonisolated struct ItemReference: Hashable, Sendable {
     let number: Int
     let isPullRequest: Bool
 
+    init(repository: String, number: Int, isPullRequest: Bool) {
+        self.repository = repository
+        self.number = number
+        self.isPullRequest = isPullRequest
+    }
+
     init?(url: URL) {
-        guard let match = url.absoluteString.wholeMatch(of: /https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(pull|issues)\/([0-9]+)/),
+        guard let match = url.absoluteString.wholeMatch(of: /https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(pull|issues)\/([0-9]+)(?:[\/?#].*)?/),
               let number = Int(match.4), number > 0, match.1 != ".", match.1 != "..", match.2 != ".", match.2 != ".."
         else { return nil }
 

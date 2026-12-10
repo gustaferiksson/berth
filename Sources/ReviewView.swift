@@ -1643,18 +1643,18 @@ struct ReviewDiffColumn: View {
                     ReviewPreviewView(model: model, rootPID: store.selectedSessionID.flatMap { store.liveBySession[$0]?.pid })
                 }
             } else if let model = store.reviewModel, let tab = shownTab(of: model), tab.document.pullRequestTab == .details,
-                      let link = tab.document.pullRequestLink, let pullRequest = model.pullRequestsForDetails[link] {
+                      let link = tab.document.pullRequestLink {
                 VStack(spacing: 0) {
                     strip(model, tab: tab, style: style)
                     Divider()
-                    ReviewPullRequestDetails(pullRequest: pullRequest)
+                    ItemPageView(reference: ItemReference(repository: link.repository, number: link.number, isPullRequest: true))
                         .id(link)
                 }
             } else if let model = store.reviewModel, let tab = shownTab(of: model), let issue = tab.document.issue {
                 VStack(spacing: 0) {
                     strip(model, tab: tab, style: style)
                     Divider()
-                    ReviewIssueDetails(issue: issue)
+                    ItemPageView(reference: ItemReference(repository: issue.repository, number: issue.number, isPullRequest: false))
                         .id(issue)
                 }
             } else if let model = store.reviewModel, let tab = shownTab(of: model), tab.document.pullRequestTab == .diff, tab.document.path.isEmpty {
@@ -1944,14 +1944,14 @@ struct ReviewDiffColumn: View {
         case .range: document.pullRequestNumber.map { " (PR #\($0))" } ?? ""
         case nil: ""
         }
-        let title = if let number = document.pullRequestNumber {
+        let title = if let issue = document.issue {
+            "Issue #\(issue.number)"
+        } else if let number = document.pullRequestNumber {
             switch document.pullRequestTab {
             case .details: "PR #\(number) details"
             case .diff: "PR #\(number)"
             case nil: "PR #\(number) · \(name)"
             }
-        } else if let issue = document.issue {
-            "Issue #\(issue.number)"
         } else if document.compare?.isHistorical == true {
             name + compare
         } else {

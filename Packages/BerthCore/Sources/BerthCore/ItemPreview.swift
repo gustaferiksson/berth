@@ -184,38 +184,46 @@ public struct ItemChecks: Sendable, Equatable {
 }
 
 public enum ItemPreviewQuery {
-    private static let query = """
-    query($owner: String!, $name: String!, $number: Int!) {
-      repository(owner: $owner, name: $name) {
-        nameWithOwner
-        issueOrPullRequest(number: $number) {
-          __typename
-          ... on PullRequest {
-            \(commonFields)
-            state isDraft merged reviewDecision additions deletions changedFiles baseRefName headRefName
-            reviewRequests(first: 10) {
-              nodes { requestedReviewer { __typename ... on User { login } ... on Team { name } } }
-            }
-            latestReviews(first: 10) { nodes { state author { login } } }
-            commits(last: 1) {
-              nodes { commit { statusCheckRollup { contexts(first: 40) {
-                nodes { __typename ... on CheckRun { name status conclusion startedAt completedAt } ... on StatusContext { context state } }
-              } } } }
-            }
-            closingIssuesReferences(first: 5) { nodes { number title state repository { nameWithOwner } } }
-          }
-          ... on Issue {
-            \(commonFields)
-            issueState: state
-            stateReason
-            closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {
-              nodes { number title state merged repository { nameWithOwner } }
+    static let query = query()
+
+    static func query(root: String = "", repository: String = "", pullRequest: String = "", issue: String = "") -> String {
+        """
+        query($owner: String!, $name: String!, $number: Int!) {
+          \(root)
+          repository(owner: $owner, name: $name) {
+            nameWithOwner
+            \(repository)
+            issueOrPullRequest(number: $number) {
+              __typename
+              ... on PullRequest {
+                \(commonFields)
+                state isDraft merged reviewDecision additions deletions changedFiles baseRefName headRefName
+                \(pullRequest)
+                reviewRequests(first: 10) {
+                  nodes { requestedReviewer { __typename ... on User { login } ... on Team { name } } }
+                }
+                latestReviews(first: 10) { nodes { state author { login } } }
+                commits(last: 1) {
+                  nodes { commit { statusCheckRollup { contexts(first: 40) {
+                    nodes { __typename ... on CheckRun { name status conclusion startedAt completedAt } ... on StatusContext { context state } }
+                  } } } }
+                }
+                closingIssuesReferences(first: 5) { nodes { number title state repository { nameWithOwner } } }
+              }
+              ... on Issue {
+                \(commonFields)
+                issueState: state
+                stateReason
+                \(issue)
+                closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {
+                  nodes { number title state merged repository { nameWithOwner } }
+                }
+              }
             }
           }
         }
-      }
+        """
     }
-    """
 
     private static let commonFields = """
     number title url body createdAt updatedAt

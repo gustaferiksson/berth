@@ -19,7 +19,6 @@ struct ItemPreviewView: View {
     let actions: ItemPreviewActions
 
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
     @State private var checksExpanded: Bool
     @State private var nodes: [MarkdownNode]?
@@ -68,7 +67,7 @@ struct ItemPreviewView: View {
             if !preview.labels.isEmpty {
                 FlowLayout {
                     ForEach(preview.labels, id: \.name) { label in
-                        labelChip(label)
+                        ItemLabelChip(label: label)
                     }
                 }
             }
@@ -85,28 +84,7 @@ struct ItemPreviewView: View {
     }
 
     private var header: some View {
-        let color: Color
-        let icon: Octicon
-        let title: String
-        switch (preview.kind, preview.state) {
-        case (.pullRequest, .open):
-            (color, icon, title) = (PullRequestState.open.color(in: theme), Octicon(.open), "Open")
-        case (.pullRequest, .draft):
-            (color, icon, title) = (PullRequestState.draft.color(in: theme), Octicon(.draft), "Draft")
-        case (.pullRequest, .merged):
-            (color, icon, title) = (PullRequestState.merged.color(in: theme), Octicon(.merged), "Merged")
-        case (.pullRequest, _):
-            (color, icon, title) = (PullRequestState.closed.color(in: theme), Octicon(.closed), "Closed")
-        case (.issue, .open):
-            (color, icon, title) = (theme.working, Octicon(IssueState.open), "Open")
-        case (.issue, .completed):
-            (color, icon, title) = (theme.merged, Octicon(IssueState.completed), "Completed")
-        case (.issue, .notPlanned):
-            (color, icon, title) = (.secondary, Octicon(IssueState.notPlanned), "Not planned")
-        case (.issue, _):
-            (color, icon, title) = (.secondary, Octicon(IssueState.notPlanned), "Closed")
-        }
-
+        let (color, icon, title) = preview.appearance(in: theme)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
@@ -164,23 +142,6 @@ struct ItemPreviewView: View {
             }
         }
         .font(.caption)
-    }
-
-    private func labelChip(_ label: ItemPreview.Label) -> some View {
-        let rgb = RGB(hex: label.color)
-        let surface = colorScheme == .dark ? 0.0 : 1.0
-        let fill = rgb.map { rgb in
-            RGB(red: rgb.red * 0.28 + surface * 0.72, green: rgb.green * 0.28 + surface * 0.72, blue: rgb.blue * 0.28 + surface * 0.72)
-        }
-        let foreground = fill.map { $0.luminance > 0.179 ? Color.black : .white } ?? theme.foreground
-        return Text(label.name)
-            .font(.caption.weight(.medium))
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .foregroundStyle(foreground)
-            .background(fill?.color ?? theme.foreground.opacity(0.08), in: .capsule)
-            .overlay(Capsule().strokeBorder(rgb?.color.opacity(0.35) ?? .clear))
     }
 
     @ViewBuilder private var people: some View {
@@ -464,7 +425,31 @@ struct ItemPreviewPlaceholder: View {
     }
 }
 
-private struct ItemPreviewAvatar: View {
+struct ItemLabelChip: View {
+    let label: ItemPreview.Label
+
+    @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let rgb = RGB(hex: label.color)
+        let surface = colorScheme == .dark ? 0.0 : 1.0
+        let fill = rgb.map { rgb in
+            RGB(red: rgb.red * 0.28 + surface * 0.72, green: rgb.green * 0.28 + surface * 0.72, blue: rgb.blue * 0.28 + surface * 0.72)
+        }
+        let foreground = fill.map { $0.luminance > 0.179 ? Color.black : .white } ?? theme.foreground
+        Text(label.name)
+            .font(.caption.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(foreground)
+            .background(fill?.color ?? theme.foreground.opacity(0.08), in: .capsule)
+            .overlay(Capsule().strokeBorder(rgb?.color.opacity(0.35) ?? .clear))
+    }
+}
+
+struct ItemPreviewAvatar: View {
     let login: String?
     var url: URL?
     let size: CGFloat
@@ -530,6 +515,21 @@ struct FlowLayout: Layout {
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
             return frame
+        }
+    }
+}
+
+extension ItemPreview {
+    func appearance(in theme: GhosttyTheme) -> (color: Color, icon: Octicon, title: String) {
+        switch (kind, state) {
+        case (.pullRequest, .open): (PullRequestState.open.color(in: theme), Octicon(.open), "Open")
+        case (.pullRequest, .draft): (PullRequestState.draft.color(in: theme), Octicon(.draft), "Draft")
+        case (.pullRequest, .merged): (PullRequestState.merged.color(in: theme), Octicon(.merged), "Merged")
+        case (.pullRequest, _): (PullRequestState.closed.color(in: theme), Octicon(.closed), "Closed")
+        case (.issue, .open): (theme.working, Octicon(IssueState.open), "Open")
+        case (.issue, .completed): (theme.merged, Octicon(IssueState.completed), "Completed")
+        case (.issue, .notPlanned): (.secondary, Octicon(IssueState.notPlanned), "Not planned")
+        case (.issue, _): (.secondary, Octicon(IssueState.notPlanned), "Closed")
         }
     }
 }

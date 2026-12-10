@@ -160,10 +160,7 @@ struct ConversationView: View {
             .environment(\.conversationToolOutput, ConversationToolOutput { [model] in await model.toolOutput(of: $0) })
             .environment(\.conversationForeground, model.foreground)
             .environment(\.conversationBackgroundTasks, store.backgroundTasks)
-            .environment(\.openURL, OpenURLAction { url in
-                store.openLink(url, from: .conversation)
-                return .handled
-            })
+            .environment(\.openURL, store.linkOpeningAction)
             .environment(\.promptImageLoader, PromptImageLoader { [model] entryID, index in await model.promptImage(entryID: entryID, index: index) })
             .accessibilityLabel("Conversation")
     }
