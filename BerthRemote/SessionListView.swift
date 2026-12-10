@@ -62,7 +62,7 @@ struct SessionListView: View {
                     Section {
                         if expansion.wrappedValue {
                             ForEach(listedSessions(in: group)) { session in
-                                SessionRow(session: session, groupID: group.id, isPinned: session.isPinned ?? pinned.contains(session.id)) {
+                                SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id)) {
                                     selection = session.id
                                 } didAct: { action in
                                     feedback = ActionFeedback(count: feedback.count + 1, action: action)
@@ -193,7 +193,16 @@ struct SessionListView: View {
 
         let count = group.sessions.count
         let limit = !isFiltering ? max(0, group.visibleCount ?? count) : count
-        return Array(group.sessions.prefix(groupsShowingAll.contains(group.id) ? count : limit))
+        let nested = group.sessions.filter { !isChild($0, in: group) }.flatMap { root in
+            [root] + group.sessions.filter { $0.parentID == root.id && isChild($0, in: group) }
+        }
+        return Array(nested.prefix(groupsShowingAll.contains(group.id) ? count : limit))
+    }
+
+    private func isChild(_ session: RemoteSession, in group: RemoteGroup) -> Bool {
+        guard let parent = group.sessions.first(where: { $0.id == session.parentID }) else { return false }
+
+        return !group.sessions.contains { $0.id == parent.parentID }
     }
 
     private func moveSelection(by offset: Int) {
@@ -342,6 +351,7 @@ struct ConnectionStatus: View {
 private struct SessionRow: View {
     let session: RemoteSession
     let groupID: String
+    let isChild: Bool
     let isPinned: Bool
     let open: () -> Void
     let didAct: (RemoteSessionAction) -> Void
@@ -359,7 +369,7 @@ private struct SessionRow: View {
         let toggleFlag = session.isFlagged == true ? RemoteSessionAction.unflag : .flag
 
         Button(action: open) {
-            SessionRowLabel(session: session)
+            SessionRowLabel(session: session, isChild: isChild)
                 .contentShape(.rect)
                 .hoverEffect()
         }
@@ -461,11 +471,13 @@ private struct SessionPreview: View {
 
 private struct SessionRowLabel: View {
     let session: RemoteSession
+    let isChild: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var unreadDotSize = 10.0
     @ScaledMetric(relativeTo: .body) private var statusSlotWidth = 16.0
     @ScaledMetric(relativeTo: .body) private var titleLineHeight = 22.0
+    @ScaledMetric(relativeTo: .body) private var childIndent = 24.0
 
     var body: some View {
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
@@ -519,6 +531,15 @@ private struct SessionRowLabel: View {
                                 .foregroundStyle(.secondary)
                                 .accessibilityLabel("Locked")
                         }
+                        if let waiting = session.waitingChildren, waiting > 0 {
+                            Label(String(waiting), systemImage: "exclamationmark.circle")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.15), in: .capsule)
+                                .accessibilityLabel(waiting == 1 ? "1 agent waiting for you" : "\(waiting) agents waiting for you")
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if !isAccessibility {
@@ -548,6 +569,7 @@ private struct SessionRowLabel: View {
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .padding(.vertical, 10)
+        .padding(.leading, isChild ? childIndent : 0)
         .opacity(session.isLocked ? 0.55 : 1)
         .accessibilityElement(children: .combine)
     }
@@ -742,7 +764,12 @@ private struct NewSessionView: View {
                 if scope == .folder {
                     sessionForm
                 } else {
-                    InboxList(kind: scope == .issues ? .issue : .pullRequest, dismiss: dismiss)
+                    if client.features.contains(RemoteItemFeature.name) {
+                        ItemBrowser(kind: scope == .issues ? .issue : .pullRequest)
+                            .id(scope)
+                    } else {
+                        InboxList(kind: scope == .issues ? .issue : .pullRequest, dismiss: dismiss)
+                    }
                 }
             }
             .safeAreaInset(edge: .top) {

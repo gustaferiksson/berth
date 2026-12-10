@@ -17,6 +17,40 @@ final class RemoteClient {
         case failed(String)
     }
 
+    struct ItemKey: Hashable {
+        let repository: String
+        let number: Int
+    }
+
+    enum ItemPageLoad: Equatable {
+        case loading
+        case loaded(RemoteItemPage)
+        case failed
+    }
+
+    enum ItemActionState {
+        case sending
+        case failed
+    }
+
+    struct ItemList: Equatable {
+        enum Phase {
+            case loading
+            case loaded
+            case failed
+        }
+
+        let scope: String
+        let state: String
+        let text: String
+        var items: [RemoteListedItem] = []
+        var endCursor: String?
+        var openCount = 0
+        var closedCount = 0
+        var phase = Phase.loading
+        var requestedAfter: String?
+    }
+
     struct PullRequestKey: Hashable {
         let sessionID: String
         let number: Int?
@@ -125,6 +159,10 @@ final class RemoteClient {
             activity = [:]
             launchOptions = nil
             inbox = nil
+            itemScopes = nil
+            itemList = nil
+            itemPages = [:]
+            itemActions = [:]
             pullRequests = [:]
             pullRequestFiles = [:]
             pullRequestCommits = [:]
@@ -154,6 +192,10 @@ final class RemoteClient {
     private(set) var folders: [String] = []
     private(set) var launchOptions: RemoteLaunchOptions?
     private(set) var inbox: RemoteInbox?
+    private(set) var itemScopes: [RemoteItemScope]?
+    private(set) var itemList: ItemList?
+    private(set) var itemPages: [ItemKey: ItemPageLoad] = [:]
+    private(set) var itemActions: [ItemKey: ItemActionState] = [:]
     private(set) var entries: [String: [RemoteEntry]] = [:]
     private(set) var transcriptResets: [String: Int] = [:]
     private(set) var earlierStart: [String: Int] = [:]
@@ -297,7 +339,7 @@ final class RemoteClient {
                 defaultAgent: "claude",
                 startsInWorktree: true
             )
-            features.append(RemoteInbox.feature)
+            features += [RemoteInbox.feature, RemoteItemFeature.name]
             let updated = Date.now.addingTimeInterval(-3600)
             inbox = RemoteInbox(
                 pullRequests: [
@@ -619,7 +661,9 @@ final class RemoteClient {
             RemoteSession(id: "demo-waiting", title: "Repair the import checks", folder: fieldnotes, branch: "fix/import-checks", lastActivity: waitingSince, status: "waiting", waitingFor: "permission", waitingSince: waitingSince.timeIntervalSince1970, isOpen: true, isLocked: false, pullRequest: RemotePullRequest(number: 142, state: "Open", url: pullRequests.appending(path: "fieldnotes/pull/142"), checks: "failed")),
         ]
         let working = [
-            RemoteSession(id: "demo-busy-index", title: "Rebuild the index", folder: atlasAPI, branch: "fix/rebuild-index", lastActivity: now.addingTimeInterval(-4), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-4)),
+            RemoteSession(id: "demo-busy-index", title: "Rebuild the index", folder: atlasAPI, branch: "fix/rebuild-index", lastActivity: now.addingTimeInterval(-4), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-4), waitingChildren: 2),
+            RemoteSession(id: "demo-child-waiting", title: "Check the index shards", folder: atlasAPI, branch: "fix/rebuild-index", lastActivity: now.addingTimeInterval(-30), status: "waiting", waitingFor: "permission", waitingSince: now.addingTimeInterval(-30).timeIntervalSince1970, isOpen: true, isLocked: false, parentID: "demo-busy-index"),
+            RemoteSession(id: "demo-child-busy", title: "Compare shard sizes", folder: atlasAPI, branch: "fix/rebuild-index", lastActivity: now.addingTimeInterval(-8), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-8), parentID: "demo-busy-index"),
             RemoteSession(id: "demo-busy-charts", title: "Update the tide charts", folder: tidewater, branch: "feature/tide-charts", lastActivity: now.addingTimeInterval(-3 * 60), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, pullRequest: RemotePullRequest(number: 93, state: "Open", url: pullRequests.appending(path: "tidewater/pull/93"), checks: "running"), turnStartedAt: now.addingTimeInterval(-3 * 60)),
         ]
         let unread = [
@@ -872,6 +916,44 @@ final class RemoteClient {
         send(.inbox)
     }
 
+    func loadItemScopes() {
+        guard features.contains(RemoteItemFeature.name) else { return }
+
+        send(.itemScopes)
+    }
+
+    func loadItems(scope: String, state: String, text: String, after: String? = nil) {
+        guard features.contains(RemoteItemFeature.name) else { return }
+
+        var list = itemList.flatMap { $0.scope == scope && $0.state == state && $0.text == text ? $0 : nil } ?? ItemList(scope: scope, state: state, text: text)
+        list.phase = .loading
+        list.requestedAfter = after
+        itemList = list
+        if !send(.itemList(scope: scope, state: state, text: text, after: after)) { itemList?.phase = .failed }
+    }
+
+    func loadItemPage(repository: String, number: Int) {
+        guard features.contains(RemoteItemFeature.name) else { return }
+
+        let key = ItemKey(repository: repository, number: number)
+        if itemPages[key] == nil || itemPages[key] == .failed { itemPages[key] = .loading }
+        if !send(.itemPage(repository: repository, number: number)), itemPages[key] == .loading { itemPages[key] = .failed }
+    }
+
+    func performItemAction(_ action: RemoteItemAction, repository: String, number: Int) {
+        guard features.contains(RemoteItemFeature.name) else { return }
+
+        let key = ItemKey(repository: repository, number: number)
+        guard itemActions[key] != .sending else { return }
+
+        itemActions[key] = .sending
+        guard send(.itemAction(repository: repository, number: number, action: action)) else {
+            itemActions[key] = .failed
+            notice = "Berth Remote isn’t connected to your Mac"
+            return
+        }
+    }
+
     func loadSlashCommands(for sessionID: String) {
         guard features.contains(RemoteSlashCommand.feature), !requestedSlashCommands.contains(sessionID), send(.commands(sessionID: sessionID)) else { return }
 
@@ -964,6 +1046,10 @@ final class RemoteClient {
     @discardableResult
     func send(_ message: RemoteClientMessage) -> Bool {
         #if DEBUG
+        if Self.isDemo, let reply = demoItemReply(to: message) {
+            apply(reply)
+            return true
+        }
         if Self.isDemo, case .setting = message, UserDefaults.standard.bool(forKey: "snapshotDemoRefuseModel") {
             notice = "The Mac refused the change"
             return true
@@ -1139,6 +1225,50 @@ final class RemoteClient {
         }
     }
 
+    private func applyItems(_ message: RemoteServerMessage) {
+        switch message {
+        case let .itemScopes(scopes):
+            itemScopes = scopes
+
+        case let .itemList(scope, state, text, after, page):
+            guard var list = itemList, list.scope == scope, list.state == state, list.text == text, list.requestedAfter == after, list.phase == .loading else { return }
+
+            if let page {
+                let known = Set(list.items.map(\.id))
+                list.items = after == nil ? page.items : list.items + page.items.filter { !known.contains($0.id) }
+                list.endCursor = page.endCursor
+                list.openCount = page.openCount
+                list.closedCount = page.closedCount
+                list.phase = .loaded
+            } else {
+                list.phase = .failed
+            }
+            itemList = list
+
+        case let .itemPage(repository, number, page):
+            let key = ItemKey(repository: repository, number: number)
+            guard itemPages[key] != nil else { return }
+
+            if let page {
+                itemPages[key] = .loaded(page)
+            } else if itemPages[key] == .loading {
+                itemPages[key] = .failed
+            }
+
+        case let .itemActionResult(repository, number, error, page):
+            let key = ItemKey(repository: repository, number: number)
+            guard itemActions[key] == .sending else { return }
+
+            itemActions[key] = error == nil ? nil : .failed
+            if let page { itemPages[key] = .loaded(page) }
+            if let error { notice = error }
+
+        default:
+            return
+        }
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity
     private func apply(_ message: RemoteServerMessage) {
         switch message {
         case let .sessions(groups, folders, features):
@@ -1287,6 +1417,9 @@ final class RemoteClient {
 
         case let .inbox(inbox):
             self.inbox = inbox
+
+        case .itemScopes, .itemList, .itemPage, .itemActionResult:
+            applyItems(message)
 
         case let .codexUsage(usage):
             if features.contains(RemoteCodexUsageFeature.name) { codexUsage = usage }
