@@ -44,6 +44,16 @@ extension Store {
         return await checkOutReviewPullRequest(pullRequest, replacing: root, in: sessionID)
     }
 
+    func cycleShownTabs(by offset: Int) {
+        if shownPane == .browser {
+            browser.selectTab(offset: offset)
+        } else if [.review, .files].contains(PaletteContext(in: self)), let model = reviewModel, model.tabs.count > 1 {
+            model.cycleTab(by: offset)
+        } else {
+            cycleTab(by: offset)
+        }
+    }
+
     @discardableResult
     func showAgentTab(_ sessionID: String) -> Bool {
         guard sessionID != selectedSessionID, openDocumentTab(ReviewDocument(path: "", compare: nil, agent: sessionID)), let model = reviewModel, let id = model.selectedTabID else { return false }

@@ -85,7 +85,10 @@ final class ReviewModel {
     private(set) var contents: [ReviewDocument: ReviewContents] = [:]
     var blameHead: String? { changes?.head }
     private(set) var language: ReviewLanguage?
-    var tabs: [ReviewTab] = []
+    var tabs: [ReviewTab] = [] {
+        didSet { onTabsChange?() }
+    }
+
     private(set) var graphCommits: [GraphCommit] = []
     private(set) var graphRows: [GraphRow] = []
     private(set) var graphShown = 0
@@ -107,6 +110,7 @@ final class ReviewModel {
 
             isPreviewSelected = false
             recordTabSelection()
+            onTabsChange?()
         }
     }
 
@@ -134,6 +138,7 @@ final class ReviewModel {
     var focusesEditor = false
     @ObservationIgnored var pullRequestBase: (branch: String, base: String)?
     @ObservationIgnored var onOpen: () -> Void = {}
+    @ObservationIgnored var onTabsChange: (() -> Void)?
     var filesReveal: String?
     var fileFilter = ""
     var filterRequests = 0
@@ -460,6 +465,14 @@ final class ReviewModel {
         guard id != selectedTabID || isPreviewSelected else { return }
 
         selectedTabID = id
+    }
+
+    func cycleTab(by offset: Int) {
+        let ids = tabs.map(\.id) + (isPreviewOpen ? [Self.previewTabID] : [])
+        guard ids.count > 1 else { return }
+
+        let index = ids.firstIndex(of: isPreviewSelected ? Self.previewTabID : selectedTabID ?? ids[0]) ?? 0
+        showTab(ids[(index + offset + ids.count) % ids.count])
     }
 
     func moveTab(_ id: UUID, to index: Int) {

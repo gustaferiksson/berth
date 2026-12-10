@@ -255,7 +255,12 @@ final class Store {
     var reviewModels: [String: ReviewModel] = [:] {
         didSet {
             for (id, model) in oldValue where reviewModels[id] !== model { model.stopLanguages() }
+            for (key, model) in reviewModels where oldValue[key] !== model { attachDocumentTabs(to: model, key: key) }
         }
+    }
+
+    @ObservationIgnored var documentTabs = (UserDefaults.standard.string(forKey: "documentTabs")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: StoredDocumentTabs].self, from: $0) } ?? [:] {
+        didSet { if persistsTabs, let data = try? JSONEncoder().encode(documentTabs) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "documentTabs") } }
     }
 
     var conversationFind: ConversationFind?

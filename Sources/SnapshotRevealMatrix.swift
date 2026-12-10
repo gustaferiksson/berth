@@ -3,9 +3,10 @@ import AppKit
 import BerthCore
 
 extension Snapshot {
-    static func probeRevealSurfaces(store: Store, model: ReviewModel, save: (String) -> Void) async {
+    static func probeRevealSurfaces(store: Store, model: ReviewModel, window: NSWindow, save: (String) -> Void) async {
         if UserDefaults.standard.bool(forKey: "snapshotRevealMatrix") { await probeRevealMatrix(store: store, model: model, save: save) }
-        if UserDefaults.standard.bool(forKey: "snapshotDocumentTabs") { await probeDocumentTabs(store: store, model: model, save: save) }
+        if UserDefaults.standard.bool(forKey: "snapshotDocumentTabsRestore") { await probeDocumentTabsRestored(model: model, save: save) }
+        if UserDefaults.standard.bool(forKey: "snapshotDocumentTabs") { await probeDocumentTabs(store: store, model: model, window: window, save: save) }
     }
 
     private static func probeRevealMatrix(store: Store, model: ReviewModel, save: (String) -> Void) async {

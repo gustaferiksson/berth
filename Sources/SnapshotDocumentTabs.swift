@@ -3,7 +3,28 @@ import AppKit
 import BerthCore
 
 extension Snapshot {
-    static func probeDocumentTabs(store: Store, model: ReviewModel, save: (String) -> Void) async {
+    static let persistsDocumentTabs: Bool = {
+        guard UserDefaults.standard.bool(forKey: "snapshotDocumentTabsPersist") else { return false }
+        guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil, Bundle.main.bundleIdentifier != "dev.gustaf.berth" else {
+            FileHandle.standardError.write(Data("snapshot: -snapshotDocumentTabsPersist needs CFFIXED_USER_HOME and a copy of Berth.app with another bundle identifier, because CFFIXED_USER_HOME does not move UserDefaults\n".utf8))
+            exit(1)
+        }
+
+        return true
+    }()
+
+    static func tabSummary(of model: ReviewModel) -> String {
+        let names = model.tabs.map { tab in tab.document.agent.map { "agent \($0)" } ?? tab.document.issue.map { "issue #\($0.number)" } ?? (tab.document.pullRequestTab == .details ? "PR #\(tab.document.pullRequestNumber ?? 0)" : "\(tab.document.path) \(String(describing: tab.document.compare))") }
+        return "\(names.joined(separator: " | ")), selected \(model.tabs.firstIndex { $0.id == model.selectedTabID }.map(String.init) ?? "none")"
+    }
+
+    static func probeDocumentTabsRestored(model: ReviewModel, save: (String) -> Void) async {
+        try? await Task.sleep(for: .seconds(2))
+        print("document tabs restored \(tabSummary(of: model))")
+        save(".restored.png")
+    }
+
+    static func probeDocumentTabs(store: Store, model: ReviewModel, window: NSWindow, save: (String) -> Void) async {
         let settle = { try? await Task.sleep(for: .seconds(1)) }
         let keepAll = { for tab in model.tabs { model.keep(tab.id) } }
         store.reveal(.pullRequest(PullRequestLink(repository: "acme/billing", number: 1445)))
@@ -23,6 +44,7 @@ extension Snapshot {
         save(".tabs.png")
         guard let agent = model.tabs.first(where: { $0.document.agent == "b4" }) else { return print("document tabs FAIL no agent tab") }
 
+        if UserDefaults.standard.bool(forKey: "snapshotPerf") { await measurePerformance(window: window, store: store, requestedSteps: ["tabs"]) }
         model.showTab(agent.id)
         try? await Task.sleep(for: .seconds(4))
         print("document tabs select agent \(model.selectedTabID == agent.id ? "PASS" : "FAIL"), side conversation \(store.sideConversationModels.count)")
@@ -30,8 +52,15 @@ extension Snapshot {
         let first = model.tabs[0].id
         model.moveTab(first, to: model.tabs.count - 1)
         print("document tabs move \(model.tabs.last?.id == first ? "PASS" : "FAIL")")
+        let before = model.selectedTabID
+        model.cycleTab(by: 1)
+        model.cycleTab(by: -1)
+        print("document tabs cycle \(model.selectedTabID == before ? "PASS" : "FAIL")")
         store.closeDiff(tab: agent.id)
         print("document tabs close agent \(model.tabs.contains { $0.id == agent.id } ? "FAIL" : "PASS"), side conversation \(store.sideConversationModels.count)")
+        model.showTab(model.tabs[1].id)
+        print("document tabs final \(tabSummary(of: model))")
+        UserDefaults.standard.synchronize()
     }
 }
 #endif
