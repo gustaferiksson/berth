@@ -157,7 +157,7 @@ struct ContentView: View {
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
                     .toolbar {
-                        if isReviewEnabled, !store.showsSessionToolbar { ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") } }
+                        if isReviewEnabled, !store.showsSessionToolbar, showsPanelSidebar { ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") } }
                     }
             }
         }

@@ -70,7 +70,7 @@ struct HandoffPendingRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.foreground.opacity(0.06), in: .rect(cornerRadius: 12, style: .continuous))
+        .glassEffect(.regular.tint((theme.background ?? Color(nsColor: .textBackgroundColor)).opacity(0.85)), in: .rect(cornerRadius: 16))
         .accessibilityElement(children: .contain)
     }
 }

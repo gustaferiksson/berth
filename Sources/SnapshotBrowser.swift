@@ -290,6 +290,7 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotPaneWidths") { await probePaneWidths(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotRememberedSizes") { await probeRememberedSizes(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotModeSwitch") { await probeModeSwitch(store: store, window: window) }
+        if UserDefaults.standard.bool(forKey: "snapshotSidebarToggleProbe") { await captureSidebarToggleProbe(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotToolbarProbe") { await captureToolbarProbe(store: store, window: window) }
         if showsHistoryList {
             let host = NSHostingView(rootView: BrowserHistoryView(browser: store.browser).background(Color(nsColor: .windowBackgroundColor)).environment(\.ghosttyTheme, store.theme).preferredColorScheme(store.theme.isDark ? .dark : .light))
