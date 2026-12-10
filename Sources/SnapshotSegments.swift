@@ -1,0 +1,59 @@
+#if DEBUG
+import BerthCore
+import Foundation
+
+extension Snapshot {
+    static let segment: SidebarSegment? = UserDefaults.standard.string(forKey: "snapshotSegment").map { name in
+        name == "prs" ? .pullRequests : SidebarSegment(rawValue: name) ?? .sessions
+    }
+    static let opensSegmentItem = UserDefaults.standard.bool(forKey: "snapshotSegmentOpen")
+
+    @MainActor
+    static func prepareSegment(store: Store) {
+        let target = segment ?? .sessions
+        store.sidebarSegment = target
+        guard let kind = target.itemKind, opensSegmentItem else { return }
+
+        store.showItem(kind == .pullRequest ? ItemReference(repository: "alder-labs/ledger", number: 4837, isPullRequest: true) : ItemReference(repository: "alder-labs/ledger", number: 4902, isPullRequest: false))
+    }
+
+    static func itemListPage(for query: ItemListQuery) -> ItemListPage {
+        let now = Date.now
+        func item(_ kind: ItemKind, _ repository: String, _ number: Int, _ title: String, _ state: ListedItem.State, by author: String, hours: Double, labels: [(String, String)] = [], comments: Int = 0, review: InboxPullRequest.ReviewDecision? = nil, checks: PullRequestChecks.State? = nil) -> ListedItem {
+            ListedItem(kind: kind, repository: repository, number: number, url: URL(string: "https://github.com/\(repository)/\(kind == .pullRequest ? "pull" : "issues")/\(number)")!, title: title, state: state, author: author, createdAt: now - hours * 3600, updatedAt: now - hours * 1800, labels: labels.map { ListedItem.Label(name: $0.0, color: $0.1) }, commentCount: comments, reviewDecision: review, checks: checks)
+        }
+        let bug = ("bug", "d73a4a")
+        let all: [ListedItem] = query.scope.kind == .pullRequest ? [
+            item(.pullRequest, "alder-labs/ledger", 4837, "Round half up in the ledger reconciliation", .open, by: "marin-cole", hours: 2, labels: [("billing", "b60205"), bug], comments: 7, review: .changesRequested, checks: .failed),
+            item(.pullRequest, "berth-snapshot-fixtures/web", 412, "Fix the usage export timeout", .open, by: "gustaf", hours: 26, labels: [bug], comments: 2, review: .reviewRequired, checks: .failed),
+            item(.pullRequest, "berth-snapshot-fixtures/berth", 812, "Refresh the Live Activity push token", .open, by: "mara", hours: 30, labels: [("ios", "1d76db")], comments: 4, review: .approved, checks: .passed),
+            item(.pullRequest, "berth-snapshot-fixtures/berth-remote", 131, "Polish the Live Activity", .draft, by: "gustaf", hours: 120, checks: .running),
+            item(.pullRequest, "berth-snapshot-fixtures/crew", 57, "Add Antigravity provider fixtures", .open, by: "lena", hours: 200, labels: [("tests", "0e8a16")], comments: 1, review: .approved, checks: .passed),
+            item(.pullRequest, "alder-labs/ledger", 4790, "Move settlement exports to the nightly job", .merged, by: "jonas", hours: 300, comments: 3, checks: .passed),
+            item(.pullRequest, "alder-labs/ledger", 4712, "Drop the legacy reconciliation endpoint", .closed, by: "ren-owens", hours: 500),
+        ] : [
+            item(.issue, "alder-labs/ledger", 4902, "Export fails for ledgers with more than 10,000 rows", .open, by: "inez-park", hours: 5, labels: [bug, ("exports", "5319e7")], comments: 3),
+            item(.issue, "berth-snapshot-fixtures/web", 412, "Usage export fails on CI", .open, by: "mara", hours: 28, labels: [bug], comments: 1),
+            item(.issue, "alder-labs/ledger", 4821, "Ledger and settlement export disagree by a cent", .open, by: "gustaf", hours: 72, labels: [("billing", "b60205")], comments: 5),
+            item(.issue, "berth-snapshot-fixtures/crew", 91, "Webhook signatures fail after key rotation", .open, by: "lena", hours: 96, labels: [("security", "e99695")], comments: 5),
+            item(.issue, "alder-labs/ledger", 4655, "Invoice PDF fonts missing", .completed, by: "jonas", hours: 400, comments: 2),
+            item(.issue, "alder-labs/ledger", 4501, "Support a second currency in exports", .notPlanned, by: "inez-park", hours: 800),
+        ]
+        let text = query.text.lowercased()
+        let matching = all.filter { item in
+            (query.state == .open ? [.open, .draft].contains(item.state) : ![.open, .draft].contains(item.state))
+                && (query.author.map { $0 == item.author } ?? true)
+                && (query.label.map { label in item.labels.contains { $0.name == label } } ?? true)
+                && (text.isEmpty || item.title.lowercased().contains(text))
+        }
+        let open = all.count { [.open, .draft].contains($0.state) }
+        return ItemListPage(items: matching, endCursor: nil, openCount: open, closedCount: all.count - open)
+    }
+
+    static func itemCounts(for scopes: [ItemListScope]) -> [ItemListScope: ItemListCounts] {
+        Dictionary(uniqueKeysWithValues: scopes.enumerated().map { index, scope in
+            (scope, ItemListCounts(open: 1 + (index * 3) % 5, closed: (index * 7) % 6))
+        })
+    }
+}
+#endif

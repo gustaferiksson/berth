@@ -713,6 +713,7 @@ enum Snapshot {
         } else if let busySidebar {
             prepareBusySidebar(busySidebar, store: store)
         }
+        prepareSegment(store: store)
         if UserDefaults.standard.bool(forKey: "snapshotRemote") { store.remote.update() }
         if UserDefaults.standard.bool(forKey: "snapshotFakeWaiting") {
             for (step, waiting) in [false, true, true, false, true].enumerated() {

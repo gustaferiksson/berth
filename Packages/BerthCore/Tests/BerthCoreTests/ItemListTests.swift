@@ -69,8 +69,8 @@ struct ItemListTests {
         let url = FileManager.default.temporaryDirectory.appending(path: "berth-\(UUID().uuidString)/items.json")
         cache.save(to: url)
         #expect(ItemListCache.load(from: url) == cache)
-        #expect(ItemListCache.isFresh(cache.pages["k"]!, now: now + 60))
-        #expect(!ItemListCache.isFresh(cache.pages["k"]!, now: now + 600))
+        #expect(try ItemListCache.isFresh(#require(cache.pages["k"]), now: now + 60))
+        #expect(try !ItemListCache.isFresh(#require(cache.pages["k"]), now: now + 600))
         cache.prune(now: now + 8 * 24 * 3600)
         #expect(cache.pages.isEmpty)
     }

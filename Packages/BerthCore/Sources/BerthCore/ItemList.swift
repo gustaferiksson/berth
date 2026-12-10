@@ -18,8 +18,8 @@ public struct ItemListScope: Sendable, Codable, Hashable, Identifiable {
         self.filter = filter
     }
 
-    public static let pullRequests = [Filter.reviewRequested, .mine, .assigned, .mentioned].map { ItemListScope(kind: .pullRequest, filter: $0) }
-    public static let issues = [Filter.assigned, .mine, .mentioned].map { ItemListScope(kind: .issue, filter: $0) }
+    public static let pullRequests = [Filter.reviewRequested, .mine, .assigned, .mentioned].map { Self(kind: .pullRequest, filter: $0) }
+    public static let issues = [Filter.assigned, .mine, .mentioned].map { Self(kind: .issue, filter: $0) }
 
     public static func saved(_ kind: ItemKind) -> [Self] {
         kind == .pullRequest ? pullRequests : issues
@@ -125,6 +125,11 @@ public struct ListedItem: Sendable, Codable, Hashable, Identifiable {
     public struct Label: Sendable, Codable, Hashable {
         public let name: String
         public let color: String
+
+        public init(name: String, color: String) {
+            self.name = name
+            self.color = color
+        }
     }
 
     public let kind: ItemKind
@@ -141,6 +146,22 @@ public struct ListedItem: Sendable, Codable, Hashable, Identifiable {
     public let reviewDecision: InboxPullRequest.ReviewDecision?
     public let checks: PullRequestChecks.State?
 
+    public init(kind: ItemKind, repository: String, number: Int, url: URL, title: String, state: State, author: String?, createdAt: Date, updatedAt: Date, labels: [Label], commentCount: Int, reviewDecision: InboxPullRequest.ReviewDecision?, checks: PullRequestChecks.State?) {
+        self.kind = kind
+        self.repository = repository
+        self.number = number
+        self.url = url
+        self.title = title
+        self.state = state
+        self.author = author
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.labels = labels
+        self.commentCount = commentCount
+        self.reviewDecision = reviewDecision
+        self.checks = checks
+    }
+
     public var id: String { "\(repository.lowercased())#\(number)" }
 }
 
@@ -149,6 +170,13 @@ public struct ItemListPage: Sendable, Codable, Equatable {
     public var endCursor: String?
     public var openCount: Int
     public var closedCount: Int
+
+    public init(items: [ListedItem], endCursor: String?, openCount: Int, closedCount: Int) {
+        self.items = items
+        self.endCursor = endCursor
+        self.openCount = openCount
+        self.closedCount = closedCount
+    }
 
     public var hasMore: Bool { endCursor != nil }
 
@@ -161,6 +189,11 @@ public struct ItemListPage: Sendable, Codable, Equatable {
 public struct ItemListCounts: Sendable, Codable, Equatable {
     public var open: Int
     public var closed: Int
+
+    public init(open: Int, closed: Int) {
+        self.open = open
+        self.closed = closed
+    }
 }
 
 public enum ItemList {
@@ -192,6 +225,26 @@ public enum ItemList {
     }
 
     private struct Response: Decodable {
+        struct Login: Decodable {
+            let login: String
+        }
+
+        struct Repository: Decodable {
+            let nameWithOwner: String
+        }
+
+        struct Labels: Decodable {
+            let nodes: [ListedItem.Label?]
+        }
+
+        struct Total: Decodable {
+            let totalCount: Int
+        }
+
+        struct Rollup: Decodable {
+            let state: String
+        }
+
         struct Count: Decodable {
             let issueCount: Int
         }
@@ -203,26 +256,6 @@ public enum ItemList {
             }
 
             struct Node: Decodable {
-                struct Login: Decodable {
-                    let login: String
-                }
-
-                struct Repository: Decodable {
-                    let nameWithOwner: String
-                }
-
-                struct Labels: Decodable {
-                    let nodes: [ListedItem.Label?]
-                }
-
-                struct Total: Decodable {
-                    let totalCount: Int
-                }
-
-                struct Rollup: Decodable {
-                    let state: String
-                }
-
                 let number: Int?
                 let title: String?
                 let url: URL?
@@ -323,6 +356,11 @@ public struct ItemListCache: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         public var page: ItemListPage
         public var fetchedAt: Date
+
+        public init(page: ItemListPage, fetchedAt: Date) {
+            self.page = page
+            self.fetchedAt = fetchedAt
+        }
     }
 
     public static var schema: Int { 1 }
