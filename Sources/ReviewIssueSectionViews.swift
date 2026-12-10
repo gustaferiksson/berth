@@ -147,7 +147,7 @@ extension ReviewFileList {
         let fromRepositories = sources.enumerated().flatMap { index, source in
             source.pullRequests.map { (entry: ReviewPullRequest(pullRequest: $0, repository: source.repository, root: source.model.changes?.root ?? source.id), owner: index) }
         }
-        let shown = store.sessionReviewPullRequests(of: sessionID, changes: nil, excluding: nil).map { entry in
+        let shown = (store.sessionReviewPullRequests(of: sessionID, changes: nil, excluding: nil) + store.issueReviewPullRequests(of: sessionID, excluding: nil)).map { entry in
             (entry: entry, owner: sources.firstIndex { $0.model.changes?.root == entry.location.root || $0.id == entry.location.root } ?? 0)
         }
         var seen: Set<PullRequestLink> = []
@@ -158,7 +158,8 @@ extension ReviewFileList {
         let sources = repositorySources
         let task = store.task(containing: sessionID)
         let entries = groupedPullRequestEntries.filter { !isFiltering || $0.entry.pullRequest.title.localizedStandardContains(filterQuery) || "#\($0.entry.id.number)".contains(filterQuery) }
-        let groups = ReviewIssueSections.groups(issues: task.map(issueOrder) ?? [], pullRequests: entries.map { ReviewIssueSections.Entry(link: $0.entry.id, closes: $0.entry.pullRequest.closingIssues.map(\.ref)) })
+        let origins = store.sessionsByID[sessionID].map(store.issuePullRequestOrigins(of:)) ?? [:]
+        let groups = ReviewIssueSections.groups(issues: task.map(issueOrder) ?? [], pullRequests: entries.map { ReviewIssueSections.Entry(link: $0.entry.id, closes: $0.entry.pullRequest.closingIssues.map(\.ref) + (origins[$0.entry.id].map { [$0] } ?? [])) })
         let known = knownIssues
         if groups.isEmpty {
             ReviewScopeEmpty(title: isFiltering ? "No matching pull requests" : "No pull requests", symbol: "arrow.triangle.pull")

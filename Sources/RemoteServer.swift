@@ -561,7 +561,7 @@ final class RemoteServer {
             RemoteChangedFile(path: path, oldPath: nil, status: ReviewFile.Status.modified.rawValue, additions: nil, deletions: nil)
         }
         let pullRequests = (store.sessionsByID[sessionID].map { store.pullRequests(of: $0) } ?? []).map { found in
-            RemoteSessionPullRequest(repository: found.repository, number: found.number, title: found.pullRequest.title, state: found.state.rawValue, url: found.pullRequest.url, checks: found.pullRequest.checks?.rawValue)
+            RemoteSessionPullRequest(repository: found.repository, number: found.number, title: found.pullRequest.title, state: found.state.rawValue, url: found.pullRequest.url, checks: found.pullRequest.checks?.rawValue, reviewDecision: found.pullRequest.reviewDecision?.rawValue)
         }
         return RemoteChanges(changes, edited: edited, pullRequests: pullRequests)
     }
@@ -601,7 +601,9 @@ final class RemoteServer {
     }
 
     private func pullRequestSource(of sessionID: String, number: Int?, reload: Bool = false) async -> PullRequestSource? {
-        guard let target = pullRequestTarget(of: sessionID, number: number), let session = store.sessionsByID[sessionID], let root = store.repositoryRoots[session.checkout] else { return nil }
+        guard let target = pullRequestTarget(of: sessionID, number: number), let session = store.sessionsByID[sessionID],
+              let root = store.localCheckout(of: target.repository) ?? store.repositoryRoots[session.checkout]
+        else { return nil }
 
         let key = "\(sessionID)#\(target.pullRequest.number)"
         if !reload, let cached = pullRequestSources[key] { return cached }

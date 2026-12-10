@@ -6,8 +6,8 @@ struct IssueSessionPlanTests {
     private let issue = IssueRef(repository: "acme/web", number: 21)
     private let url = URL(string: "https://github.com/acme/web/issues/21")!
     private let linked = [
-        LinkedPullRequest(link: PullRequestLink(repository: "acme/api", number: 7), title: "API", url: URL(string: "https://github.com/acme/api/pull/7")!, isDraft: false, headRefName: "api"),
-        LinkedPullRequest(link: PullRequestLink(repository: "acme/web", number: 9), title: "Web", url: URL(string: "https://github.com/acme/web/pull/9")!, isDraft: false, headRefName: "web"),
+        LinkedPullRequest(link: PullRequestLink(repository: "acme/api", number: 7), state: .open, title: "API", url: URL(string: "https://github.com/acme/api/pull/7")!, isDraft: false, headRefName: "api"),
+        LinkedPullRequest(link: PullRequestLink(repository: "acme/web", number: 9), state: .open, title: "Web", url: URL(string: "https://github.com/acme/web/pull/9")!, isDraft: false, headRefName: "web"),
     ]
 
     private func plan(role: InboxIssue.Role? = .assigned, candidates: [IssueSessionCandidate] = [], checkouts: Set<String> = ["acme/web", "acme/api"]) -> IssueSessionPlan {

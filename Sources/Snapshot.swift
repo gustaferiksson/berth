@@ -65,7 +65,7 @@ enum Snapshot {
         let branch: String
         if let requested = UserDefaults.standard.string(forKey: "snapshotReviewPullRequest") {
             branch = requested
-        } else if UserDefaults.standard.bool(forKey: "snapshotReviewThreads") || showsReviewSessionPullRequests || showsReviewIssue || showsReviewStack || showsReviewPullRequestDetails || reviewSelectedPullRequestNumber != nil || createsReviewPullRequest || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestState") != nil {
+        } else if UserDefaults.standard.bool(forKey: "snapshotReviewThreads") || showsReviewSessionPullRequests || showsReviewIssue || showsReviewIssueLinks || showsReviewStack || showsReviewPullRequestDetails || reviewSelectedPullRequestNumber != nil || createsReviewPullRequest || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestState") != nil {
             let git = Process()
             let output = Pipe()
             git.executableURL = URL(filePath: "/usr/bin/git")
@@ -81,7 +81,7 @@ enum Snapshot {
             return []
         }
 
-        let session = SessionSummary(id: "snapshot-review", cwd: folder, title: "Review fixture", lastActivity: .now, branch: branch, pullRequests: linkedFixtureLinks + reviewSessionPullRequests.keys, issueRefs: reviewExtraIssueFixtures.prefix(1).map(\.ref), createdIssues: reviewExtraIssueFixtures.dropFirst().map(\.ref))
+        let session = SessionSummary(id: "snapshot-review", cwd: folder, title: "Review fixture", lastActivity: .now, branch: branch, pullRequests: linkedFixtureLinks + reviewSessionPullRequests.keys, issueRefs: showsReviewIssueLinks ? [reviewIssueFixture.ref] : reviewExtraIssueFixtures.prefix(1).map(\.ref), createdIssues: reviewExtraIssueFixtures.dropFirst().map(\.ref))
         let state = UserDefaults.standard.string(forKey: "snapshotReviewPullRequestState") ?? (createsReviewPullRequest ? "none" : "Open")
         let pullRequest = PullRequestState(rawValue: state.capitalized).map { state in
             PullRequest(
@@ -107,15 +107,6 @@ enum Snapshot {
     static var reviewPullRequestFixture: PullRequest? { reviewPullRequest.first?.pullRequest }
 
     static let reviewSections = UserDefaults.standard.string(forKey: "snapshotReviewSections")
-
-    static let reviewExtraIssueFixtures: [(ref: IssueRef, title: String, state: ItemPreview.State)] = UserDefaults.standard.bool(forKey: "snapshotReviewIssueMany") ? [
-        (IssueRef(repository: "acme/billing", number: 350), "Currency symbol missing in the PDF invoice footer", .completed),
-        (IssueRef(repository: "acme/web", number: 88), "Add a download button to the usage dashboard", .open),
-    ] : reviewSections == "three" ? [
-        (IssueRef(repository: "acme/web", number: 88), "Add a download button to the usage dashboard", .open),
-    ] : []
-
-    static let reviewIssueFixture = ClosingIssue(ref: IssueRef(repository: "acme/billing", number: 377), title: "CSV export drops the currency column for EUR invoices", state: .open)
 
     static let reviewStackFixture: ReviewPullRequestStack? = {
         guard showsReviewStack, let branch = reviewPullRequest.first?.session.branch else { return nil }
@@ -251,7 +242,7 @@ enum Snapshot {
         guard let linked = issueFixtureLinks(reference) else { return .failure(.issueNotFound) }
 
         let json = #"{"data":{"repository":{"issue":{"timelineItems":{"nodes":[\#(issueFixtureEvents(linked))]}}}}}"#
-        return IssuePullRequests.parse(Data(json.utf8))
+        return IssuePullRequests.parse(Data(json.utf8)).map { $0.filter(\.isOpen) }
     }
 
     static let fixtureIssueInbox: [InboxIssue]? = {
@@ -507,6 +498,7 @@ enum Snapshot {
     private static let sidebarFixtureSessions: [SessionSummary]? = {
         if launcherSearchRoot != nil { return nil }
         if let tasksFirst { return tasksFirst.sessions }
+        if let issueLinks { return issueLinks.sessions }
         if let busySidebar { return busySidebar.sessions }
         if let issueFixtures { return issueFixtures.sessions }
 
@@ -520,9 +512,9 @@ enum Snapshot {
     }()
 
     private static let fixtureRepository = UserDefaults.standard.string(forKey: "snapshotReviewRepository") ?? "acme/billing"
-    static let fixtureRepositories = tasksFirst?.repositories ?? busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
+    static let fixtureRepositories = tasksFirst?.repositories ?? issueLinks?.repositories ?? busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
     private static let fixtureChecks = (UserDefaults.standard.string(forKey: "snapshotChecks") ?? "").split(separator: "|", omittingEmptySubsequences: false).map { PullRequestChecks.State(rawValue: String($0)) }
-    static let fixturePullRequests = tasksFirst?.pullRequests ?? busySidebar?.pullRequests ?? inboxFixtures?.pullRequests ?? taskFixtures?.pullRequests ?? Dictionary(pullRequestFixtures.enumerated().compactMap { index, item in
+    static let fixturePullRequests = tasksFirst?.pullRequests ?? issueLinks.map { _ in [:] } ?? busySidebar?.pullRequests ?? inboxFixtures?.pullRequests ?? taskFixtures?.pullRequests ?? Dictionary(pullRequestFixtures.enumerated().compactMap { index, item in
         item.session.branch.map { branch in
             var pullRequest = item.pullRequest
             pullRequest?.checks = index < fixtureChecks.count ? fixtureChecks[index] : nil
@@ -531,6 +523,7 @@ enum Snapshot {
     }) { first, _ in first }
     static let fixtureInbox = launcherLoading ? nil : inboxFixtures?.inbox
     static let fixtureLinkedPullRequests = linkedFixtures.merging(reviewSessionPullRequests) { _, fixture in fixture }
+        .merging(fixtureIssueLinkedPullRequests) { _, fixture in fixture }
         .merging(UserDefaults.standard.bool(forKey: "snapshotTasksReviewLatePullRequests") ? [:] : tasksReviewLinkedPullRequests) { _, fixture in fixture }
     #else
     static let fixtureSessions: [SessionSummary]? = nil
@@ -543,6 +536,7 @@ enum Snapshot {
     static let fixtureIssueInbox: [InboxIssue]? = nil
     static let launcherLoading = false
     static let fixtureLinkedPullRequests: [PullRequestLink: PullRequest] = [:]
+    static let fixtureIssueLinks: IssueLinkMemory? = nil
     static let fixturePullRequestDetail: PullRequestDetail? = nil
     static let reviewStackFixture: ReviewPullRequestStack? = nil
     static let fixtureShownPullRequests: [PullRequestLink: PullRequest] = [:]
@@ -713,6 +707,8 @@ enum Snapshot {
     private static func prepareSidebar(to output: URL, store: Store) async -> [SessionSummary] {
         if let tasksFirst {
             tasksFirst.prepare(store: store)
+        } else if let issueLinks {
+            await issueLinks.prepare(store: store)
         } else if let busySidebar {
             prepareBusySidebar(busySidebar, store: store)
         }

@@ -390,6 +390,17 @@ final class Store {
         }
     }
 
+    var issueLinks = Snapshot.fixtureIssueLinks ?? IssueLinkMemory(storage: UserDefaults.standard.string(forKey: "issueLinks")) {
+        didSet {
+            guard oldValue != issueLinks else { return }
+
+            if persistsTabs { UserDefaults.standard.set(issueLinks.storage, forKey: "issueLinks") }
+            formTasks()
+        }
+    }
+
+    @ObservationIgnored var issueLookedUpAt: [IssueRef: Date] = [:]
+    @ObservationIgnored var issueLookup: Task<Void, Never>?
     private(set) var inbox = Snapshot.fixtureInbox
     private(set) var isInboxLoading = Snapshot.launcherLoading
     private(set) var issueInbox = Snapshot.fixtureIssueInbox
@@ -712,21 +723,12 @@ final class Store {
             lastPrompt: session.lastPrompt,
             repository: repository,
             repositories: Set([repository].compactMap(\.self) + links.map { $0.repository.lowercased() }),
-            typedIssues: session.issueRefs,
+            typedIssues: session.issueRefs + verifiedShortIssues(of: session),
             closingIssues: looked?.pullRequest.closingIssues.map(\.ref) ?? [],
             pullRequests: links,
+            issuePullRequests: relatedPullRequests(of: session),
             branches: session.branches
         )
-    }
-
-    func state(of issue: IssueRef) -> IssueState? {
-        pullRequests.values.compactMap(\.self).flatMap(\.closingIssues).first { $0.ref == issue }?.state
-    }
-
-    func title(of task: StoredTask) -> String {
-        let issueTitles = Dictionary(pullRequests.values.compactMap(\.self).flatMap(\.closingIssues).map { ($0.ref, $0.title) }) { first, _ in first }
-        let newest = task.sessionIDs.compactMap { sessionsByID[$0] }.max { $0.lastPrompt < $1.lastPrompt }
-        return task.name ?? task.issue.flatMap { issueTitles[$0] } ?? newest?.title ?? "Task"
     }
 
     func repositoryRoot(ofSession sessionID: String) -> String? {
@@ -807,6 +809,7 @@ final class Store {
         #endif
 
         let sessions = pinnedSessions + groups.flatMap(\.sessions) + archivedSessions
+        refreshIssueLinks()
         let branches = Set(sessions.flatMap(pullRequestBranches))
         let watched = transcriptWatches.compactMap { id, watch -> PullRequestLink? in
             guard let number = watch.number,
@@ -815,7 +818,7 @@ final class Store {
 
             return PullRequestLink(repository: repo.lowercased(), number: number)
         }
-        let linked = Set((sessions.flatMap(\.pullRequests) + watched).filter { [nil, .open, .draft].contains(linkedPullRequests[$0]?.state) })
+        let linked = Set((sessions.flatMap(\.pullRequests) + sessions.flatMap(relatedPullRequests(of:)) + watched).filter { [nil, .open, .draft].contains(linkedPullRequests[$0]?.state) })
         guard !branches.isEmpty || !linked.isEmpty, pullRequestsFetchedAt.timeIntervalSinceNow < -60 else { return }
 
         pullRequestsFetchedAt = .now
@@ -1001,6 +1004,7 @@ final class Store {
             }
             let sessions = pinnedSessions + groups.flatMap(\.sessions) + archivedSessions
             if sessions.flatMap(pullRequestBranches).contains(where: { pullRequests[$0] == nil }) || sessions.flatMap(\.pullRequests).contains(where: { linkedPullRequests[$0] == nil }) { refreshPullRequests() }
+            refreshIssueLinks()
         }
     }
 

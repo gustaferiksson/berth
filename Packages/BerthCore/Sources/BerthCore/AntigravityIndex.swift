@@ -32,6 +32,8 @@ public struct AntigravityIndex: SessionIndex {
         let context: SessionContext?
         let pullRequests: [PullRequestLink]
         let issueRefs: [IssueRef]
+        let issueNumbers: [Int]
+        let referenced: [PullRequestLink]
         let scannedEnd: Int
     }
 
@@ -64,6 +66,8 @@ public struct AntigravityIndex: SessionIndex {
                 let found = transcript?.references(from: earlier?.scannedEnd ?? 0)
                 let knownPullRequests = earlier?.pullRequests ?? []
                 let knownIssues = earlier?.issueRefs ?? []
+                let knownNumbers = earlier?.issueNumbers ?? []
+                let knownReferenced = earlier?.referenced ?? []
                 titles[id] = CachedTitle(
                     transcript: transcript, annotationModified: annotationModified,
                     title: (annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }
@@ -71,6 +75,8 @@ public struct AntigravityIndex: SessionIndex {
                     context: transcript?.lastContext(),
                     pullRequests: knownPullRequests + (found?.pullRequests ?? []).filter { !knownPullRequests.contains($0) },
                     issueRefs: knownIssues + (found?.issueRefs ?? []).filter { !knownIssues.contains($0) },
+                    issueNumbers: knownNumbers + (found?.issueNumbers ?? []).filter { !knownNumbers.contains($0) },
+                    referenced: knownReferenced + (found?.referenced ?? []).filter { !knownReferenced.contains($0) },
                     scannedEnd: found?.end ?? 0
                 )
             }
@@ -86,6 +92,8 @@ public struct AntigravityIndex: SessionIndex {
                 lastTypedPrompt: lastPrompt,
                 pullRequests: titles[id]?.pullRequests ?? [],
                 issueRefs: titles[id]?.issueRefs ?? [],
+                issueNumbers: titles[id]?.issueNumbers ?? [],
+                referencedPullRequests: titles[id]?.referenced ?? [],
                 context: titles[id]?.context,
                 agent: .antigravity,
                 startedAt: started

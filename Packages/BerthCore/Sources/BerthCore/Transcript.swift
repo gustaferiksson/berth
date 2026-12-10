@@ -68,6 +68,8 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public var pullRequests: [PullRequestLink]
     public let issueRefs: [IssueRef]
     public let createdIssues: [IssueRef]
+    public let issueNumbers: [Int]
+    public var referencedPullRequests: [PullRequestLink]
     public let continuedIn: String?
     public let originalCwd: String?
     public var checkout: String
@@ -80,7 +82,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
 
     public var isHeadless: Bool { entrypoint == "sdk-cli" }
 
-    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil) {
+    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil) {
         self.id = id
         self.cwd = cwd
         checkout = cwd
@@ -93,6 +95,8 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
         self.pullRequests = pullRequests
         self.issueRefs = issueRefs
         self.createdIssues = createdIssues
+        self.issueNumbers = issueNumbers
+        self.referencedPullRequests = referencedPullRequests
         self.continuedIn = continuedIn
         self.originalCwd = originalCwd
         self.context = context
@@ -110,7 +114,7 @@ public enum Transcript {
     static let maxTailBytes = 8 * 1024 * 1024
     static let maxTitleLength = 120
 
-    public static func summary(of url: URL, after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], context: SessionContext?)? = nil, createdIssues knownCreatedIssues: [IssueRef] = []) -> SessionSummary? {
+    public static func summary(of url: URL, after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], context: SessionContext?)? = nil, createdIssues knownCreatedIssues: [IssueRef] = [], issueNumbers knownIssueNumbers: [Int] = [], referencedPullRequests knownReferenced: [PullRequestLink] = []) -> SessionSummary? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = (attributes[.size] as? NSNumber)?.intValue, size > 0,
               let modified = attributes[.modificationDate] as? Date,
@@ -120,7 +124,7 @@ public enum Transcript {
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: headBytes)) ?? Data()
         ScanStats.record(bytesRead: head.count)
-        guard let (tailOffset, firstLineEnd, tailRecords, tailCreated) = tail(of: handle, size: size) else { return nil }
+        guard let (tailOffset, firstLineEnd, tailRecords, tailCreated, tailReferenced) = tail(of: handle, size: size) else { return nil }
 
         let known = known.flatMap { $0.size <= size ? $0 : nil }
         let earlierPrompt = tailOffset == 0 || lastPrompt(in: tailRecords) != nil ? nil : lastPrompt(
@@ -140,11 +144,14 @@ public enum Transcript {
             earlierIssueRefs: known?.issueRefs ?? [],
             createdIssues: createdIssues(in: head, dropFirst: false) + tailCreated,
             earlierCreatedIssues: knownCreatedIssues,
+            earlierIssueNumbers: knownIssueNumbers,
+            referencedPullRequests: referencedPullRequests(in: head, dropFirst: false) + tailReferenced,
+            earlierReferencedPullRequests: knownReferenced,
             earlierContext: known.flatMap { tailOffset <= $0.size ? $0.context : nil }
         )
     }
 
-    static func summary(id: String, folder: String, modified: Date, head: [Record], tail: [Record], earlierPrompt: Date? = nil, earlierBranches: [String] = [], earlierPullRequests: [PullRequestLink] = [], earlierIssueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], earlierCreatedIssues: [IssueRef] = [], earlierContext: SessionContext? = nil) -> SessionSummary? {
+    static func summary(id: String, folder: String, modified: Date, head: [Record], tail: [Record], earlierPrompt: Date? = nil, earlierBranches: [String] = [], earlierPullRequests: [PullRequestLink] = [], earlierIssueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], earlierCreatedIssues: [IssueRef] = [], earlierIssueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], earlierReferencedPullRequests: [PullRequestLink] = [], earlierContext: SessionContext? = nil) -> SessionSummary? {
         let relocated = tail.last { $0.relocatedCwd != nil }?.relocatedCwd
         let worktreeState = tail.lastIndex { $0.type == "worktree-state" }
         let entered = tail.last { $0.worktreeSession != nil }?.worktreeSession
@@ -197,6 +204,12 @@ public enum Transcript {
             createdIssues: createdIssues.reduce(into: earlierCreatedIssues) { refs, ref in
                 if !refs.contains(ref) { refs.append(ref) }
             },
+            issueNumbers: (head.compactMap(\.typedPrompt) + tail.compactMap(\.typedPrompt)).flatMap(IssueRef.shortNumbers).reduce(into: earlierIssueNumbers) { numbers, number in
+                if !numbers.contains(number) { numbers.append(number) }
+            },
+            referencedPullRequests: referencedPullRequests.reduce(into: earlierReferencedPullRequests) { links, link in
+                if !links.contains(link) { links.append(link) }
+            },
             continuedIn: continuedIn,
             originalCwd: entered?.originalCwd,
             context: context,
@@ -205,7 +218,7 @@ public enum Transcript {
         )
     }
 
-    static func tail(of handle: FileHandle, size: Int) -> (offset: Int, firstLineEnd: Int, records: [Record], createdIssues: [IssueRef])? {
+    static func tail(of handle: FileHandle, size: Int) -> (offset: Int, firstLineEnd: Int, records: [Record], createdIssues: [IssueRef], referencedPullRequests: [PullRequestLink])? {
         var window = tailBytes
         while true {
             let offset = max(0, size - window)
@@ -217,7 +230,7 @@ public enum Transcript {
             let hasTitle = records.contains { $0.customTitle != nil || $0.aiTitle != nil || $0.summary != nil || $0.agentName != nil }
             if offset == 0 || window >= maxTailBytes || hasTitle && lastConversation(in: records) != nil {
                 let newline = data.withUnsafeBytes { buffer in buffer.baseAddress.flatMap { base in memchr(base, 0x0A, buffer.count).map { base.distance(to: $0) } } }
-                return (offset, offset + (newline ?? 0), records, createdIssues(in: data, dropFirst: offset > 0))
+                return (offset, offset + (newline ?? 0), records, createdIssues(in: data, dropFirst: offset > 0), referencedPullRequests(in: data, dropFirst: offset > 0))
             }
             window *= 2
         }

@@ -173,6 +173,12 @@ private struct SessionPullRequestRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
+                if let decision = pullRequest.reviewDecision, pullRequest.state == "Open" {
+                    Text(decision.replacing("_", with: " ").capitalized)
+                        .font(.caption)
+                        .foregroundStyle(decision == "APPROVED" ? .green : decision == "CHANGES_REQUESTED" ? .red : .secondary)
+                        .lineLimit(1)
+                }
                 if let checks = pullRequest.checks {
                     Image(systemName: ChecksStyle.symbol(checks))
                         .foregroundStyle(ChecksStyle.color(checks))
