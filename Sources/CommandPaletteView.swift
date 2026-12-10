@@ -111,6 +111,10 @@ struct CommandPaletteView: View {
             LauncherCommandFooter(scopeGlyph: scopeGlyph, title: selectedRow?.title, primaryTitle: "Run")
         }
         .onExitCommand { store.launcherMode = nil }
+        .onChange(of: store.launcherFocusRequests) {
+            isQueryFocused = false
+            Task { isQueryFocused = true }
+        }
         .onAppear {
             store.launcherQuery = ""
             if Snapshot.output == nil || Snapshot.launcherKeys != nil { isQueryFocused = true }
