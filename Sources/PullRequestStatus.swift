@@ -2,7 +2,7 @@ import BerthCore
 import Foundation
 import Synchronization
 
-nonisolated struct PullRequest: Sendable, Hashable {
+nonisolated struct PullRequest: Sendable, Hashable, Codable {
     let number: Int
     let url: URL
     let title: String
@@ -16,13 +16,13 @@ nonisolated struct PullRequest: Sendable, Hashable {
     var commentCount = 0
 }
 
-nonisolated enum IssueState: Sendable {
+nonisolated enum IssueState: Sendable, Codable {
     case open
     case completed
     case notPlanned
 }
 
-nonisolated struct ClosingIssue: Sendable, Hashable {
+nonisolated struct ClosingIssue: Sendable, Hashable, Codable {
     let ref: IssueRef
     let title: String
     var state: IssueState?
@@ -144,14 +144,20 @@ nonisolated enum PullRequestStatus {
         let data: Payload?
     }
 
+    private static let batchSize = 8
+
     static func fetch(_ branches: Set<PullRequestBranch>, linked: Set<PullRequestLink>) async -> (branches: [PullRequestBranch: PullRequest?], linked: [PullRequestLink: PullRequest]) {
         guard let gh else { return ([:], [:]) }
 
+        let repositories = Set(branches.map(\.repository) + linked.map(\.repository)).sorted()
+        let owners = Dictionary(grouping: repositories) { $0.split(separator: "/").first.map { $0.lowercased() } ?? "" }
+        let batches = owners.values.flatMap { names in stride(from: 0, to: names.count, by: batchSize).map { Array(names[$0..<min($0 + batchSize, names.count)]) } }
         return await withTaskGroup(of: (branches: [PullRequestBranch: PullRequest?], linked: [PullRequestLink: PullRequest]).self) { group in
-            for repository in Set(branches.map(\.repository) + linked.map(\.repository)) {
-                let names = branches.filter { $0.repository == repository }.map(\.branch)
-                let numbers = linked.filter { $0.repository == repository }.map(\.number)
-                group.addTask { fetch(branches: names, numbers: numbers, in: repository, gh: gh) }
+            for batch in batches {
+                let requests = batch.map { repository in
+                    (repository: repository, branches: branches.filter { $0.repository == repository }.map(\.branch), numbers: linked.filter { $0.repository == repository }.map(\.number))
+                }
+                group.addTask { fetch(requests, gh: gh) }
             }
             return await group.reduce(into: ([:], [:])) { results, fetched in
                 results.branches.merge(fetched.branches) { $1 }
@@ -185,32 +191,82 @@ nonisolated enum PullRequestStatus {
         return ReviewPullRequestStack(parent: parent.map(pullRequest), children: (branches["children"] ?? nil)?.nodes.map(pullRequest) ?? [])
     }
 
-    private static func fetch(branches: [String], numbers: [Int], in repository: String, gh: String) -> (branches: [PullRequestBranch: PullRequest?], linked: [PullRequestLink: PullRequest]) {
-        let parts = repository.split(separator: "/").map(String.init)
-        guard parts.count == 2, parts.allSatisfy({ $0.wholeMatch(of: /[A-Za-z0-9_.-]+/) != nil }) else { return ([:], [:]) }
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        let intValue: Int? = nil
 
-        let target = "repository(owner: \"\(parts[0])\", name: \"\(parts[1])\")"
-        let variables = (branches.indices.map { "$b\($0): String!" } + numbers.indices.map { "$n\($0): Int!" }).joined(separator: ", ")
-        let branchFields = branches.indices.map { "b\($0): pullRequests(headRefName: $b\($0), first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { \(nodeFields) } }" }.joined(separator: " ")
-        let numberFields = numbers.indices.map { "n\($0): pullRequest(number: $n\($0)) { \(nodeFields) }" }.joined(separator: " ")
-        let query = "query(\(variables)) { info: \(target) { nameWithOwner defaultBranchRef { name } } \(branches.isEmpty ? "" : "branches: \(target) { \(branchFields) }") \(numbers.isEmpty ? "" : "numbers: \(target) { \(numberFields) }") }"
-        let arguments = ["api", "graphql", "-f", "query=\(query)"] + branches.enumerated().flatMap { ["-f", "b\($0.offset)=\($0.element)"] } + numbers.enumerated().flatMap { ["-F", "n\($0.offset)=\($0.element)"] }
-        guard let output = run(gh, arguments: arguments),
-              let payload = (try? JSONDecoder().decode(Response.self, from: output))?.data,
-              let info = payload.info
-        else { return ([:], [:]) }
+        init(_ value: String) { stringValue = value }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue _: Int) { nil }
+    }
 
-        let found = branches.enumerated().reduce(into: [PullRequestBranch: PullRequest?]()) { results, item in
-            guard let connection = payload.branches?["b\(item.offset)"] ?? nil else { return }
+    private struct Batch: Decodable {
+        struct Repository: Decodable {
+            let nameWithOwner: String
+            let defaultBranch: String?
+            let branches: [String: [Response.Node]]
+            let numbers: [String: Response.Node?]
 
-            let own = connection.nodes.filter { $0.headRepository?.nameWithOwner == info.nameWithOwner }
-            let node = item.element == info.defaultBranchRef?.name ? nil : own.first { $0.state == "OPEN" } ?? own.first
-            results[PullRequestBranch(repository: repository, branch: item.element)] = .some(node.map(pullRequest))
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: AnyKey.self)
+                nameWithOwner = try container.decode(String.self, forKey: AnyKey("nameWithOwner"))
+                defaultBranch = try container.decodeIfPresent(Response.Info.Ref.self, forKey: AnyKey("defaultBranchRef"))?.name
+                var branches: [String: [Response.Node]] = [:]
+                var numbers: [String: Response.Node?] = [:]
+                for key in container.allKeys where key.stringValue.dropFirst().allSatisfy(\.isNumber) && key.stringValue.count > 1 {
+                    if key.stringValue.hasPrefix("b") {
+                        branches[key.stringValue] = try container.decode(Response.Connection.self, forKey: key).nodes
+                    } else if key.stringValue.hasPrefix("n") {
+                        numbers[key.stringValue] = try container.decode(Response.Node?.self, forKey: key)
+                    }
+                }
+                self.branches = branches
+                self.numbers = numbers
+            }
         }
-        let linked = numbers.enumerated().reduce(into: [PullRequestLink: PullRequest]()) { results, item in
-            guard let node = payload.numbers?["n\(item.offset)"] ?? nil else { return }
 
-            results[PullRequestLink(repository: repository, number: item.element)] = pullRequest(node)
+        let data: [String: Repository?]?
+    }
+
+    private static func fetch(_ requests: [(repository: String, branches: [String], numbers: [Int])], gh: String) -> (branches: [PullRequestBranch: PullRequest?], linked: [PullRequestLink: PullRequest]) {
+        let valid = requests.filter { request in
+            let parts = request.repository.split(separator: "/").map(String.init)
+            return parts.count == 2 && parts.allSatisfy { $0.wholeMatch(of: /[A-Za-z0-9_.-]+/) != nil }
+        }
+        guard !valid.isEmpty else { return ([:], [:]) }
+
+        let variables = valid.enumerated().flatMap { index, request in
+            request.branches.indices.map { "$r\(index)b\($0): String!" } + request.numbers.indices.map { "$r\(index)n\($0): Int!" }
+        }.joined(separator: ", ")
+        let fields = valid.enumerated().map { index, request in
+            let parts = request.repository.split(separator: "/")
+            let branchFields = request.branches.indices.map { "b\($0): pullRequests(headRefName: $r\(index)b\($0), first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { \(nodeFields) } }" }
+            let numberFields = request.numbers.indices.map { "n\($0): pullRequest(number: $r\(index)n\($0)) { \(nodeFields) }" }
+            return "r\(index): repository(owner: \"\(parts[0])\", name: \"\(parts[1])\") { nameWithOwner defaultBranchRef { name } \((branchFields + numberFields).joined(separator: " ")) }"
+        }.joined(separator: " ")
+        let query = "query\(variables.isEmpty ? "" : "(\(variables))") { \(fields) }"
+        let arguments = ["api", "graphql", "-f", "query=\(query)"] + valid.enumerated().flatMap { index, request in
+            request.branches.enumerated().flatMap { ["-f", "r\(index)b\($0.offset)=\($0.element)"] } + request.numbers.enumerated().flatMap { ["-F", "r\(index)n\($0.offset)=\($0.element)"] }
+        }
+        guard let output = run(gh, arguments: arguments), let payload = (try? JSONDecoder().decode(Batch.self, from: output))?.data else { return ([:], [:]) }
+
+        var found: [PullRequestBranch: PullRequest?] = [:]
+        var linked: [PullRequestLink: PullRequest] = [:]
+        for (index, request) in valid.enumerated() {
+            guard let info = payload["r\(index)"] ?? nil else { continue }
+
+            for (offset, branch) in request.branches.enumerated() {
+                guard let nodes = info.branches["b\(offset)"] else { continue }
+
+                let own = nodes.filter { $0.headRepository?.nameWithOwner == info.nameWithOwner }
+                let node = branch == info.defaultBranch ? nil : own.first { $0.state == "OPEN" } ?? own.first
+                found[PullRequestBranch(repository: request.repository, branch: branch)] = .some(node.map(pullRequest))
+            }
+            for (offset, number) in request.numbers.enumerated() {
+                guard let node = info.numbers["n\(offset)"] ?? nil else { continue }
+
+                linked[PullRequestLink(repository: request.repository, number: number)] = pullRequest(node)
+            }
         }
         return (found, linked)
     }
