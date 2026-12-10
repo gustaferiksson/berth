@@ -106,6 +106,42 @@ struct CompactionTrackerTests {
         #expect(ControlInstall.compactHookCommand.hasSuffix("; true"))
     }
 
+    private func runCompactHook(payload: String, tab: String?) throws -> Bool {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "compact-hook-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let marker = directory.appending(path: "called")
+        let fake = directory.appending(path: "berth")
+        try Data("#!/bin/sh\ntouch '\(marker.path)'\n".utf8).write(to: fake)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", ControlInstall.compactHookCommand]
+        process.environment = ["PATH": "\(directory.path):/usr/bin:/bin"].merging(tab.map { ["BERTH_TAB_ID": $0] } ?? [:]) { $1 }
+        let input = Pipe()
+        process.standardInput = input
+        try process.run()
+        input.fileHandleForWriting.write(Data(payload.utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+
+        #expect(process.terminationStatus == 0)
+        return FileManager.default.fileExists(atPath: marker.path)
+    }
+
+    @Test func compactHookMarksAMainCompactionButNotASubagentsOrAnUntrackedShells() throws {
+        let main = #"{"session_id":"s1","transcript_path":"/p/s1.jsonl","cwd":"/work","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""}"#
+        let subagent = #"{"session_id":"s1","transcript_path":"/p/s1.jsonl","cwd":"/work","hook_event_name":"PreCompact","trigger":"auto","agent_id":"a1b2c3","agent_type":"general-purpose"}"#
+        let mainWithAgentFlag = #"{"session_id":"s1","hook_event_name":"PreCompact","trigger":"manual","agent_type":"reviewer"}"#
+
+        #expect(try runCompactHook(payload: main, tab: "me"))
+        #expect(try runCompactHook(payload: mainWithAgentFlag, tab: "me"))
+        #expect(try !runCompactHook(payload: subagent, tab: "me"))
+        #expect(try !runCompactHook(payload: main, tab: nil))
+    }
+
     @Test func installAddsBothHooksAndRefreshAddsPreCompactBesideAnInstalledSessionStart() throws {
         let fresh = try ControlInstall.settings(adding: nil)
         let hooks = try #require(try (JSONSerialization.jsonObject(with: fresh) as? [String: Any])?["hooks"] as? [String: Any])
@@ -127,6 +163,16 @@ struct CompactionTrackerTests {
         let refreshed = try Data(contentsOf: settingsFile)
         #expect(ControlInstall.hasHook(in: refreshed))
         #expect(String(decoding: refreshed, as: UTF8.self).contains("echo mine"))
+
+        let stale = #"[ -z "$BERTH_TAB_ID" ] || berth compacting >/dev/null 2>&1; true"#
+        let older = #"{"hooks":{"PreCompact":[{"hooks":[{"type":"command","command":"\#(stale.replacing("\"", with: "\\\""))"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"\#(ControlInstall.hookCommand.replacing("\"", with: "\\\""))"}]}]}}"#
+        try Data(older.utf8).write(to: settingsFile)
+        try ControlInstall.refreshInstalled(skillFile: directory.appending(path: "SKILL.md"), settingsFile: settingsFile)
+
+        let upgraded = try #require(try (JSONSerialization.jsonObject(with: Data(contentsOf: settingsFile)) as? [String: Any])?["hooks"] as? [String: Any])
+        let groups = try #require(upgraded["PreCompact"] as? [[String: Any]])
+        #expect(groups.count == 1)
+        #expect((groups[0]["hooks"] as? [[String: Any]])?.first?["command"] as? String == ControlInstall.compactHookCommand)
     }
 
     @Test func compactingFlagTravelsOnlyWhereOlderAppsIgnoreIt() throws {
