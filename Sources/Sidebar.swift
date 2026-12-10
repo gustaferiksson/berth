@@ -216,16 +216,6 @@ private struct SidebarList: View, Equatable {
         case task(String)
         case member(String)
 
-        var isTask: Bool {
-            if case .task = self { return true }
-            return false
-        }
-
-        var isTaskMember: Bool {
-            if case .member = self { return true }
-            return false
-        }
-
         var item: SidebarItem? {
             switch self {
             case let .session(id), let .member(id): .session(id)
@@ -1297,39 +1287,6 @@ extension IssueState? {
         if self == .completed { return "Completed" }
         if self == .notPlanned { return "Not planned" }
         return "Issue"
-    }
-}
-
-struct MemberDot: View {
-    let state: RowState?
-    @Environment(\.ghosttyTheme) private var theme
-
-    var body: some View {
-        if state == .working {
-            WorkingDots(label: "Working")
-        } else if state == .compacting {
-            WorkingDots(label: "Compacting", tint: .blue)
-        } else if state == .waitingOnTasks {
-            WaitingDot()
-        } else if state == .runningShell {
-            Circle()
-                .fill(theme.shellAttached)
-                .frame(width: 6, height: 6)
-                .help("Background shell running")
-                .accessibilityLabel("Background shell running")
-        } else if case let .needsYou(reason) = state {
-            Circle()
-                .fill(theme.needsYou)
-                .frame(width: 6, height: 6)
-                .help("Needs you\(reason.map { " · \($0)" } ?? "")")
-                .accessibilityLabel("Needs you")
-        } else {
-            Circle()
-                .fill(theme.unread)
-                .frame(width: 6, height: 6)
-                .help("Unread")
-                .accessibilityLabel("Unread")
-        }
     }
 }
 

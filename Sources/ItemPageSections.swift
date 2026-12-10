@@ -331,11 +331,9 @@ struct ItemTimelineView: View {
 }
 
 struct IssuePageBody: View {
-    let model: ItemPageModel
     let page: ItemPage
     @State private var launch = LaunchChoice()
     @Environment(Store.self) private var store
-    @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         let preview = page.preview

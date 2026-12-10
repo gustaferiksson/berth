@@ -38,7 +38,7 @@ struct ItemPageView: View {
                             if reference.isPullRequest {
                                 PullRequestPageBody(model: model, page: page)
                             } else {
-                                IssuePageBody(model: model, page: page)
+                                IssuePageBody(page: page)
                             }
                         }
                         .padding(16)
