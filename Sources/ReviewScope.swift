@@ -38,27 +38,117 @@ enum ReviewScope: String, CaseIterable {
     var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
 }
 
-struct ReviewScopeBar: View {
-    let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
-    let selection: ReviewScope
-    let select: (ReviewScope) -> Void
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ReviewScopeControl(scopes: scopes, selection: selection, layout: .iconsAndCounts, select: select)
-            ReviewScopeControl(scopes: scopes, selection: selection, layout: .iconsOnly, select: select)
-        }
-        .padding(.horizontal, ReviewInset.fill)
-        .padding(.vertical, 4)
-        .padding(.bottom, 2)
-    }
-}
-
 private enum ReviewScopeLayout {
     case iconsAndCounts
     case iconsOnly
 }
 
+struct ReviewScopeBar: View {
+    let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
+    let selection: ReviewScope
+    let select: (ReviewScope) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var pressed: ReviewScope?
+    @Namespace private var lens
+    @Namespace private var pill
+
+    var body: some View {
+        Group {
+            if #available(macOS 27, *) {
+                ViewThatFits(in: .horizontal) {
+                    ReviewScopeControl(scopes: scopes, selection: selection, layout: .iconsAndCounts, select: select)
+                    ReviewScopeControl(scopes: scopes, selection: selection, layout: .iconsOnly, select: select)
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    control(layout: .iconsAndCounts)
+                    control(layout: .iconsOnly)
+                }
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.2), value: selection)
+                .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: pressed)
+            }
+        }
+        .padding(.horizontal, ReviewInset.fill)
+        .padding(.vertical, 4)
+        .padding(.bottom, 2)
+    }
+
+    private func control(layout: ReviewScopeLayout) -> some View {
+        GlassEffectContainer {
+            HStack(spacing: 0) {
+                ForEach(scopes, id: \.scope) { item in
+                    segment(item, layout: layout)
+                }
+            }
+            .padding(2)
+            .background {
+                Color.clear.glassEffect(.regular.tint(.primary.opacity(0.1)), in: .capsule)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Review scope")
+    }
+
+    private func segment(_ item: (scope: ReviewScope, count: Int?, isCapped: Bool), layout: ReviewScopeLayout) -> some View {
+        let isSelected = item.scope == selection
+        let count = layout == .iconsAndCounts ? item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" } : nil
+        return Button {
+            select(item.scope)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: item.scope.symbol)
+                    .accessibilityHidden(true)
+                if let count {
+                    Text(verbatim: count)
+                        .font(.caption.monospacedDigit())
+                }
+            }
+            .lineLimit(1)
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 26)
+            .contentShape(.capsule)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(colorScheme == .dark ? Color.primary.opacity(0.22) : Color.white)
+                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                        .matchedGeometryEffect(id: "selection", in: pill)
+                }
+            }
+            .background {
+                if pressed == item.scope {
+                    Color.clear
+                        .glassEffect(.clear.interactive(), in: .capsule)
+                        .glassEffectID("lens", in: lens)
+                        .scaleEffect(x: 1.1, y: 1.35)
+                }
+            }
+        }
+        .buttonStyle(ScopePressStyle { isPressed in
+            if isPressed {
+                pressed = item.scope
+            } else if pressed == item.scope {
+                pressed = nil
+            }
+        })
+        .help("\(item.scope.title) (⌃\(item.scope.shortcutNumber))")
+        .accessibilityLabel(item.scope.title)
+        .accessibilityValue(item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" } ?? "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct ScopePressStyle: ButtonStyle {
+    let onPressChange: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, isPressed in onPressChange(isPressed) }
+    }
+}
+
+@available(macOS 27, *)
 private struct ReviewScopeControl: NSViewRepresentable {
     let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
     let selection: ReviewScope
@@ -67,27 +157,19 @@ private struct ReviewScopeControl: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> NSGlassEffectView {
+    func makeNSView(context: Context) -> NSSegmentedControl {
         let control = NSSegmentedControl()
-        control.segmentStyle = .automatic
+        control.role = .tabs
         control.trackingMode = .selectOne
         control.segmentDistribution = .fillEqually
         control.controlSize = .large
         control.target = context.coordinator
         control.action = #selector(Coordinator.changed(_:))
         control.setAccessibilityLabel("Review scope")
-
-        let glass = NSGlassEffectView()
-        glass.style = .regular
-        glass.tintColor = NSColor.controlAccentColor.withAlphaComponent(0.3)
-        glass.cornerRadius = 100
-        glass.contentView = control
-        return glass
+        return control
     }
 
-    func updateNSView(_ glass: NSGlassEffectView, context: Context) {
-        guard let control = glass.contentView as? NSSegmentedControl else { return }
-
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.scopes = scopes.map(\.scope)
         context.coordinator.select = select
         control.segmentCount = scopes.count
@@ -101,9 +183,7 @@ private struct ReviewScopeControl: NSViewRepresentable {
         control.selectedSegment = scopes.firstIndex { $0.scope == selection } ?? -1
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView glass: NSGlassEffectView, context _: Context) -> CGSize? {
-        guard let control = glass.contentView else { return nil }
-
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context _: Context) -> CGSize? {
         let ideal = control.fittingSize
         let width = layout == .iconsOnly ? proposal.width ?? ideal.width : max(ideal.width, proposal.width ?? ideal.width)
         return CGSize(width: width, height: ideal.height)
