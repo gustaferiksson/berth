@@ -351,10 +351,10 @@ public enum TranscriptTail {
     // One-line rows for records Claude Code writes that are not typed prompts: command is the notice kind, detail the status or sender
     static func notice(in object: [String: Any], type: String, id: String, date: Date?) -> RemoteEntry? {
         func entry(_ kind: String, _ text: String, _ detail: String? = nil) -> RemoteEntry? {
-            let oneLine = { (text: String) in String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(maxDetail)) }
-            guard !oneLine(text).isEmpty else { return nil }
+            let oneLine = { (text: String, limit: Int) in String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(limit)) }
+            guard !oneLine(text, maxText).isEmpty else { return nil }
 
-            return RemoteEntry(id: id, kind: .toolResult, text: oneLine(text), name: "notice", command: kind, date: date, detail: detail.map(oneLine).flatMap { $0.isEmpty ? nil : $0 })
+            return RemoteEntry(id: id, kind: .toolResult, text: oneLine(text, maxText), name: "notice", command: kind, date: date, detail: detail.map { oneLine($0, maxDetail) }.flatMap { $0.isEmpty ? nil : $0 })
         }
 
         if type == "system" {
