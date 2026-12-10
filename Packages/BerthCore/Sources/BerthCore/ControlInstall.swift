@@ -9,7 +9,7 @@ public enum ControlInstall {
         }
     }
 
-    private static let hint = "You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. To hand work to another agent session, see Delegating to a sub-session in the berth skill. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax."
+    private static let hint = "You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. To hand work to another agent session, use the delegate_task tool. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax."
 
     public static let hookCommand = #"[ -z "$BERTH_TAB_ID" ] || printf '\#(hint)\n' "$BERTH_TAB_ID""#
 
@@ -18,7 +18,7 @@ public enum ControlInstall {
     public static let skill = """
     ---
     name: berth
-    description: Drive the Berth workspace this session runs in, from any agent (Claude, Codex or Antigravity). Delegate to a sub-session, meaning start, prompt, wait for and read the reply of another agent session, when asked to spin up another agent, hand work off or run a task in parallel. Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, boot and drive an iOS Simulator, open and group sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
+    description: Drive the Berth workspace this session runs in, from any agent (Claude, Codex or Antigravity). Show a GitHub PR in Review or a folder in Berth, open and interact with pages in the current session’s Browser pane, boot and drive an iOS Simulator, open and group sessions, or run and manage dev servers and tests in background terminal tabs. Only applies when BERTH_TAB_ID is set.
     ---
 
     # Berth
@@ -67,19 +67,7 @@ public enum ControlInstall {
 
     Sending to, reading, capturing output from or waiting on a session you opened shows it as controlled while it is working.
 
-    ## Delegating to a sub-session
-
-    When the user asks you to start a sub-session, delegate, hand off or spin up another agent, do it through Berth instead of a subagent or a new process:
-
-    If your tools include `delegate_task` (Berth's MCP server), prefer it: it returns at once, Berth messages you the result when the delegate finishes, and you do not poll. The steps below are the fallback.
-
-    1. `berth open-session [--agent claude|codex|antigravity] --background -- "<prompt>"` prints the tab id and sends the prompt once the agent is ready. Put everything the sub-session needs in the prompt, it doesn't see this conversation.
-    2. `berth wait <tab> --timeout 1800` blocks until it is `idle` or `waiting:<reason>`.
-    3. `berth read <tab>` prints its reply. If it was `waiting`, the question is printed and only the user can answer it in Berth.
-    4. `berth send <tab> "<follow-up>"` and repeat from step 2.
-    5. `berth close <tab>` when you are done.
-
-    When the user asks to see work from another worktree or folder in Review, run `berth review add <path>`. When the user asks to review or check out a PR in Berth, use `berth show-pr` to show it in their current tab. If the user asks for a separate working session, open it with `berth open-session --cwd <worktree> --background -- "<prompt>"` so each session shows in the sidebar.
+    When the user asks to see work from another worktree or folder in Review, run `berth review add <path>`. When the user asks to review or check out a PR in Berth, use `berth show-pr` to show it in their current tab. To delegate work to another agent, use the `delegate_task` tool, not the CLI. If the user asks for a separate working session, open it with `berth open-session --cwd <worktree> --background -- "<prompt>"` so each session shows in the sidebar.
 
     When the user asks where something changed (for example "where were the lib changes?"), mark it instead of only listing paths, then say briefly what you marked. Give each mark a note that says why the lines matter. Clear stale marks first with `berth review marks clear`. When the user asks what changed since a commit, mark with `--base <that ref>`. For "since my last review" use `--base last-review`, which resolves to the user's latest submitted review on the session's pull request.
 
