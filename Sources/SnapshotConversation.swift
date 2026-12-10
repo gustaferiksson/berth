@@ -1520,6 +1520,12 @@ extension Snapshot {
             ProcessAncestry.hangUpDescendants()
             exit(passed ? 0 : 1)
         }
+        if UserDefaults.standard.bool(forKey: "snapshotLauncherFocus") {
+            await probeLauncherFocus(store: store, window: window)
+            save(".launcher.png")
+            ProcessAncestry.hangUpDescendants()
+            exit(0)
+        }
         AppAction.showTerminal.perform(on: store)
         try? await Task.sleep(for: .seconds(1))
         surface("after Show Terminal")
