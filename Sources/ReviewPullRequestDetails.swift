@@ -7,7 +7,7 @@ struct ReviewPullRequestDetails: View {
     @State private var preview: ItemPreview?
     @State private var isLoading = true
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
+    @Environment(Store.self) private var store
 
     var body: some View {
         ScrollView {
@@ -15,7 +15,7 @@ struct ReviewPullRequestDetails: View {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 6) {
-                            PullRequestStatePill(pullRequest: pullRequest, opensOnGitHub: false)
+                            PullRequestStatePill(pullRequest: pullRequest)
                             Text(verbatim: "#\(pullRequest.number)")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -25,9 +25,9 @@ struct ReviewPullRequestDetails: View {
                             .textSelection(.enabled)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Open on GitHub", systemImage: "arrow.up.right") { openURL(pullRequest.url) }
-                        .controlSize(.small)
-                        .fixedSize()
+                    if let link = pullRequest.link {
+                        EllipsisMenu(label: "Pull Request Actions") { RevealMenu(.pullRequest(link)) }
+                    }
                 }
                 if let preview {
                     sections(preview)
@@ -61,9 +61,8 @@ struct ReviewPullRequestDetails: View {
     private func sections(_ preview: ItemPreview) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             ReviewPullRequestDetailsSection(title: "Linked issue") {
-                if let issue = preview.related.first(where: { !$0.isPullRequest }),
-                   let url = IssueRef(repository: issue.repository, number: issue.number).url {
-                    Link(destination: url) {
+                if let issue = preview.related.first(where: { !$0.isPullRequest }) {
+                    Button { store.reveal(.issue(IssueRef(repository: issue.repository, number: issue.number))) } label: {
                         HStack(spacing: 5) {
                             OcticonImage(issue.state == "OPEN" ? .issueOpened : .issueClosed)
                             Text(verbatim: "\(issue.repository)#\(issue.number)")
@@ -71,6 +70,7 @@ struct ReviewPullRequestDetails: View {
                             Text(issue.title)
                         }
                     }
+                    .buttonStyle(.plain)
                     .pointerStyle(.link)
                 } else {
                     Text("No linked issue").foregroundStyle(.secondary)

@@ -93,7 +93,7 @@ struct Harbor: View {
                         .frame(width: 48, height: 56)
                         .pointerStyle(.link)
                         .onHover { hoveredID = $0 ? boat.id : hoveredID == boat.id ? nil : hoveredID }
-                        .onTapGesture { store.activate(.session(boat.id)) }
+                        .onTapGesture { store.reveal(.session(boat.id)) }
                         .accessibilityElement()
                         .accessibilityLabel(boat.session.title)
                         .accessibilityValue(boat.status)

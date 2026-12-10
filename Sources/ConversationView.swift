@@ -179,7 +179,7 @@ struct ConversationView: View {
                 }
                 LazyVStack(alignment: .leading, spacing: 28) {
                     if let link = tab.sessionID.flatMap({ store.handoffLinks[$0] }) {
-                        HandoffDivider(link: link, target: tab.agent.harness) { _ = store.activate(.session(link.sessionID)) }
+                        HandoffDivider(link: link, target: tab.agent.harness) { store.reveal(.session(link.sessionID)) }
                     }
                     ForEach(model.turns) { turn in
                         let isCurrent = turn.id == model.turns.last?.id

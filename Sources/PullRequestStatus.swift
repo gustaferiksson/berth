@@ -14,6 +14,8 @@ nonisolated struct PullRequest: Sendable, Hashable, Codable {
     var reviewDecision: InboxPullRequest.ReviewDecision?
     var closedAt: Date?
     var commentCount = 0
+
+    var link: PullRequestLink? { PullRequestLink.parse(url.absoluteString) }
 }
 
 nonisolated enum IssueState: Sendable, Codable {

@@ -69,6 +69,6 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         NSApp.activate()
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
         await store.waitForScan()
-        store.activate(.session(id))
+        store.reveal(.session(id))
     }
 }
