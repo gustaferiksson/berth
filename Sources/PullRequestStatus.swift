@@ -54,7 +54,11 @@ nonisolated struct ReviewPullRequestStack: Sendable {
 }
 
 nonisolated enum PullRequestStatus {
+    #if DEBUG
+    private static let gh = (ProcessInfo.processInfo.environment["BERTH_GH"].map { [$0] } ?? []).first { FileManager.default.isExecutableFile(atPath: $0) } ?? ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    #else
     private static let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    #endif
 
     enum ProjectFailure: Error {
         case noCLI, needsScope, failed
@@ -364,6 +368,7 @@ nonisolated enum PullRequestStatus {
     }
 
     private static func runProcess(_ executable: String, arguments: [String], capturesStderr: Bool) -> (stdout: Data, stderr: Data, succeeded: Bool)? {
+        ProcessLaunches.record("gh", arguments)
         let process = Process()
         let pipe = Pipe()
         let stderr = capturesStderr ? Pipe() : nil

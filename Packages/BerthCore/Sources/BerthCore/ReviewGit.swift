@@ -539,6 +539,7 @@ public enum ReviewGit {
     }
 
     private static func runBlocking(_ arguments: [String], in root: String, timeout: TimeInterval?, input: FileHandle, executable: String, environment: [String: String]) throws -> Data {
+        ProcessLaunches.record("git", arguments)
         let process = Process()
         let output = Pipe()
         let errors = Pipe()

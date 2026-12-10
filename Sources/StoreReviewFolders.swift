@@ -72,6 +72,21 @@ extension Store {
         }
     }
 
+    func prepareReviewRepository(_ repository: ReviewRepository, _ model: ReviewModel, of sessionID: String) async {
+        if model.changes == nil { await model.load() }
+        guard let branch = model.changes?.branch else { return }
+
+        let key = pullRequestBranch(inRoot: repository.root, branch: branch)
+        let found = key.flatMap { pullRequests[$0] ?? nil }
+        if let shown = shownReviewPullRequest(for: model, sessionID: sessionID, root: repository.root), let number = shown.pullRequest?.number, model.pullRequestDetails[number] == nil { await model.loadPullRequestDetail(repository: shown.repository, number: number) }
+        if let key, pullRequests[key] == nil, !Snapshot.fixturesPullRequests { await fetchPullRequests([key]) }
+        let base = found?.baseRefName.map { (branch: branch, base: $0) }
+        guard base?.branch != model.pullRequestBase?.branch || base?.base != model.pullRequestBase?.base else { return }
+
+        model.pullRequestBase = base
+        await model.load()
+    }
+
     func reloadReviewWorktrees() {
         for root in reviewWorktrees.keys {
             Task {

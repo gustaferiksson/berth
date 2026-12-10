@@ -74,7 +74,7 @@ struct ReviewFileList: View {
             }
             .onChange(of: owners.contains { $0.model.hasUnsavedEdits || !$0.model.comments.isEmpty }) { store.prepareReviewModel() }
             .task(id: selection) { await (store.reviewModel ?? model).loadSelectedContents() }
-            .task(id: extraStates) { for extra in extras { await prepare(extra.repository, extra.model) } }
+            .task(id: extraStates) { for extra in extras { await store.prepareReviewRepository(extra.repository, extra.model, of: sessionID) } }
             .task(id: [shown?.repository, shown?.pullRequest?.number.formatted(), branchStackKey?.head, branchStackKey?.base]) { await loadPullRequestDetail() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 Task {
@@ -424,21 +424,6 @@ struct ReviewFileList: View {
 
     private var extraStates: [String] {
         extras.map { "\($0.repository.root)|\($0.model.changes?.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.changes?.branch).map { "\($0.number)\($0.baseRefName ?? "")" })" }
-    }
-
-    private func prepare(_ repository: ReviewRepository, _ model: ReviewModel) async {
-        if model.changes == nil { await model.load() }
-        guard let branch = model.changes?.branch else { return }
-
-        let key = store.pullRequestBranch(inRoot: repository.root, branch: branch)
-        let found = key.flatMap { store.pullRequests[$0] ?? nil }
-        if let shown = shownPullRequest(root: repository.root, branch: branch), let number = shown.pullRequest?.number, model.pullRequestDetails[number] == nil { await model.loadPullRequestDetail(repository: shown.repository, number: number) }
-        if let key, store.pullRequests[key] == nil, Snapshot.output == nil { await store.fetchPullRequests([key]) }
-        let base = found?.baseRefName.map { (branch: branch, base: $0) }
-        guard base?.branch != model.pullRequestBase?.branch || base?.base != model.pullRequestBase?.base else { return }
-
-        model.pullRequestBase = base
-        await model.load()
     }
 
     func repositoryExpansion(_ key: String) -> Binding<Bool> {
