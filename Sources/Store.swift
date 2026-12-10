@@ -162,6 +162,7 @@ final class Store {
     private(set) var conversationModels: [Tab.ID: ConversationModel] = [:]
     @ObservationIgnored private var recentConversationModels: [Tab.ID: (model: ConversationModel, sessionID: String?, agent: Agent, shownAt: ContinuousClock.Instant)] = [:]
     var conversationFocusRequests = 0
+    var launcherFocusRequests = 0
     var isConversationTranscriptFocused = false
     private(set) var orphanedSessionIDs: Set<String> = []
     private(set) var hostedSessionIDs: Set<String> = []

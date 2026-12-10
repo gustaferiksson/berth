@@ -205,6 +205,10 @@ struct Launcher: View {
         LauncherPanel(searchGlyph: mode.hasItemActions ? nil : scopeGlyph) {
             TextField("Query", text: $query, prompt: Text([LauncherMode.newSession: "Search folders or type a path", .pullRequests: "Search pull requests or paste an issue", .showPullRequestInReview: "Search pull requests or paste a PR URL", .issues: "Search or paste an issue", .projects: "Search project items"][mode] ?? "Search all sessions"))
                 .focused($isQueryFocused)
+                .onChange(of: store.launcherFocusRequests) {
+                    isQueryFocused = false
+                    Task { isQueryFocused = true }
+                }
                 .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: count) }
                 .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, in: count) }
                 .modifier(LauncherItemPreview(url: pullRequest?.url ?? issueRow?.url, highlighted: highlighted, query: query, store: store))
