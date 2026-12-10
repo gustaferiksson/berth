@@ -17,21 +17,15 @@ enum RevealTarget {
 }
 
 extension Store {
-    func openLink(_ url: URL, from origin: LinkOrigin = .app) {
+    func openLink(_ url: URL) {
         if let link = PullRequestLink.parse(url.absoluteString) { return reveal(.pullRequest(link)) }
         if let reference = ItemReference(url: url) { return reveal(.issue(IssueRef(repository: reference.repository, number: reference.number))) }
 
-        openExternalLink(url, from: origin)
+        openExternalLink(url)
     }
 
-    func openExternalLink(_ url: URL, from origin: LinkOrigin = .app) {
-        let defaults = UserDefaults.standard
-        let destination = LinkDestination.resolve(
-            url,
-            opensGitHubInBerth: defaults.bool(forKey: BrowserModel.githubLinksKey),
-            opensConversationLinksInBerth: origin == .conversation && defaults.string(forKey: BrowserModel.linksKey) == BrowserLinkTarget.berth.rawValue
-        )
-        guard !browser.isSnapshot, destination == .berth, let session = sessionTab else {
+    func openExternalLink(_ url: URL) {
+        guard !browser.isSnapshot, LinkDestination.resolve(url) == .berth, let session = sessionTab else {
             browser.openOutside(url)
             return
         }
@@ -62,7 +56,7 @@ extension Store {
     }
 
     private func revealPullRequest(_ link: PullRequestLink) {
-        guard let session = reviewSession else {
+        guard reviewSession != nil else {
             let plan = opening(of: link)
             switch plan {
             case .session, .tab:
@@ -74,44 +68,16 @@ extension Store {
             return
         }
 
-        Task { await showPullRequestDetails(link, in: session) }
+        showPullRequestDetails(link)
     }
 
     private func revealIssue(_ issue: IssueRef) {
-        guard let session = reviewSession, let sessionID = session.sessionID else {
+        guard reviewSession != nil else {
             launcherQuery = "\(issue.repository)#\(issue.number)"
             launcherMode = .issues
             return
         }
 
-        activate(.tab(session.id))
-        showsReviewPanel = true
-        reviewScopes[sessionID] = ReviewScope.pullRequests.rawValue
-        reviewModels[sessionID]?.openIssueDetails(issue)
-    }
-
-    private func showPullRequestDetails(_ link: PullRequestLink, in session: Tab) async {
-        let pullRequest = if let known = linkedPullRequests[link] {
-            known
-        } else if Snapshot.output != nil {
-            Snapshot.fixtureShownPullRequests[link] ?? Snapshot.fixtureLinkedPullRequests[link]
-        } else {
-            await PullRequestStatus.fetch([], linked: [link]).linked[link]
-        }
-        guard let sessionID = session.sessionID, let pullRequest else {
-            showPullRequestFailure = "Couldn’t load \(link.repository) PR #\(link.number). Check that gh is signed in with access to the repository"
-            return
-        }
-        guard activate(.tab(session.id)) else { return }
-
-        showsReviewPanel = true
-        guard let model = reviewModels[sessionID] else { return }
-
-        reviewScopes[sessionID] = ReviewScope.pullRequests.rawValue
-        model.openPullRequestDetails(link, pullRequest)
-        guard let location = try? await resolveReviewPullRequest(number: link.number, repository: link.repository, path: nil, caller: session.folder, session: session.folder) else { return }
-
-        shownReviewPullRequests[sessionID, default: [:]][link] = ReviewPullRequest(location: location, pullRequest: pullRequest)
-        pullRequestMemory.add(link, root: location.root, to: sessionID)
+        showIssueDetails(issue)
     }
 }

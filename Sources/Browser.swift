@@ -38,10 +38,6 @@ enum BrowserAppearance: String, CaseIterable {
     }
 }
 
-enum BrowserLinkTarget: String {
-    case defaultBrowser, berth
-}
-
 struct BrowserLoadError {
     let symbol: String
     let title: String
@@ -599,8 +595,6 @@ private struct ClosedTab {
 final class BrowserModel: NSObject, WKDownloadDelegate {
     static let searchKey = "browserSearchEngine"
     static let persistentDataKey = "browserKeepsWebsiteData"
-    static let linksKey = "conversationLinksOpenIn"
-    static let githubLinksKey = "githubLinksOpenInBerth"
     static let appearanceKey = "browserAppearance"
     static let developerToolsKey = "browserDeveloperTools"
     static let snapshotErrorHost = "berth-missing.invalid"
