@@ -50,6 +50,12 @@ public struct SessionBackgroundTask: Identifiable, Equatable, Sendable {
     }
 }
 
+public extension RemoteTask {
+    init(terminal task: SessionBackgroundTask) {
+        self.init(id: task.id, kind: Self.terminal, title: task.title, started: task.started)
+    }
+}
+
 public struct BackgroundTaskGroups: Sendable {
     public let running: [SessionBackgroundTask]
     public let finished: [SessionBackgroundTask]

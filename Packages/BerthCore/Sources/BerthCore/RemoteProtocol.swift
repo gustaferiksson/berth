@@ -425,10 +425,6 @@ public struct RemoteTask: Codable, Sendable, Hashable, Identifiable {
         self.call = call
         self.toolUseID = toolUseID
     }
-
-    public init(terminal task: SessionBackgroundTask) {
-        self.init(id: task.id, kind: Self.terminal, title: task.title, started: task.started)
-    }
 }
 
 public extension RemoteTask {
