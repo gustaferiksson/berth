@@ -27,8 +27,6 @@ enum ReviewScope: String, CaseIterable {
         }
     }
 
-    var shortTitle: String { self == .pullRequests ? "PRs" : self == .edited ? "Edited" : title }
-
     var filterPrompt: String {
         switch self {
         case .pullRequests: "Filter pull requests"
@@ -41,14 +39,9 @@ enum ReviewScope: String, CaseIterable {
 }
 
 private enum ReviewScopeLayout {
-    case iconTitleCount
-    case titles
-    case iconCount
-    case icons
-
-    var showsIcon: Bool { self != .titles }
-    var showsTitle: Bool { self == .iconTitleCount || self == .titles }
-    var showsCount: Bool { self == .iconTitleCount || self == .iconCount }
+    case iconsAndCounts
+    case countsAndTitles
+    case iconsOnly
 }
 
 struct ReviewScopeBar: View {
@@ -58,104 +51,109 @@ struct ReviewScopeBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var pressed: ReviewScope?
-    @State private var frames: [ReviewScope: CGRect] = [:]
+    @State private var lensAt: ReviewScope?
+    @State private var releaseTick = 0
+    @Namespace private var lens
+    @Namespace private var pill
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            bar(.iconTitleCount)
-            bar(.titles)
-            bar(.iconCount)
-            bar(.icons)
+            control(.iconsAndCounts)
+            control(.countsAndTitles)
+            control(.iconsOnly)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Review scope")
         .padding(.horizontal, ReviewInset.fill)
         .padding(.vertical, 4)
         .padding(.bottom, 2)
-    }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.2), value: selection)
+        .task(id: pressed) {
+            guard let pressed else { return }
 
-    private var spring: Animation {
-        reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.38, bounce: 0.22)
-    }
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
 
-    private func bar(_ layout: ReviewScopeLayout) -> some View {
-        HStack(spacing: 0) {
-            ForEach(scopes, id: \.scope) { segment($0, layout: layout) }
+            withAnimation(.spring(duration: 0.4, bounce: 0.3)) { lensAt = pressed }
         }
-        .padding(3)
-        .coordinateSpace(.named("scopeBar"))
-        .background { thumb }
-        .background {
-            Color.clear.glassEffect(.regular.tint(Color.black.opacity(colorScheme == .dark ? 0.28 : 0.07)), in: .capsule)
+        .task(id: releaseTick) {
+            guard releaseTick > 0 else { return }
+
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+
+            withAnimation(.spring(duration: 0.4, bounce: 0.3)) { lensAt = selection }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+
+            withAnimation(.spring(duration: 0.35, bounce: 0.25)) { lensAt = nil }
         }
     }
 
-    @ViewBuilder private var thumb: some View {
-        let target = pressed ?? selection
-        let isLens = pressed != nil
-        if let rect = frames[target] {
-            ZStack {
-                Capsule()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.white)
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 2, y: 1)
-                    .opacity(isLens ? 0 : 1)
-                if isLens {
-                    Color.clear
-                        .glassEffect(.clear, in: .capsule)
-                        .transition(.opacity)
+    private func control(_ layout: ReviewScopeLayout) -> some View {
+        GlassEffectContainer {
+            HStack(spacing: 0) {
+                ForEach(scopes, id: \.scope) { item in
+                    segment(item, layout: layout)
                 }
             }
-            .scaleEffect(x: isLens ? 1.1 : 1, y: isLens ? 1.22 : 1)
-            .frame(width: rect.width, height: rect.height)
-            .position(x: rect.midX, y: rect.midY)
-            .animation(spring, value: target)
-            .animation(spring, value: isLens)
-            .allowsHitTesting(false)
+            .padding(2)
+            .background {
+                Capsule().fill(Color.primary.opacity(0.1))
+            }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Review scope")
     }
 
     private func segment(_ item: (scope: ReviewScope, count: Int?, isCapped: Bool), layout: ReviewScopeLayout) -> some View {
         let isSelected = item.scope == selection
-        let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
+        let count = layout == .iconsOnly ? nil : item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
         return Button {
             select(item.scope)
         } label: {
-            HStack(spacing: 5) {
-                if layout.showsIcon {
+            HStack(spacing: 4) {
+                if layout != .countsAndTitles || count == nil {
                     Image(systemName: item.scope.symbol)
-                        .fontWeight(isSelected ? .semibold : .regular)
                         .accessibilityHidden(true)
                 }
-                if layout.showsTitle {
-                    ZStack {
-                        Text(item.scope.shortTitle).fontWeight(.semibold).hidden()
-                        Text(item.scope.shortTitle).fontWeight(isSelected ? .semibold : .regular)
-                    }
-                }
-                if layout.showsCount, let count {
+                if let count {
                     Text(verbatim: count)
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                } else if layout == .countsAndTitles {
+                    Text(verbatim: item.scope.title)
+                        .font(.caption)
                 }
             }
             .lineLimit(1)
-            .fixedSize()
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity, minHeight: 29)
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 26)
             .contentShape(.capsule)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("scopeBar")) } action: { frames[item.scope] = $0 }
+            .background {
+                if lensAt == item.scope {
+                    Color.clear
+                        .glassEffect(.clear.interactive(), in: .capsule)
+                        .glassEffectID("lens", in: lens)
+                        .scaleEffect(x: 1.1, y: 1.35)
+                } else if isSelected, lensAt == nil {
+                    Capsule()
+                        .fill(colorScheme == .dark ? Color.primary.opacity(0.22) : Color.white)
+                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                        .matchedGeometryEffect(id: "selection", in: pill)
+                }
+            }
         }
         .buttonStyle(ScopePressStyle { isPressed in
+            guard !reduceMotion else { return }
+
+            pressed = isPressed ? item.scope : nil
             if isPressed {
-                pressed = item.scope
-            } else if pressed == item.scope {
-                pressed = nil
+                withAnimation(.spring(duration: 0.4, bounce: 0.3)) { lensAt = selection }
+            } else {
+                releaseTick += 1
             }
         })
         .help("\(item.scope.title) (⌃\(item.scope.shortcutNumber))")
         .accessibilityLabel(item.scope.title)
-        .accessibilityValue(count ?? "")
+        .accessibilityValue(item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" } ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
