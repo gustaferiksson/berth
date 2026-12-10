@@ -379,6 +379,7 @@ final class Store {
         didSet {
             guard oldValue != pullRequests else { return }
 
+            taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
             prepareReviewModel()
         }
@@ -388,6 +389,7 @@ final class Store {
         didSet {
             guard oldValue != linkedPullRequests else { return }
 
+            taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
             prepareReviewModel()
         }
@@ -397,6 +399,7 @@ final class Store {
         didSet {
             guard oldValue != issueLinks else { return }
 
+            taskSessionInputs += 1
             if persistsTabs { UserDefaults.standard.set(issueLinks.storage, forKey: "issueLinks") }
             formTasks()
         }
@@ -457,7 +460,12 @@ final class Store {
     @ObservationIgnored private var unreadableTasks = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
     @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:] {
-        didSet { if oldValue != repositoryRoots { refreshSharedSidebarPullRequests() } }
+        didSet {
+            guard oldValue != repositoryRoots else { return }
+
+            taskSessionInputs += 1
+            refreshSharedSidebarPullRequests()
+        }
     }
 
     @ObservationIgnored private var checkouts: [String: String] = [:]
@@ -466,6 +474,7 @@ final class Store {
         didSet {
             guard oldValue != repositories else { return }
 
+            taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
             prepareReviewModel()
         }
@@ -524,6 +533,8 @@ final class Store {
     }
 
     @ObservationIgnored var statusCache = StatusCache()
+    @ObservationIgnored var taskSessionInputs = 0
+    @ObservationIgnored var taskSessionMemo: [String: (summary: SessionSummary, inputs: Int, value: TaskSession)] = [:]
     @ObservationIgnored var repoStatusLoad: Task<Void, Never>?
     @ObservationIgnored var repoStatusSave: Task<Void, Never>?
     @ObservationIgnored var isFetchingPullRequests = false
@@ -715,31 +726,14 @@ final class Store {
 
         let visible = grouping.visible(summaries)
         let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession))
+        let ids = Set(visible.map(\.id))
+        taskSessionMemo = taskSessionMemo.filter { ids.contains($0.key) }
         if result.state != tasks { tasks = result.state }
         if result.shown != shownTasks { shownTasks = result.shown }
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
         if suggestions != taskSuggestions { taskSuggestions = suggestions }
         applyGroups()
         prepareReviewModel()
-    }
-
-    func taskSession(_ session: SessionSummary) -> TaskSession {
-        let root = repositoryRoots[session.checkout]
-        let repository = root.flatMap { repositories[$0] ?? nil }?.lowercased() ?? root
-        let looked = pullRequestBranches(of: session).lazy.compactMap { branch in (self.pullRequests[branch] ?? nil).map { (repository: branch.repository, pullRequest: $0) } }.first { $0.pullRequest.state != .closed }
-        let link = looked.map { PullRequestLink(repository: $0.repository, number: $0.pullRequest.number) }
-        let links = session.pullRequests + (link.flatMap { session.pullRequests.contains($0) ? nil : [$0] } ?? [])
-        return TaskSession(
-            id: session.id,
-            lastPrompt: session.lastPrompt,
-            repository: repository,
-            repositories: Set([repository].compactMap(\.self) + links.map { $0.repository.lowercased() }),
-            typedIssues: session.issueRefs + verifiedShortIssues(of: session),
-            closingIssues: looked?.pullRequest.closingIssues.map(\.ref) ?? [],
-            pullRequests: links,
-            issuePullRequests: relatedPullRequests(of: session),
-            branches: session.branches
-        )
     }
 
     func repositoryRoot(ofSession sessionID: String) -> String? {
