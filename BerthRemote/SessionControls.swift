@@ -433,6 +433,7 @@ private struct Composer: View {
                         cycle: { client.send(.key(sessionID: sessionID, key: .shiftTab, waitingFor: nil, waitingSince: nil)) },
                         select: { client.send(.permissionMode(sessionID: sessionID, to: $0)) }
                     )
+                    .layoutPriority(1)
                 }
             }
             trailingControls(isExpanded: isExpanded)
@@ -464,6 +465,13 @@ private struct Composer: View {
         .animation(.smooth(duration: 0.25), value: isExpanded)
         .onChange(of: draft) {
             attachments.removeAll { $0.number.map { !draft.contains("[Image #\($0)]") } ?? false }
+        }
+        .onChange(of: client.notice) { _, new in
+            guard new != nil else { return }
+
+            pickedModel = nil
+            pickedEffort = nil
+            pickedSlug = nil
         }
         .onChange(of: context) { old, new in
             if old?.model != new?.model || old?.date != new?.date { pickedModel = nil }
@@ -951,15 +959,20 @@ struct ComposerLayout: Layout {
         let fieldTop = isExpanded ? bounds.minY + metrics.field.minY : bounds.midY + font.capHeight / 2 - font.ascender
 
         subviews[0].place(at: CGPoint(x: bounds.minX + metrics.field.minX, y: fieldTop), anchor: .topLeading, proposal: fieldProposal)
-        subviews[1].place(at: CGPoint(x: bounds.minX + hitInset, y: controlsCenter), anchor: .leading, proposal: .unspecified)
+        subviews[1].place(at: CGPoint(x: bounds.minX + hitInset, y: controlsCenter), anchor: .leading, proposal: ProposedViewSize(width: leadingWidth(in: bounds.width, subviews: subviews), height: nil))
         subviews[2].place(at: CGPoint(x: bounds.maxX - hitInset, y: controlsCenter), anchor: .trailing, proposal: ProposedViewSize(metrics.trailing))
         if subviews.count > 3 {
             subviews[3].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: metrics.tilesHeight))
         }
     }
 
+    private func leadingWidth(in width: CGFloat, subviews: Subviews) -> CGFloat {
+        let available = max(0, width - subviews[2].sizeThatFits(.unspecified).width - 2 * hitInset)
+        return subviews[1].sizeThatFits(ProposedViewSize(width: available, height: nil)).width
+    }
+
     private func measure(width: CGFloat, subviews: Subviews) -> (height: CGFloat, field: CGRect, trailing: CGSize, tilesHeight: CGFloat) {
-        let leadingWidth = subviews[1].sizeThatFits(.unspecified).width
+        let leadingWidth = leadingWidth(in: width, subviews: subviews)
         let trailingWidth = max(Self.hitSize, width - leadingWidth - 2 * hitInset)
         let trailing = subviews[2].sizeThatFits(ProposedViewSize(width: trailingWidth, height: controlsHeight))
         let fieldLeading = isExpanded ? Self.expandedInset : hasAttachmentMenu ? controlsHeight : 14
