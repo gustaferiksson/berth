@@ -5,6 +5,15 @@ import GhosttyTerminal
 final class VisibleDropTerminalView: AppTerminalView {
     private lazy var dropTypes = registeredDraggedTypes
 
+    override func becomeFirstResponder() -> Bool {
+        guard Store.shared.launcherMode == nil else {
+            Store.shared.launcherFocusRequests += 1
+            return false
+        }
+
+        return super.becomeFirstResponder()
+    }
+
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(bounds, cursor: .iBeam)
