@@ -161,6 +161,7 @@ final class Store {
     @ObservationIgnored var conversationFiles: [String: [String]] = [:]
     @ObservationIgnored var conversationSlashCommands: [ConversationSlashPicker.Scope: [SlashCommand]] = [:]
     private(set) var conversationModels: [Tab.ID: ConversationModel] = [:]
+    var sideConversationModels: [Tab.ID: ConversationModel] = [:]
     @ObservationIgnored private var recentConversationModels: [Tab.ID: (model: ConversationModel, sessionID: String?, agent: Agent, shownAt: ContinuousClock.Instant)] = [:]
     var conversationFocusRequests = 0
     var launcherFocusRequests = 0
@@ -254,7 +255,12 @@ final class Store {
     var reviewModels: [String: ReviewModel] = [:] {
         didSet {
             for (id, model) in oldValue where reviewModels[id] !== model { model.stopLanguages() }
+            for (key, model) in reviewModels where oldValue[key] !== model { attachDocumentTabs(to: model, key: key) }
         }
+    }
+
+    @ObservationIgnored var documentTabs = (UserDefaults.standard.string(forKey: "documentTabs")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: StoredDocumentTabs].self, from: $0) } ?? [:] {
+        didSet { if persistsTabs, let data = try? JSONEncoder().encode(documentTabs) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "documentTabs") } }
     }
 
     var conversationFind: ConversationFind?
@@ -1934,6 +1940,7 @@ final class Store {
         let isSelected = id == model.selectedTabID
         model.tabs.first { $0.id == id }.map { clearReviewMarks(path: $0.document.path) }
         model.close(id)
+        pruneSideConversations()
         if model.tabs.isEmpty, let sessionID = selectedSessionID { activeReviewRoots[sessionID] = nil }
         if model.tabs.isEmpty { focusSelected() } else if isSelected { model.focusesEditor = true }
     }

@@ -337,6 +337,22 @@ extension Snapshot {
             await toggle("open pull request list", rounds * 8) { store.itemLists.show(scopes[$0 % scopes.count]) }
             store.sidebarSegment = .sessions
         }
+        if steps.contains("tabs"), let model = store.reviewModel, let home = model.tabs.first(where: { $0.document.compare == .uncommitted }) {
+            try? await Task.sleep(for: .seconds(1))
+            for tab in model.tabs where tab.id != home.id {
+                let document = tab.document
+                let label = document.agent.map { _ in "agent" } ?? (document.issue != nil ? "issue" : document.pullRequestTab == .details ? "pull request" : document.compare?.isHistorical == true ? "commit" : "file")
+                var times: [Double] = []
+                let cpuStart = cpuMilliseconds()
+                for _ in 0..<rounds * 8 {
+                    model.showTab(home.id)
+                    flushDisplay(window)
+                    await Task.yield()
+                    times.append(timed { model.showTab(tab.id) })
+                }
+                reportPerformance("switch document tab to \(label) (\(NativeTabBarSupport.isSupported ? "native bar" : "fallback strip"))", times, cpuMilliseconds() - cpuStart)
+            }
+        }
         if steps.contains("select") {
             if !(UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").contains("openTabs") { openTabs(count: 6) }
             try? await Task.sleep(for: .seconds(1))

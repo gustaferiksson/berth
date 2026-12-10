@@ -14,8 +14,9 @@ struct ReviewDocument: Hashable {
     var pullRequestTab: PullRequestTab?
     var pullRequestOrigin: ReviewPullRequestOrigin?
     var issue: IssueRef?
+    var agent: String?
 
-    var showsItemDetails: Bool { issue != nil || pullRequestTab == .details }
+    var showsItemDetails: Bool { issue != nil || agent != nil || pullRequestTab == .details }
     var pullRequestNumber: Int? { pullRequestLink?.number ?? pullRequestOrigin?.link.number }
 }
 
@@ -68,6 +69,7 @@ enum ReviewDiffLayout: String {
 @Observable
 final class ReviewModel {
     static let changesAsTreeKey = "reviewChangesAsTree"
+    static let previewTabID = UUID()
 
     let folder: String
     let isSessionFiles: Bool
@@ -83,7 +85,10 @@ final class ReviewModel {
     private(set) var contents: [ReviewDocument: ReviewContents] = [:]
     var blameHead: String? { changes?.head }
     private(set) var language: ReviewLanguage?
-    var tabs: [ReviewTab] = []
+    var tabs: [ReviewTab] = [] {
+        didSet { onTabsChange?() }
+    }
+
     private(set) var graphCommits: [GraphCommit] = []
     private(set) var graphRows: [GraphRow] = []
     private(set) var graphShown = 0
@@ -105,6 +110,7 @@ final class ReviewModel {
 
             isPreviewSelected = false
             recordTabSelection()
+            onTabsChange?()
         }
     }
 
@@ -132,6 +138,7 @@ final class ReviewModel {
     var focusesEditor = false
     @ObservationIgnored var pullRequestBase: (branch: String, base: String)?
     @ObservationIgnored var onOpen: () -> Void = {}
+    @ObservationIgnored var onTabsChange: (() -> Void)?
     var filesReveal: String?
     var fileFilter = ""
     var filterRequests = 0
@@ -453,6 +460,30 @@ final class ReviewModel {
         selectedTabID = tabs[preview].id
     }
 
+    func showTab(_ id: UUID) {
+        guard id != Self.previewTabID else { return showPreview() }
+        guard id != selectedTabID || isPreviewSelected else { return }
+
+        selectedTabID = id
+    }
+
+    func cycleTab(by offset: Int) {
+        let ids = tabs.map(\.id) + (isPreviewOpen ? [Self.previewTabID] : [])
+        guard ids.count > 1 else { return }
+
+        let index = ids.firstIndex(of: isPreviewSelected ? Self.previewTabID : selectedTabID ?? ids[0]) ?? 0
+        showTab(ids[(index + offset + ids.count) % ids.count])
+    }
+
+    func moveTab(_ id: UUID, to index: Int) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+
+        let to = min(index, tabs.count - 1)
+        guard to != from else { return }
+
+        tabs.insert(tabs.remove(at: from), at: to)
+    }
+
     func showPreview() {
         isPreviewOpen = true
         isPreviewSelected = true
@@ -472,7 +503,7 @@ final class ReviewModel {
     func existing(_ document: ReviewDocument) -> ReviewDocument? {
         guard let changes else { return nil }
 
-        if document.pullRequestTab != nil || document.issue != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
+        if document.showsItemDetails || document.pullRequestTab != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
 
         return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
     }
@@ -628,7 +659,7 @@ final class ReviewModel {
     }
 
     func isReadOnly(_ document: ReviewDocument) -> Bool {
-        if document.pullRequestTab != nil || document.issue != nil { return true }
+        if document.pullRequestTab != nil || document.showsItemDetails { return true }
 
         return switch document.compare {
         case .commit, .range: true

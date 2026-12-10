@@ -6,12 +6,13 @@ enum RevealTarget {
     case issue(IssueRef)
     case commit(String, model: ReviewModel)
     case session(String)
+    case agent(String)
 
     var url: URL? {
         switch self {
         case let .pullRequest(link): URL(string: "https://github.com/\(link.repository)/pull/\(link.number)")
         case let .issue(issue): issue.url
-        case .commit, .session: nil
+        case .commit, .session, .agent: nil
         }
     }
 }
@@ -40,6 +41,7 @@ extension Store {
         case let .issue(issue): revealIssue(issue)
         case let .commit(sha, model): Task { await model.openCommit(sha) }
         case let .session(id): activate(.session(id))
+        case let .agent(id): if !showAgentTab(id) { activate(.session(id)) }
         }
     }
 

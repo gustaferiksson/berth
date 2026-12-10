@@ -89,9 +89,9 @@ struct BerthApp: App {
             CommandGroup(before: .windowList) {
                 let isBrowser = appDelegate.store.shownPane == .browser
                 let tabNoun = isBrowser ? "Browser Tab" : "Tab"
-                Button(AppAction.nextTab.title(in: appDelegate.store)) { isBrowser ? appDelegate.store.browser.selectTab(offset: 1) : appDelegate.store.cycleTab(by: 1) }
+                Button(AppAction.nextTab.title(in: appDelegate.store)) { appDelegate.store.cycleShownTabs(by: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
-                Button(AppAction.previousTab.title(in: appDelegate.store)) { isBrowser ? appDelegate.store.browser.selectTab(offset: -1) : appDelegate.store.cycleTab(by: -1) }
+                Button(AppAction.previousTab.title(in: appDelegate.store)) { appDelegate.store.cycleShownTabs(by: -1) }
                     .keyboardShortcut("[", modifiers: [.command, .shift])
                 ForEach(1..<9) { number in
                     Button("Select \(tabNoun) \(number)") { isBrowser ? appDelegate.store.browser.selectTab(number: number) : appDelegate.store.selectTab(number: number) }
@@ -281,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let tabNumber = flags == .command ? event.charactersIgnoringModifiers.flatMap(Int.init).flatMap { (1...9).contains($0) ? $0 : nil } : nil
             if flags == [.command, .shift], event.keyCode == 30 || event.keyCode == 33 {
                 let offset = event.keyCode == 30 ? 1 : -1
-                if store.shownPane == .browser { store.browser.selectTab(offset: offset) } else { store.cycleTab(by: offset) }
+                store.cycleShownTabs(by: offset)
                 return nil
             }
             let modifiers = EventModifiers([(NSEvent.ModifierFlags.command, EventModifiers.command), (.shift, .shift), (.option, .option), (.control, .control)].filter { flags.contains($0.0) }.map(\.1))
@@ -309,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if isTabCycle {
-                store.cycleTab(by: flags.contains(.shift) ? -1 : 1)
+                store.cycleShownTabs(by: flags.contains(.shift) ? -1 : 1)
                 return nil
             }
             if flags.contains(.command), let key = [33: "[", 30: "]"][event.keyCode] ?? event.charactersIgnoringModifiers?.lowercased().first, let action = AppAction.browser.first(where: { $0.shortcut?.key.character == key && $0.shortcut?.modifiers == modifiers }), action.isAvailable(in: store) {
@@ -373,7 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         #if DEBUG
         Snapshot.seedConversationFixture()
-        store.persistsTabs = SnapshotPullRequests.persists && !Snapshot.timesLaunch
+        store.persistsTabs = (SnapshotPullRequests.persists || Snapshot.persistsDocumentTabs) && !Snapshot.timesLaunch
         #else
         store.persistsTabs = false
         #endif

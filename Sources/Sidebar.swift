@@ -898,6 +898,7 @@ private struct SessionItemMenu: View {
     @ViewBuilder
     private func menu(_ session: SessionSummary, tab: Tab?) -> some View {
         if place == .snoozed { Button("Unsnooze") { store.unsnooze(id) } }
+        if store.parentLinks[id] != nil { Button("Open in Side Tab") { store.reveal(.agent(id)) } }
         if let tab {
             Button("New Terminal") { store.newTerminal(for: tab.id) }
             Button("Unload Session") { store.close(tab.id) }
