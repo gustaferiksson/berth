@@ -21,10 +21,10 @@ extension Snapshot {
             let page = model.page
             print("item-live load #\(model.reference.number) title=\(page?.preview.title ?? "nil") state=\(String(describing: page?.preview.state)) timeline=\(page?.timeline.count ?? -1) files=\(page?.files.count ?? -1) viewerIsAuthor=\(page?.viewerIsAuthor ?? false) mergeState=\(String(describing: page?.mergeState)) methods=\(page?.mergeMethods.map(\.rawValue) ?? [])")
         }
-        print("item-live issue comment \(await issue.comment("Comment from the native issue view")) notice=\(issue.notice ?? "-") timeline=\(issue.page?.timeline.count ?? -1)")
-        print("item-live pr comment \(await pullRequest.comment("Comment from the native PR view")) notice=\(pullRequest.notice ?? "-") timeline=\(pullRequest.page?.timeline.count ?? -1)")
-        print("item-live pr approve \(await pullRequest.review(.approve, body: "")) notice=\(pullRequest.notice ?? "-")")
-        print("item-live pr request-changes \(await pullRequest.review(.requestChanges, body: "Please change")) notice=\(pullRequest.notice ?? "-")")
+        await print("item-live issue comment \(issue.comment("Comment from the native issue view")) notice=\(issue.notice ?? "-") timeline=\(issue.page?.timeline.count ?? -1)")
+        await print("item-live pr comment \(pullRequest.comment("Comment from the native PR view")) notice=\(pullRequest.notice ?? "-") timeline=\(pullRequest.page?.timeline.count ?? -1)")
+        await print("item-live pr approve \(pullRequest.review(.approve, body: "")) notice=\(pullRequest.notice ?? "-")")
+        await print("item-live pr request-changes \(pullRequest.review(.requestChanges, body: "Please change")) notice=\(pullRequest.notice ?? "-")")
         await issue.setOpen(false)
         print("item-live issue close notice=\(issue.notice ?? "-") state=\(String(describing: issue.page?.preview.state))")
         await issue.setOpen(true)
