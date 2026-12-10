@@ -87,6 +87,7 @@ typealias StatusCache = RepoStatusCache<PullRequest>
 final class Store {
     static let shared = Store()
     static let claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
+    nonisolated static let itemListFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "item-lists.json")
     nonisolated static let repoStatusFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "repo-status.json")
     static let codexDirectory = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
     static let antigravityDirectory = AntigravityIndex.home(user: FileManager.default.homeDirectoryForCurrentUser)
@@ -415,6 +416,11 @@ final class Store {
     @ObservationIgnored private(set) var searchIndex = TranscriptSearchIndex()
 
     @ObservationIgnored var persistsTabs = true
+    @ObservationIgnored let itemLists = ItemListsModel(file: Snapshot.output == nil ? Store.itemListFile : nil)
+    var sidebarSegment = UserDefaults.standard.string(forKey: "sidebarSegment").flatMap(SidebarSegment.init(rawValue:)) ?? .sessions {
+        didSet { sidebarSegmentDidChange(from: oldValue) }
+    }
+
     @ObservationIgnored var lastKeyInput = Date.distantPast
     @ObservationIgnored var submittingSessions: Set<String> = []
     @ObservationIgnored var interruptedAt: [String: Date] = [:]
@@ -606,6 +612,7 @@ final class Store {
                 self?.refreshPullRequests()
                 self?.refreshInbox()
                 self?.refreshIssueInbox()
+                self?.refreshItemLists()
                 self?.projects.refresh()
                 self?.refreshLocalClones()
                 self?.unloadIdleTabs()
@@ -1221,6 +1228,7 @@ final class Store {
     @discardableResult
     func activate(_ item: SidebarItem?, selectsTab: Bool = true) -> Bool {
         if !multiSelection.isEmpty { multiSelection = [] }
+        if let item { revealSidebarSegment(of: item) }
 
         if case let .task(id) = item, let task = sessionTasks.first(where: { $0.id == id }) {
             return activate(.session(task.sessions[0].id), selectsTab: selectsTab)

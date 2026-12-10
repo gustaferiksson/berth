@@ -435,10 +435,8 @@ struct Launcher: View {
             }
             return LauncherAction(title: title, symbol: "arrow.up.forward", isEnabled: pullRequest != nil, perform: submit)
         }
-        if let issue {
-            let hasSession = store.existingIssueSession(IssueRef(repository: issue.repository, number: issue.number)) != nil
-            let title = issue.openPullRequestCount == 0 ? "Start" : hasSession ? "Show Session" : "Open Session"
-            return LauncherAction(title: title, symbol: "arrow.up.forward", perform: submit)
+        if issue != nil {
+            return LauncherAction(title: "Open", symbol: "arrow.up.forward", perform: submit)
         }
         if let item = highlightedProject {
             let title = item.kind == .draft ? "Draft Item" : item.kind == .issue ? "Open" : "Open Pull Request"
@@ -941,7 +939,7 @@ struct Launcher: View {
             return
         }
         if mode == .issues {
-            selectedIssue = highlightedIssue
+            if let issue = highlightedIssue { reveal(.issue(IssueRef(repository: issue.repository, number: issue.number))) }
             return
         }
         if let pastedPullRequest { return showInReview(pastedPullRequest) }

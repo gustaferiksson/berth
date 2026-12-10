@@ -98,7 +98,6 @@ extension Store {
         let source = (sources.active.map { [$0] } ?? []) + sources.groups
         let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
         let attention = Set(sources.attention.map(\.id))
-        let driven = groupingMode == .tasks ? Set(tabs.filter { controlledTabs.contains($0.id) }.compactMap(\.sessionID)) : []
         let selected = selectedSessionID
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
             let tabs = tabs.filter(matchesTab)
@@ -115,9 +114,7 @@ extension Store {
                     guard !matchingIDs.isEmpty else { return nil }
                     guard task.sessions.count != 1 else { return matchingIDs.first.map { .session($0) } }
 
-                    let members = group.kind == .tasks && !driven.isEmpty
-                        ? SessionTask.orderedMembers(task.sessions.map(\.id), parentLinks: parentLinks, driven: driven).filter(Set(matchingIDs).contains)
-                        : matchingIDs
+                    let members = SessionTask.orderedMembers(task.sessions.map(\.id), parentLinks: parentLinks, driven: Set(task.sessions.map(\.id))).filter(Set(matchingIDs).contains)
 
                     let activeIDs = members.filter { memberID in
                         guard let session = sessionsByID[memberID] else { return false }

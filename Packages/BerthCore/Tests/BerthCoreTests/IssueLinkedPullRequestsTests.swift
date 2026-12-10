@@ -20,6 +20,13 @@ struct IssueLinkedPullRequestsTests {
         #expect(linked.map(\.isOpen) == [true, true, false, false])
     }
 
+    @Test func berthLinkedPullRequestsJoinGitHubOnesWithoutDuplicates() {
+        let native = [ItemPreview.Related(repository: "acme/web", number: 4, title: "Native", isPullRequest: true, state: "OPEN"), ItemPreview.Related(repository: "acme/web", number: 9, title: "Issue", isPullRequest: false, state: "OPEN")]
+        let known = [ItemPreview.Related(repository: "Acme/Web", number: 4, title: "Known", isPullRequest: true, state: "Open"), ItemPreview.Related(repository: "acme/core", number: 9, title: "Other", isPullRequest: true, state: "Open")]
+        let merged = ItemPreview.merging(native, pullRequests: known)
+        #expect(merged.map(\.title) == ["Native", "Issue", "Other"])
+    }
+
     @Test func memoryKeepsLinksAndVerdictsAndIgnoresFailures() throws {
         var memory = IssueLinkMemory()
         let linked = try IssuePullRequests.parse(timeline([node("acme/core", 3, "OPEN")])).get()

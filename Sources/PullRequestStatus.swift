@@ -294,6 +294,18 @@ nonisolated enum PullRequestStatus {
         return IssueInbox.parse(output)
     }
 
+    static func itemList(_ query: ItemListQuery, after cursor: String? = nil) -> ItemListPage? {
+        guard let gh, let output = run(gh, arguments: ItemList.arguments(for: query, after: cursor), requireSuccess: true) else { return nil }
+
+        return ItemList.parse(output, kind: query.scope.kind)
+    }
+
+    static func itemCounts(_ scopes: [ItemListScope]) -> [ItemListScope: ItemListCounts]? {
+        guard let gh, let output = run(gh, arguments: ItemList.countArguments(for: scopes), requireSuccess: true) else { return nil }
+
+        return ItemList.parseCounts(output, scopes: scopes)
+    }
+
     static func projectList() -> Result<ProjectList, ProjectFailure> {
         projectQuery(ProjectQueries.listArguments, parse: ProjectQueries.parseList)
     }

@@ -63,7 +63,7 @@ extension Store {
                 if let url = RevealTarget.pullRequest(link).url { openPullRequest(link, url: url, opening: plan) }
 
             case .worktree, .noCheckout:
-                showPullRequestFailure = "Enable Review in Settings to show PR #\(link.number) here"
+                showItem(ItemReference(repository: link.repository, number: link.number, isPullRequest: true))
             }
             return
         }
@@ -73,8 +73,7 @@ extension Store {
 
     private func revealIssue(_ issue: IssueRef) {
         guard reviewSession != nil else {
-            launcherQuery = "\(issue.repository)#\(issue.number)"
-            launcherMode = .issues
+            showItem(ItemReference(repository: issue.repository, number: issue.number, isPullRequest: false))
             return
         }
 

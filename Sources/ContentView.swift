@@ -67,6 +67,9 @@ struct ContentView: View {
         } detail: {
             PanedSplit(store: store, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth)
                 .background { SplitWidthSettled(isActive: showsColumn, isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) }
+                .overlay {
+                    if store.sidebarSegment.itemKind != nil { ItemsCentre() }
+                }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
                 .onChange(of: store.launcherMode) {
                     if store.launcherMode == nil { previousLauncherScope = nil }
@@ -100,7 +103,9 @@ struct ContentView: View {
                     }
                 }
                 .background {
-                    if let selected, !store.isHarborShown {
+                    if store.sidebarSegment.itemKind != nil {
+                        Color.clear.navigationTitle(store.itemLists.query.scope.title)
+                    } else if let selected, !store.isHarborShown {
                         TabTitle(tab: selected, terminal: selected.terminal, sessionTitle: store.sessionTitle(of: selected))
                     } else {
                         Color.clear.navigationTitle(store.isHarborShown ? "Harbor" : "Berth")

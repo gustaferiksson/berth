@@ -713,7 +713,7 @@ enum Snapshot {
         } else if let busySidebar {
             prepareBusySidebar(busySidebar, store: store)
         }
-        if UserDefaults.standard.bool(forKey: "snapshotRemote") { store.remote.update() }
+        prepareSegmentAndRemote(store: store)
         if UserDefaults.standard.bool(forKey: "snapshotFakeWaiting") {
             for (step, waiting) in [false, true, true, false, true].enumerated() {
                 if step == 2, let session = store.groups.first(where: { !$0.sessions.isEmpty })?.sessions.first {

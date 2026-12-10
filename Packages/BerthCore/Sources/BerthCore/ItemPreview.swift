@@ -68,6 +68,11 @@ public struct ItemPreview: Sendable, Equatable {
         }
     }
 
+    public static func merging(_ related: [Related], pullRequests known: [Related]) -> [Related] {
+        var seen = Set(related.filter(\.isPullRequest).map { "\($0.repository.lowercased())#\($0.number)" })
+        return related + known.filter { seen.insert("\($0.repository.lowercased())#\($0.number)").inserted }
+    }
+
     public struct Comment: Sendable, Equatable {
         public let author: String?
         public let body: String
