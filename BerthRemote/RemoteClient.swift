@@ -322,7 +322,8 @@ final class RemoteClient {
 
         let now = Date.now
         let isAsking = UserDefaults.standard.bool(forKey: "snapshotDemoQuestions")
-        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isAsking ? "waiting" : UserDefaults.standard.bool(forKey: "snapshotDemoBusy") ? "busy" : "idle", waitingFor: isAsking ? "permission prompt" : nil, waitingSince: isAsking ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: isAsking ? RemoteAgent(name: "Claude", asset: "HarnessClaude", canChangeSettings: true, canAttach: true, canRunBash: true, canAnswerWithText: true) : .legacyClaude)
+        let isAntigravity = UserDefaults.standard.string(forKey: "snapshotDemoAgent") == "antigravity"
+        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isAsking ? "waiting" : UserDefaults.standard.bool(forKey: "snapshotDemoBusy") ? "busy" : "idle", waitingFor: isAsking ? "permission prompt" : nil, waitingSince: isAsking ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: isAntigravity ? RemoteAgent(name: "Antigravity", asset: "HarnessAntigravity", canChangeSettings: false, canAttach: true, models: [RemoteModelOption(slug: "gemini-neon-high", title: "Gemini 4 Neon (High)"), RemoteModelOption(slug: "gemini-neon-low", title: "Gemini 4 Neon (Low)")]) : isAsking ? RemoteAgent(name: "Claude", asset: "HarnessClaude", canChangeSettings: true, canAttach: true, canRunBash: true, canAnswerWithText: true) : .legacyClaude)
         groups = Self.showsDemoList ? demoListGroups(session: session, now: now) : [RemoteGroup(id: "recent:active", title: "Active", sessions: [session])]
         entries[session.id] = [
             RemoteEntry(id: "prompt-1", kind: .prompt, text: "Find out why the activity feed jumps when a new entry arrives."),
@@ -418,7 +419,7 @@ final class RemoteClient {
         }
         let mode = UserDefaults.standard.string(forKey: "snapshotDemoMode")
         if mode != nil { features += [RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName] }
-        activity[session.id] = RemoteActivity(tasks: tasks + agentTasks, context: RemoteContext(model: "claude-opus-5-5", tokens: 48_000, window: 200_000, date: .now, compactions: 0, lastCompaction: nil, effort: "medium"), permissionMode: mode, permissionModes: mode.map { current in
+        activity[session.id] = RemoteActivity(tasks: tasks + agentTasks, context: RemoteContext(model: isAntigravity ? "Gemini 4 Neon (High)" : "claude-opus-5-5", tokens: 48_000, window: 200_000, date: .now, compactions: 0, lastCompaction: nil, effort: "medium"), permissionMode: mode, permissionModes: mode.map { current in
             let order = ["default", "acceptEdits", "plan", "auto"]
             return order.firstIndex(of: current).map { Array(order[$0...] + order[..<$0]) } ?? [current]
         })
@@ -962,6 +963,12 @@ final class RemoteClient {
 
     @discardableResult
     func send(_ message: RemoteClientMessage) -> Bool {
+        #if DEBUG
+        if Self.isDemo, case .setting = message, UserDefaults.standard.bool(forKey: "snapshotDemoRefuseModel") {
+            notice = "The Mac refused the change"
+            return true
+        }
+        #endif
         guard let task, state == .connected, let data = try? JSONEncoder().encode(message) else { return false }
 
         Task { try? await task.send(.string(String(decoding: data, as: UTF8.self))) }
