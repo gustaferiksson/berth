@@ -341,7 +341,11 @@ struct IssuePageBody: View {
         let preview = page.preview
         let issue = IssueRef(repository: preview.repository, number: preview.number)
         let sessions = store.sessions(workingOn: issue)
-        let pullRequests = preview.related.filter(\.isPullRequest)
+        let berthLinked = (store.issueLinks.links(of: issue) ?? []).map { link in
+            let known = store.linkedPullRequests[link]
+            return ItemPreview.Related(repository: link.repository, number: link.number, title: known?.title ?? "Pull request #\(link.number)", isPullRequest: true, state: known?.state.rawValue ?? "Open")
+        }
+        let pullRequests = ItemPreview.merging(preview.related, pullRequests: berthLinked).filter(\.isPullRequest)
         VStack(alignment: .leading, spacing: 16) {
             ItemPageActions(page: page) {
                 Button(sessions.isEmpty ? "Start Session" : "Resume Session", systemImage: "play") {
