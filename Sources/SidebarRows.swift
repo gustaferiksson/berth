@@ -116,7 +116,7 @@ struct SessionRow: View {
     }
 
     private func handoffButton(_ link: HandoffLink) -> some View {
-        Button { _ = store.activate(.session(link.sessionID)) } label: {
+        Button { store.reveal(.session(link.sessionID)) } label: {
             HStack(spacing: 2) {
                 Image(link.source.harness.asset)
                     .resizable()

@@ -1245,7 +1245,6 @@ struct IssueStatePill: View {
     let issue: IssueRef
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
     @State private var isHovering = false
 
     var body: some View {
@@ -1253,7 +1252,7 @@ struct IssueStatePill: View {
         let color = state.color(in: theme)
         HStack(spacing: 6) {
             Button {
-                if let url = issue.url { openURL(url) }
+                store.reveal(.issue(issue))
             } label: {
                 Label { Text(state.title) } icon: { OcticonImage(Octicon(state)) }
                     .labelStyle(CompactLabel())
@@ -1272,7 +1271,8 @@ struct IssueStatePill: View {
                 .foregroundStyle(Color.secondary)
             Spacer(minLength: 0)
         }
-        .help("Open issue \(issue.repository)#\(String(issue.number))")
+        .contextMenu { RevealMenu(.issue(issue)) }
+        .help("Show issue \(issue.repository)#\(String(issue.number))")
     }
 }
 
@@ -1419,22 +1419,18 @@ struct PullRequestTag: View {
     let pullRequest: PullRequest
     var more = 0
     var isMoreAtLeast = false
-    var opensOnGitHub = true
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
+    @Environment(Store.self) private var store
     @State private var isHovering = false
 
     var body: some View {
         let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
-        if opensOnGitHub {
-            Button { openURL(pullRequest.url) } label: { tag(checks: checks) }
-                .buttonStyle(.plain)
-                .onHover { isHovering = $0 }
-                .pointerStyle(.link)
-                .help("Open pull request #\(String(pullRequest.number))\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? (isMoreAtLeast ? ", \(more) or more other pull requests on this session" : ", \(more) more on this session") : "")")
-        } else {
-            tag(checks: checks)
-        }
+        Button { store.reveal(pullRequest) } label: { tag(checks: checks) }
+            .buttonStyle(.plain)
+            .onHover { isHovering = $0 }
+            .pointerStyle(.link)
+            .help("Show pull request #\(String(pullRequest.number))\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? (isMoreAtLeast ? ", \(more) or more other pull requests on this session" : ", \(more) more on this session") : "")")
+            .contextMenu { pullRequest.link.map { RevealMenu(.pullRequest($0)) } }
     }
 
     private func tag(checks: PullRequestChecks.State?) -> some View {

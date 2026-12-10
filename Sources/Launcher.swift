@@ -612,11 +612,11 @@ struct Launcher: View {
                             pullRequestRow(pullRequest, isHighlighted: index == highlighted)
                                 .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .launcher, store: store))
                                 .id(index)
-                                .onTapGesture { open(pullRequest) }
+                                .onTapGesture { reveal(.pullRequest(link)) }
                                 .contextMenu {
-                                    Button("Show in Review", systemImage: AppAction.showPullRequestInReview.symbol) { showInReview(link) }
-                                        .disabled(!AppAction.showPullRequestInReview.isAvailable(in: store))
-                                    Button("Open on GitHub", systemImage: "arrow.up.right.square") { openOnGitHub(pullRequest.url) }
+                                    RevealMenu(target: .pullRequest(link)) {
+                                        Button("Start Session", systemImage: "play") { open(pullRequest) }
+                                    }
                                 }
                         }
                         if pullRequests.isEmpty {
@@ -641,10 +641,15 @@ struct Launcher: View {
                                     .padding(.top, index == 0 ? 0 : 6)
                                     .id("header\(index)")
                             }
-                            Button { selectedIssue = issue } label: {
+                            Button { reveal(.issue(IssueRef(repository: issue.repository, number: issue.number))) } label: {
                                 issueRow(issue, isHighlighted: index == highlighted)
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                RevealMenu(target: .issue(IssueRef(repository: issue.repository, number: issue.number))) {
+                                    Button("Start Session", systemImage: "play") { selectedIssue = issue }
+                                }
+                            }
                             .modifier(ItemPreviewTrigger(reference: ItemReference(url: issue.url), placement: .launcher, store: store))
                             .id(index)
                         }
@@ -969,7 +974,7 @@ struct Launcher: View {
     }
 
     private func open(_ hit: SearchHit) {
-        store.activate(.session(hit.id))
+        store.reveal(.session(hit.id))
         store.launcherMode = nil
     }
 
@@ -1131,12 +1136,17 @@ struct Launcher: View {
         }
     }
 
+    private func reveal(_ target: RevealTarget) {
+        store.launcherMode = nil
+        store.reveal(target)
+    }
+
     private func openOnGitHub(_ url: URL) {
         store.launcherMode = nil
         #if DEBUG
         if Snapshot.launcherKeys != nil { return store.probeOpenedURLs.append(url) }
         #endif
-        store.openLink(url)
+        store.openExternalLink(url)
     }
 
     private func start(_ agent: Agent, in path: String) {

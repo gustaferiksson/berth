@@ -74,7 +74,7 @@ extension ReviewFileList {
                             repositoryCount: section.repositoryCount,
                             showsRepositories: false,
                             isExpanded: expansionBinding(index == 0 ? task.id : "\(task.id)|\(section.id)"),
-                            activate: { store.activate(.session($0)) },
+                            activate: { store.reveal(.session($0)) },
                             card: isOpen,
                             checks: ReviewIssueSections.combinedChecks(cardRows.flatMap(\.pullRequests).map(\.checks))
                         )

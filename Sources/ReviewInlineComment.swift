@@ -11,6 +11,7 @@ final class ReviewInlineComment: NSView {
     private let kind: Kind
     let header: NSTextField
     private let summary = NSTextField(labelWithString: "")
+    private let destination = NSTextField(labelWithString: "")
     private let disclosure = NSButton()
     private let buttons: [NSButton]
     private var restingBackground: CGColor?
@@ -64,6 +65,22 @@ final class ReviewInlineComment: NSView {
         header.lineBreakMode = .byTruncatingTail
         summary.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         summary.lineBreakMode = .byTruncatingTail
+        destination.font = .systemFont(ofSize: NSFont.smallSystemFontSize - 1, weight: .medium)
+        destination.alignment = .center
+        destination.wantsLayer = true
+        destination.layer?.cornerRadius = 4
+        switch kind {
+        case .note:
+            destination.stringValue = "To agent"
+            destination.toolTip = "Pasted into the agent’s prompt when you send comments. Add a saved comment to the pull request review from its menu."
+
+        case .draft:
+            destination.stringValue = "To GitHub review"
+            destination.toolTip = "Added to your pending review on GitHub"
+
+        case .card:
+            destination.isHidden = true
+        }
         disclosure.target = self
         disclosure.action = #selector(toggle)
         disclosure.isBordered = false
@@ -111,7 +128,7 @@ final class ReviewInlineComment: NSView {
             button.controlSize = .small
             button.sizeToFit()
         }
-        for view in [header, field] + buttons { addSubview(view) }
+        for view in [header, field, destination] + buttons { addSubview(view) }
         if case .card = kind {
             addSubview(summary)
             addSubview(disclosure)
@@ -137,6 +154,8 @@ final class ReviewInlineComment: NSView {
         summary.textColor = style.secondary
         disclosure.contentTintColor = style.secondary
         for button in buttons where button.image != nil { button.contentTintColor = style.secondary }
+        destination.textColor = style.secondary
+        destination.layer?.backgroundColor = style.secondary.withAlphaComponent(0.16).cgColor
         field.font = style.font
         field.textColor = style.foreground
         field.insertionPointColor = style.foreground
@@ -156,9 +175,11 @@ final class ReviewInlineComment: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width - 2 * padding
+        let chipWidth = destination.intrinsicContentSize.width.rounded(.up) + 10
         if case .note = kind {
             buttons[0].frame = NSRect(x: bounds.width - padding - 16, y: padding, width: 16, height: 16)
-            header.frame = NSRect(x: padding, y: padding, width: width - 24, height: headerHeight)
+            destination.frame = NSRect(x: buttons[0].frame.minX - 6 - chipWidth, y: padding + 1, width: chipWidth, height: 14)
+            header.frame = NSRect(x: padding, y: padding, width: destination.frame.minX - 6 - padding, height: headerHeight)
             field.frame = NSRect(x: padding, y: padding + headerHeight + 4, width: width, height: textHeight(forWidth: width))
             return
         }
@@ -175,7 +196,8 @@ final class ReviewInlineComment: NSView {
             return
         }
 
-        header.frame = NSRect(x: padding, y: padding, width: width - 24, height: headerHeight)
+        destination.frame = NSRect(x: bounds.width - padding - chipWidth, y: padding + 1, width: chipWidth, height: 14)
+        header.frame = NSRect(x: padding, y: padding, width: destination.frame.minX - 6 - padding, height: headerHeight)
         field.frame = NSRect(x: padding, y: padding + headerHeight + 4, width: width, height: textHeight(forWidth: width))
 
         let add = buttons[1].frame.size

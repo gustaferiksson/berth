@@ -19,14 +19,13 @@ struct ReviewCompactIssueCard: View {
     @State private var isHovering = false
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let state = preview?.issueState ?? known?.state ?? store.state(of: issue)
         let color = state.color(in: theme)
         let title = known?.title.isEmpty == false ? known?.title : preview?.title
         Button {
-            if let url = issue.url { openURL(url) }
+            store.reveal(.issue(issue))
         } label: {
             HStack(spacing: 8) {
                 Label { Text(state.title) } icon: { OcticonImage(Octicon(state)) }
@@ -45,6 +44,7 @@ struct ReviewCompactIssueCard: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
+                Color.clear.frame(width: 22, height: 1)
             }
             .padding(.horizontal, ReviewInset.content - ReviewInset.fill)
             .padding(.vertical, 8)
@@ -54,14 +54,13 @@ struct ReviewCompactIssueCard: View {
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
         .pointerStyle(.link)
-        .help("Open issue \(issue.repository)#\(String(issue.number))")
-        .modifier(ReviewIssueCardChrome())
-        .contextMenu {
-            if let url = issue.url {
-                Button("Open on GitHub") { openURL(url) }
-                Button("Copy Link") { copyToPasteboard(url.absoluteString) }
-            }
+        .help("Show issue \(issue.repository)#\(String(issue.number))")
+        .overlay(alignment: .trailing) {
+            EllipsisMenu(label: "Issue Actions") { RevealMenu(.issue(issue)) }
+                .padding(.trailing, ReviewInset.content - ReviewInset.fill)
         }
+        .modifier(ReviewIssueCardChrome())
+        .contextMenu { RevealMenu(.issue(issue)) }
         .task(id: issue) {
             preview = nil
             guard let url = issue.url, let reference = ItemReference(url: url) else { return }

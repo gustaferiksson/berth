@@ -242,7 +242,7 @@ final class Store {
     static let sessionFilesRoot = "session-files"
     static let resolvedHome = URL(filePath: NSHomeDirectory()).resolvingSymlinksInPath().path
     private(set) var reviewRepositories: [String: [ReviewRepository]] = [:]
-    private(set) var shownReviewPullRequests: [String: [PullRequestLink: ReviewPullRequest]] = [:]
+    var shownReviewPullRequests: [String: [PullRequestLink: ReviewPullRequest]] = [:]
     var activeReviewRoots: [String: String] = [:]
     var reviewMarks: [String: [ControlReviewMark]] = [:]
     private var openedWorktrees: [String: [String]] = [:]
@@ -1562,22 +1562,6 @@ final class Store {
         }
     }
 
-    func openLink(_ url: URL, from origin: LinkOrigin = .app) {
-        let defaults = UserDefaults.standard
-        let destination = LinkDestination.resolve(
-            url,
-            opensGitHubInBerth: defaults.bool(forKey: BrowserModel.githubLinksKey),
-            opensConversationLinksInBerth: origin == .conversation && defaults.string(forKey: BrowserModel.linksKey) == BrowserLinkTarget.berth.rawValue
-        )
-        guard !browser.isSnapshot, destination == .berth, let session = sessionTab else {
-            browser.openOutside(url)
-            return
-        }
-
-        browser.open(url, in: BrowserModel.key(of: session))
-        showBrowserPane()
-    }
-
     func hideSessionPanel() {
         showsReviewPanel = false
         leaveTerminalPane(of: sessionTab)
@@ -1669,7 +1653,7 @@ final class Store {
         return .success(link)
     }
 
-    private func resolveReviewPullRequest(number: Int, repository: String?, path: String?, caller: String, session: String) async throws(ReviewPullRequestFailure) -> ReviewPullRequestLocation {
+    func resolveReviewPullRequest(number: Int, repository: String?, path: String?, caller: String, session: String) async throws(ReviewPullRequestFailure) -> ReviewPullRequestLocation {
         if let path {
             var isDirectory: ObjCBool = false
             guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
