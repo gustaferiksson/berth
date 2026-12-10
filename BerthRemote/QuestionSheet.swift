@@ -7,7 +7,7 @@ struct QuestionSheet: View {
     @Environment(RemoteClient.self) private var client
     @Environment(\.dismiss) private var dismiss
     @State private var step: Int
-    @State private var choices: [[Int]]
+    @State private var answers: [RemoteQuestion.Answer]
     @State private var isSending = false
 
     init(session: RemoteSession, questions: [RemoteQuestion]) {
@@ -16,10 +16,10 @@ struct QuestionSheet: View {
         #if DEBUG
         let preview = UserDefaults.standard.object(forKey: "snapshotQuestionStep") == nil ? nil : UserDefaults.standard.integer(forKey: "snapshotQuestionStep")
         _step = State(initialValue: preview ?? 0)
-        _choices = State(initialValue: questions.map { question in preview == nil ? [] : question.isMultiSelect ? [0, 2].filter { $0 < question.options.count } : [0] })
+        _answers = State(initialValue: questions.map { question in .init(picked: preview == nil ? [] : question.isMultiSelect ? [0, 2].filter { $0 < question.options.count } : [0]) })
         #else
         _step = State(initialValue: 0)
-        _choices = State(initialValue: questions.map { _ in [] })
+        _answers = State(initialValue: questions.map { _ in RemoteQuestion.Answer() })
         #endif
     }
 
@@ -66,7 +66,7 @@ struct QuestionSheet: View {
             .listRowInsets(.init(top: 4, leading: 4, bottom: 4, trailing: 4))
             Section {
                 ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
-                    let isPicked = choices[question.id].contains(index)
+                    let isPicked = answers[question.id].picked.contains(index)
                     Button {
                         toggle(index, in: question)
                     } label: {
@@ -95,16 +95,53 @@ struct QuestionSheet: View {
             } footer: {
                 Text(question.isMultiSelect ? "Choose any that apply" : "Choose one")
             }
+            if let preview = answers[question.id].picked.last.flatMap({ question.options[$0].preview }) {
+                Section {
+                    Text(verbatim: preview)
+                        .font(.footnote.monospaced())
+                        .textSelection(.enabled)
+                }
+            }
+            Section {
+                if canType {
+                    TextField("Something else", text: otherText(for: question), axis: .vertical)
+                        .lineLimit(1...5)
+                }
+            } footer: {
+                Text(typingNote)
+            }
         }
-        .sensoryFeedback(.selection, trigger: choices)
+        .sensoryFeedback(.selection, trigger: answers)
+    }
+
+    private var canType: Bool {
+        client.features.contains(RemoteQuestionTextFeature.name) && session.agent?.canAnswerWithText == true
+    }
+
+    private var typingNote: String {
+        if canType { return "Or type your own answer" }
+
+        return client.features.contains(RemoteQuestionTextFeature.name) ? "To type your own answer, use \(session.agent?.name ?? "the agent") on your Mac" : "To type your own answer, update Berth on your Mac"
+    }
+
+    private func otherText(for question: RemoteQuestion) -> Binding<String> {
+        Binding {
+            answers[question.id].other
+        } set: { text in
+            answers[question.id].other = text
+            if !question.isMultiSelect, !text.isEmpty { answers[question.id].picked = [] }
+        }
     }
 
     private var review: some View {
         List {
             ForEach(questions) { question in
                 Section(question.header ?? question.text) {
-                    ForEach(choices[question.id].sorted(), id: \.self) { index in
+                    ForEach(answers[question.id].picked.sorted(), id: \.self) { index in
                         Label(question.options[index].label, systemImage: "checkmark")
+                    }
+                    if canType, !answers[question.id].other.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Label(answers[question.id].other, systemImage: "character.cursor.ibeam")
                     }
                 }
             }
@@ -112,7 +149,7 @@ struct QuestionSheet: View {
     }
 
     private func footer(isReview: Bool) -> some View {
-        let canContinue = isReview || !choices[step].isEmpty
+        let canContinue = isReview || !answers[step].isEmpty
 
         return HStack(spacing: 12) {
             if step > 0 {
@@ -151,20 +188,20 @@ struct QuestionSheet: View {
 
     private func toggle(_ index: Int, in question: RemoteQuestion) {
         if !question.isMultiSelect {
-            choices[question.id] = [index]
-        } else if let existing = choices[question.id].firstIndex(of: index) {
-            choices[question.id].remove(at: existing)
+            answers[question.id] = .init(picked: [index])
+        } else if let existing = answers[question.id].picked.firstIndex(of: index) {
+            answers[question.id].picked.remove(at: existing)
         } else {
-            choices[question.id].append(index)
+            answers[question.id].picked.append(index)
         }
     }
 
     private func send() {
-        guard let keys = RemoteQuestion.keys(answering: questions, with: choices) else { return }
+        guard let steps = RemoteQuestion.steps(answering: questions, with: answers) else { return }
 
         isSending = true
         Task {
-            await client.press(keys, in: session)
+            await client.answer(steps, in: session)
             dismiss()
         }
     }

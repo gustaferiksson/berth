@@ -1,0 +1,4 @@
+module TreeSitter {
+umbrella "/Users/gustaf/Library/Caches/dev.gustaf.berth.build/SourcePackages/checkouts/tree-sitter/lib/include"
+export *
+}

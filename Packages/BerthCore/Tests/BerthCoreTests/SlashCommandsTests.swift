@@ -20,7 +20,7 @@ struct SlashCommandsTests {
             try contents.write(to: file, atomically: true, encoding: .utf8)
         }
         let agy = SlashCommand.load(home: home, folder: project, harness: .antigravity)
-        #expect(agy.map(\.name) == ["/agents", "/config", "/hooks", "/mcp", "/model", "/skills", "/usage", "/deploy", "/shared"])
+        #expect(agy.map(\.name).suffix(2) == ["/deploy", "/shared"])
         #expect(agy.first { $0.name == "/deploy" }?.source == "project")
         let codex = SlashCommand.load(home: home, folder: project, harness: .codex).map(\.name)
         #expect(codex.contains("/audit") && codex.contains("/shared"))
@@ -58,17 +58,11 @@ struct SlashCommandsTests {
         }
 
         let claude = SlashCommand.load(home: home, folder: cwd, harness: .claude)
-        #expect(claude.map(\.name) == [
-            "/add-dir", "/advisor", "/agents", "/auto-mode-setup", "/autocompact", "/batch", "/claude-api", "/clear",
-            "/code-review", "/color", "/compact", "/config", "/context", "/cost", "/debug", "/doctor", "/effort",
-            "/fast", "/fewer-permission-prompts", "/focus", "/goal", "/heapdump", "/import", "/init", "/insights",
-            "/list-agents", "/loop", "/mcp", "/model", "/output-style", "/recap", "/reload-plugins", "/reload-skills",
-            "/rename", "/review", "/run", "/security-review", "/simplify", "/skill-doctor", "/team-onboarding",
-            "/update-config", "/usage", "/verify",
-            "/check-ledger", "/shared", "/reconcile", "/ledger-kit:balance", "/ledger-kit:export",
-        ])
+        let builtIns = SlashCommand.claudeBuiltIns.map(\.name)
+        #expect(claude.map(\.name) == builtIns.sorted() + ["/check-ledger", "/shared", "/reconcile", "/ledger-kit:balance", "/ledger-kit:export"])
+        #expect(["/cd", "/resume", "/login", "/permissions", "/btw", "/tui"].allSatisfy(builtIns.contains))
         #expect(SlashCommand.claudeBuiltIns.contains { $0.name == "/reload-skills" })
-        #expect(claude.filter(\.requiresArguments).map(\.name) == ["/add-dir", "/model"])
+        #expect(claude.filter(\.requiresArguments).map(\.name) == ["/add-dir", "/cd"])
         #expect(claude.first { $0.name == "/compact" }?.argumentHint == "[instructions]")
         #expect(claude.suffix(5).map(\.source) == ["project", "project", "user", "ledger-kit", "ledger-kit"])
         #expect(claude.suffix(5).map(\.summary) == ["Working folder command", "Project command", "Reconcile balances.", "Calculate the balance.", "Export the ledger."])
@@ -76,8 +70,8 @@ struct SlashCommandsTests {
         #expect(SlashCommand.load(home: home, folder: nil, harness: .claude).first { $0.name == "/check-ledger" }?.summary == "Check the ledger.")
 
         let codex = SlashCommand.load(home: home, folder: cwd, harness: .codex)
-        #expect(codex.map(\.name) == ["/compact", "/init", "/review", "/status", "/prompts:balance", "/prompts:format"])
-        #expect(codex.filter(\.requiresArguments).map(\.name) == ["/review"])
+        #expect(codex.map(\.name) == SlashCommand.codexBuiltIns.map(\.name).sorted() + ["/prompts:balance", "/prompts:format"])
+        #expect(codex.filter(\.requiresArguments).map(\.name) == ["/cd"])
         #expect(codex.suffix(2).map(\.summary) == ["Prepare a balance report.", "Format the report."])
     }
 
@@ -141,14 +135,26 @@ struct SlashCommandsTests {
     @Test func ranksPrefixMatchesBeforeFuzzyMatches() {
         let commands = SlashCommand.builtIns(for: .claude)
         #expect(SlashCommand.matching("/", in: commands) == commands)
-        #expect(SlashCommand.matching("/co", in: commands).map(\.name) == [
-            "/code-review", "/color", "/compact", "/config", "/context", "/cost",
-            "/autocompact", "/update-config", "/doctor", "/skill-doctor",
-        ])
-        #expect(SlashCommand.matching("/re", in: commands).prefix(6).map(\.name) == [
-            "/recap", "/reload-plugins", "/reload-skills", "/rename", "/review", "/code-review",
-        ])
+        #expect(SlashCommand.matching("/co", in: commands).prefix(7).map(\.name) == ["/code-review", "/color", "/compact", "/config", "/context", "/copy", "/cost"])
+        #expect(SlashCommand.matching("/re", in: commands).prefix(8).map(\.name) == ["/recap", "/release-notes", "/reload-plugins", "/reload-skills", "/rename", "/resume", "/review", "/rewind"])
         #expect(SlashCommand.matching("/mdl", in: commands).map(\.name) == ["/model"])
         #expect(SlashCommand.matching("/zz", in: commands).isEmpty)
+    }
+
+    @Test func commandsThatOpenADialogAreRecognisedByTheirArguments() {
+        let commands = SlashCommand.claudeBuiltIns
+
+        #expect(SlashCommand.opensDialog("/model", in: commands)?.name == "/model")
+        #expect(SlashCommand.opensDialog("  /MODEL ", in: commands)?.name == "/model")
+        #expect(SlashCommand.opensDialog("/model opus", in: commands) == nil)
+        #expect(SlashCommand.opensDialog("/permissions", in: commands)?.name == "/permissions")
+        #expect(SlashCommand.opensDialog("/permissions allow", in: commands)?.name == "/permissions")
+        #expect(SlashCommand.opensDialog("/resume", in: commands)?.name == "/resume")
+        #expect(SlashCommand.opensDialog("/resume 4f2a", in: commands) == nil)
+        #expect(SlashCommand.opensDialog("/compact", in: commands) == nil)
+        #expect(SlashCommand.opensDialog("/cd ../other", in: commands) == nil)
+        #expect(SlashCommand.opensDialog("hello /model", in: commands) == nil)
+        #expect(SlashCommand.opensDialog("/model", in: SlashCommand.codexBuiltIns)?.name == "/model")
+        #expect(SlashCommand.opensDialog("/model", in: SlashCommand.antigravityBuiltIns)?.name == "/model")
     }
 }

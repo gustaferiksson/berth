@@ -44,12 +44,14 @@ struct AntigravityTranscript: Equatable, Sendable {
         let createdAt: String?
         let model: String?
         let inputTokens: Int?
+        let outputTokens: Int?
         let cacheReadTokens: Int?
 
         enum CodingKeys: String, CodingKey {
             case type, content, status, error, thinking, model
             case index = "step_index"
             case inputTokens = "input_tokens"
+            case outputTokens = "output_tokens"
             case cacheReadTokens = "cache_read_tokens"
             case toolCalls = "tool_calls"
             case createdAt = "created_at"
@@ -104,11 +106,43 @@ struct AntigravityTranscript: Equatable, Sendable {
             let consumed = data.lastIndex(of: newline).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
             let lines = data.prefix(consumed).split(separator: newline, omittingEmptySubsequences: false).dropFirst(dropFirst ? 1 : 0)
             let entries = Self.entries(in: lines)
-            return TranscriptTail.Chunk(entries: entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: nil)
+            return TranscriptTail.Chunk(entries: entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: nil, start: TranscriptTail.loadedStart(of: data, dropFirst: dropFirst, windowStart: start))
         }
     }
 
-    private static func entries(in lines: ArraySlice<Data>) -> [RemoteEntry] {
+    static func readEarlier(_ url: URL, before: Int, maxBytes: Int) -> TranscriptTail.Chunk? {
+        TranscriptTail.readEarlier(url, before: before, maxBytes: maxBytes, boundary: nil) { data, start in
+            let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            return TranscriptTail.Chunk(entries: Self.entries(in: lines[...]), end: before, isContinuation: false, queue: [], imageLines: [:], isTurnOpen: nil, start: start)
+        }
+    }
+
+    static let searchKeywords = ["USER_INPUT", "PLANNER_RESPONSE"].map { Array($0.utf8) }
+
+    static func scan(_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> TranscriptSearchIndex.Scan {
+        let decoder = JSONDecoder()
+        let dateFormat = Date.ISO8601FormatStyle()
+        let isCandidate = { (line: UnsafeRawBufferPointer) in searchKeywords.contains { memmem(line.baseAddress, line.count, $0, $0.count) != nil } }
+        return TranscriptSearchIndex.scanLines(url, from: offset, budget: budget, cursor: cursor, isCandidate: isCandidate) { line, _ in
+            var scan = TranscriptSearchIndex.Scan(offset: 0)
+            guard let step = try? decoder.decode(Step.self, from: line) else { return scan }
+
+            let date = step.createdAt.flatMap { try? dateFormat.parse($0) }
+            if step.type == "USER_INPUT", let text = step.prompt {
+                scan.messages = [text]
+                scan.activity.prompts = date.map { [$0] } ?? []
+            }
+            guard step.type == "PLANNER_RESPONSE" else { return scan }
+
+            scan.messages = [step.content ?? ""]
+            if let date, step.inputTokens != nil || step.outputTokens != nil {
+                scan.activity.replies = [SessionActivity.Reply(date: date, tokens: TokenUsage(input: step.inputTokens ?? 0, output: step.outputTokens ?? 0, cacheRead: step.cacheReadTokens ?? 0))]
+            }
+            return scan
+        }
+    }
+
+    private static func entries(in lines: ArraySlice<Data>, textLimit: Int = TranscriptTail.maxText) -> [RemoteEntry] {
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -134,12 +168,20 @@ struct AntigravityTranscript: Equatable, Sendable {
 
                 for (offset, call) in calls.enumerated() {
                     let toolID = "step-\(index + 1 + offset)"
-                    entries.append(toolUse(call, toolID: toolID, date: date, encoder: encoder))
+                    entries.append(toolUse(call, toolID: toolID, date: date, encoder: encoder, textLimit: textLimit))
                 }
 
             case "GENERIC":
                 let result = step.result
-                entries.append(RemoteEntry(id: id, kind: .toolResult, text: String(result.text.prefix(TranscriptTail.maxText)), toolID: id, isError: result.isError, date: date))
+                var entry = RemoteEntry(id: id, kind: .toolResult, text: String(result.text.prefix(textLimit)), toolID: id, isError: result.isError, date: date)
+                entry.markCut(full: result.text, limit: textLimit)
+                entries.append(entry)
+
+            case "SYSTEM_MESSAGE":
+                let text = (step.content ?? "").replacing(/<\/?SYSTEM_MESSAGE>/, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                guard !text.isEmpty, text.count <= maxNoticeLength else { continue }
+
+                entries.append(RemoteEntry(id: id, kind: .toolResult, text: text, name: "notice", command: "info", date: date))
 
             default:
                 continue
@@ -148,7 +190,10 @@ struct AntigravityTranscript: Equatable, Sendable {
         return entries
     }
 
-    private static func toolUse(_ call: Step.ToolCall, toolID: String, date: Date?, encoder: JSONEncoder) -> RemoteEntry {
+    // Real system messages over this length are injected instructions, not events the user needs to see.
+    private static let maxNoticeLength = 300
+
+    private static func toolUse(_ call: Step.ToolCall, toolID: String, date: Date?, encoder: JSONEncoder, textLimit: Int) -> RemoteEntry {
         let id = "\(toolID)-use"
         let values = call.args?.strings ?? [:]
         let edits = call.args?.edits ?? []
@@ -158,7 +203,9 @@ struct AntigravityTranscript: Equatable, Sendable {
             let command = values["CommandLine"] ?? ""
             let raw = String(decoding: (try? encoder.encode(["command": command])) ?? Data(), as: UTF8.self)
             let detail = values["toolSummary"].map { String($0.prefix(TranscriptTail.maxDetail)) }
-            return RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: toolID, name: name, command: String(command.prefix(TranscriptTail.maxText)), date: date, detail: detail)
+            var entry = RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: toolID, name: name, command: String(command.prefix(textLimit)), date: date, detail: detail)
+            entry.markCut(full: command, limit: textLimit)
+            return entry
 
         case "read_file", "edit_file", "write_file":
             let path = values["Path"].map { String($0.prefix(TranscriptTail.maxText)) }
@@ -166,7 +213,9 @@ struct AntigravityTranscript: Equatable, Sendable {
             let replacements = values["Replacement"].map { [$0] } ?? edits.compactMap(\.replacement)
             let old = call.name == "edit_file" && !targets.isEmpty ? targets.joined(separator: "\n") : nil
             let new = call.name == "edit_file" ? (replacements.isEmpty ? nil : replacements.joined(separator: "\n")) : call.name == "write_file" ? values["Content"] : nil
-            return RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, filePath: path, oldText: old.map { String($0.prefix(TranscriptTail.maxText)) }, newText: new.map { String($0.prefix(TranscriptTail.maxText)) }, date: date)
+            var entry = RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, filePath: path, oldText: old.map { String($0.prefix(textLimit)) }, newText: new.map { String($0.prefix(textLimit)) }, date: date)
+            if let longest = [new, old].compactMap(\.self).max(by: { $0.count < $1.count }) { entry.markCut(full: longest, limit: textLimit) }
+            return entry
 
         case "update_steps":
             let raw = String(decoding: (try? encoder.encode(["steps": call.args?.steps ?? []])) ?? Data(), as: UTF8.self)
@@ -176,6 +225,18 @@ struct AntigravityTranscript: Equatable, Sendable {
             let detail = call.name == "search_web" ? values["query"] : values.sorted { $0.key < $1.key }.first { !$0.value.allSatisfy(\.isWhitespace) }?.value
             return RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, date: date, detail: detail.map { String($0.prefix(TranscriptTail.maxDetail)) })
         }
+    }
+
+    static func toolOutput(of toolID: String, in transcript: URL) -> RemoteToolOutput? {
+        guard let data = try? Data(contentsOf: transcript, options: .alwaysMapped) else { return nil }
+
+        let lines = data.split(separator: UInt8(ascii: "\n")).map { Data($0) }
+        let parsed = entries(in: lines[...], textLimit: .max)
+        let use = parsed.last { $0.kind == .toolUse && $0.toolID == toolID }
+        let result = parsed.last { $0.kind == .toolResult && $0.toolID == toolID }
+        guard use != nil || result != nil else { return nil }
+
+        return RemoteToolOutput(text: result?.text, oldText: use?.oldText, newText: use?.newText)
     }
 
     func firstPrompt() -> String? {

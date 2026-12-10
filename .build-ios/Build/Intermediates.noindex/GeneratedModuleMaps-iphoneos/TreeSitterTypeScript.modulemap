@@ -1,0 +1,4 @@
+module TreeSitterTypeScript {
+umbrella "/Users/gustaf/Library/Caches/dev.gustaf.berth.build/SourcePackages/checkouts/tree-sitter-typescript/bindings/swift/typescript"
+export *
+}

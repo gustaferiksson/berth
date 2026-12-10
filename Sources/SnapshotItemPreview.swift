@@ -138,7 +138,7 @@ extension ItemPreview {
 }
 
 extension Snapshot {
-    static func captureItemPreview(to output: URL, theme: GhosttyTheme) {
+    static func captureItemPreview(to output: URL, theme: GhosttyTheme, store: Store) {
         guard let variant = UserDefaults.standard.string(forKey: "snapshotItemPreview") else { return }
 
         let preview: ItemPreview
@@ -152,8 +152,12 @@ extension Snapshot {
             preview = .fixtureStartupIssue
             actions = ItemPreviewActions(openInBerthDisabledReason: "This repository has no local checkout.", copyLink: {}, openOnGitHub: {})
 
+        case "issue-start":
+            preview = .fixtureStartupIssue
+            actions = ItemPreviewActions(openInBerthTitle: "Start Issue Session", startSession: (store, { _ in }), copyLink: {}, openOnGitHub: {})
+
         default:
-            fail("snapshotItemPreview requires pr, issue or pr-checks")
+            fail("snapshotItemPreview requires pr, issue, issue-start or pr-checks")
         }
 
         let card = ItemPreviewView(

@@ -1,5 +1,12 @@
 import Foundation
 
+public struct SessionCost: Sendable, Equatable {
+    public let usd: Double
+    public let linesAdded: Int
+    public let linesRemoved: Int
+    public let isPartial: Bool
+}
+
 public struct TranscriptActivity: Sendable {
     struct Launch: Sendable {
         let tool: String
@@ -44,6 +51,7 @@ public struct TranscriptActivity: Sendable {
     static let mainThreadSources = [#""querySource":"repl_main_thread"#, #""querySource":"main_thread"#].map { Array($0.utf8) }
     static let requestEffort = Array(#""output_config":{"effort":""#.utf8)
     static let permissionModePrefix = Array(#"{"type":"permission-mode","#.utf8)
+    static let costStateMarker = Array(#""type":"cost-state""#.utf8)
     static let permissionModeKey = Array(#""permissionMode":""#.utf8)
 
     public private(set) var end = 0
@@ -59,6 +67,7 @@ public struct TranscriptActivity: Sendable {
     var effort: String?
     public private(set) var permissionMode: String?
     public private(set) var permissionModeRecords = 0
+    public private(set) var cost: SessionCost?
 
     var commandWatch: PullRequestWatch?
     var watchEndedAt = Date.distantPast
@@ -144,7 +153,12 @@ public struct TranscriptActivity: Sendable {
         guard let reply else { return nil }
 
         let fits = window.map { reply.tokens ?? 0 <= $0 } ?? false
-        return RemoteContext(model: reply.model, tokens: reply.tokens, window: fits ? window : nil, date: reply.date, compactions: compactions, lastCompaction: lastCompaction, effort: effort)
+        var context = RemoteContext(model: reply.model, tokens: reply.tokens, window: fits ? window : nil, date: reply.date, compactions: compactions, lastCompaction: lastCompaction, effort: effort)
+        context.costUSD = cost?.usd
+        context.linesAdded = cost?.linesAdded
+        context.linesRemoved = cost?.linesRemoved
+        context.isCostPartial = cost?.isPartial
+        return context
     }
 
     public static func catalogModel(_ model: String, catalogs: [Data]) -> (window: Int?, name: String?) {
@@ -184,6 +198,12 @@ public struct TranscriptActivity: Sendable {
                 } ?? false
                 guard !watchOnly || watches else { continue }
 
+                if !watchOnly, find(Self.costStateMarker) != nil {
+                    if let record = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any], let usd = record["totalCostUSD"] as? Double {
+                        cost = SessionCost(usd: usd, linesAdded: record["totalLinesAdded"] as? Int ?? 0, linesRemoved: record["totalLinesRemoved"] as? Int ?? 0, isPartial: record["hasUnknownModelCost"] as? Bool ?? false)
+                    }
+                    continue
+                }
                 if !watchOnly, line.starts(with: Self.permissionModePrefix) {
                     if let found = find(Self.permissionModeKey) {
                         let value = UnsafeRawBufferPointer(rebasing: line[(line.baseAddress!.distance(to: found) + Self.permissionModeKey.count)...])

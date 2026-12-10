@@ -3,19 +3,24 @@ import SwiftUI
 
 struct ConversationQuestionsForm: View {
     let questions: [RemoteQuestion]
-    let send: ([RemoteKey]) -> Void
+    let send: ([RemoteQuestion.Step]) -> Void
 
-    @State private var choices: [[Int]]
+    @State private var answers: [RemoteQuestion.Answer]
     @State private var isSending = false
 
-    init(questions: [RemoteQuestion], send: @escaping ([RemoteKey]) -> Void) {
+    init(questions: [RemoteQuestion], send: @escaping ([RemoteQuestion.Step]) -> Void) {
         self.questions = questions
         self.send = send
-        _choices = State(initialValue: questions.map { _ in [] })
+        #if DEBUG
+        let defaults = UserDefaults.standard
+        _answers = State(initialValue: questions.map { _ in .init(picked: defaults.bool(forKey: "snapshotQuestionPicked") ? [0] : [], other: defaults.string(forKey: "snapshotQuestionOther") ?? "") })
+        #else
+        _answers = State(initialValue: questions.map { _ in RemoteQuestion.Answer() })
+        #endif
     }
 
     var body: some View {
-        let keys = choices.contains(where: \.isEmpty) ? nil : RemoteQuestion.keys(answering: questions, with: choices)
+        let steps = answers.contains(where: \.isEmpty) ? nil : RemoteQuestion.steps(answering: questions, with: answers)
 
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
@@ -31,14 +36,14 @@ struct ConversationQuestionsForm: View {
             HStack {
                 Spacer()
                 Button("Send Answers") {
-                    guard let keys else { return }
+                    guard let steps else { return }
 
                     isSending = true
-                    send(keys)
+                    send(steps)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(keys == nil || isSending)
+                .disabled(steps == nil || isSending)
             }
         }
     }
@@ -55,7 +60,7 @@ struct ConversationQuestionsForm: View {
             Text(verbatim: question.text)
                 .font(.headline)
             ForEach(question.options.enumerated(), id: \.offset) { index, option in
-                let isPicked = choices[question.id].contains(index)
+                let isPicked = answers[question.id].picked.contains(index)
                 Button {
                     toggle(index, in: question)
                 } label: {
@@ -84,9 +89,30 @@ struct ConversationQuestionsForm: View {
                 .accessibilityAddTraits(isPicked ? .isSelected : [])
                 .disabled(isSending)
             }
-            Text(question.isMultiSelect ? "Choose any that apply" : "Choose one")
+            if let preview = answers[question.id].picked.last.flatMap({ question.options[$0].preview }) {
+                Text(verbatim: preview)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(.quaternary, in: .rect(cornerRadius: 10))
+            }
+            TextField("Something else", text: otherText(for: question), axis: .vertical)
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .disabled(isSending)
+            Text(question.isMultiSelect ? "Choose any that apply, or type your own" : "Choose one, or type your own")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func otherText(for question: RemoteQuestion) -> Binding<String> {
+        Binding {
+            answers[question.id].other
+        } set: { text in
+            answers[question.id].other = text
+            if !question.isMultiSelect, !text.isEmpty { answers[question.id].picked = [] }
         }
     }
 
@@ -98,11 +124,11 @@ struct ConversationQuestionsForm: View {
 
     private func toggle(_ index: Int, in question: RemoteQuestion) {
         if !question.isMultiSelect {
-            choices[question.id] = [index]
-        } else if let existing = choices[question.id].firstIndex(of: index) {
-            choices[question.id].remove(at: existing)
+            answers[question.id] = .init(picked: [index])
+        } else if let existing = answers[question.id].picked.firstIndex(of: index) {
+            answers[question.id].picked.remove(at: existing)
         } else {
-            choices[question.id].append(index)
+            answers[question.id].picked.append(index)
         }
     }
 }

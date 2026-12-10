@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum Capability: String, CaseIterable, Sendable {
-    case needsYou, approvals, permissionModes, modelEffortMenu, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode, sendsWhileWorking
+    case needsYou, approvals, permissionModes, modelEffortMenu, attachments, contextSize, pullRequestLinks, backgroundTasks, idleUnload, worktrees, remote, conversation, bashMode, sendsWhileWorking, questionText
 }
 
 public enum LaunchStart: Sendable {
@@ -48,9 +48,15 @@ public struct LiveProbe: Sendable {
     }
 }
 
+public enum ModelSwitchAction: Sendable, Equatable {
+    case submit(String)
+    case picker(command: String, keys: [PickerKey])
+}
+
 public struct ModelSwitching: Sendable {
     public let list: @Sendable () async -> [HarnessModel]
-    public let command: @Sendable (_ slug: String) -> String
+    public let action: @Sendable (_ slug: String, _ catalog: [HarnessModel]) -> ModelSwitchAction?
+    public let savesDefault: Bool
 }
 
 public struct ModeTracking: Sendable {
@@ -66,6 +72,13 @@ public struct Harness: Sendable {
     public typealias Claim = @Sendable (_ opened: Date, _ cwd: String, _ sessions: [SessionSummary], _ claimed: Set<String>) -> SessionSummary?
     public typealias ReadTranscript = @Sendable (_ url: URL, _ offset: Int?, _ queue: [String]) -> TranscriptTail.Chunk?
 
+    public typealias ReadEarlier = @Sendable (_ url: URL, _ before: Int, _ maxBytes: Int) -> TranscriptTail.Chunk?
+
+    public typealias SearchScan = @Sendable (_ url: URL, _ offset: UInt64, _ budget: Int, _ cursor: String?) -> TranscriptSearchIndex.Scan
+    public typealias ReadEditedPaths = @Sendable (_ line: UnsafeRawBufferPointer) -> [String]
+    public typealias ReadToolOutput = @Sendable (_ toolID: String, _ transcript: URL) -> RemoteToolOutput?
+    public typealias ReadImage = @Sendable (_ id: String, _ variant: RemoteImageVariant, _ transcript: URL, _ line: Range<Int>?) -> Data?
+
     public typealias LocateSubagent = @Sendable (_ root: URL, _ session: URL, _ agentID: String?, _ toolUseID: String?) -> Subagent?
 
     public let agent: Agent
@@ -80,6 +93,11 @@ public struct Harness: Sendable {
     public let launchPromptVariable: String?
     public let claim: Claim?
     public let readTranscript: ReadTranscript?
+    public let readEarlier: ReadEarlier?
+    public let searchScan: SearchScan
+    public let readEditedPaths: ReadEditedPaths
+    public let readImage: ReadImage
+    public let readToolOutput: ReadToolOutput
 
     public let approvalKeys: RemoteApprovalKeys
     public let readApproval: (@Sendable (URL) -> PendingApproval?)?
@@ -90,6 +108,8 @@ public struct Harness: Sendable {
     public let readyTerminalProcess: (@Sendable (String) -> (name: String, excludedChildren: Set<String>)?)?
     public let modelSwitching: ModelSwitching?
     public let modeTracking: ModeTracking?
+    public let readMode: (@Sendable (URL) -> String?)?
+    public let launchModels: @Sendable () async -> [LaunchModel]
 
     public var usesTranscriptActivity: Bool { supports(.backgroundTasks) && readTasks == nil }
 
@@ -114,6 +134,11 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: nil,
         readTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
+        readEarlier: { TranscriptTail.readEarlier($0, before: $1, maxBytes: $2) },
+        searchScan: TranscriptSearchIndex.claudeScan,
+        readEditedPaths: TranscriptEdits.claudePaths,
+        readImage: { TranscriptImages.image(id: $0, variant: $1, in: $2, line: $3) },
+        readToolOutput: TranscriptTail.toolOutput,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: nil, deny: .escape),
         readApproval: nil,
         readTasks: nil,
@@ -122,7 +147,9 @@ public struct Harness: Sendable {
         summaryContext: nil,
         readyTerminalProcess: nil,
         modelSwitching: nil,
-        modeTracking: nil
+        modeTracking: nil,
+        readMode: nil,
+        launchModels: { ClaudeLaunch.models.map { LaunchModel(slug: $0, title: $0.capitalized, efforts: ClaudeLaunch.efforts) } }
     )
 
     public static let codex = Self(
@@ -130,7 +157,7 @@ public struct Harness: Sendable {
         name: "Codex",
         asset: "HarnessCodex",
         isOptIn: true,
-        capabilities: [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking],
+        capabilities: [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode],
         liveSource: .tabSignals,
         readLive: CodexLive.sessions,
         isStatusTitle: { CodexRunState(title: $0) != nil },
@@ -138,6 +165,11 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: { CodexLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: CodexTranscript.read,
+        readEarlier: CodexTranscript.readEarlier,
+        searchScan: CodexTranscript.scan,
+        readEditedPaths: TranscriptEdits.codexPaths,
+        readImage: CodexTranscript.image,
+        readToolOutput: CodexTranscript.toolOutput,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .digit3),
         readApproval: CodexTranscript.pendingApproval,
         readTasks: CodexSubagents.tasks,
@@ -145,8 +177,10 @@ public struct Harness: Sendable {
         readSubagentTranscript: CodexTranscript.read,
         summaryContext: CodexModels.context,
         readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil },
-        modelSwitching: nil,
-        modeTracking: nil
+        modelSwitching: ModelSwitching(list: CodexModels.choices, action: CodexModels.switchAction, savesDefault: false),
+        modeTracking: ModeTracking(start: "default", cycle: PermissionModeCycle(fixedOrder: ["default", "plan"])),
+        readMode: CodexRollout.mode,
+        launchModels: { CodexModels.launchModels() }
     )
 
     public static let antigravity = Self(
@@ -154,7 +188,7 @@ public struct Harness: Sendable {
         name: "Antigravity",
         asset: "HarnessAntigravity",
         isOptIn: true,
-        capabilities: [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes, .pullRequestLinks, .backgroundTasks, .worktrees],
+        capabilities: [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode, .pullRequestLinks, .backgroundTasks, .worktrees],
         liveSource: .tabSignals,
         readLive: AntigravityLive.sessions,
         isStatusTitle: { _ in false },
@@ -162,6 +196,11 @@ public struct Harness: Sendable {
         launchPromptVariable: AntigravityLaunch.promptVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: AntigravityTranscript.read,
+        readEarlier: AntigravityTranscript.readEarlier,
+        searchScan: AntigravityTranscript.scan,
+        readEditedPaths: TranscriptEdits.antigravityPaths,
+        readImage: { _, _, _, _ in nil },
+        readToolOutput: AntigravityTranscript.toolOutput,
         approvalKeys: RemoteApprovalKeys(approve: .digit1, always: .digit2, deny: .escape),
         readApproval: AntigravityApproval.pending,
         readTasks: AntigravityTranscript.tasks,
@@ -169,8 +208,10 @@ public struct Harness: Sendable {
         readSubagentTranscript: { _, _, _ in nil },
         summaryContext: AntigravityModels.context,
         readyTerminalProcess: nil,
-        modelSwitching: ModelSwitching(list: AntigravityModels.catalog) { "/model \($0)" },
-        modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan", "default", "acceptEdits"]))
+        modelSwitching: ModelSwitching(list: AntigravityModels.catalog, action: { slug, _ in .submit("/model \(slug)") }, savesDefault: true),
+        modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan", "default", "acceptEdits"])),
+        readMode: nil,
+        launchModels: { await AntigravityModels.catalog().map { LaunchModel(slug: $0.slug, title: $0.title) } }
     )
 
     public static let all = [claude, codex, antigravity]

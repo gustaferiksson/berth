@@ -1,6 +1,6 @@
 # Antigravity
 
-Antigravity is the opt-in `Harness.antigravity` descriptor in BerthCore `Harness.swift` (docs/adr/0007). It uses `.tabSignals`, `AntigravityLive.sessions` and an `AntigravityLaunch` claim. Its capabilities are `.conversation`, `.needsYou`, `.approvals`, `.idleUnload`, `.remote`, `.pullRequestLinks`, `.backgroundTasks` and `.worktrees`.
+Antigravity is the opt-in `Harness.antigravity` descriptor in BerthCore `Harness.swift` (docs/adr/0007). It uses `.tabSignals`, `AntigravityLive.sessions` and an `AntigravityLaunch` claim. Its capabilities are `.conversation`, `.needsYou`, `.approvals`, `.idleUnload`, `.remote`, `.sendsWhileWorking`, `.permissionModes`, `.attachments` (a pasted image path attaches as media), `.bashMode` (`!` activates bash mode), `.pullRequestLinks`, `.backgroundTasks` and `.worktrees`.
 
 `AntigravityIndex` reads `~/.gemini/antigravity-cli/history.jsonl`, `annotations/<uuid>.pbtxt` and `brain/<uuid>/.system_generated/logs/transcript_full.jsonl`. The watcher refreshes the index on changes to history, annotations, brain or conversations. The live reader queries one SQLite table in read-only mode.
 
@@ -22,9 +22,9 @@ A fresh tab has no session id, so Conversation delivers the first message to the
 
 The view omits thinking rows. Background commands: a `GENERIC` step with status `RUNNING` and "Tool is running as a background task with task id: <id>" is a running shell task until a `SYSTEM_MESSAGE` says `Task id "<id>" finished` (`AntigravityTranscript.tasks`, wired as `readTasks`). Stopping one from Remote shows the existing "can't be stopped from here" notice. `update_steps` renders as the todo card. `edit_file` takes either `Target`/`Replacement` or an `Edits` list (hunks are joined with newlines).
 
-Slash commands: agy has no command catalog file, so the built-ins are the ones its bundled customization docs and history name (`/agents`, `/config`, `/hooks`, `/mcp`, `/model`, `/skills`, `/usage`), plus skills from `.agents/skills/*/SKILL.md` in the working folder, the repository root and the home folder.
+Slash commands: the built-in catalog lives in `SlashCommand.antigravityBuiltIns`, plus skills from `.agents/skills/*/SKILL.md` in the working folder, the repository root and the home folder.
 
-Chrome: `Harness.antigravity.summaryContext` reads the model and `input_tokens + cache_read_tokens` of the last `PLANNER_RESPONSE` row (`AntigravityTranscript.lastContext`). agy never reports a window, so `AntigravityModels.window(for:)` maps the model family (`gemini` 1,000,000, `claude` 200,000, an assumption) and other models show tokens without a percentage. `Harness.modelSwitching` lists `agy models` (login shell, cached per launch in `Store.modelCatalogs`) and switches by submitting `/model <slug>` while idle; agy saves that as the default for new sessions too. Effort is part of the slug. agy records no mode on disk, so `Harness.modeTracking` starts at `auto` and `Store.cycleMode` advances `Store.trackedModes` on every Shift+Tab Berth sends, in the order probed from agy 1.5.27: auto, plan, default (no label in agy, shown as Ask), acceptEdits. It drifts when Shift+Tab is pressed in the terminal view, in another terminal, or after Berth restarts; resumed sessions are assumed to start in auto. Handoff to agy opens the tab with the prompt in `BERTH_PROMPT` (`agy -i`) instead of pasting, since agy has no session id to paste to yet.
+Chrome: `Harness.antigravity.summaryContext` reads the model and `input_tokens + cache_read_tokens` of the last `PLANNER_RESPONSE` row (`AntigravityTranscript.lastContext`). agy never reports a window, so `AntigravityModels.window(for:)` maps the model family (`gemini` 1,000,000, `claude` 200,000, an assumption) and other models show tokens without a percentage. `Harness.modelSwitching` lists `agy models` (login shell, cached per launch in `Store.modelCatalogs`) and switches by submitting `/model <slug>` while idle; agy saves that as the default for new sessions too. Effort is part of the slug. agy records no mode on disk, so `Harness.modeTracking` starts at `auto` and `Store.cycleMode` advances `Store.trackedModes` on every Shift+Tab Berth sends, in the order probed from agy 1.5.27: auto, plan, default (no label in agy, shown as Ask), acceptEdits. It drifts when Shift+Tab is pressed in the terminal view, in another terminal, or after Berth restarts; resumed sessions are assumed to start in auto. New sessions pass the chosen model as `--model` (and `--effort` when set; the chip offers no effort picker, it is part of the slug), resumes pass neither. `Harness.launchModels` lists `agy models` for the chip and Settings. Handoff to agy opens the tab with the prompt in `BERTH_PROMPT` (`agy -i`) instead of pasting, since agy has no session id to paste to yet.
 
 ## Live status and approvals
 
@@ -39,6 +39,10 @@ In agy 1.5.26 the command dialog offers **1** to run, **2** to always allow for 
 ## Remote
 
 Berth Remote lists enabled Antigravity sessions and streams their transcripts from the Mac's `brain` watcher. Open tabs accept prompts and Stop through the same Store paths as the Mac. The phone shows approval cards using the existing approval keys and activity payload, and waiting sessions use the shared push path. Starting a session from Remote passes a supplied opening prompt at launch so agy can create the session before the Mac returns its id.
+
+## Search, stats, edited files and notices
+
+Search, Stats and the Review edited scope read `transcript_full.jsonl` through the `Harness` closures. Search text is `USER_INPUT` prompts and `PLANNER_RESPONSE` content. Stats take `input_tokens`, `output_tokens` and `cache_read_tokens` of each `PLANNER_RESPONSE`. Edited files are the `Path` of `write_file` and `edit_file` calls. `SYSTEM_MESSAGE` steps become notice rows. Steps carry no image data and no compaction record, so Antigravity shows no images and no compaction row.
 
 ## Plan usage
 

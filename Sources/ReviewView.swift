@@ -31,7 +31,7 @@ struct ReviewPanel: View {
             ReviewFileList(sessionID: sessionID, model: model)
                 .id(ObjectIdentifier(model))
         } else {
-            ContentUnavailableView("Select a Claude Session", systemImage: "plus.forwardslash.minus", description: Text("Its branch’s changes show here."))
+            ContentUnavailableView("Select a Session", systemImage: "plus.forwardslash.minus", description: Text("Its branch’s changes show here."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -349,7 +349,7 @@ struct ReviewFileList: View {
     private func branchCard(_ changes: ReviewChanges, _ status: ReviewBranchStatus) -> some View {
         let shown = shownPullRequest(root: nil, branch: changes.branch)
         let detail = shown?.pullRequest.flatMap { model.pullRequestDetails[$0.number] }
-        return ReviewBranchCard(changes: changes, status: status, pullRequest: shown.map(\.pullRequest), repository: shown?.repository, detail: detail, isClaudeLive: store.liveBySession[sessionID] != nil, createPullRequest: { store.createPullRequest(sessionID: sessionID, model: model) }, showThreads: { showThreadSection(ownRoot) })
+        return ReviewBranchCard(changes: changes, status: status, pullRequest: shown.map(\.pullRequest), repository: shown?.repository, detail: detail, isAgentLive: store.liveBySession[sessionID] != nil, createPullRequest: { store.createPullRequest(sessionID: sessionID, model: model) }, showThreads: { showThreadSection(ownRoot) })
     }
 
     private var allExtras: [(repository: ReviewRepository, model: ReviewModel)] {
@@ -475,7 +475,7 @@ struct ReviewFileList: View {
     private func extraCard(_ extra: (repository: ReviewRepository, model: ReviewModel), _ changes: ReviewChanges) -> some View {
         let found = shownPullRequest(root: extra.repository.root, branch: changes.branch)
         let detail = found?.pullRequest.flatMap { extra.model.pullRequestDetails[$0.number] }
-        return ReviewBranchCard(changes: changes, status: extra.model.status ?? .unknown, pullRequest: found.map(\.pullRequest), repository: found?.repository, detail: detail, isClaudeLive: store.liveBySession[sessionID] != nil, createPullRequest: nil, showThreads: { showThreadSection(extra.repository.root) })
+        return ReviewBranchCard(changes: changes, status: extra.model.status ?? .unknown, pullRequest: found.map(\.pullRequest), repository: found?.repository, detail: detail, isAgentLive: store.liveBySession[sessionID] != nil, createPullRequest: nil, showThreads: { showThreadSection(extra.repository.root) })
     }
 
     var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
@@ -1272,7 +1272,7 @@ extension Store {
             return false
         }
         guard liveBySession[sessionID] != nil, let terminal = tab(forSession: sessionID)?.terminal, terminal.paste(text: prompt) else {
-            model.notice = "Claude isn’t running in this tab; comments kept"
+            model.notice = "The agent isn’t running in this tab; comments kept"
             return false
         }
 
@@ -1284,7 +1284,7 @@ extension Store {
         let base = model.changes.flatMap { $0.base == $0.defaultBase ? nil : $0.base }.map { $0.hasPrefix("origin/") ? String($0.dropFirst("origin/".count)) : $0 }
         let prompt = base.map { "Push this branch and open a pull request for it against \($0) with gh (--base \($0))." } ?? "Push this branch and open a pull request for it with gh."
         guard liveBySession[sessionID] != nil, let terminal = tab(forSession: sessionID)?.terminal, terminal.paste(text: prompt) else {
-            model.notice = "Claude isn’t running in this tab"
+            model.notice = "The agent isn’t running in this tab"
             return
         }
 

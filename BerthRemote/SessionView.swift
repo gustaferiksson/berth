@@ -65,6 +65,7 @@ struct SessionView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var earlierAnchor: String?
     @State private var scrollEpoch = 0
     @State private var visibleTranscriptRows: Set<String> = []
     @ScaledMetric(relativeTo: .subheadline) private var scrollButtonHeight: CGFloat = 36
@@ -90,6 +91,13 @@ struct SessionView: View {
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 32) {
+                if client.earlierStart[sessionID] != nil, client.features.contains(RemoteHistoryFeature.name) {
+                    ShowEarlierButton(isLoading: client.loadingEarlier.contains(sessionID)) {
+                        earlierAnchor = turns.first { $0.prompt != nil }?.id ?? turns.first?.id
+                        client.showEarlier(in: sessionID)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
                 ForEach(turns) { turn in
                     let isLast = turn.id == turns.last?.id
                     let openCall = isLast ? turn.openCall : nil
@@ -148,6 +156,15 @@ struct SessionView: View {
         }
         .id(scrollEpoch)
         .modifier(TranscriptBlankRecovery(logger: scrollLog, sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, queuedCount: queued.count, pendingCount: pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
+        .onChange(of: client.loadingEarlier.contains(sessionID)) { wasLoading, isLoading in
+            guard wasLoading, !isLoading, let anchor = earlierAnchor else { return }
+
+            earlierAnchor = nil
+            Task {
+                try? await Task.sleep(for: .milliseconds(100))
+                position.scrollTo(id: anchor, anchor: .top)
+            }
+        }
         .onChange(of: client.transcriptResets[sessionID]) { _, reset in
             guard reset != nil, isAtBottom || !pending.isEmpty || !queued.isEmpty, client.searchJump?.sessionID != sessionID else { return }
 
@@ -369,6 +386,20 @@ struct SessionView: View {
 
     private func markUnread() {
         client.send(.session(sessionID: sessionID, action: .markUnread))
+    }
+}
+
+private struct ShowEarlierButton: View {
+    let isLoading: Bool
+    let load: () -> Void
+
+    var body: some View {
+        Button("Show Earlier", action: load)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .disabled(isLoading)
+            .overlay { if isLoading { ProgressView() } }
     }
 }
 

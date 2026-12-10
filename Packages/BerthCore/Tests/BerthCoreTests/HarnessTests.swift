@@ -5,8 +5,15 @@ import Testing
 struct HarnessTests {
     @Test func capabilitiesMatchTheAdapters() {
         #expect(Capability.allCases.allSatisfy { Harness.claude.supports($0) })
-        #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking])
-        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes, .pullRequestLinks, .backgroundTasks, .worktrees])
+        #expect(Harness.codex.capabilities == [.conversation, .contextSize, .pullRequestLinks, .needsYou, .approvals, .backgroundTasks, .idleUnload, .worktrees, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode])
+        #expect(Harness.antigravity.capabilities == [.conversation, .needsYou, .approvals, .idleUnload, .remote, .sendsWhileWorking, .permissionModes, .attachments, .bashMode, .pullRequestLinks, .backgroundTasks, .worktrees])
+    }
+
+    @Test func launchModelsComeFromEachHarness() async {
+        let claude = await Harness.claude.launchModels()
+        #expect(claude.map(\.slug) == ClaudeLaunch.models)
+        #expect(claude.allSatisfy { $0.efforts == ClaudeLaunch.efforts })
+        #expect(AntigravityModels.parseCatalog("Fetching available models...\nfixture-neon-high\tFixture Neon (High)").map(\.slug) == ["fixture-neon-high"])
     }
 
     @Test func approvalKeysMatchEachHarness() {

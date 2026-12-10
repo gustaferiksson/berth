@@ -77,10 +77,18 @@ public enum PromptTextPart: Sendable {
 public struct ToolCall: Identifiable, Sendable {
     public let use: RemoteEntry
     public let result: RemoteEntry?
+    public let issueCount: Int?
 
-    public init(use: RemoteEntry, result: RemoteEntry?) {
+    public init(use: RemoteEntry, result: RemoteEntry?, issueCount: Int? = nil) {
         self.use = use
         self.result = result
+        self.issueCount = issueCount
+    }
+
+    public var mcpServer: String? {
+        guard let parts = use.name?.components(separatedBy: "__"), parts.count > 2, parts[0] == "mcp" else { return nil }
+
+        return parts[1]
     }
 
     public var id: String { use.id }
@@ -122,6 +130,15 @@ public struct ToolCall: Identifiable, Sendable {
         case "Write": ("Wrote", "Writing")
         case "WebSearch": ("Searched the web for", "Searching the web for")
         case "WebFetch": ("Fetched", "Fetching")
+        case "ListAgents": ("Listed agents", "Listing agents")
+        case "EnterWorktree": ("Entered worktree", "Entering worktree")
+        case "ExitWorktree": ("Left worktree", "Leaving worktree")
+        case "SendUserFile": ("Sent", "Sending")
+        case "Artifact": ("Published", "Publishing")
+        case "CronCreate": ("Scheduled", "Scheduling")
+        case "CronDelete": ("Cancelled schedule", "Cancelling schedule")
+        case "ScheduleWakeup": ("Scheduled a wake-up", "Scheduling a wake-up")
+        case "ImageGen": ("Generated an image", "Generating an image")
         default: kind.verb
         }
     }
@@ -130,6 +147,9 @@ public struct ToolCall: Identifiable, Sendable {
         if let command = use.command { return String(command.prefix { $0 != "\n" }) }
         if let path = use.filePath { return URL(filePath: path).lastPathComponent }
         if use.name == "WebFetch", let host = use.detail.flatMap(URL.init(string:))?.host() { return host }
+        if let mcpServer { return "\((use.name ?? "").components(separatedBy: "__").last ?? "") on \(mcpServer)" }
+        if use.name == "ListAgents" { return "" }
+        if use.name == "ImageGen" { return use.detail ?? "" }
         if kind == .other { return (use.name ?? "").components(separatedBy: "__").last ?? "" }
         return kind == .todo || kind == .advisor ? "" : use.detail ?? ""
     }
@@ -149,7 +169,7 @@ public struct ToolCall: Identifiable, Sendable {
 }
 
 public enum ToolKind: Sendable {
-    case command, read, edit, search, web, agent, todo, question, skill, advisor, other
+    case command, read, edit, search, web, agent, todo, question, skill, advisor, worktree, schedule, file, workflow, mcp, other
 
     public init(name: String) {
         self = switch name {
@@ -163,6 +183,11 @@ public enum ToolKind: Sendable {
         case "AskUserQuestion": .question
         case "Skill": .skill
         case "advisor": .advisor
+        case "EnterWorktree", "ExitWorktree": .worktree
+        case "CronCreate", "CronDelete", "ScheduleWakeup": .schedule
+        case "SendUserFile", "Artifact": .file
+        case "Workflow": .workflow
+        case _ where name.hasPrefix("mcp__"): .mcp
         default: .other
         }
     }
@@ -179,6 +204,11 @@ public enum ToolKind: Sendable {
         case .question: "questionmark.bubble"
         case .skill: "sparkles"
         case .advisor: "lightbulb"
+        case .worktree: "arrow.triangle.branch"
+        case .schedule: "clock"
+        case .file: "paperclip"
+        case .workflow: "point.3.connected.trianglepath.dotted"
+        case .mcp: "puzzlepiece.extension"
         case .other: "hammer"
         }
     }
@@ -194,6 +224,11 @@ public enum ToolKind: Sendable {
         case .question: ("Asked", "Asking")
         case .skill: ("Loaded", "Loading")
         case .advisor: ("Consulted the advisor", "Consulting the advisor")
+        case .worktree: ("Switched worktree", "Switching worktree")
+        case .schedule: ("Scheduled", "Scheduling")
+        case .file: ("Shared", "Sharing")
+        case .workflow: ("Ran workflow", "Running workflow")
+        case .mcp: ("Called", "Calling")
         case .other: ("Used", "Using")
         }
     }
@@ -211,6 +246,11 @@ public enum ToolKind: Sendable {
         case .question: "asked \(count) \(count == 1 ? "question" : "questions")"
         case .skill: "loaded \(count) \(count == 1 ? "skill" : "skills")"
         case .advisor: "consulted the advisor\(count == 1 ? "" : " \(count) times")"
+        case .worktree: "switched worktree\(count == 1 ? "" : " \(count) times")"
+        case .schedule: "scheduled \(count) \(count == 1 ? "task" : "tasks")"
+        case .file: "shared \(count) \(count == 1 ? "file" : "files")"
+        case .workflow: "ran \(count) \(count == 1 ? "workflow" : "workflows")"
+        case .mcp: "called \(count) \(count == 1 ? "tool" : "tools") on \(Set(calls.compactMap(\.mcpServer)).sorted().joined(separator: ", "))"
         case .other: "used \(count) \(count == 1 ? "tool" : "tools")"
         }
     }
@@ -326,13 +366,22 @@ public struct Turn: Identifiable, Sendable {
         guard !edits.isEmpty else { return nil }
 
         let lines = { (text: String?) in (text ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init) }
-        let isCounted = edits.allSatisfy { $0.use.name == "Edit" && $0.use.oldText != nil && $0.use.newText != nil }
-        let diffs = edits.map { lines($0.use.newText).difference(from: lines($0.use.oldText)) }
+        let counts = edits.map { call -> (added: Int, removed: Int)? in
+            if let hunks = call.result?.hunks {
+                let rows = hunks.flatMap(\.lines)
+                return (rows.count { $0.hasPrefix("+") }, rows.count { $0.hasPrefix("-") })
+            }
+            guard call.use.name == "Edit", call.use.fullLength == nil, call.use.oldText != nil, call.use.newText != nil else { return nil }
+
+            let difference = lines(call.use.newText).difference(from: lines(call.use.oldText))
+            return (difference.insertions.count, difference.removals.count)
+        }
+        let isCounted = counts.allSatisfy { $0 != nil }
         return FileChanges(
             files: Set(edits.map { $0.use.filePath ?? $0.id }).count,
             paths: edits.compactMap(\.use.filePath).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
-            added: isCounted ? diffs.map(\.insertions.count).reduce(0, +) : nil,
-            removed: isCounted ? diffs.map(\.removals.count).reduce(0, +) : nil
+            added: isCounted ? counts.compactMap(\.self).map(\.added).reduce(0, +) : nil,
+            removed: isCounted ? counts.compactMap(\.self).map(\.removed).reduce(0, +) : nil
         )
     }
 
@@ -360,12 +409,27 @@ public struct Turn: Identifiable, Sendable {
         return scripts
     }
 
-    public static func turns(from entries: [RemoteEntry]) -> [Self] {
+    public static func turns(from allEntries: [RemoteEntry]) -> [Self] {
+        let entries = removingAbandonedBranches(from: allEntries)
         let hiddenScripts = scriptsWithInnerCalls(in: entries)
         let results = Dictionary(entries.filter { $0.kind == .toolResult }.compactMap { entry in entry.toolID.map { ($0, entry) } }) { _, last in last }
         var turns: [Self] = []
-        append(entries, to: &turns, hiddenScripts: hiddenScripts, results: results)
+        append(entries, to: &turns, hiddenScripts: hiddenScripts, results: results, issues: newIssues(in: entries))
         return turns
+    }
+
+    // A diagnostics record follows the edit that caused it, so each counts towards the latest edit of its file
+    static func newIssues(in entries: [RemoteEntry]) -> [String: Int] {
+        var lastEdit: [String: String] = [:]
+        var issues: [String: Int] = [:]
+        for entry in entries {
+            if entry.kind == .prompt { lastEdit = [:] }
+
+            if entry.kind == .toolUse, ToolKind(name: entry.name ?? "") == .edit, let path = entry.filePath { lastEdit[path] = entry.id }
+
+            if entry.kind == .toolResult, entry.name == "diagnostics", let path = entry.filePath, let id = lastEdit[path], let count = entry.issueCount { issues[id, default: 0] += count }
+        }
+        return issues
     }
 
     public static func id(matching snippet: RemoteSnippet, in turns: [Self]) -> String? {
@@ -389,13 +453,62 @@ public struct Turn: Identifiable, Sendable {
         // Tool records can change earlier turns by resolving a result or revealing a script's inner calls.
         guard entries.allSatisfy({ $0.kind == .prompt || $0.kind == .reply }) else { return nil }
 
+        // A prompt sharing a parent with an earlier prompt is a rewind or an edit, which can hide the branch it replaced.
+        let parents = Set(turns.compactMap { $0.prompt?.parentID })
+        guard !entries.contains(where: { $0.kind == .prompt && $0.parentID.map(parents.contains) == true }) else { return nil }
+
         var turns = turns
         append(entries, to: &turns, hiddenScripts: [], results: [:])
         return turns
     }
 
-    private static func append(_ entries: [RemoteEntry], to turns: inout [Self], hiddenScripts: Set<String>, results: [String: RemoteEntry]) {
+    // A rewind or an edit-and-resend writes a second typed prompt under the same parent and leaves the first branch in the file.
+    // Parallel tool calls fork the chain too, so only a typed prompt's subtree is hidden, and only when it is one unbroken run of entries
+    // that ends where its later sibling starts and has no descendant after it. A broken chain (a parent in another chunk) keeps everything.
+    static func removingAbandonedBranches(from entries: [RemoteEntry]) -> [RemoteEntry] {
+        var firstIndex: [String: Int] = [:]
+        var promptsByParent: [String: [String]] = [:]
+        for (index, entry) in entries.enumerated() {
+            guard let record = entry.recordID, firstIndex[record] == nil else { continue }
+
+            firstIndex[record] = index
+            let isTypedPrompt = entry.kind == .prompt && !entry.text.hasPrefix("[Request interrupted by user")
+            if isTypedPrompt, let parent = entry.parentID { promptsByParent[parent, default: []].append(record) }
+        }
+        var hidden = Set<String>()
+        for siblings in promptsByParent.values {
+            for (earlier, later) in zip(siblings, siblings.dropFirst()) {
+                guard let start = firstIndex[earlier], let next = firstIndex[later], let branch = branch(rootedAt: earlier, from: start, endingAt: next, in: entries) else { continue }
+
+                hidden.formUnion(branch)
+            }
+        }
+        return hidden.isEmpty ? entries : entries.filter { $0.recordID.map { !hidden.contains($0) } ?? true }
+    }
+
+    private static func branch(rootedAt root: String, from start: Int, endingAt end: Int, in entries: [RemoteEntry]) -> Set<String>? {
+        var records: Set = [root]
+        for index in start..<entries.count {
+            guard let record = entries[index].recordID else {
+                if index < end { return nil }
+
+                continue
+            }
+
+            let isChild = entries[index].parentID.map(records.contains) == true
+            if records.contains(record) { continue }
+
+            if isChild, index >= end { return nil }
+
+            if isChild { records.insert(record) } else if index < end { return nil }
+        }
+        return records
+    }
+
+    private static func append(_ entries: [RemoteEntry], to turns: inout [Self], hiddenScripts: Set<String>, results: [String: RemoteEntry], issues: [String: Int] = [:]) {
         for entry in entries {
+            if entry.kind == .toolResult, entry.name == "diagnostics" { continue }
+
             if entry.kind == .toolResult, entry.name == "compaction" {
                 turns.append(Self(id: entry.id, prompt: nil, end: entry.date, isCompaction: true))
                 continue
@@ -434,9 +547,9 @@ public struct Turn: Identifiable, Sendable {
             turns[last].end = entry.date ?? turns[last].end
             turns[last].isInterrupted = turns[last].isInterrupted || isInterruption
             if entry.kind == .reply { turns[last].parts.append(.reply(entry)) }
-            guard entry.kind == .toolUse, entry.name != "Poll", entry.toolID.map({ !hiddenScripts.contains($0) }) != false else { continue }
+            guard entry.kind == .toolUse, entry.name != "Poll", entry.name != "ToolSearch", entry.toolID.map({ !hiddenScripts.contains($0) }) != false else { continue }
 
-            let call = ToolCall(use: entry, result: entry.toolID.flatMap { results[$0] })
+            let call = ToolCall(use: entry, result: entry.toolID.flatMap { results[$0] }, issueCount: issues[entry.id])
             switch turns[last].parts.last {
             case let .work(calls)? where !call.isCard && !call.isFailed && calls.last?.isFailed != true:
                 turns[last].parts[turns[last].parts.count - 1] = .work(calls + [call])

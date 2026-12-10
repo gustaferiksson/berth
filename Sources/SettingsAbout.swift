@@ -18,7 +18,7 @@ struct AboutSettings: View {
             Text("Version \(version) (\(build))")
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
-            Text("A terminal for your Claude Code sessions.")
+            Text("A terminal for your Claude Code, Codex and Antigravity sessions.")
                 .padding(.top, 6)
             HStack(spacing: 8) {
                 if updater.isBusy {

@@ -109,7 +109,7 @@ struct ConversationView: View {
                     model: model,
                     tab: tab,
                     harness: harness,
-                    canAttach: tab.agent.harness.supports(.modelEffortMenu),
+                    canAttach: tab.agent.harness.supports(.attachments),
                     since: since,
                     isWorking: isBusy,
                     isActive: isBusy || waitingFor != nil,
@@ -121,19 +121,19 @@ struct ConversationView: View {
                     composerFocus: $composerFocus,
                     jump: { _ = scrollToLatest() },
                     answer: { _ = answer($0, waiting) },
-                    answerAll: { keys in Task { await model.answer(keys, waitingFor: waiting?.waitingFor, since: waiting?.since) } },
+                    answerAll: { steps in Task { await model.answer(steps, waitingFor: waiting?.waitingFor, since: waiting?.since) } },
                     deny: { _ = deny(denial) }
                 )
             }
             .overlay {
                 ConversationDropTarget(isTargeted: $isDropTargeted) { files in
-                    guard tab.agent.harness.supports(.modelEffortMenu) else { return }
+                    guard tab.agent.harness.supports(.attachments) else { return }
 
                     model.append(files)
                     composerFocus += 1
                 }
                 .overlay {
-                    if isDropTargeted, tab.agent.harness.supports(.modelEffortMenu) {
+                    if isDropTargeted, tab.agent.harness.supports(.attachments) {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(Color.accentColor, lineWidth: 2)
                             .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 12))
@@ -157,6 +157,7 @@ struct ConversationView: View {
             .environment(\.conversationIsCompacting, live?.isCompacting == true)
             .environment(\.conversationBackgroundWait, model.backgroundWait(with: live))
             .environment(\.conversationAdvisorModel, model.advisorModel)
+            .environment(\.conversationToolOutput, ConversationToolOutput { [model] in await model.toolOutput(of: $0) })
             .environment(\.conversationForeground, model.foreground)
             .environment(\.conversationBackgroundTasks, store.backgroundTasks)
             .environment(\.openURL, OpenURLAction { url in
@@ -937,7 +938,7 @@ private struct ConversationBottomBar: View {
     @Binding var composerFocus: Int
     let jump: () -> Void
     let answer: (RemoteKey) -> Void
-    let answerAll: ([RemoteKey]) -> Void
+    let answerAll: ([RemoteQuestion.Step]) -> Void
     let deny: () -> Void
 
     @Environment(Store.self) private var store
@@ -1014,7 +1015,7 @@ private struct ConversationBottomBar: View {
                 }
             }
             if let target = store.pendingHandoffs[tab.id] {
-                HandoffPendingRow(source: harness, target: target.harness) { store.pendingHandoffs[tab.id] = nil }
+                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store) { store.pendingHandoffs[tab.id] = nil }
                     .transition(.blurReplace)
             }
             VStack(spacing: 2) {

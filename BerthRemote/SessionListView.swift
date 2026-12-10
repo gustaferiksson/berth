@@ -693,6 +693,8 @@ private struct NewSessionView: View {
     @State private var folder = ""
     @State private var prompt = ""
     @State private var agentID: String?
+    @State private var modelChoice: [String: String] = [:]
+    @State private var effortChoice: [String: String] = [:]
     @State private var usesWorktree = false
     @State private var scope = Scope.folder
 
@@ -710,6 +712,24 @@ private struct NewSessionView: View {
         guard let options = client.launchOptions else { return nil }
 
         return options.agents.first { $0.id == agentID } ?? options.agents.first { $0.id == options.defaultAgent } ?? options.agents.first
+    }
+
+    private var model: String {
+        guard let agent else { return "" }
+
+        return modelChoice[agent.id] ?? agent.defaultModel ?? ""
+    }
+
+    private var efforts: [String] {
+        guard let models = agent?.models else { return [] }
+
+        return models.first { $0.slug == model }?.efforts ?? models.flatMap(\.efforts).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    private var effort: String {
+        guard let agent, let chosen = effortChoice[agent.id] ?? agent.defaultEffort, efforts.contains(chosen) else { return "" }
+
+        return chosen
     }
 
     private var offersWorktree: Bool {
@@ -777,6 +797,22 @@ private struct NewSessionView: View {
                     Text("Agent")
                 }
             }
+            if let agent, let models = agent.models, !models.isEmpty {
+                Section {
+                    Picker("Model", selection: Binding(get: { model }, set: { modelChoice[agent.id] = $0 })) {
+                        Text("Default").tag("")
+                        ForEach(models) { Text($0.title).tag($0.slug) }
+                    }
+                    if !efforts.isEmpty {
+                        Picker("Effort", selection: Binding(get: { effort }, set: { effortChoice[agent.id] = $0 })) {
+                            Text("Default").tag("")
+                            ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                        }
+                    }
+                } footer: {
+                    Text("Starts from the defaults set on your Mac. Changes apply to this session only.")
+                }
+            }
             Picker("Folder", selection: $folder) {
                 ForEach(client.folders, id: \.self) { folder in
                     VStack(alignment: .leading) {
@@ -809,7 +845,7 @@ private struct NewSessionView: View {
         }
 
         let checkout: RemoteCheckout? = offersWorktree ? (usesWorktree ? .worktree : .main) : nil
-        client.send(.startSession(RemoteSessionStart(folder: folder, prompt: prompt, agent: agent.id, checkout: checkout)))
+        client.send(.startSession(RemoteSessionStart(folder: folder, prompt: prompt, agent: agent.id, checkout: checkout, model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)))
         dismiss()
     }
 }

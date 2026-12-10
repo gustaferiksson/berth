@@ -7,6 +7,7 @@ struct EditHunk {
         let id: Int
         let kind: Kind
         let text: String
+        var number: Int?
     }
 
     let old: String?
@@ -34,6 +35,29 @@ struct EditHunk {
                 rows.append(Row(id: rows.count, kind: .context, text: newIndex < newLines.count ? newLines[newIndex] : oldLines[oldIndex]))
                 oldIndex += 1
                 newIndex += 1
+            }
+        }
+        return rows
+    }
+
+    static func rows(of hunks: [RemoteHunk]) -> [Row] {
+        var rows: [Row] = []
+        for hunk in hunks {
+            var old = hunk.oldStart
+            var new = hunk.newStart
+            for line in hunk.lines {
+                let text = String(line.dropFirst())
+                if line.hasPrefix("+") {
+                    rows.append(Row(id: rows.count, kind: .added, text: text, number: new))
+                    new += 1
+                } else if line.hasPrefix("-") {
+                    rows.append(Row(id: rows.count, kind: .removed, text: text, number: old))
+                    old += 1
+                } else {
+                    rows.append(Row(id: rows.count, kind: .context, text: text, number: new))
+                    old += 1
+                    new += 1
+                }
             }
         }
         return rows
@@ -253,6 +277,11 @@ struct DiffLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let number = row.number {
+                Text(verbatim: String(number))
+                    .foregroundStyle(.tertiary)
+                    .frame(minWidth: 28, alignment: .trailing)
+            }
             Text(verbatim: row.kind == .added ? "+" : row.kind == .removed ? "−" : " ")
                 .foregroundStyle(row.kind == .added ? .green : row.kind == .removed ? .red : .secondary)
             Text(highlighted ?? AttributedString(row.text.isEmpty ? " " : row.text))

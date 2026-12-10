@@ -8,6 +8,8 @@ enum InputOutcome: Equatable {
     case refused(String)
 }
 
+@MainActor private var seededModes: [Tab.ID: String] = [:]
+
 extension Store {
     func draftPrompt(_ prompt: String, in id: Tab.ID) {
         var draft = conversationDrafts[id] ?? ConversationDraft()
@@ -144,16 +146,57 @@ extension Store {
         return .sent
     }
 
-    func press(_ key: RemoteKey, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
-        if key == .shiftTab, waitingFor == nil { return cycleMode(sessionID) }
+    func setConversation(_ isShown: Bool) {
+        guard let id = sessionTab?.id else { return }
 
+        conversationDialogTabs.remove(id)
+        conversationSuspended.remove(id)
+        if isShown { conversationTabIDs.insert(id) } else { conversationTabIDs.remove(id) }
+        endTerminalSearch()
+        DispatchQueue.main.async { [weak self] in self?.focusSelected() }
+    }
+
+    func suspendForDialog(afterSending text: String, in tabID: Tab.ID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), SlashCommand.opensDialog(text, in: SlashCommand.builtIns(for: tab.agent.harness)) != nil else { return }
+
+        conversationDialogTabs.insert(tabID)
+        suspendConversation(tabID)
+    }
+
+    private struct Refusal: Error {
+        let message: String
+    }
+
+    private func approvalTab(in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) throws(Refusal) -> Tab {
         refreshLive()
         let tab = tab(forSession: sessionID)
         let harness = (tab?.agent ?? sessionsByID[sessionID]?.agent ?? .claude).harness
-        guard harness.supports(.approvals) else { return .refused("Answer \(harness.name) in the terminal") }
-        guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { return .refused("\(harness.name)’s question changed, so the key wasn’t sent") }
-        guard let tab else { return .refused("\(harness.name) isn’t running in a Berth tab for this session") }
+        guard harness.supports(.approvals) else { throw Refusal(message: "Answer \(harness.name) in the terminal") }
+        guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { throw Refusal(message: "\(harness.name)’s question changed, so the key wasn’t sent") }
+        guard let tab else { throw Refusal(message: "\(harness.name) isn’t running in a Berth tab for this session") }
 
+        return tab
+    }
+
+    func pasteAnswer(_ text: String, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
+        let tab: Tab
+        do { tab = try approvalTab(in: sessionID, answering: waitingFor, since: waitingSince) } catch { return .refused(error.message) }
+
+        guard tab.agent.harness.supports(.questionText) else { return .refused("Type the answer in \(tab.agent.harness.name) on your Mac") }
+
+        lastKeyInput = .now
+        let line = text.unicodeScalars.prefix(RemoteQuestionTextFeature.maxLength).map { $0.properties.generalCategory == .control ? " " : Character($0) }
+        tab.terminal.paste(text: String(line))
+        return .sent
+    }
+
+    func press(_ key: RemoteKey, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
+        if key == .shiftTab, waitingFor == nil { return cycleMode(sessionID) }
+
+        let tab: Tab
+        do { tab = try approvalTab(in: sessionID, answering: waitingFor, since: waitingSince) } catch { return .refused(error.message) }
+
+        let harness = tab.agent.harness
         let mappedKey = key == .escape ? harness.approvalKeys.deny : key
         if key == .escape, mappedKey != .escape, let readApproval = harness.readApproval {
             guard let url = sessionIndex(for: tab.agent).url(ofSession: sessionID), case .permission? = readApproval(url) else {
@@ -191,12 +234,35 @@ extension Store {
         guard let tab = tab(forSession: sessionID), let switching = tab.agent.harness.modelSwitching else { return .refused("Open the session in a tab first, so the model wasn’t changed") }
 
         let name = tab.agent.name
-        guard modelCatalogs[tab.agent]?.contains(where: { $0.slug == slug }) == true else { return .refused("\(name) doesn’t list that model, so it wasn’t changed") }
+        let catalog = modelCatalogs[tab.agent] ?? []
+        guard catalog.contains(where: { $0.slug == slug }), let action = switching.action(slug, catalog) else { return .refused("\(name) doesn’t list that model, so it wasn’t changed") }
 
         refreshLive()
         guard liveBySession[sessionID]?.status == "idle" else { return .refused("\(name) is busy or waiting, so the model wasn’t changed") }
 
-        return await submit(switching.command(slug), files: [], to: sessionID)
+        switch action {
+        case let .submit(text):
+            return await submit(text, files: [], to: sessionID)
+
+        case let .picker(command, keys):
+            guard !submittingSessions.contains(sessionID) else { return .refused("The previous message is still being sent, so the model wasn’t changed") }
+
+            submittingSessions.insert(sessionID)
+            defer { submittingSessions.remove(sessionID) }
+
+            lastKeyInput = .now
+            tab.terminal.paste(text: command)
+            try? await Task.sleep(for: .milliseconds(300))
+            tab.terminal.sendKey(.enter)
+            try? await Task.sleep(for: .milliseconds(1200))
+            for key in keys {
+                guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(name) started waiting for an answer, so the model change wasn’t finished") }
+
+                tab.terminal.sendKey(Self.press(key))
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            return .sent
+        }
     }
 
     func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting, in sessionID: String) async -> InputOutcome {
@@ -209,7 +275,7 @@ extension Store {
         for _ in 0..<2 {
             refreshLive()
             guard liveBySession[sessionID]?.status == "idle" else { return .refused("Claude is busy or waiting, so the change wasn’t made") }
-            guard let terminal = tab(forSession: sessionID)?.terminal, let url = index.url(ofSession: sessionID) else { return .refused("Claude isn’t running in a Berth tab for this session") }
+            guard let terminal = tab(forSession: sessionID)?.terminal, let url = index.url(ofSession: sessionID) else { return .refused("The agent isn’t running in a Berth tab for this session") }
 
             let keys: [PickerKey]
             switch (position, setting) {
@@ -262,6 +328,7 @@ extension Store {
         case .left: TerminalKeyPress(.arrowLeft)
         case .right: TerminalKeyPress(.arrowRight)
         case .sessionOnly: TerminalKeyPress(typing: "s") ?? TerminalKeyPress(.escape)
+        case let .digit(number): TerminalKeyPress(typing: Character(String(number))) ?? TerminalKeyPress(.escape)
         }
     }
 
@@ -298,7 +365,7 @@ extension Store {
         }
 
         refreshLive()
-        guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal else { return .refused("Claude isn’t working in a Berth tab for this session") }
+        guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal else { return .refused("The agent isn’t working in a Berth tab for this session") }
 
         lastKeyInput = .now
         terminal.sendKey(TerminalKeyPress(.escape))
@@ -307,15 +374,15 @@ extension Store {
 
     func stopSubagentThroughTasksDialog(_ task: SessionBackgroundTask, in sessionID: String, among tasks: [SessionBackgroundTask], isStopped: () -> Bool) async -> InputOutcome {
         let noun = task.kind == .monitor ? "monitor" : "subagent"
-        guard let stop = TerminalKeyPress(typing: "x") else { return .refused("Claude isn’t running in a Berth tab for this session") }
+        guard let stop = TerminalKeyPress(typing: "x") else { return .refused("The agent isn’t running in a Berth tab for this session") }
         guard !submittingSessions.contains(sessionID) else { return .refused("The previous message is still being sent, so the \(noun) wasn’t stopped") }
 
         submittingSessions.insert(sessionID)
         defer { submittingSessions.remove(sessionID) }
 
         refreshLive()
-        guard let terminal = tab(forSession: sessionID)?.terminal, let live = liveBySession[sessionID] else { return .refused("Claude isn’t running in a Berth tab for this session") }
-        guard live.status == "idle" else { return .refused("Claude is busy or waiting, so the \(noun) wasn’t stopped") }
+        guard let terminal = tab(forSession: sessionID)?.terminal, let live = liveBySession[sessionID] else { return .refused("The agent isn’t running in a Berth tab for this session") }
+        guard live.status == "idle" else { return .refused("The agent is busy or waiting, so the \(noun) wasn’t stopped") }
         guard SubagentStop.isSupported(version: live.version), let keys = SubagentStop.keys(stopping: task, among: tasks) else { return .refused("This version of Claude isn’t known to show the task list the same way, so the \(noun) wasn’t stopped") }
 
         for key in keys {
@@ -359,7 +426,7 @@ extension Store {
         refreshLive()
         guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal,
               let clear = TerminalKeyPress(typing: "u", modifiers: .ctrl)
-        else { return .refused("Claude isn’t working in a Berth tab for this session, so the queue wasn’t pulled back") }
+        else { return .refused("The agent isn’t working in a Berth tab for this session, so the queue wasn’t pulled back") }
 
         lastKeyInput = .now
         terminal.sendKey(TerminalKeyPress(.arrowUp))
@@ -396,14 +463,19 @@ extension Store {
 
         lastKeyInput = .now
         tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
-        if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedModes[tab.id] ?? tracking.start) { trackedModes[tab.id] = next }
+        if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedMode(of: tab.id) ?? tracking.start) { trackedModes[tab.id] = next }
         return .sent
     }
 
     func trackedMode(of id: Tab.ID) -> String? {
         guard let tab = tabs.first(where: { $0.id == id }), let tracking = tab.agent.harness.modeTracking else { return nil }
 
-        return trackedModes[id] ?? tracking.start
+        if let tracked = trackedModes[id] ?? seededModes[id] { return tracked }
+        guard let url = tab.sessionID.flatMap({ sessionIndex(for: tab.agent).url(ofSession: $0) }) else { return tracking.start }
+
+        let mode = tab.agent.harness.readMode?(url) ?? tracking.start
+        seededModes[id] = mode
+        return mode
     }
 
     private func refusalWhileWaiting(_ sessionID: String) -> InputOutcome? {

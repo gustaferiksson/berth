@@ -47,7 +47,7 @@ final class ReviewThreadCard: NSView {
     }
 
     let replyButton = NSButton(title: "Reply", target: nil, action: nil)
-    private let sendButton = NSButton(title: "Send to Claude", target: nil, action: nil)
+    private let sendButton = NSButton(title: "Send to Agent", target: nil, action: nil)
     private let disclosure = NSButton()
     private let status: NSTextField
     private let summary: NSTextField

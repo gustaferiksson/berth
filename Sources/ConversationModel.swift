@@ -89,6 +89,7 @@ final class ConversationModel {
     @ObservationIgnored private var earlierTurns: [Turn] = []
     @ObservationIgnored private var earlierDetails: [String: ToolCallDetails] = [:]
     @ObservationIgnored private var url: URL?
+    @ObservationIgnored private var readEarlier: Harness.ReadEarlier?
     @ObservationIgnored private var imageLines: [String: Range<Int>] = [:]
     @ObservationIgnored private var end: Int?
     @ObservationIgnored private var queue: [String] = []
@@ -270,6 +271,7 @@ final class ConversationModel {
 
         let outcome = if let sessionID { await store.submit(sent.text, files: sent.orderedFiles, to: sessionID) } else { await store.submit(sent.text, files: sent.orderedFiles, toUnclaimedTab: tabID) }
         guard case let .refused(message) = outcome else {
+            store.suspendForDialog(afterSending: text, in: tabID)
             finishSubmitting(sentAt: sentAt)
             return
         }
@@ -423,11 +425,14 @@ final class ConversationModel {
 
         case .effort:
             guard let effort = (pickedEffort?.rawValue ?? context.effort).flatMap(EffortLevel.init) else {
-                notice = "Effort is unknown until Claude has replied"
+                notice = "Effort is unknown until the agent has replied"
                 return
             }
 
             current = .effort(effort)
+
+        case .modelSlug:
+            return
         }
 
         isSending = true
@@ -442,6 +447,7 @@ final class ConversationModel {
         switch setting {
         case let .model(choice): pickedModel = choice
         case let .effort(level): pickedEffort = level
+        case .modelSlug: break
         }
     }
 
@@ -518,17 +524,28 @@ final class ConversationModel {
         notice = message
     }
 
-    func answer(_ keys: [RemoteKey], waitingFor: String?, since: Double?) async {
-        for key in keys {
+    func answer(_ steps: [RemoteQuestion.Step], waitingFor: String?, since: Double?) async {
+        for step in steps {
             guard let sessionID else { return }
 
-            if case let .refused(message) = store.press(key, in: sessionID, answering: waitingFor, since: since) {
+            let outcome = switch step {
+            case let .key(key): store.press(key, in: sessionID, answering: waitingFor, since: since)
+            case let .text(text): store.pasteAnswer(text, in: sessionID, answering: waitingFor, since: since)
+            }
+            if case let .refused(message) = outcome {
                 notice = message
                 return
             }
 
             try? await Task.sleep(for: .milliseconds(250))
         }
+    }
+
+    func toolOutput(of toolID: String) async -> RemoteToolOutput? {
+        guard let url, let tab = store.tabs.first(where: { $0.id == tabID }) else { return nil }
+
+        let read = tab.agent.harness.readToolOutput
+        return await Task.detached { read(toolID, url) }.value
     }
 
     func promptImage(entryID: String, index: Int) async -> Data? {
@@ -687,6 +704,7 @@ final class ConversationModel {
         }
 
         missingTranscriptRetries = 0
+        readEarlier = harness.readEarlier
 
         let readTranscript: Harness.ReadTranscript = if harness.usesTranscriptActivity {
             { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }
@@ -809,13 +827,13 @@ final class ConversationModel {
     }
 
     func showEarlier() async {
-        guard let url, let before = earlierStart, !isLoadingEarlier else { return }
+        guard let url, let readEarlier, let before = earlierStart, !isLoadingEarlier else { return }
 
         isLoadingEarlier = true
         defer { isLoadingEarlier = false }
 
         let loaded = await Task.detached { () -> (start: Int, imageLines: [String: Range<Int>], turns: [Turn], details: [String: ToolCallDetails])? in
-            guard let chunk = TranscriptTail.readEarlier(url, before: before) else { return nil }
+            guard let chunk = readEarlier(url, before, TranscriptTail.earlierBytes) else { return nil }
 
             let turns = Turn.turns(from: chunk.entries)
             return (chunk.start, chunk.imageLines, turns, Dictionary(Self.calls(in: turns).map { ($0.id, $0.details) }) { $1 })

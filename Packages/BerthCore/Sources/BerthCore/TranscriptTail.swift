@@ -47,22 +47,35 @@ public enum TranscriptTail {
         }
     }
 
-    // Reads the lines before `before` back to the previous compact boundary (whose record opens the chunk), or at most `maxBytes`, without touching the rest of the file
     public static func readEarlier(_ url: URL, before: Int, maxBytes: Int = earlierBytes) -> Chunk? {
+        readEarlier(url, before: before, maxBytes: maxBytes, boundary: TranscriptActivity.compactionMarker) { lines, start in
+            let parsed = entries(in: lines, dropFirst: false, queue: [], baseOffset: start, includesCompaction: true, maxLineBytes: TranscriptActivity.maxLineBytes)
+            return Chunk(entries: parsed.entries, end: before, isContinuation: false, queue: [], imageLines: parsed.imageLines, start: start)
+        }
+    }
+
+    // Reads the lines before `before` back to the previous `boundary` record (which opens the chunk), or at most `maxBytes`, without touching the rest of the file
+    static func readEarlier(_ url: URL, before: Int, maxBytes: Int, boundary: Data?, parse: (_ lines: Data, _ start: Int) -> Chunk) -> Chunk? {
         guard before > 0, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
 
         defer { try? handle.close() }
         let windowStart = max(0, before - maxBytes)
         guard (try? handle.seek(toOffset: UInt64(windowStart))) != nil, let window = try? handle.read(upToCount: before - windowStart), window.count == before - windowStart else { return nil }
 
-        let lower = earlierLowerBound(in: window, windowStart: windowStart)
+        let lower = earlierLowerBound(in: window, windowStart: windowStart, boundary: boundary)
         let start = lower == window.endIndex ? windowStart : windowStart + lower
-        let parsed = entries(in: window[lower...], dropFirst: false, queue: [], baseOffset: start, includesCompaction: true, maxLineBytes: TranscriptActivity.maxLineBytes)
-        return Chunk(entries: parsed.entries, end: before, isContinuation: false, queue: [], imageLines: parsed.imageLines, start: start)
+        return parse(window[lower...], start)
     }
 
-    private static func earlierLowerBound(in window: Data, windowStart: Int) -> Int {
-        if let hit = window.range(of: TranscriptActivity.compactionMarker, options: .backwards), let newline = window[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")) { return newline + 1 }
+    // Where a chunk's first complete line starts: a window that begins mid-file drops its partial first line
+    static func loadedStart(of data: Data, dropFirst: Bool, windowStart: Int) -> Int {
+        guard dropFirst else { return windowStart }
+
+        return windowStart + (data.firstIndex(of: UInt8(ascii: "\n")).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? data.count)
+    }
+
+    private static func earlierLowerBound(in window: Data, windowStart: Int, boundary: Data?) -> Int {
+        if let boundary, let hit = window.range(of: boundary, options: .backwards), let newline = window[..<hit.lowerBound].lastIndex(of: UInt8(ascii: "\n")) { return newline + 1 }
 
         guard windowStart > 0 else { return 0 }
 
@@ -100,7 +113,7 @@ public enum TranscriptTail {
         return Data(base64Encoded: String(padded)).map { $0.range(of: Data("narration".utf8)) != nil } ?? false
     }
 
-    static func entries(in data: Data, dropFirst: Bool, queue: [String], baseOffset: Int = 0, includeSidechain: Bool = false, includesCompaction: Bool = false, maxLineBytes: Int = .max) -> (entries: [RemoteEntry], consumed: Int, queue: [String], imageLines: [String: Range<Int>], start: Int, dequeued: [String]) {
+    static func entries(in data: Data, dropFirst: Bool, queue: [String], baseOffset: Int = 0, includeSidechain: Bool = false, includesCompaction: Bool = false, maxLineBytes: Int = .max, textLimit: Int = maxText) -> (entries: [RemoteEntry], consumed: Int, queue: [String], imageLines: [String: Range<Int>], start: Int, dequeued: [String]) {
         let consumed = data.lastIndex(of: UInt8(ascii: "\n")).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
         let allLines = data.prefix(consumed).split(separator: UInt8(ascii: "\n"))
         let lines = allLines.dropFirst(dropFirst ? 1 : 0)
@@ -110,7 +123,7 @@ public enum TranscriptTail {
             let line = TranscriptImages.redactingImageData(rawLine)
             guard !line.starts(with: Data(#"{"type":"api-request"#.utf8)),
                   line.range(of: Data(#""type":"user""#.utf8)) != nil || line.range(of: Data(#""type":"assistant""#.utf8)) != nil || line.range(of: Data(#""type":"queued_command""#.utf8)) != nil
-                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil || line.range(of: Data("<command-name>".utf8)) != nil || noticeMarkers.contains(where: { line.range(of: $0) != nil }) || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
+                  || line.range(of: Data("<local-command-stdout>".utf8)) != nil || line.range(of: Data("<command-name>".utf8)) != nil || line.range(of: diagnosticsMarker) != nil || noticeMarkers.contains(where: { line.range(of: $0) != nil }) || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
                   let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   let type = object["type"] as? String,
                   includeSidechain || object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true || (object["origin"] as? [String: Any])?["kind"] as? String == "peer",
@@ -139,6 +152,8 @@ public enum TranscriptTail {
             }
 
             if type == "attachment" {
+                if let attachment = object["attachment"] as? [String: Any], attachment["type"] as? String == "diagnostics" { return diagnostics(in: attachment, id: uuid, date: date) }
+
                 guard (try? decoder.decode(Record.self, from: Data(line)))?.isQueuedPrompt == true, let attachment = object["attachment"] as? [String: Any] else { return [] }
 
                 let blocks = attachment["prompt"] as? [[String: Any]] ?? [["type": "text", "text": attachment["prompt"] as? String ?? ""]]
@@ -191,7 +206,9 @@ public enum TranscriptTail {
                     let text = keepsWhole ? String(decoding: raw, as: UTF8.self) : String(String(decoding: raw, as: UTF8.self).prefix(maxText))
                     let question = ((input["questions"] as? [[String: Any]])?.first)?["question"] as? String
 
-                    return RemoteEntry(
+                    let oldFull = input["old_string"] as? String
+                    let newFull = input["new_string"] as? String ?? input["content"] as? String
+                    var entry = RemoteEntry(
                         id: id,
                         kind: .toolUse,
                         text: text,
@@ -199,11 +216,13 @@ public enum TranscriptTail {
                         name: String(name.prefix(maxText)),
                         command: (input["command"] as? String).map { String($0.prefix(maxText)) },
                         filePath: (input["file_path"] as? String ?? input["notebook_path"] as? String).map { String($0.prefix(maxText)) },
-                        oldText: (input["old_string"] as? String).map { String($0.prefix(maxText)) },
-                        newText: (input["new_string"] as? String ?? input["content"] as? String).map { String($0.prefix(maxText)) },
+                        oldText: oldFull.map { String($0.prefix(textLimit)) },
+                        newText: newFull.map { String($0.prefix(textLimit)) },
                         date: date,
-                        detail: (question ?? ["description", "pattern", "query", "url", "skill", "message"].lazy.compactMap { input[$0] as? String }.first).map { String($0.prefix(maxDetail)) }
+                        detail: (question ?? toolDetail(name: name, input: input)).map { String($0.prefix(maxDetail)) }
                     )
+                    if let longest = [newFull, oldFull].compactMap(\.self).max(by: { $0.count < $1.count }) { entry.markCut(full: longest, limit: textLimit) }
+                    return entry
                 }
                 guard type == "user", block["type"] as? String == "tool_result" else { return nil }
 
@@ -211,12 +230,28 @@ public enum TranscriptTail {
                 let isVirtualResult = (block["tool_use_id"] as? String)?.hasPrefix("repl_") == true
                 let content = blockContent.isEmpty && isVirtualResult ? virtualResultText(object["toolUseResult"] as? [String: Any] ?? [:]) : blockContent
                 let refs = TranscriptImages.refs(in: block, entryID: id)
-                return RemoteEntry(id: id, kind: .toolResult, text: String(content.prefix(maxText)), toolID: (block["tool_use_id"] as? String).map { String($0.prefix(maxText)) }, isError: block["is_error"] as? Bool ?? false, date: date, imageRefs: refs.isEmpty ? nil : refs)
+                var result = RemoteEntry(id: id, kind: .toolResult, text: String(content.prefix(textLimit)), toolID: (block["tool_use_id"] as? String).map { String($0.prefix(maxText)) }, isError: block["is_error"] as? Bool ?? false, date: date, imageRefs: refs.isEmpty ? nil : refs)
+                result.markCut(full: content, limit: textLimit)
+                if blocks.count == 1, !result.isError { result.hunks = hunks(in: object["toolUseResult"]) }
+                return result
             }
         }
-        let parsed = lines.map { line in
+        let scanned = lines.map { line in
             let start = baseOffset + line.startIndex - data.startIndex
-            return (entries: line.count > maxLineBytes ? [] : entriesOf(line), range: start..<start + line.count)
+            return (entries: line.count > maxLineBytes ? [] : entriesOf(line), range: start..<start + line.count, link: TranscriptLinks.link(of: line))
+        }
+        let links = Dictionary(scanned.compactMap(\.link).map { ($0.uuid, $0.parent) }) { $1 }
+        let entryRecords = Set(scanned.lazy.filter { !$0.entries.isEmpty }.compactMap { $0.link?.uuid })
+        let parsed = scanned.map { line in
+            guard let link = line.link else { return (entries: line.entries, range: line.range) }
+
+            let parentID = TranscriptLinks.nearestEntryAncestor(of: link.parent, links: links, entryRecords: entryRecords)
+            return (entries: line.entries.map { entry in
+                var entry = entry
+                entry.recordID = link.uuid
+                entry.parentID = parentID
+                return entry
+            }, range: line.range)
         }
         let entries = parsed.flatMap(\.entries)
         let readImages = Set(entries.lazy.filter { $0.kind == .toolUse && $0.name == "Read" && TranscriptImages.isImagePath($0.filePath) }.compactMap(\.toolID))
@@ -251,6 +286,64 @@ public enum TranscriptTail {
         let promptLines = resolved.flatMap { entry in (entry.images ?? []).indices.compactMap { index in rangeByEntry[entry.id].map { (TranscriptImages.promptImageID(entryID: entry.id, index: index), $0) } } }
         let imageLines = Dictionary(resultLines + promptLines) { $1 }
         return (resolved, consumed, queue, imageLines, loadedStart, dequeued)
+    }
+
+    // The newest tool_use and tool_result records for an id, read whole instead of cut to the inline cap
+    public static func toolOutput(of toolID: String, in transcript: URL) -> RemoteToolOutput? {
+        guard !toolID.isEmpty, !toolID.contains(where: { $0 == "\"" || $0 == "\\" }), let data = try? Data(contentsOf: transcript, options: .alwaysMapped) else { return nil }
+
+        let lines = [[#""id":"\#(toolID)""#, #""type":"tool_use""#], [#""tool_use_id":"\#(toolID)""#]].compactMap { TranscriptImages.lineData(containing: $0, in: data) }
+        let entries = lines.flatMap { Self.entries(in: $0 + Data("\n".utf8), dropFirst: false, queue: [], includeSidechain: true, textLimit: .max).entries }
+        let use = entries.last { $0.kind == .toolUse && $0.toolID == toolID }
+        let result = entries.last { $0.kind == .toolResult && $0.toolID == toolID }
+        guard use != nil || result != nil else { return nil }
+
+        return RemoteToolOutput(text: result?.text, oldText: use?.oldText, newText: use?.newText)
+    }
+
+    static let diagnosticsMarker = Data(#""type":"diagnostics""#.utf8)
+    static let maxHunkLines = 2000
+
+    static func toolDetail(name: String, input: [String: Any]) -> String? {
+        let text = { (key: String) in input[key] as? String }
+        let number = { (key: String) in (input[key] as? Int).map(String.init) }
+        return switch name {
+        case "EnterWorktree": text("name") ?? text("path")
+        case "ExitWorktree": text("action")
+        case "CronCreate": [text("cron"), text("prompt")].compactMap(\.self).joined(separator: " ")
+        case "CronDelete": text("id")
+        case "ScheduleWakeup": [number("delaySeconds").map { "in \($0)s" }, text("reason")].compactMap(\.self).joined(separator: " ")
+        case "SendUserFile": text("caption") ?? (input["files"] as? [String])?.map { URL(filePath: $0).lastPathComponent }.joined(separator: ", ")
+        case "Artifact": text("title") ?? text("description")
+        case "Workflow": text("scriptPath").map { URL(filePath: $0).lastPathComponent } ?? text("script").flatMap { $0.split(separator: "\n").first.map(String.init) }
+        default: ["description", "pattern", "query", "url", "skill", "message"].lazy.compactMap { input[$0] as? String }.first
+        }
+    }
+
+    static func hunks(in toolUseResult: Any?) -> [RemoteHunk]? {
+        guard let patch = (toolUseResult as? [String: Any])?["structuredPatch"] as? [[String: Any]], !patch.isEmpty else { return nil }
+
+        var remaining = maxHunkLines
+        let hunks = patch.compactMap { hunk -> RemoteHunk? in
+            guard remaining > 0, let oldStart = hunk["oldStart"] as? Int, let newStart = hunk["newStart"] as? Int, let lines = hunk["lines"] as? [String] else { return nil }
+
+            let kept = lines.prefix(remaining).map { String($0.prefix(maxText)) }
+            remaining -= kept.count
+            return RemoteHunk(oldStart: oldStart, newStart: newStart, lines: kept)
+        }
+        return hunks.isEmpty ? nil : hunks
+    }
+
+    static func diagnostics(in attachment: [String: Any], id: String, date: Date?) -> [RemoteEntry] {
+        guard attachment["isNew"] as? Bool != false else { return [] }
+
+        return (attachment["files"] as? [[String: Any]] ?? []).enumerated().compactMap { index, file in
+            guard let uri = file["uri"] as? String, let path = URL(string: uri)?.path, !path.isEmpty, let count = (file["diagnostics"] as? [Any])?.count, count > 0 else { return nil }
+
+            var entry = RemoteEntry(id: "\(id)-diagnostics-\(index)", kind: .toolResult, text: "", name: "diagnostics", filePath: String(path.prefix(maxText)), date: date)
+            entry.issueCount = count
+            return entry
+        }
     }
 
     static let noticeMarkers = ["task-notification", "\"kind\":\"peer\"", "\"subtype\":\"away_summary\"", "\"subtype\":\"informational\"", "\"subtype\":\"scheduled_task_fire\"", "\"subtype\":\"agents_killed\""].map { Data($0.utf8) }
@@ -323,13 +416,17 @@ public enum TranscriptTail {
         return blocks.isEmpty ? result["message"] as? String ?? "" : blocks
     }
 
+    static func thumbnail(of data: Data) -> Data? {
+        [(thumbnailPixels, 0.85), (thumbnailPixels, 0.6), (640, 0.5)].lazy.compactMap { TranscriptImages.jpeg(data, maxPixel: $0.0, quality: $0.1) }.first { $0.count <= maxThumbnailBytes }
+    }
+
     static func prompt(id: String, text: String, date: Date?, blocks: [[String: Any]]) -> RemoteEntry {
         let imageBlocks = blocks.filter { $0["type"] as? String == "image" }
         let placeholders = text.matches(of: PromptTextPart.imageToken).compactMap { Int($0.output.1) }
         let numbered = imageBlocks.enumerated().lazy.compactMap { index, block -> (number: Int, data: Data)? in
             guard let base64 = (block["source"] as? [String: Any])?["data"] as? String,
                   let data = Data(base64Encoded: base64),
-                  let thumbnail = [(thumbnailPixels, 0.85), (thumbnailPixels, 0.6), (640, 0.5)].lazy.compactMap({ TranscriptImages.jpeg(data, maxPixel: $0.0, quality: $0.1) }).first(where: { $0.count <= maxThumbnailBytes })
+                  let thumbnail = thumbnail(of: data)
             else { return nil }
 
             return (placeholders.count == imageBlocks.count ? placeholders[index] : index + 1, thumbnail)

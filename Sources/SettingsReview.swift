@@ -24,7 +24,7 @@ struct ReviewSettings: View {
             } header: {
                 Text("Review")
             } footer: {
-                Text("Experimental. Adds Review Changes (⇧⌘R) to Claude sessions. Review the branch and uncommitted work and send line comments back to Claude.")
+                Text("Experimental. Adds Review Changes (⇧⌘R) to agent sessions. Review the branch and uncommitted work and send line comments back to the agent.")
             }
             if isReviewEnabled {
                 Section {

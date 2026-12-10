@@ -29,9 +29,7 @@ struct ConversationWelcome: View {
             }
             .allowsHitTesting(false)
 
-            if harness.supports(.modelEffortMenu) {
-                suggestions
-            }
+            suggestions
 
             ViewThatFits(in: .horizontal) {
                 hints
@@ -53,7 +51,7 @@ struct ConversationWelcome: View {
                 hint("!", "shell")
             }
             hint("@", "files")
-            if harness.supports(.modelEffortMenu) {
+            if harness.supports(.attachments) {
                 Text("Drop images")
             }
         }

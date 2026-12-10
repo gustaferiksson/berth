@@ -48,7 +48,7 @@ extension Store {
 
     func stopWatching(_ sessionID: String) async -> InputOutcome {
         guard pullRequestWatch(for: sessionID) != nil, tab(forSession: sessionID) != nil, liveBySession[sessionID] != nil else {
-            return .refused("Open the running Claude session to stop watching")
+            return .refused("Open the running session to stop watching")
         }
 
         return await submit("/ship stop", files: [], to: sessionID)

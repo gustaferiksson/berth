@@ -27,6 +27,20 @@ struct LiveActivityPushPlannerTests {
         #expect(planner.action(for: state("three"), hasUpdateToken: true, hasStartToken: true, now: now + 7) == .update)
     }
 
+    @Test func aFinishedSessionKeepsTheCardUntilTheDoneWindowEnds() {
+        var tracker = LiveActivityTracker()
+        var planner = LiveActivityPushPlanner()
+        let busy = LiveActivityState.Source(id: "a", title: "one", folder: "/atlas", status: "busy", waitingFor: nil)
+        let idle = LiveActivityState.Source(id: "a", title: "one", folder: "/atlas", status: "idle", waitingFor: nil)
+        let started = tracker.state(from: [busy], now: now)
+        _ = planner.action(for: started ?? state("x"), hasUpdateToken: true, hasStartToken: true, now: now)
+
+        let finished = tracker.state(from: [idle], now: now + 30)
+        #expect(finished?.active == 0)
+        #expect(finished.flatMap { planner.action(for: $0, hasUpdateToken: true, hasStartToken: true, now: now + 30) } == .update)
+        #expect(tracker.state(from: [idle], now: now + 30 + LiveActivityState.doneVisible + 1) == nil)
+    }
+
     @Test func aLostStartIsRetriedOnlyAfterTheRetryWindow() {
         var planner = LiveActivityPushPlanner()
         _ = planner.action(for: state("one"), hasUpdateToken: false, hasStartToken: true, now: now)

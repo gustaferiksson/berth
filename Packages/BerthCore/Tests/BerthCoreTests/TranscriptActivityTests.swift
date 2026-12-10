@@ -324,13 +324,13 @@ struct TranscriptActivityTests {
     }
 
     @Test func transcriptMessagesDecodeWithAndWithoutActivity() throws {
-        guard case let .transcript(_, _, _, _, _, missing) = try JSONDecoder().decode(RemoteServerMessage.self, from: Data(#"{"transcript":{"sessionID":"s","entries":[],"isContinuation":true,"queued":[]}}"#.utf8)) else { throw CancellationError() }
+        guard case let .transcript(_, _, _, _, _, missing, _) = try JSONDecoder().decode(RemoteServerMessage.self, from: Data(#"{"transcript":{"sessionID":"s","entries":[],"isContinuation":true,"queued":[]}}"#.utf8)) else { throw CancellationError() }
 
         #expect(missing == nil)
 
         let activity = RemoteActivity(tasks: [RemoteTask(id: "b1", kind: "future-kind", title: "t", started: .now)], context: nil)
-        let data = try JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: "s", entries: [], isContinuation: false, queued: nil, dequeued: nil, activity: activity))
-        guard case let .transcript(_, _, _, _, _, decoded) = try JSONDecoder().decode(RemoteServerMessage.self, from: data) else { throw CancellationError() }
+        let data = try JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: "s", entries: [], isContinuation: false, queued: nil, dequeued: nil, activity: activity, earlierStart: nil))
+        guard case let .transcript(_, _, _, _, _, decoded, _) = try JSONDecoder().decode(RemoteServerMessage.self, from: data) else { throw CancellationError() }
 
         #expect(decoded == activity)
     }

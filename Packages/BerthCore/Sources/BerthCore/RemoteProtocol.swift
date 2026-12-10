@@ -6,26 +6,40 @@ public struct RemoteApprovalKeys: Codable, Sendable, Hashable {
     public let deny: RemoteKey
 }
 
+public struct RemoteModelOption: Codable, Sendable, Hashable {
+    public let slug: String
+    public let title: String
+
+    public init(slug: String, title: String) {
+        self.slug = slug
+        self.title = title
+    }
+}
+
 public struct RemoteAgent: Codable, Sendable, Hashable {
     public let name: String
     public let asset: String
     public let canChangeSettings: Bool
     public let canAttach: Bool
     public let canRunBash: Bool?
+    public let canAnswerWithText: Bool?
     public let approvalKeys: RemoteApprovalKeys?
+    public let models: [RemoteModelOption]?
 
     private enum CodingKeys: String, CodingKey {
-        case name, canChangeSettings, canAttach, canRunBash, approvalKeys
+        case name, canChangeSettings, canAttach, canRunBash, canAnswerWithText, approvalKeys, models
         case asset = "glyph"
     }
 
-    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil) {
+    public init(name: String, asset: String, canChangeSettings: Bool, canAttach: Bool, canRunBash: Bool? = nil, canAnswerWithText: Bool? = nil, approvalKeys: RemoteApprovalKeys? = nil, models: [RemoteModelOption]? = nil) {
         self.name = name
         self.asset = asset
         self.canChangeSettings = canChangeSettings
         self.canAttach = canAttach
         self.canRunBash = canRunBash
+        self.canAnswerWithText = canAnswerWithText
         self.approvalKeys = approvalKeys
+        self.models = models
     }
 }
 
@@ -257,6 +271,11 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
     public var shellOutput: String?
     public var shellError: String?
     public var parentID: String?
+    public var fullLength: Int?
+    public var lineCount: Int?
+    public var hunks: [RemoteHunk]?
+    public var issueCount: Int?
+    public var recordID: String?
 
     public init(id: String, kind: Kind, text: String, toolID: String? = nil, name: String? = nil, command: String? = nil, filePath: String? = nil, oldText: String? = nil, newText: String? = nil, isError: Bool = false, date: Date? = nil, detail: String? = nil, images: [Data]? = nil, imageNumbers: [Int]? = nil, imageRefs: [RemoteImageRef]? = nil) {
         self.id = id
@@ -274,6 +293,56 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
         self.images = images
         self.imageNumbers = imageNumbers
         self.imageRefs = imageRefs
+    }
+}
+
+public struct RemoteHunk: Codable, Sendable, Hashable {
+    public let oldStart: Int
+    public let newStart: Int
+    public let lines: [String]
+
+    public init(oldStart: Int, newStart: Int, lines: [String]) {
+        self.oldStart = oldStart
+        self.newStart = newStart
+        self.lines = lines
+    }
+}
+
+public struct RemoteToolOutput: Codable, Sendable, Hashable {
+    public var text: String?
+    public var oldText: String?
+    public var newText: String?
+
+    public init(text: String? = nil, oldText: String? = nil, newText: String? = nil) {
+        self.text = text
+        self.oldText = oldText
+        self.newText = newText
+    }
+}
+
+public nonisolated enum RemoteToolOutputFeature {
+    public static let name = "toolOutput"
+    public static let maxFieldCharacters = 200_000
+}
+
+public extension String {
+    // Lines as a reader counts them: a trailing newline does not start another one
+    var physicalLineCount: Int {
+        isEmpty ? 0 : split(separator: "\n", omittingEmptySubsequences: false).count - (hasSuffix("\n") ? 1 : 0)
+    }
+}
+
+public extension RemoteEntry {
+    // text and newText are cut to the transcript cap; fullLength and lineCount describe what was cut
+    var totalLineCount: Int { lineCount ?? (newText ?? text).physicalLineCount }
+
+    var hiddenCharacters: Int { fullLength.map { max(0, $0 - (newText ?? text).count) } ?? 0 }
+
+    mutating func markCut(full: String, limit: Int) {
+        guard full.count > limit else { return }
+
+        fullLength = full.count
+        lineCount = full.physicalLineCount
     }
 }
 
@@ -440,6 +509,10 @@ public struct RemoteContext: Codable, Sendable, Hashable {
     public let compactions: Int
     public let lastCompaction: Date?
     public let effort: String?
+    public var costUSD: Double?
+    public var linesAdded: Int?
+    public var linesRemoved: Int?
+    public var isCostPartial: Bool?
 
     public init(model: String, tokens: Int?, window: Int?, date: Date, compactions: Int, lastCompaction: Date?, effort: String? = nil) {
         self.model = model
@@ -481,6 +554,7 @@ public enum EffortLevel: String, Codable, Sendable, CaseIterable {
 public enum RemoteSessionSetting: Codable, Sendable, Hashable {
     case model(ModelChoice)
     case effort(EffortLevel)
+    case modelSlug(String)
 }
 
 public enum RemoteKey: String, Codable, Sendable, CaseIterable {
@@ -490,6 +564,16 @@ public enum RemoteKey: String, Codable, Sendable, CaseIterable {
 public enum RemoteSessionAction: String, Codable, Sendable {
     case show, pin, unpin, markRead, markUnread, archive, interrupt
     case flag, unflag, unarchive, snoozeOneHour, snoozeTomorrow, snoozeUntilNeedsYou, unsnooze
+}
+
+public nonisolated enum RemoteFileMentionsFeature {
+    public static let name = "fileMentions"
+    public static let limit = 30
+}
+
+public nonisolated enum RemoteHistoryFeature {
+    public static let name = "history"
+    public static let maxBytes = 2 << 20
 }
 
 public nonisolated enum RemoteTriageFeature {
@@ -752,17 +836,37 @@ public enum RemoteCheckout: String, Codable, Sendable {
     case main, worktree
 }
 
+public struct RemoteLaunchModel: Codable, Sendable, Hashable, Identifiable {
+    public let slug: String
+    public let title: String
+    public let efforts: [String]
+
+    public var id: String { slug }
+
+    public init(slug: String, title: String, efforts: [String]) {
+        self.slug = slug
+        self.title = title
+        self.efforts = efforts
+    }
+}
+
 public struct RemoteLaunchAgent: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
     public let asset: String
     public let worktreeFolders: [String]
+    public let models: [RemoteLaunchModel]?
+    public let defaultModel: String?
+    public let defaultEffort: String?
 
-    public init(id: String, name: String, asset: String, worktreeFolders: [String]) {
+    public init(id: String, name: String, asset: String, worktreeFolders: [String], models: [RemoteLaunchModel]? = nil, defaultModel: String? = nil, defaultEffort: String? = nil) {
         self.id = id
         self.name = name
         self.asset = asset
         self.worktreeFolders = worktreeFolders
+        self.models = models
+        self.defaultModel = defaultModel
+        self.defaultEffort = defaultEffort
     }
 }
 
@@ -785,12 +889,16 @@ public struct RemoteSessionStart: Codable, Sendable, Equatable {
     public let prompt: String
     public let agent: String?
     public let checkout: RemoteCheckout?
+    public let model: String?
+    public let effort: String?
 
-    public init(folder: String, prompt: String, agent: String? = nil, checkout: RemoteCheckout? = nil) {
+    public init(folder: String, prompt: String, agent: String? = nil, checkout: RemoteCheckout? = nil, model: String? = nil, effort: String? = nil) {
         self.folder = folder
         self.prompt = prompt
         self.agent = agent
         self.checkout = checkout
+        self.model = model
+        self.effort = effort
     }
 }
 
@@ -858,12 +966,16 @@ public enum RemoteClientMessage: Codable, Sendable {
     case pullRequestDiff(sessionID: String, number: Int?, path: String)
     case pullRequestCommits(sessionID: String, number: Int?)
     case editedFile(sessionID: String, path: String)
+    case toolOutput(sessionID: String, toolID: String)
     case usage
     case codexUsage
     case taskDetail(sessionID: String, taskID: String)
     case image(sessionID: String, id: String, variant: RemoteImageVariant)
     case setting(sessionID: String, setting: RemoteSessionSetting, from: RemoteSessionSetting)
     case commands(sessionID: String)
+    case answerText(sessionID: String, text: String, waitingFor: String?, waitingSince: Double?)
+    case files(sessionID: String, query: String)
+    case earlier(sessionID: String, before: Int)
     case launchOptions
     case startSession(RemoteSessionStart)
     case inbox
@@ -886,7 +998,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case challenge(nonce: Data)
     case sessions(groups: [RemoteGroup], folders: [String], features: [String]?)
     // swiftlint:disable:next enum_case_associated_values_count
-    case transcript(sessionID: String, entries: [RemoteEntry], isContinuation: Bool, queued: [String]?, dequeued: [String]?, activity: RemoteActivity?)
+    case transcript(sessionID: String, entries: [RemoteEntry], isContinuation: Bool, queued: [String]?, dequeued: [String]?, activity: RemoteActivity?, earlierStart: Int?)
     case opened(sessionID: String)
     case notice(message: String)
     case uploaded(id: String, error: String?)
@@ -898,11 +1010,14 @@ public enum RemoteServerMessage: Codable, Sendable {
     case pullRequestDiff(sessionID: String, number: Int?, path: String, diff: RemoteFileDiff?)
     case pullRequestCommits(sessionID: String, number: Int?, commits: [RemotePullRequestCommit]?)
     case editedFile(sessionID: String, path: String, diff: RemoteFileDiff?)
+    case toolOutput(sessionID: String, toolID: String, output: RemoteToolOutput?)
     case usage(PlanUsage?)
     case codexUsage(CodexUsage?)
     case taskDetail(sessionID: String, taskID: String, detail: RemoteTaskDetail?)
     case image(sessionID: String, id: String, variant: RemoteImageVariant, data: Data?)
     case commands(sessionID: String, commands: [RemoteSlashCommand])
+    case files(sessionID: String, query: String, paths: [String])
+    case earlier(sessionID: String, before: Int, entries: [RemoteEntry], start: Int?)
     case launchOptions(RemoteLaunchOptions)
     case inbox(RemoteInbox)
     case subagentTranscript(sessionID: String, taskID: String, entries: [RemoteEntry]?)

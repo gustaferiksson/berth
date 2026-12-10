@@ -39,7 +39,7 @@ nopr=commits`). `flows-review.md` describes what has landed; each layer below up
   `AppAction`. Still only while `reviewEnabled` is on.
 - Panel visibility is window state (`@AppStorage`), not a mode: selecting another tab or
   session no longer leaves it; the panel follows the selected Claude session. For a terminal
-  tab it shows a `ContentUnavailableView` ("Select a Claude session"). Harbor hides both the
+  tab it shows a `ContentUnavailableView` ("Select a Session"). Harbor hides both the
   panel and the diff pane while shown.
 - ⌘W with the diff pane focused closes its current tab; closing the last tab leaves "No
   File Open" in the pane. ⌘S, ⌘F as today.

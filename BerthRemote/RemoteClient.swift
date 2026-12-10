@@ -53,6 +53,17 @@ final class RemoteClient {
         case failed
     }
 
+    enum ToolOutputLoad: Equatable {
+        case loading
+        case loaded(RemoteToolOutput)
+        case failed
+    }
+
+    struct ToolOutputKey: Hashable {
+        let sessionID: String
+        let toolID: String
+    }
+
     struct ImageKey: Hashable {
         let id: String
         let variant: RemoteImageVariant
@@ -122,6 +133,8 @@ final class RemoteClient {
             taskDetails = [:]
             subagentTranscripts = [:]
             slashCommands = [:]
+            fileMatches = [:]
+            requestedFileQueries = [:]
             requestedSlashCommands = []
             images = images.filter { if case .loaded = $0.value { true } else { false } }
             for (id, upload) in uploads where upload == .uploading { uploads[id] = .failed("The connection dropped") }
@@ -143,6 +156,10 @@ final class RemoteClient {
     private(set) var inbox: RemoteInbox?
     private(set) var entries: [String: [RemoteEntry]] = [:]
     private(set) var transcriptResets: [String: Int] = [:]
+    private(set) var earlierStart: [String: Int] = [:]
+    private(set) var loadingEarlier: Set<String> = []
+    @ObservationIgnored private var tailStart: [String: Int] = [:]
+    @ObservationIgnored private var prependedCount: [String: Int] = [:]
     private(set) var queued: [String: [String]] = [:]
     private(set) var pending: [String: [PendingPrompt]] = [:]
     @ObservationIgnored private(set) var pendingAttachments: [String: [Date: [Attachment]]] = [:]
@@ -156,6 +173,8 @@ final class RemoteClient {
     private(set) var subagentTranscripts: [String: [RemoteEntry]] = [:]
     private(set) var features: [String] = []
     private(set) var slashCommands: [String: [SlashCommand]] = [:]
+    private(set) var fileMatches: [String: [String]] = [:]
+    private var requestedFileQueries: [String: String] = [:]
     private(set) var usage: PlanUsage?
     private(set) var accessRequests: [RemoteAccessRequest] = []
     private(set) var browserTabs: [String: [RemoteBrowserTab]] = [:]
@@ -163,6 +182,7 @@ final class RemoteClient {
     private(set) var codexUsage: CodexUsage?
     private(set) var antigravityUsage: AntigravityUsage?
     private(set) var images: [ImageKey: ImageLoad] = [:]
+    private(set) var toolOutputs: [ToolOutputKey: ToolOutputLoad] = [:]
     private(set) var transcriptSearch: (query: String, hits: [RemoteSearchHit], isIndexing: Bool)?
     var searchJump: (sessionID: String, snippet: RemoteSnippet)?
     private(set) var uploads: [String: UploadState] = [:]
@@ -715,6 +735,10 @@ final class RemoteClient {
         pendingAttachments = [:]
         entries = [:]
         transcriptResets = [:]
+        earlierStart = [:]
+        loadingEarlier = []
+        tailStart = [:]
+        prependedCount = [:]
         queued = [:]
         subscribedSessionID = nil
         usage = nil
@@ -853,12 +877,62 @@ final class RemoteClient {
         requestedSlashCommands.insert(sessionID)
     }
 
+    private func store(_ chunk: [RemoteEntry], isContinuation: Bool, tailOffset: Int?, in sessionID: String) -> String {
+        let held = prependedCount[sessionID] ?? 0
+        let keepsEarlier = !isContinuation && held > 0 && tailStart[sessionID] == tailOffset ?? 0
+        let current = entries[sessionID] ?? []
+        if !isContinuation {
+            loadingEarlier.remove(sessionID)
+            if !keepsEarlier {
+                tailStart[sessionID] = tailOffset ?? 0
+                prependedCount[sessionID] = 0
+                earlierStart[sessionID] = tailOffset
+            }
+        }
+        if isContinuation {
+            entries[sessionID] = current + chunk
+            return "continuation"
+        }
+        if entries[sessionID] != nil, current.dropFirst(keepsEarlier ? held : 0) == chunk[...] { return "identical" }
+
+        entries[sessionID] = (keepsEarlier ? Array(current.prefix(held)) : []) + chunk
+        transcriptResets[sessionID, default: 0] += 1
+        return "replace"
+    }
+
+    func showEarlier(in sessionID: String) {
+        guard features.contains(RemoteHistoryFeature.name), let before = earlierStart[sessionID], !loadingEarlier.contains(sessionID), send(.earlier(sessionID: sessionID, before: before)) else { return }
+
+        loadingEarlier.insert(sessionID)
+    }
+
+    func loadFiles(matching query: String, for sessionID: String) {
+        guard features.contains(RemoteFileMentionsFeature.name) else { return }
+
+        requestedFileQueries[sessionID] = query
+        send(.files(sessionID: sessionID, query: query))
+    }
+
     func loadImage(_ id: String, variant: RemoteImageVariant) {
         let key = ImageKey(id: id, variant: variant)
         guard images[key] == nil, features.contains(RemoteImagesFeature.name), let subscribedSessionID else { return }
 
         images[key] = .loading
         if !send(.image(sessionID: subscribedSessionID, id: id, variant: variant)) { images[key] = nil }
+    }
+
+    func toolOutput(_ toolID: String) -> ToolOutputLoad? {
+        subscribedSessionID.flatMap { toolOutputs[ToolOutputKey(sessionID: $0, toolID: toolID)] }
+    }
+
+    func loadToolOutput(_ toolID: String) {
+        guard features.contains(RemoteToolOutputFeature.name), let subscribedSessionID else { return }
+
+        let key = ToolOutputKey(sessionID: subscribedSessionID, toolID: toolID)
+        guard toolOutputs[key] == nil || toolOutputs[key] == .failed else { return }
+
+        toolOutputs[key] = .loading
+        if !send(.toolOutput(sessionID: subscribedSessionID, toolID: toolID)) { toolOutputs[key] = nil }
     }
 
     func loadDiff(_ key: ChangeKey) {
@@ -871,8 +945,16 @@ final class RemoteClient {
     }
 
     func press(_ keys: [RemoteKey], in session: RemoteSession) async {
-        for key in keys {
-            guard send(.key(sessionID: session.id, key: key, waitingFor: session.waitingFor, waitingSince: session.waitingSince)) else { return }
+        await answer(keys.map(RemoteQuestion.Step.key), in: session)
+    }
+
+    func answer(_ steps: [RemoteQuestion.Step], in session: RemoteSession) async {
+        for step in steps {
+            let message: RemoteClientMessage = switch step {
+            case let .key(key): .key(sessionID: session.id, key: key, waitingFor: session.waitingFor, waitingSince: session.waitingSince)
+            case let .text(text): .answerText(sessionID: session.id, text: text, waitingFor: session.waitingFor, waitingSince: session.waitingSince)
+            }
+            guard send(message) else { return }
 
             try? await Task.sleep(for: .milliseconds(250))
         }
@@ -1081,28 +1163,19 @@ final class RemoteClient {
             loadUsage()
             loadAccessRequests()
             if self.features.contains(RemotePushFeature.name) { enablePush() }
+            loadingEarlier = []
             if let subscribedSessionID {
                 log.notice("open \(subscribedSessionID, privacy: .public) request sent after connecting, \(self.openTiming.map { Int((ContinuousClock.now - $0.tappedAt) / .milliseconds(1)) } ?? 0) ms after tap")
                 send(.subscribe(sessionID: subscribedSessionID))
             }
 
-        case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity):
+        case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity, tailOffset):
             if let timing = openTiming, timing.sessionID == sessionID, !timing.hasResponse {
                 openTiming?.hasResponse = true
                 log.notice("open \(sessionID, privacy: .public) response received, \(chunk.count) entries, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
             }
             let entriesBefore = entries[sessionID]?.count ?? 0
-            let mode: String
-            if isContinuation {
-                entries[sessionID] = (entries[sessionID] ?? []) + chunk
-                mode = "continuation"
-            } else if entries[sessionID] == chunk {
-                mode = "identical"
-            } else {
-                entries[sessionID] = chunk
-                transcriptResets[sessionID, default: 0] += 1
-                mode = "replace"
-            }
+            let mode = store(chunk, isContinuation: isContinuation, tailOffset: tailOffset, in: sessionID)
             self.queued[sessionID] = queued ?? []
             self.activity[sessionID] = activity
             reconcilePending(in: sessionID, dequeued: dequeued ?? [])
@@ -1172,6 +1245,9 @@ final class RemoteClient {
             self.changes[sessionID] = changes.map(ChangesLoad.loaded) ?? .failed
             log.notice("changes \(sessionID, privacy: .public) received, \(self.changesRequestedAt[sessionID].map { Int((ContinuousClock.now - $0) / .milliseconds(1)) } ?? 0) ms after request")
 
+        case let .toolOutput(sessionID, toolID, output):
+            toolOutputs[ToolOutputKey(sessionID: sessionID, toolID: toolID)] = output.map(ToolOutputLoad.loaded) ?? .failed
+
         case let .image(_, id, variant, data):
             images[ImageKey(id: id, variant: variant)] = data.map(ImageLoad.loaded) ?? .failed
 
@@ -1183,6 +1259,21 @@ final class RemoteClient {
 
         case let .commands(sessionID, commands):
             slashCommands[sessionID] = commands.map { SlashCommand($0) }
+
+        case let .files(sessionID, query, paths):
+            guard requestedFileQueries[sessionID] == query else { break }
+
+            fileMatches[sessionID] = paths
+
+        case let .earlier(sessionID, before, chunk, start):
+            loadingEarlier.remove(sessionID)
+            guard earlierStart[sessionID] == before, start != before else { break }
+
+            let known = Set((entries[sessionID] ?? []).map(\.id))
+            let fresh = chunk.filter { !known.contains($0.id) }
+            entries[sessionID] = fresh + (entries[sessionID] ?? [])
+            prependedCount[sessionID, default: 0] += fresh.count
+            earlierStart[sessionID] = start
 
         case let .launchOptions(options):
             launchOptions = options

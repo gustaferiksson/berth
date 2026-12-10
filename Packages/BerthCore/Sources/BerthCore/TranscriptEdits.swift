@@ -7,19 +7,22 @@ public struct TranscriptEdits: Sendable {
     static let sidechain = Array(#""isSidechain":true"#.utf8)
     static let chunkBytes = 4 << 20
 
+    public let agent: Agent
     public private(set) var end = 0
     public private(set) var repositories: [String: String] = [:]
     public private(set) var files: [String] = []
     private var seenFiles: Set<String> = []
     private var directories: [String: (identity: String, folder: String)?] = [:]
 
-    public init() {}
+    public init(agent: Agent = .claude) {
+        self.agent = agent
+    }
 
     public mutating func read(_ url: URL) {
         guard let handle = try? FileHandle(forReadingFrom: url), let size = try? handle.seekToEnd() else { return }
 
         defer { try? handle.close() }
-        if Int(size) < end { self = Self() }
+        if Int(size) < end { self = Self(agent: agent) }
         guard (try? handle.seek(toOffset: UInt64(end))) != nil else { return }
 
         var buffer = Data()
@@ -36,6 +39,44 @@ public struct TranscriptEdits: Sendable {
         return files.map { URL(filePath: $0).resolvingSymlinksInPath().path }.filter { FileManager.default.fileExists(atPath: $0) && seen.insert($0).inserted }
     }
 
+    static func claudePaths(in line: UnsafeRawBufferPointer) -> [String] {
+        let find = { (pattern: [UInt8]) in memmem(line.baseAddress, line.count, pattern, pattern.count) }
+        guard find(toolUse) != nil, toolNames.contains(where: { find($0) != nil }), find(sidechain) == nil,
+              let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+              let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]]
+        else { return [] }
+
+        return content.compactMap { item in
+            guard item["type"] as? String == "tool_use", tools.contains(item["name"] as? String ?? ""), let input = item["input"] as? [String: Any] else { return nil }
+
+            return input["file_path"] as? String ?? input["notebook_path"] as? String
+        }
+    }
+
+    static func codexPaths(in line: UnsafeRawBufferPointer) -> [String] {
+        let find = { (pattern: StaticString) in memmem(line.baseAddress, line.count, pattern.utf8Start, pattern.utf8CodeUnitCount) != nil }
+        guard find("patch_apply_end") || find("FileChange"), let record = try? JSONDecoder().decode(CodexTranscript.Record.self, from: Data(line)), record.type == "event_msg" else { return [] }
+
+        let payload = record.payload
+        let isPatch = payload.type == "patch_apply_end"
+        guard isPatch ? payload.success == true : payload.type == "item_completed" && payload.item?.type == "FileChange" && payload.item?.status == "completed",
+              let changes = isPatch ? payload.changes : payload.item?.changes
+        else { return [] }
+
+        return changes.sorted { $0.key < $1.key }.flatMap { [$0.key] + ($0.value.movePath.map { [$0] } ?? []) }
+    }
+
+    static func antigravityPaths(in line: UnsafeRawBufferPointer) -> [String] {
+        let find = { (pattern: StaticString) in memmem(line.baseAddress, line.count, pattern.utf8Start, pattern.utf8CodeUnitCount) != nil }
+        guard find("PLANNER_RESPONSE"), find("write_file") || find("edit_file"), let step = try? JSONDecoder().decode(AntigravityTranscript.Step.self, from: Data(line)) else { return [] }
+
+        return (step.toolCalls ?? []).compactMap { call in
+            guard call.name == "write_file" || call.name == "edit_file" else { return nil }
+
+            return call.args?.strings["Path"]
+        }
+    }
+
     mutating func apply(_ data: Data) -> Int {
         var paths: [String] = []
         let consumed = data.withUnsafeBytes { buffer -> Int in
@@ -45,17 +86,7 @@ public struct TranscriptEdits: Sendable {
             while start < buffer.count, let newline = memchr(base + start, 0x0A, buffer.count - start) {
                 let line = UnsafeRawBufferPointer(rebasing: buffer[start..<base.distance(to: newline)])
                 start = base.distance(to: newline) + 1
-                let find = { (pattern: [UInt8]) in memmem(line.baseAddress, line.count, pattern, pattern.count) }
-                guard find(Self.toolUse) != nil, Self.toolNames.contains(where: { find($0) != nil }), find(Self.sidechain) == nil,
-                      let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-                      let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]]
-                else { continue }
-
-                for item in content where item["type"] as? String == "tool_use" && Self.tools.contains(item["name"] as? String ?? "") {
-                    guard let input = item["input"] as? [String: Any], let path = input["file_path"] as? String ?? input["notebook_path"] as? String else { continue }
-
-                    paths.append(path)
-                }
+                paths += agent.harness.readEditedPaths(line)
             }
             return start
         }

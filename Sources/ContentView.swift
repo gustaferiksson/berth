@@ -68,24 +68,6 @@ struct ContentView: View {
             PanedSplit(store: store, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth)
                 .background { SplitWidthSettled(isActive: showsColumn, isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
-                .overlay {
-                    if let mode = store.launcherMode {
-                        ZStack(alignment: .top) {
-                            Color.clear
-                                .contentShape(.rect)
-                                .onTapGesture { store.launcherMode = nil }
-                            Group {
-                                if mode == .palette {
-                                    CommandPaletteView(query: store.launcherQuery)
-                                } else {
-                                    Launcher(mode: mode, query: store.launcherQuery, previousScope: $previousLauncherScope)
-                                }
-                            }
-                            .id(mode)
-                            .padding(.top, 120)
-                        }
-                    }
-                }
                 .onChange(of: store.launcherMode) {
                     if store.launcherMode == nil { previousLauncherScope = nil }
                 }
@@ -179,6 +161,24 @@ struct ContentView: View {
                     }
             }
         }
+        .overlay {
+            if let mode = store.launcherMode {
+                ZStack(alignment: .top) {
+                    Color.clear
+                        .contentShape(.rect)
+                        .onTapGesture { store.launcherMode = nil }
+                    Group {
+                        if mode == .palette {
+                            CommandPaletteView(query: store.launcherQuery)
+                        } else {
+                            Launcher(mode: mode, query: store.launcherQuery, previousScope: $previousLauncherScope)
+                        }
+                    }
+                    .id(mode)
+                    .padding(.top, 120)
+                }
+            }
+        }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)
@@ -199,6 +199,7 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in store.isAppActive = false }
         .task(id: reviewRoots) { await store.watchReview(reviewRoots) }
+        .task { for agent in Store.enabledAgents { await store.loadLaunchModels(agent) } }
         .task(id: folderWithoutRepository) { store.watchForRepository(in: folderWithoutRepository) }
         .onChange(of: showsPanel) {
             guard showsPanel else { return }
@@ -267,7 +268,7 @@ struct ContentView: View {
         .confirmationDialog("Stop the Whole Turn?", isPresented: Binding(get: { store.confirmingTurnStop != nil }, set: { if !$0 { store.confirmingTurnStop = nil } }), presenting: store.confirmingTurnStop) { _ in
             Button("Stop Turn", role: .destructive) { store.stopTurn() }
         } message: { task in
-            Text(task.runsInForeground ? "“\(task.title)” runs inside the current turn. Stop Turn interrupts everything Claude is doing in this session, the same as pressing Esc." : "Claude can’t stop “\(task.title)” on its own from here. Stop Turn interrupts the current turn, the same as pressing Esc, and background subagents may keep running.")
+            Text(task.runsInForeground ? "“\(task.title)” runs inside the current turn. Stop Turn interrupts everything the agent is doing in this session, the same as pressing Esc." : "The agent can’t stop “\(task.title)” on its own from here. Stop Turn interrupts the current turn, the same as pressing Esc, and background subagents may keep running.")
         }
         .alert("Couldn’t Stop Subagent", isPresented: Binding(get: { store.subagentStopFailure != nil }, set: { if !$0 { store.subagentStopFailure = nil } }), presenting: store.subagentStopFailure) { _ in
         } message: { message in
@@ -279,7 +280,7 @@ struct ContentView: View {
         }
         .alert("Folder Not Found", isPresented: Binding(get: { store.missingFolder != nil }, set: { if !$0 { store.missingFolder = nil } }), presenting: store.missingFolder) { _ in
         } message: { folder in
-            Text("\((folder as NSString).abbreviatingWithTildeInPath) no longer exists, so Claude can’t start there.")
+            Text("\((folder as NSString).abbreviatingWithTildeInPath) no longer exists, so the agent can’t start there.")
         }
     }
 }

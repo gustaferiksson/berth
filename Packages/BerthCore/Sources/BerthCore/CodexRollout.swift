@@ -167,6 +167,15 @@ public enum CodexRollout {
         }
     }
 
+    public static func mode(of url: URL) -> String? {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 0,
+              let handle = try? FileHandle(forReadingFrom: url)
+        else { return nil }
+
+        defer { try? handle.close() }
+        return tail(of: handle, size: size)?.last { $0.type == "turn_context" && $0.payload?.collaborationMode?.mode != nil }?.payload?.collaborationMode?.mode
+    }
+
     static func turnState(of url: URL) -> (isOpen: Bool, modified: Date)? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
@@ -231,6 +240,7 @@ public enum CodexRollout {
     }
 
     struct CollaborationMode: Decodable {
+        let mode: String?
         let settings: Settings?
     }
 
@@ -400,6 +410,12 @@ public struct CodexIndex: SessionIndex {
 
     public func url(ofSession id: String) -> URL? {
         entries.first { $0.value.summary?.id == id }.map { URL(filePath: $0.key) }
+    }
+
+    public var searchSources: [TranscriptSearchIndex.Source] {
+        entries.compactMap { path, entry in
+            entry.summary.map { TranscriptSearchIndex.Source(sessionID: $0.id, url: URL(filePath: path), modified: entry.modified, size: entry.size, agent: .codex) }
+        }
     }
 
     static func names(in url: URL) -> [String: String] {

@@ -64,7 +64,7 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
 
 ## Edge states
 
-- No sessions and no groups: the existing "No Claude Sessions" placeholder; ⌘N still works.
+- No sessions and no groups: the existing "No Sessions" placeholder; ⌘N still works.
 - Custom group matching nothing: header with 0 and no rows; its + offers Other Folder in X….
 - Custom group with no rules: cannot be saved (Save disabled).
 - Folder deleted: its sessions still list; starting or resuming there shows a "Folder Not

@@ -1,0 +1,119 @@
+{
+  "source" : "\/Users\/gustaf\/Repos\/Gustaf\/berth.worktrees\/agent-a30409b3c34ba103d\/BerthRemote\/Intents.swift",
+  "tables" : {
+    "AppShortcuts" : [
+      {
+        "appShortcutMetadata" : [
+          {
+            "actionIdentifier" : "SessionsThatNeedMeIntent",
+            "index" : 0,
+            "parameterDisplayRepresentations" : {
+
+            },
+            "parameterTypes" : {
+
+            },
+            "title" : "Sessions That Need Me"
+          }
+        ],
+        "key" : "What needs me in ${applicationName}",
+        "location" : {
+          "startingColumn" : 0,
+          "startingLine" : 188
+        },
+        "values" : [
+          "What needs me in ${applicationName}",
+          "Which ${applicationName} sessions need me"
+        ]
+      },
+      {
+        "appShortcutMetadata" : [
+          {
+            "actionIdentifier" : "OpenSessionIntent",
+            "index" : 1,
+            "parameterDisplayRepresentations" : {
+              "SessionEntity" : [
+                "Session"
+              ]
+            },
+            "parameterTypes" : {
+              "session" : "SessionEntity"
+            },
+            "title" : "Open Session"
+          }
+        ],
+        "key" : "Open ${session} in ${applicationName}",
+        "location" : {
+          "startingColumn" : 0,
+          "startingLine" : 188
+        },
+        "values" : [
+          "Open ${session} in ${applicationName}",
+          "Open a session in ${applicationName}"
+        ]
+      },
+      {
+        "appShortcutMetadata" : [
+          {
+            "actionIdentifier" : "SendPromptIntent",
+            "index" : 2,
+            "parameterDisplayRepresentations" : {
+              "SessionEntity" : [
+                "Session"
+              ]
+            },
+            "parameterTypes" : {
+              "session" : "SessionEntity"
+            },
+            "title" : "Send Prompt to Session"
+          }
+        ],
+        "key" : "Send a prompt in ${applicationName}",
+        "location" : {
+          "startingColumn" : 0,
+          "startingLine" : 188
+        },
+        "values" : [
+          "Send a prompt in ${applicationName}",
+          "Send ${session} a prompt in ${applicationName}"
+        ]
+      },
+      {
+        "appShortcutMetadata" : [
+          {
+            "actionIdentifier" : "NewSessionIntent",
+            "index" : 3,
+            "parameterDisplayRepresentations" : {
+
+            },
+            "parameterTypes" : {
+
+            },
+            "title" : "New Session"
+          }
+        ],
+        "key" : "Start a session in ${applicationName}",
+        "location" : {
+          "startingColumn" : 0,
+          "startingLine" : 188
+        },
+        "values" : [
+          "Start a session in ${applicationName}",
+          "New ${applicationName} session"
+        ]
+      }
+    ],
+    "Localizable" : [
+      {
+        "key" : "Open ${session}"
+      },
+      {
+        "key" : "Send ${prompt} to ${session}"
+      },
+      {
+        "key" : "Start a session in ${folder} with ${prompt}"
+      }
+    ]
+  },
+  "version" : 2
+}

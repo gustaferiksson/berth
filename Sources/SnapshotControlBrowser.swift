@@ -150,7 +150,7 @@ extension Snapshot {
             }
         }
         let unparented = await berth("tabs", asOutsider: true)
-        guard unparented.status == 1, unparented.output.contains("Only a Claude session tab") else { fail("browser allowed a shell without a Claude parent") }
+        guard unparented.status == 1, unparented.output.contains("Only an agent session tab") else { fail("browser allowed a shell without an agent parent") }
         guard tall.loadedWebView == nil else { fail("background browser tab should start unloaded") }
 
         let plainURL = folder.appending(path: "plain.png")

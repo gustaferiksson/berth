@@ -4,12 +4,30 @@ import SwiftUI
 @Observable
 final class ControlInstaller {
     static let cliLink = URL.homeDirectory.appending(path: ".local/bin/berth")
-    static let skillFile = Store.claudeDirectory.appending(path: "skills/berth/SKILL.md")
-    static let settingsFile = Store.claudeDirectory.appending(path: "settings.json")
+
+    static func skillFile(for agent: Agent) -> URL {
+        configDirectory(for: agent).appending(path: "skills/berth/SKILL.md")
+    }
+
+    static func hooksFile(for agent: Agent) -> URL {
+        configDirectory(for: agent).appending(path: agent == .claude ? "settings.json" : "hooks.json")
+    }
+
+    private static func configDirectory(for agent: Agent) -> URL {
+        switch agent {
+        case .claude: Store.claudeDirectory
+        case .codex: Store.codexDirectory
+        case .antigravity: Store.antigravityDirectory.deletingLastPathComponent().appending(path: "config")
+        }
+    }
 
     private(set) var isCLIInstalled = FileManager.default.destinationOfSymbolicLinkOrNil(ControlInstaller.cliLink) == ControlService.cliTool?.path
-    private(set) var isSkillInstalled = FileManager.default.fileExists(atPath: ControlInstaller.skillFile.path) && ControlInstall.hasHook(in: try? Data(contentsOf: ControlInstaller.settingsFile))
+    private(set) var installedAgents: Set<Agent> = []
     var failure: String?
+
+    init() {
+        installedAgents = Set(Agent.allCases.filter(Self.isInstalled))
+    }
 
     func installCLI() {
         guard let tool = ControlService.cliTool, FileManager.default.isExecutableFile(atPath: tool.path) else { return failure = "This build of Berth has no berth-cli tool" }
@@ -26,25 +44,43 @@ final class ControlInstaller {
         }
     }
 
+    var isSkillInstalled: Bool {
+        Store.enabledAgents.allSatisfy(installedAgents.contains)
+    }
+
+    private static func isInstalled(_ agent: Agent) -> Bool {
+        FileManager.default.fileExists(atPath: skillFile(for: agent).path) && ControlInstall.hasHook(in: try? Data(contentsOf: hooksFile(for: agent)), agent: agent)
+    }
+
     func installSkill() {
-        do {
-            let existing = try? Data(contentsOf: Self.settingsFile)
-            let merged = try ControlInstall.settings(adding: existing)
-            try FileManager.default.createDirectory(at: Self.skillFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(ControlInstall.skill.utf8).write(to: Self.skillFile, options: .atomic)
-            if let existing, merged != existing {
-                let backup = Self.settingsFile.appendingPathExtension("berth-backup")
-                try? FileManager.default.removeItem(at: backup)
-                try FileManager.default.copyItem(at: Self.settingsFile, to: backup)
+        failure = nil
+        for agent in Store.enabledAgents {
+            do {
+                try install(agent)
+                installedAgents.insert(agent)
+            } catch let error as ControlInstall.SettingsError {
+                failure = "\(agent.name): \(error.message)"
+            } catch {
+                failure = "\(agent.name): \(error.localizedDescription)"
             }
-            if merged != existing { try merged.write(to: Self.settingsFile, options: .atomic) }
-            isSkillInstalled = true
-            failure = nil
-        } catch let error as ControlInstall.SettingsError {
-            failure = error.message
-        } catch {
-            failure = error.localizedDescription
         }
+    }
+
+    private func install(_ agent: Agent) throws {
+        let skillFile = Self.skillFile(for: agent)
+        let hooksFile = Self.hooksFile(for: agent)
+        let existing = try? Data(contentsOf: hooksFile)
+        let merged = try ControlInstall.settings(adding: existing, agent: agent)
+        try FileManager.default.createDirectory(at: skillFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(ControlInstall.skill.utf8).write(to: skillFile, options: .atomic)
+        guard merged != existing else { return }
+
+        if existing != nil {
+            let backup = hooksFile.appendingPathExtension("berth-backup")
+            try? FileManager.default.removeItem(at: backup)
+            try FileManager.default.copyItem(at: hooksFile, to: backup)
+        }
+        try merged.write(to: hooksFile, options: .atomic)
     }
 }
 
@@ -62,7 +98,7 @@ struct ControlInstallRows: View {
         LabeledContent("berth command") {
             Button(installer.isCLIInstalled ? "Reinstall" : "Install") { installer.installCLI() }
         }
-        LabeledContent("Claude Code skill and hook") {
+        LabeledContent("Agent skill and hook") {
             Button(installer.isSkillInstalled ? "Reinstall…" : "Install…") { showsSkillSheet = true }
         }
         if let failure = installer.failure {
@@ -81,20 +117,25 @@ private struct ControlSkillSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Install the Claude Code skill and hook")
+            Text("Install the skill and hook")
                 .font(.headline)
-            Text("Nothing is written until you click Install. Berth will:")
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Write the skill to \(ControlInstaller.skillFile.path(percentEncoded: false)).")
-                Text("Add these SessionStart and PreCompact hooks to \(ControlInstaller.settingsFile.path(percentEncoded: false)), keeping the rest of the file and a backup beside it:")
-            }
+            Text("Nothing is written until you click Install. For each enabled agent Berth will write the skill and add the hook to its hooks file, keeping the rest of the file and a backup beside it.")
             ScrollView {
-                Text(ControlInstall.hookPreview)
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Store.enabledAgents, id: \.self) { agent in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(agent.name).font(.subheadline.bold())
+                            Text("Writes \(ControlInstaller.skillFile(for: agent).path(percentEncoded: false))")
+                            Text("Adds the hook to \(ControlInstaller.hooksFile(for: agent).path(percentEncoded: false))")
+                            Text(ControlInstall.hookPreview(for: agent))
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
-            .frame(height: 150)
+            .frame(height: 220)
             if let failure = installer.failure {
                 Text(failure).foregroundStyle(.red)
             }

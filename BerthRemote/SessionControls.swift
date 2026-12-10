@@ -78,7 +78,7 @@ private struct ApprovalCard: View {
         let name = pendingCall?.use.name ?? ""
         let input = pendingCall.flatMap { try? JSONSerialization.jsonObject(with: Data($0.use.text.utf8)) as? [String: Any] }
         let questions = RemoteQuestion.parse(input)
-        let single = questions.flatMap { $0.count == 1 && !$0[0].isMultiSelect ? $0[0] : nil }
+        let single = questions.flatMap { $0.count == 1 && !$0[0].isMultiSelect && $0[0].options.allSatisfy { $0.preview == nil } ? $0[0] : nil }
         let canStep = client.features.contains(RemoteQuestionsFeature.name)
         let plan = input?["plan"] as? String
         let target = pendingCall.flatMap { $0.use.command ?? $0.use.filePath ?? input?["url"] as? String ?? $0.use.text }
@@ -131,6 +131,14 @@ private struct ApprovalCard: View {
                                 .buttonBorderShape(.roundedRectangle(radius: 16))
                             }
                         }
+                    }
+                    if let questions, canStep, client.features.contains(RemoteQuestionTextFeature.name), agent.canAnswerWithText == true {
+                        Button("Type Your Own Answer", systemImage: "character.cursor.ibeam") { isAnswering = true }
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+                            .sheet(isPresented: $isAnswering) {
+                                QuestionSheet(session: session, questions: questions)
+                            }
                     }
                 } else if let questions, canStep {
                     Button(questions.count == 1 ? "Answer Question" : "Answer \(questions.count) Questions") { isAnswering = true }
@@ -250,6 +258,7 @@ private struct Composer: View {
     @Environment(RemoteClient.self) private var client
     @State private var pickedModel: ModelChoice?
     @State private var pickedEffort: EffortLevel?
+    @State private var pickedSlug: String?
     @State private var isPickingPhotos = false
     @State private var isImportingFiles = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -263,30 +272,36 @@ private struct Composer: View {
     @State private var viewedAttachment: Attachment?
     @State private var selectedSlashCommand: String?
     @State private var dismissedSlashQuery: String?
+    @State private var selectedFile: String?
+    @State private var dismissedFileQuery: String?
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var plusGlyphSize = 18.0
 
     private let controlFill = Color.primary.opacity(0.14)
 
-    private var commands: [SlashCommand] {
-        if let commands = client.slashCommands[sessionID] { return commands }
-
-        return switch agent.asset {
+    private var builtInCommands: [SlashCommand] {
+        switch agent.asset {
         case "HarnessCodex": SlashCommand.codexBuiltIns
-        case "HarnessAntigravity": []
+        case "HarnessAntigravity": SlashCommand.antigravityBuiltIns
         default: SlashCommand.claudeBuiltIns
         }
     }
 
+    private var commands: [SlashCommand] { client.slashCommands[sessionID] ?? builtInCommands }
+
     private var slashQuery: String? {
-        slashToken?.query
+        token("/")?.query
     }
 
-    private var slashToken: (query: String, replacing: Range<String.Index>)? {
-        guard isFocused, let selection else { return SlashToken.find(in: draft, caret: draft.endIndex) }
+    private var fileQuery: String? {
+        isShellDraft ? nil : token("@")?.query
+    }
+
+    private func token(_ trigger: Character) -> (query: String, replacing: Range<String.Index>)? {
+        guard isFocused, let selection else { return SlashToken.find(in: draft, caret: draft.endIndex, trigger: trigger) }
         guard selection.isEmpty else { return nil }
 
-        return SlashToken.find(in: draft, caret: draft.index(draft.startIndex, offsetBy: selection.lowerBound + shellOffset, limitedBy: draft.endIndex) ?? draft.endIndex)
+        return SlashToken.find(in: draft, caret: draft.index(draft.startIndex, offsetBy: selection.lowerBound + shellOffset, limitedBy: draft.endIndex) ?? draft.endIndex, trigger: trigger)
     }
 
     var body: some View {
@@ -294,12 +309,18 @@ private struct Composer: View {
         let matches: [SlashCommand] = if let query, query != dismissedSlashQuery { SlashCommand.matching(query, in: commands) } else { [] }
         let selected = matches.first { $0.name == selectedSlashCommand } ?? matches.first
         let needsCommands = query != nil && client.state == .connected && client.features.contains(RemoteSlashCommand.feature)
+        let fileQuery = fileQuery
+        let canMentionFiles = client.state == .connected && client.features.contains(RemoteFileMentionsFeature.name)
+        let files = canMentionFiles && fileQuery != dismissedFileQuery && fileQuery != nil ? client.fileMatches[sessionID] ?? [] : []
+        let selectedFile = files.first { $0 == self.selectedFile } ?? files.first
 
         VStack(spacing: 6) {
             if let selected {
                 ComposerSlashMenu(matches: matches, selected: selected.name, pick: complete)
+            } else if let selectedFile {
+                ComposerFileMenu(paths: files, selected: selectedFile, pick: complete(file:))
             }
-            composer(matches: matches, selected: selected)
+            composer(matches: matches, selected: selected, files: files, selectedFile: selectedFile)
         }
         .disabled(client.state != .connected)
         .task(id: needsCommands ? sessionID : nil) {
@@ -307,13 +328,25 @@ private struct Composer: View {
 
             client.loadSlashCommands(for: sessionID)
         }
+        .task(id: canMentionFiles ? fileQuery : nil) {
+            guard canMentionFiles, let fileQuery else { return }
+
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+
+            client.loadFiles(matching: String(fileQuery.dropFirst()), for: sessionID)
+        }
         .onChange(of: query) {
             dismissedSlashQuery = nil
             selectedSlashCommand = nil
         }
+        .onChange(of: fileQuery) {
+            dismissedFileQuery = nil
+            self.selectedFile = nil
+        }
     }
 
-    private func composer(matches: [SlashCommand], selected: SlashCommand?) -> some View {
+    private func composer(matches: [SlashCommand], selected: SlashCommand?, files: [String], selectedFile: String?) -> some View {
         let isExpanded = isFocused || !draft.isEmpty || !attachments.isEmpty
         let isShell = isShellDraft
         let placeholder = declining != nil ? "Decline with a message…" : isShell ? "Run a shell command" : isWorking ? "Queue for after this turn…" : "Message \(agent.name)"
@@ -339,6 +372,16 @@ private struct Composer: View {
                     isMonospaced: isShell,
                     maxLines: isExpanded ? 6 : 1,
                     onKey: { key in
+                        if let selectedFile, selected == nil, let index = files.firstIndex(of: selectedFile) {
+                            if key == .keyboardEscape {
+                                dismissedFileQuery = fileQuery
+                            } else if key == .keyboardReturnOrEnter || key == .keyboardTab {
+                                complete(file: selectedFile)
+                            } else {
+                                self.selectedFile = files[(index + (key == .keyboardUpArrow ? -1 : 1) + files.count) % files.count]
+                            }
+                            return true
+                        }
                         guard let selected, let index = matches.firstIndex(of: selected) else { return false }
 
                         if key == .keyboardEscape {
@@ -377,6 +420,8 @@ private struct Composer: View {
                 }
                 if isExpanded, agent.canChangeSettings, let context, let openContext {
                     modelMenu(context, openContext: openContext)
+                } else if isExpanded, let models = agent.models, let context, let openContext {
+                    modelSwitchMenu(context, models: models, openContext: openContext)
                 }
                 if isExpanded, let permissionMode, client.features.contains(RemotePermissionModeFeature.name) {
                     PermissionModeChip(
@@ -423,6 +468,7 @@ private struct Composer: View {
         .onChange(of: context) { old, new in
             if old?.model != new?.model || old?.date != new?.date { pickedModel = nil }
             if old?.effort != new?.effort { pickedEffort = nil }
+            if old?.model != new?.model || old?.date != new?.date { pickedSlug = nil }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sends)
         .confirmationDialog("Clear this conversation?", isPresented: Binding { confirmedCommand != nil } set: { if !$0 { confirmedCommand = nil } }, titleVisibility: .visible) {
@@ -535,7 +581,7 @@ private struct Composer: View {
 
         return HStack(spacing: 3) {
             if let context, let openContext {
-                if !agent.canChangeSettings {
+                if !agent.canChangeSettings, agent.models == nil {
                     Button(action: openContext) {
                         Image(systemName: "chart.pie")
                             .font(.subheadline)
@@ -640,6 +686,45 @@ private struct Composer: View {
         .accessibilityLabel("Model, effort and context")
     }
 
+    private func modelSwitchMenu(_ context: RemoteContext, models: [RemoteModelOption], openContext: @escaping () -> Void) -> some View {
+        let canChange = !isWorking && declining == nil
+        let current = pickedSlug ?? models.first { $0.slug == context.model || $0.title == context.model }?.slug
+        let choice = Binding<String?> { current } set: { slug in
+            guard let slug else { return }
+
+            change(.modelSlug(slug), from: .modelSlug(current ?? slug))
+            pickedSlug = slug
+        }
+        let title = models.first { $0.slug == current }?.title ?? context.model
+
+        return Menu {
+            Section("Model") {
+                Picker("Model", selection: choice) {
+                    ForEach(models, id: \.slug) { Text($0.title).tag(Optional($0.slug)) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            .disabled(!canChange)
+            Text(canChange ? "Changes apply on the Mac for \(agent.name)" : "Available while \(agent.name) is idle")
+            Button("Context", systemImage: "chart.pie", action: openContext)
+        } label: {
+            Text(title)
+                .font(.subheadline)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(height: ComposerLayout.controlSize)
+                .background(controlFill, in: .capsule)
+                .frame(minWidth: ComposerLayout.hitSize)
+                .padding(.trailing, ComposerLayout.hitPadding)
+                .frame(height: ComposerLayout.hitSize)
+                .contentShape(.rect)
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Model and context")
+    }
+
     private func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting) {
         guard client.send(.setting(sessionID: sessionID, setting: setting, from: current)) else { return }
 
@@ -742,8 +827,18 @@ private struct Composer: View {
         isFocused = true
     }
 
+    private func complete(file path: String) {
+        guard let token = token("@") else { return }
+
+        let insertion = FileCompletion.insertion(for: path)
+        let caretOffset = draft.distance(from: draft.startIndex, to: token.replacing.lowerBound) + insertion.count - shellOffset
+        draft.replaceSubrange(token.replacing, with: insertion)
+        selection = caretOffset..<caretOffset
+        isFocused = true
+    }
+
     private func complete(_ command: SlashCommand) {
-        guard let token = slashToken else { return }
+        guard let token = token("/") else { return }
 
         let caretOffset = draft.distance(from: draft.startIndex, to: token.replacing.lowerBound) + command.name.count + 1 - shellOffset
         draft.replaceSubrange(token.replacing, with: command.name + " ")
@@ -764,6 +859,13 @@ private struct Composer: View {
         guard client.send(.prompt(sessionID: sessionID, text: command.name, attachments: nil)) else { return }
 
         sends += 1
+        explainDialog(of: command.name)
+    }
+
+    private func explainDialog(of text: String) {
+        guard let command = SlashCommand.opensDialog(text, in: builtInCommands) else { return }
+
+        client.notice = "\(command.name) opens a dialog in \(agent.name). Finish it on your Mac."
     }
 
     private func send() {
@@ -774,9 +876,11 @@ private struct Composer: View {
             return
         }
 
+        let sent = draft
         guard client.sendDraft(to: sessionID) else { return }
 
         sends += 1
+        explainDialog(of: sent)
     }
 
     private func allowsSendingCommand() -> Bool {
@@ -793,7 +897,11 @@ private struct Composer: View {
         for _ in 0..<50 {
             try? await Task.sleep(for: .milliseconds(100))
             guard client.groups.lazy.flatMap(\.sessions).first(where: { $0.id == sessionID })?.status == "waiting" else {
-                if allowsSendingCommand(), client.sendDraft(to: sessionID) { sends += 1 }
+                let sent = draft
+                if allowsSendingCommand(), client.sendDraft(to: sessionID) {
+                    sends += 1
+                    explainDialog(of: sent)
+                }
                 return
             }
         }

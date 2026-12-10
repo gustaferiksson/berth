@@ -126,6 +126,17 @@ final class RemotePush {
         let state = tracker.state(from: sources, now: now)
         guard let state, state.active > 0 else {
             isDismissed = false
+            if let state, updateDevice != nil {
+                if planner.action(for: state, hasUpdateToken: true, hasStartToken: false, now: now) == .update { updateDevice.map { sendActivity(.update, state, to: $0) } }
+
+                wake = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(LiveActivityState.doneVisible + 1))
+                    guard !Task.isCancelled else { return }
+
+                    self?.syncActivities()
+                }
+                return
+            }
             let final = state ?? planner.lastSent ?? .init(rows: [], active: 0, attention: 0)
             planner.activityEnded()
             guard let updateDevice else { return }

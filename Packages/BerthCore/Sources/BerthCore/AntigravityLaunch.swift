@@ -3,10 +3,12 @@ import Foundation
 public enum AntigravityLaunch {
     public static let promptVariable = "BERTH_PROMPT"
 
-    public static func command(_ start: LaunchStart, _: LaunchOptions) -> String {
+    public static func command(_ start: LaunchStart, _ options: LaunchOptions) -> String {
         guard start == .resume || start == .attach else {
+            let model = options.model.map { " --model \($0)" } ?? ""
+            let effort = options.effort.map { " --effort \($0)" } ?? ""
             let launch = start == .newInWorktree ? #"wt switch --create "agy-$(date +%m%d-%H%M%S)" --no-cd -x agy --"# : "agy"
-            return "/bin/zsh -ilc '\(launch) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
+            return "/bin/zsh -ilc '\(launch)\(model)\(effort) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
         }
 
         return "/bin/zsh -ilc 'agy --conversation \"$\(ClaudeLaunch.sessionVariable)\" || exec /bin/zsh -il'"

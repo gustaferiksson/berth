@@ -31,6 +31,7 @@ final class RemoteServer {
         var agentLogs: [String: AgentLog] = [:]
         var sentActivity: RemoteActivity?
         var readingSessionID: String?
+        var isReadingEarlier = false
         var needsRead = false
         var searchQuery: String?
         var wantsPlanUsage = false
@@ -202,6 +203,7 @@ final class RemoteServer {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func handle(_ data: Data, from connection: NWConnection) {
         let id = ObjectIdentifier(connection)
         guard let client = clients[id] else { return connection.cancel() }
@@ -219,7 +221,9 @@ final class RemoteServer {
             let began = ContinuousClock.now
             let data = try? JSONEncoder().encode(sessionsMessage)
             remoteLog.info("sessions list for new client built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms, \(data?.count ?? 0) bytes")
-            return send(data, to: connection, as: "sessions list")
+            send(data, to: connection, as: "sessions list")
+            Task { await loadModelCatalogs(thenSessionsTo: connection) }
+            return
         }
         guard let message = try? JSONDecoder().decode(RemoteClientMessage.self, from: data) else { return connection.cancel() }
 
@@ -239,6 +243,17 @@ final class RemoteServer {
 
         case let .key(sessionID, key, waitingFor, waitingSince):
             press(key, in: sessionID, answering: waitingFor, since: waitingSince, from: connection)
+
+        case let .answerText(sessionID, text, waitingFor, waitingSince):
+            guard case let .refused(message) = store.pasteAnswer(text, in: sessionID, answering: waitingFor, since: waitingSince) else { return }
+
+            send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
+
+        case let .files(sessionID, query):
+            Task { await sendFiles(matching: query, of: sessionID, to: connection) }
+
+        case let .earlier(sessionID, before):
+            Task { await sendEarlier(before: before, of: sessionID, to: id) }
 
         case let .permissionMode(sessionID, target):
             Task { await setPermissionMode(target, in: sessionID, from: connection) }
@@ -260,6 +275,10 @@ final class RemoteServer {
 
         case .launchOptions:
             send(try? JSONEncoder().encode(RemoteServerMessage.launchOptions(launchOptions)), to: connection)
+            Task {
+                for agent in remoteAgents { await store.loadLaunchModels(agent) }
+                send(try? JSONEncoder().encode(RemoteServerMessage.launchOptions(launchOptions)), to: connection)
+            }
 
         case let .session(sessionID, action):
             perform(action, on: sessionID, from: connection)
@@ -286,6 +305,9 @@ final class RemoteServer {
 
         case let .editedFile(sessionID, path):
             Task { await sendEditedFile(path, in: sessionID, to: connection) }
+
+        case let .toolOutput(sessionID, toolID):
+            Task { await sendToolOutput(toolID, in: sessionID, to: connection) }
 
         case let .search(query):
             Task { await search(query, for: id) }
@@ -396,7 +418,7 @@ final class RemoteServer {
             notify(message)
 
         case .turn:
-            notify("Claude is working, so this can’t be stopped on its own. Interrupt the session to stop the whole turn.")
+            notify("The agent is working, so this can’t be stopped on its own. Interrupt the session to stop the whole turn.")
 
         case nil:
             notify("This \(task.kind == .monitor ? "monitor" : "subagent") can’t be stopped from here right now")
@@ -417,15 +439,55 @@ final class RemoteServer {
         send(data, to: connection)
     }
 
+    private func sendFiles(matching query: String, of sessionID: String, to connection: NWConnection) async {
+        guard let folder = store.sessionsByID[sessionID]?.cwd ?? store.tab(forSession: sessionID)?.cwd else { return }
+
+        let files = await FileCompletion.list(in: folder)
+        let paths = await Task.detached { FileCompletion.matching(query, in: files, limit: RemoteFileMentionsFeature.limit) }.value
+        send(try? JSONEncoder().encode(RemoteServerMessage.files(sessionID: sessionID, query: query, paths: paths)), to: connection)
+    }
+
+    private func sendEarlier(before: Int, of sessionID: String, to id: ObjectIdentifier) async {
+        guard let client = clients[id], client.sessionID == sessionID, !client.isReadingEarlier else { return }
+
+        let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        guard let url = client.transcript, before > 0, let readEarlier = agent.harness.readEarlier else {
+            return send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: [], start: before)), to: client.connection)
+        }
+
+        let folder = store.sessionsByID[sessionID]?.cwd ?? store.tab(forSession: sessionID)?.cwd
+        clients[id]?.isReadingEarlier = true
+        let chunk = await Task.detached {
+            readEarlier(url, before, RemoteHistoryFeature.maxBytes).map { chunk in
+                var chunk = chunk
+                chunk.entries = chunk.entries.map { entry in folder.map { FileMentions.resolve(entry, folder: $0) } ?? entry }
+                return chunk
+            }
+        }.value
+        clients[id]?.isReadingEarlier = false
+        guard let current = clients[id], current.sessionID == sessionID, current.transcript == url else { return }
+        guard let chunk else {
+            send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Couldn’t read earlier messages")), to: current.connection)
+            send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: [], start: before)), to: current.connection)
+            return
+        }
+
+        imageLines[sessionID] = (imageLines[sessionID] ?? [:]).merging(chunk.imageLines) { $1 }
+        send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: chunk.entries, start: chunk.start > 0 ? chunk.start : nil)), to: current.connection, as: "earlier \(sessionID)")
+    }
+
     private func sendImage(_ imageID: String, variant: RemoteImageVariant, in sessionID: String, to connection: NWConnection) async {
         let reply = { (data: Data?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.image(sessionID: sessionID, id: imageID, variant: variant, data: data)), to: connection) }
-        guard let url = store.index.url(ofSession: sessionID) else { return reply(nil) }
+        let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        guard let url = store.sessionIndex(for: agent).url(ofSession: sessionID) else { return reply(nil) }
+
+        let readImage = agent.harness.readImage
 
         let key = "\(sessionID)/\(imageID)/\(variant.rawValue)" as NSString
         if let cached = imageCache.object(forKey: key) { return reply(cached as Data) }
 
         let line = imageLines[sessionID]?[imageID]
-        let load = imageLoads[key as String] ?? Task.detached { TranscriptImages.image(id: imageID, variant: variant, in: url, line: line) }
+        let load = imageLoads[key as String] ?? Task.detached { readImage(imageID, variant, url, line) }
         imageLoads[key as String] = load
         let data = await load.value
         imageLoads[key as String] = nil
@@ -498,6 +560,17 @@ final class RemoteServer {
             RemoteSessionPullRequest(repository: found.repository, number: found.number, title: found.pullRequest.title, state: found.state.rawValue, url: found.pullRequest.url, checks: found.pullRequest.checks?.rawValue)
         }
         return RemoteChanges(changes, edited: edited, pullRequests: pullRequests)
+    }
+
+    private func sendToolOutput(_ toolID: String, in sessionID: String, to connection: NWConnection) async {
+        let reply = { (output: RemoteToolOutput?) in self.send(try? JSONEncoder().encode(RemoteServerMessage.toolOutput(sessionID: sessionID, toolID: toolID, output: output)), to: connection) }
+        let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
+        guard let url = store.sessionIndex(for: agent).url(ofSession: sessionID) else { return reply(nil) }
+
+        let read = agent.harness.readToolOutput
+        let limit = RemoteToolOutputFeature.maxFieldCharacters
+        let output = await Task.detached { read(toolID, url) }.value
+        reply(output.map { RemoteToolOutput(text: $0.text.map { String($0.prefix(limit)) }, oldText: $0.oldText.map { String($0.prefix(limit)) }, newText: $0.newText.map { String($0.prefix(limit)) }) })
     }
 
     private func sendEditedFile(_ path: String, in sessionID: String, to connection: NWConnection) async {
@@ -765,7 +838,7 @@ final class RemoteServer {
                     pullRequest: store.pullRequest(for: session).map { RemotePullRequest(number: $0.number, state: $0.state.rawValue, url: $0.url, checks: $0.checks?.rawValue) },
                     isUnread: store.isUnread(session),
                     turnStartedAt: store.turnStarts[id],
-                    agent: RemoteAgent(harness: session.agent.harness),
+                    agent: RemoteAgent(harness: session.agent.harness, models: store.modelCatalogs[session.agent]),
                     pullRequestWatch: store.pullRequestWatch(for: id),
                     isPinned: pinned.contains(id),
                     isFlagged: flagged.contains(id),
@@ -779,7 +852,7 @@ final class RemoteServer {
                       let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
 
                 let live = store.liveBySession[id]
-                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil)
+                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness, models: store.modelCatalogs[tab.agent]), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil)
             }
             if group.source.kind == .tasks {
                 let titles = Dictionary(store.sessionTasks.map { ($0.id, $0.title) }) { first, _ in first }
@@ -814,7 +887,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -944,7 +1017,7 @@ final class RemoteServer {
         let harness = agent.harness
         let index = store.sessionIndex(for: agent)
         guard let readTranscript = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
-            if client.end == nil { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], dequeued: nil, activity: nil)), to: client.connection) }
+            if client.end == nil { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], dequeued: nil, activity: nil, earlierStart: nil)), to: client.connection) }
             clients[id]?.end = 0
             return
         }
@@ -963,7 +1036,8 @@ final class RemoteServer {
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
         let (chunk, activity, logs, report) = await Task.detached { () -> (TranscriptTail.Chunk?, TranscriptActivity, [String: AgentLog], RemoteActivity?) in
-            let chunk = readTranscript(url, after, queue).map { chunk in
+            let read = harness.usesTranscriptActivity ? { (url: URL, offset: Int?, queue: [String]) in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) } : readTranscript
+            let chunk = read(url, after, queue).map { chunk in
                 guard let folder else { return chunk }
 
                 var chunk = chunk
@@ -1006,7 +1080,7 @@ final class RemoteServer {
                 clients[id]?.sentActivity = report
             }
             if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report)), to: current.connection, as: "transcript \(sessionID)")
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }
@@ -1014,17 +1088,34 @@ final class RemoteServer {
 
     private func submit(_ text: String, attachments: [String], in sessionID: String, from connection: NWConnection) async {
         let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
-        guard attachments.isEmpty || harness.supports(.modelEffortMenu) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Attachments aren’t available for \(harness.name) sessions")), to: connection) }
+        guard attachments.isEmpty || harness.supports(.attachments) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Attachments aren’t available for \(harness.name) sessions")), to: connection) }
 
         let files = attachments.compactMap { UUID(uuidString: $0).flatMap { uploads[$0.uuidString] }.flatMap { $0.isComplete ? $0.file : nil } }
         guard files.count == attachments.count else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "An attachment didn’t finish uploading, so the message wasn’t sent")), to: connection) }
-        guard case let .refused(message) = await store.submit(text, files: files, to: sessionID) else { return }
+        guard case let .refused(message) = await store.submit(text, files: files, to: sessionID) else {
+            if let tab = store.tab(forSession: sessionID) { store.suspendForDialog(afterSending: text, in: tab.id) }
+            return
+        }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
 
+    private func loadModelCatalogs(thenSessionsTo connection: NWConnection) async {
+        let missing = Harness.all.filter { $0.modelSwitching != nil && store.modelCatalogs[$0.agent] == nil }
+        for harness in missing { await store.loadModelCatalog(for: harness.agent) }
+        guard missing.contains(where: { store.modelCatalogs[$0.agent] != nil }) else { return }
+
+        send(try? JSONEncoder().encode(sessionsMessage), to: connection, as: "sessions list")
+    }
+
     private func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting, in sessionID: String, from connection: NWConnection) async {
         let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
+        if case let .modelSlug(slug) = setting {
+            guard harness.modelSwitching != nil else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Model changes aren’t available for \(harness.name) sessions")), to: connection) }
+            guard case let .refused(message) = await store.switchModel(slug, in: sessionID) else { return streamTranscripts() }
+
+            return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
+        }
         guard harness.supports(.modelEffortMenu) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Model and effort changes aren’t available for \(harness.name) sessions")), to: connection) }
         guard case let .refused(message) = await store.change(setting, from: current, in: sessionID) else { return }
 
@@ -1127,7 +1218,9 @@ final class RemoteServer {
     private var launchOptions: RemoteLaunchOptions {
         let folders = store.knownFolders.prefix(30).map(\.path)
         let agents = remoteAgents.map { agent in
-            RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) })
+            let defaults = LaunchChoice(agent: agent)
+            let models = store.launchModels[agent]?.map { RemoteLaunchModel(slug: $0.slug, title: $0.title, efforts: $0.efforts) }
+            return RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) }, models: models, defaultModel: defaults.model.isEmpty ? nil : defaults.model, defaultEffort: defaults.effort.isEmpty ? nil : defaults.effort)
         }
         return RemoteLaunchOptions(agents: agents, defaultAgent: defaultRemoteAgent.rawValue, startsInWorktree: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey))
     }
@@ -1209,7 +1302,8 @@ final class RemoteServer {
         case nil: .preferred
         }
         let launchPrompt = sendsOnLaunch ? start.prompt : nil
-        guard let tabID = store.openSession(agent, cwd: start.folder, checkout: checkout, pasting: launchPrompt) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
+        let options = start.model == nil && start.effort == nil ? nil : LaunchOptions(model: start.model, effort: start.effort)
+        guard let tabID = store.openSession(agent, cwd: start.folder, checkout: checkout, pasting: launchPrompt, options: options) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
 
         var sessionID = store.tabs.first { $0.id == tabID }?.sessionID
         for _ in 0..<50 where sessionID == nil {
@@ -1238,8 +1332,8 @@ final class RemoteServer {
 }
 
 private extension RemoteAgent {
-    init(harness: Harness) {
+    init(harness: Harness, models: [HarnessModel]?) {
         let supportsSettings = harness.supports(.modelEffortMenu)
-        self.init(name: harness.name, asset: harness.asset, canChangeSettings: supportsSettings, canAttach: supportsSettings, canRunBash: harness.supports(.bashMode), approvalKeys: harness.readApproval == nil ? nil : harness.approvalKeys)
+        self.init(name: harness.name, asset: harness.asset, canChangeSettings: supportsSettings, canAttach: harness.supports(.attachments), canRunBash: harness.supports(.bashMode), canAnswerWithText: harness.supports(.questionText), approvalKeys: harness.readApproval == nil ? nil : harness.approvalKeys, models: harness.modelSwitching == nil ? nil : models?.map { RemoteModelOption(slug: $0.slug, title: $0.title) })
     }
 }
