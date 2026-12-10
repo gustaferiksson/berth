@@ -13,6 +13,7 @@ struct ReviewDocument: Hashable {
     var pullRequestLink: PullRequestLink?
     var pullRequestTab: PullRequestTab?
     var pullRequestOrigin: ReviewPullRequestOrigin?
+    var issue: IssueRef?
 
     var pullRequestNumber: Int? { pullRequestLink?.number ?? pullRequestOrigin?.link.number }
 }
@@ -76,7 +77,6 @@ final class ReviewModel {
     private(set) var tree: [ReviewFileTree] = []
     private(set) var pullRequestDetails: [Int: PullRequestDetail] = [:]
     private(set) var pullRequestStacks: [ReviewPullRequestStackKey: ReviewPullRequestStack] = [:]
-    private(set) var pullRequestsForDetails: [PullRequestLink: PullRequest] = [:]
     private(set) var error: (any Error)?
     private(set) var isLoading = false
     private(set) var contents: [ReviewDocument: ReviewContents] = [:]
@@ -409,11 +409,6 @@ final class ReviewModel {
         tabs[index].history[tabs[index].index] = fileDocument
         reveal = nil
         revealLine = nil
-    }
-
-    func openPullRequestDetails(_ entry: ReviewPullRequest) {
-        pullRequestsForDetails[entry.id] = entry.pullRequest
-        open(ReviewDocument(path: "", compare: nil, pullRequestLink: entry.id, pullRequestTab: .details))
     }
 
     func pullRequestContents(_ document: ReviewDocument) async throws -> ReviewContents {

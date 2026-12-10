@@ -58,7 +58,7 @@ struct ReviewCompactIssueCard: View {
         .modifier(ReviewIssueCardChrome())
         .contextMenu {
             if let url = issue.url {
-                Button("Open on GitHub") { openURL(url) }
+                Button("Open on GitHub") { store.browser.openOutside(url) }
                 Button("Copy Link") { copyToPasteboard(url.absoluteString) }
             }
         }

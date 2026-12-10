@@ -1,0 +1,62 @@
+import BerthCore
+import Foundation
+
+extension Store {
+    @discardableResult
+    func showPullRequestDetails(_ link: PullRequestLink) -> Bool {
+        showItemDetails(ReviewDocument(path: "", compare: nil, pullRequestLink: PullRequestLink(repository: link.repository.lowercased(), number: link.number), pullRequestTab: .details))
+    }
+
+    @discardableResult
+    func showIssueDetails(_ issue: IssueRef) -> Bool {
+        showItemDetails(ReviewDocument(path: "", compare: nil, issue: issue))
+    }
+
+    func showItemDetails(_ item: ItemReference) -> Bool {
+        item.isPullRequest
+            ? showPullRequestDetails(PullRequestLink(repository: item.repository, number: item.number))
+            : showIssueDetails(IssueRef(repository: item.repository, number: item.number))
+    }
+
+    func sessions(workingOn issue: IssueRef) -> [SessionSummary] {
+        activeSessions.filter { namedIssues(of: $0).contains(issue) }.sorted { $0.lastPrompt > $1.lastPrompt }
+    }
+
+    func openPullRequestDiff(of page: ItemPage, path: String?) async -> String? {
+        let repository = page.preview.repository
+        guard let model = reviewModel else { return "Open a session with Review turned on to see the diff" }
+        guard let root = localCheckout(of: repository) else { return "Berth has no local clone of \(repository)" }
+
+        let state: PullRequestState = switch page.preview.state {
+        case .draft: .draft
+        case .merged: .merged
+        case .closed, .completed, .notPlanned: .closed
+        case .open: .open
+        }
+        let pullRequest = PullRequest(number: page.preview.number, url: page.preview.url, title: page.preview.title, state: state, baseRefName: page.preview.baseRefName, headRefName: page.preview.headRefName)
+        let entry = ReviewPullRequest(pullRequest: pullRequest, repository: repository, root: root)
+        await model.openPullRequestDiff(entry)
+        guard let path, let document = model.selectedDocument, let file = model.pullRequestFiles[entry.location]?.files.first(where: { $0.path == path }) else { return nil }
+
+        model.selectPullRequestFile(file, in: document)
+        return nil
+    }
+
+    func checkOutPullRequest(of page: ItemPage) async -> String? {
+        let preview = page.preview
+        guard let sessionID = selectedSessionID, let root = localCheckout(of: preview.repository) else { return "Berth has no local clone of \(preview.repository)" }
+
+        let pullRequest = PullRequest(number: preview.number, url: preview.url, title: preview.title, state: .open, baseRefName: preview.baseRefName, headRefName: preview.headRefName)
+        return await checkOutReviewPullRequest(pullRequest, replacing: root, in: sessionID)
+    }
+
+    private func showItemDetails(_ document: ReviewDocument) -> Bool {
+        guard UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let session = sessionTab, let model = reviewModel, let sessionID = selectedSessionID else { return false }
+
+        sessionPanes[session.id] = nil
+        showsReviewPanel = true
+        reviewScopes[sessionID] = ReviewScope.pullRequests.rawValue
+        model.open(document)
+        return true
+    }
+}

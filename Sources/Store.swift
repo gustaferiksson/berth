@@ -85,10 +85,6 @@ typealias StatusCache = RepoStatusCache<PullRequest>
 
 @Observable
 final class Store {
-    enum LinkOrigin {
-        case app, conversation
-    }
-
     static let shared = Store()
     static let claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
     nonisolated static let repoStatusFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "repo-status.json")
@@ -1562,14 +1558,10 @@ final class Store {
         }
     }
 
-    func openLink(_ url: URL, from origin: LinkOrigin = .app) {
-        let defaults = UserDefaults.standard
-        let destination = LinkDestination.resolve(
-            url,
-            opensGitHubInBerth: defaults.bool(forKey: BrowserModel.githubLinksKey),
-            opensConversationLinksInBerth: origin == .conversation && defaults.string(forKey: BrowserModel.linksKey) == BrowserLinkTarget.berth.rawValue
-        )
-        guard !browser.isSnapshot, destination == .berth, let session = sessionTab else {
+    func openLink(_ url: URL) {
+        if let item = ItemReference(url: url), showItemDetails(item) { return }
+
+        guard !browser.isSnapshot, LinkDestination.resolve(url) == .berth, let session = sessionTab else {
             browser.openOutside(url)
             return
         }

@@ -184,15 +184,21 @@ public struct ItemChecks: Sendable, Equatable {
 }
 
 public enum ItemPreviewQuery {
-    private static let query = """
+    static let query = query()
+
+    static func query(root: String = "", repository: String = "", pullRequest: String = "", issue: String = "") -> String {
+        """
     query($owner: String!, $name: String!, $number: Int!) {
+      \(root)
       repository(owner: $owner, name: $name) {
         nameWithOwner
+        \(repository)
         issueOrPullRequest(number: $number) {
           __typename
           ... on PullRequest {
             \(commonFields)
             state isDraft merged reviewDecision additions deletions changedFiles baseRefName headRefName
+            \(pullRequest)
             reviewRequests(first: 10) {
               nodes { requestedReviewer { __typename ... on User { login } ... on Team { name } } }
             }
@@ -208,6 +214,7 @@ public enum ItemPreviewQuery {
             \(commonFields)
             issueState: state
             stateReason
+            \(issue)
             closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {
               nodes { number title state merged repository { nameWithOwner } }
             }
@@ -216,6 +223,7 @@ public enum ItemPreviewQuery {
       }
     }
     """
+    }
 
     private static let commonFields = """
     number title url body createdAt updatedAt

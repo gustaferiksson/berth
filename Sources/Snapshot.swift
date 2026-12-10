@@ -65,7 +65,7 @@ enum Snapshot {
         let branch: String
         if let requested = UserDefaults.standard.string(forKey: "snapshotReviewPullRequest") {
             branch = requested
-        } else if UserDefaults.standard.bool(forKey: "snapshotReviewThreads") || showsReviewSessionPullRequests || showsReviewIssue || showsReviewIssueLinks || showsReviewStack || showsReviewPullRequestDetails || reviewSelectedPullRequestNumber != nil || createsReviewPullRequest || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestState") != nil {
+        } else if UserDefaults.standard.bool(forKey: "snapshotReviewThreads") || showsReviewSessionPullRequests || showsReviewIssue || showsReviewIssueLinks || showsReviewStack || showsReviewPullRequestDetails || showsReviewIssueDetails || reviewSelectedPullRequestNumber != nil || createsReviewPullRequest || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestState") != nil {
             let git = Process()
             let output = Pipe()
             git.executableURL = URL(filePath: "/usr/bin/git")
@@ -101,6 +101,7 @@ enum Snapshot {
     static let showsReviewIssue = UserDefaults.standard.bool(forKey: "snapshotReviewIssue")
     private static let showsReviewStack = UserDefaults.standard.bool(forKey: "snapshotReviewStack")
     private static let showsReviewPullRequestDetails = UserDefaults.standard.bool(forKey: "snapshotReviewPullRequestDetails")
+    private static let showsReviewIssueDetails = UserDefaults.standard.bool(forKey: "snapshotReviewIssueDetails")
     private static let createsReviewPullRequest = UserDefaults.standard.bool(forKey: "snapshotReviewCreatePullRequest")
     static let reviewSelectedPullRequestNumber = UserDefaults.standard.string(forKey: "snapshotReviewSelectPullRequest").flatMap(Int.init)
 
@@ -562,7 +563,10 @@ enum Snapshot {
         if showsReviewPullRequestDetails {
             guard let pullRequest = reviewPullRequestFixture else { fail("Review PR details require a branch pull request fixture") }
 
-            model.openPullRequestDetails(ReviewPullRequest(pullRequest: pullRequest, repository: repository, root: changes.root))
+            Store.shared.showPullRequestDetails(PullRequestLink(repository: repository, number: pullRequest.number))
+        }
+        if showsReviewIssueDetails {
+            Store.shared.showIssueDetails(reviewIssueFixture.ref)
         }
     }
     #endif
@@ -1201,7 +1205,7 @@ enum Snapshot {
                 }
             }
             print("review selected PR #\(number), expanded \(model.expandedPullRequests.contains(link)), files \(location.flatMap { model.pullRequestFiles[$0]?.files.count } ?? 0), notice \(model.notice ?? "-")")
-        } else if showsReviewPullRequestDetails || reviewSelectedPullRequestNumber != nil || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestFile") != nil {
+        } else if showsReviewPullRequestDetails || showsReviewIssueDetails || reviewSelectedPullRequestNumber != nil || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestFile") != nil {
             await openReviewPullRequestFixture(in: model)
         } else if let index = graphCommitIndex, index >= 0 {
             while Date.now < deadline, model.error == nil, model.changes == nil { try? await Task.sleep(for: .milliseconds(100)) }
@@ -1213,9 +1217,9 @@ enum Snapshot {
         }
         let changedFiles = UserDefaults.standard.string(forKey: "snapshotReviewChangedFiles")
         if let changedFiles { store.showChanges(opening: changedFiles.split(separator: ",").map(String.init)) }
-        while Date.now < deadline, model.error == nil, model.selectedDocument?.pullRequestTab != .details, model.selectedDocument.flatMap({ model.contents[$0] }) == nil {
+        while Date.now < deadline, model.error == nil, model.selectedDocument?.pullRequestTab != .details, model.selectedDocument?.issue == nil, model.selectedDocument.flatMap({ model.contents[$0] }) == nil {
             if let changes = model.changes, model.selectedTab == nil, changedFiles == nil {
-                if shownPullRequestClone != nil || expandedPullRequestNumber != nil || reviewSelectedPullRequestNumber != nil || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestFile") != nil || showsReviewPullRequestDetails || graphCommitIndex != nil || UserDefaults.standard.bool(forKey: "snapshotReviewNoFile") { break }
+                if shownPullRequestClone != nil || expandedPullRequestNumber != nil || reviewSelectedPullRequestNumber != nil || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestFile") != nil || showsReviewPullRequestDetails || showsReviewIssueDetails || graphCommitIndex != nil || UserDefaults.standard.bool(forKey: "snapshotReviewNoFile") { break }
                 let requested = UserDefaults.standard.string(forKey: "snapshotReviewFile").map { $0.hasPrefix("committed:") ? ReviewDocument(path: String($0.dropFirst("committed:".count)), compare: .committed) : model.workingDocument($0) }
                 if requested == nil, showsReviewThreads, let thread = fixturePullRequestDetail?.threads.first(where: { $0.path == "README.md" && $0.line != nil }) {
                     model.open(thread)

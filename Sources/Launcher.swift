@@ -1136,7 +1136,7 @@ struct Launcher: View {
         #if DEBUG
         if Snapshot.launcherKeys != nil { return store.probeOpenedURLs.append(url) }
         #endif
-        store.openLink(url)
+        store.browser.openOutside(url)
     }
 
     private func start(_ agent: Agent, in path: String) {

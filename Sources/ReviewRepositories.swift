@@ -723,7 +723,7 @@ struct ReviewBranchCard: View {
     let createPullRequest: (() -> Void)?
     let showThreads: () -> Void
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
+    @Environment(Store.self) private var store
 
     var body: some View {
         let found = pullRequest ?? nil
@@ -907,7 +907,7 @@ struct ReviewBranchCard: View {
 
     private func moreMenu(_ found: PullRequest) -> some View {
         Menu {
-            Button("Open on GitHub", systemImage: "arrow.up.right.square") { openURL(found.url) }
+            Button("Open on GitHub", systemImage: "arrow.up.right.square") { store.browser.openOutside(found.url) }
             Button("Copy Link", systemImage: "link") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(found.url.absoluteString, forType: .string)

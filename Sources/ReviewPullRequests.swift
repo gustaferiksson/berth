@@ -64,7 +64,7 @@ struct ReviewIssueCard: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let url = issue.ref.url {
-                Button("Open on GitHub") { openURL(url) }
+                Button("Open on GitHub") { store.browser.openOutside(url) }
                 Button("Copy Link") { copyToPasteboard(url.absoluteString) }
             }
         }
@@ -429,8 +429,8 @@ private struct ReviewPullRequestActions: View {
 
     var body: some View {
         let pullRequest = entry.pullRequest
-        Button("Show Details") { model.openPullRequestDetails(entry) }
-        Button("Open on GitHub") { openURL(pullRequest.url) }
+        Button("Show Details") { store.showPullRequestDetails(entry.id) }
+        Button("Open on GitHub") { store.browser.openOutside(pullRequest.url) }
         Button("Show Diff in Review") { Task { await model.openPullRequestDiff(entry) } }
         if projectsEnabled,
            let item = store.projects.selectedBoards.lazy.filter({ $0.statusFieldID != nil && !$0.statusOptions.isEmpty })
