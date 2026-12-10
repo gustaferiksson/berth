@@ -2331,7 +2331,7 @@ enum Snapshot {
         }
     }
 
-    private static func captureToolbar(of window: NSWindow, to path: String) {
+    static func captureToolbar(of window: NSWindow, to path: String) {
         guard let frameView = window.contentView?.superview else { return print("toolbar image FAIL no frame view") }
 
         let strip = NSRect(x: 0, y: frameView.bounds.height - 56, width: frameView.bounds.width, height: 56)

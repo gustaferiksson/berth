@@ -11,9 +11,33 @@ extension Snapshot {
         exit(passed ? 0 : 1)
     }
 
-    private static func probeToolbar(store: Store, window: NSWindow) async -> Bool {
+    static func captureToolbarSweep(store: Store, window: NSWindow, prefix: String) async -> Never {
         let defaults = UserDefaults.standard
-        let isTrailing = defaults.string(forKey: "sidebarPosition") == SidebarPosition.right.rawValue
+        let widths = (defaults.string(forKey: "snapshotToolbarWidths") ?? "").split(separator: ",").compactMap { Double($0) }.filter { $0.isFinite && $0 > 0 }
+        if widths.isEmpty { fail("-snapshotToolbarWidths needs a comma separated list of widths") }
+
+        prepareToolbarSession(store: store)
+        if defaults.string(forKey: "snapshotToolbarSweepPane") == "changes" { store.showReviewPane(.changes) }
+        try? await Task.sleep(for: .seconds(2))
+        let settle = defaults.object(forKey: "snapshotToolbarSettleMs") as? Int ?? 800
+        let height = window.contentRect(forFrameRect: window.frame).height
+        for width in widths {
+            window.setContentSize(NSSize(width: width, height: height))
+            try? await Task.sleep(for: .milliseconds(settle))
+            if settle >= 500 { captureToolbar(of: window, to: "\(prefix)-\(Int(width)).png") }
+            let frames = (window.toolbar?.items ?? []).compactMap { item -> String? in
+                guard let view = item.view, view.window === window, !view.isHiddenOrHasHiddenAncestor else { return nil }
+
+                let frame = view.convert(view.bounds, to: nil)
+                return "\(item.itemIdentifier.rawValue)=[\(Int(frame.minX)),\(Int(frame.maxX))]"
+            }
+            print("toolbar sweep \(Int(width)) \(frames.joined(separator: " ")) \(ToolbarProbeLayout(window: window, isTrailing: false).description)")
+        }
+        ProcessAncestry.hangUpDescendants()
+        exit(0)
+    }
+
+    private static func prepareToolbarSession(store: Store) {
         if store.selectedSessionID == nil {
             let folder = FileManager.default.temporaryDirectory.path
             let parent = UUID()
@@ -22,6 +46,12 @@ extension Snapshot {
             store.activate(.tab(parent))
             store.showBrowserPane()
         }
+    }
+
+    private static func probeToolbar(store: Store, window: NSWindow) async -> Bool {
+        let defaults = UserDefaults.standard
+        let isTrailing = defaults.string(forKey: "sidebarPosition") == SidebarPosition.right.rawValue
+        prepareToolbarSession(store: store)
 
         let deadline = ContinuousClock.now + .seconds(5)
         while toolbarSwitcher(in: window) == nil, ContinuousClock.now < deadline {
