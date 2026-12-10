@@ -49,6 +49,12 @@ public struct PullRequestMemory: Equatable, Sendable {
         entries[new] = Array((existing + moved.filter { entry in !existing.contains { Self.same($0.link, entry.link) } }).prefix(Self.limit))
     }
 
+    public mutating func copy(_ source: String, to child: String) {
+        guard let copied = entries[source] else { return }
+
+        entries[child] = copied
+    }
+
     public mutating func prune(keeping sessions: Set<String>) {
         entries = entries.filter { sessions.contains($0.key) }
     }

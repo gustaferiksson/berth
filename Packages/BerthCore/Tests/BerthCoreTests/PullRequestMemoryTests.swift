@@ -25,6 +25,16 @@ struct PullRequestMemoryTests {
         #expect(memory.merged([], of: "a").count == 1)
     }
 
+    @Test func copiesASourceSessionsLinksToItsHandoffTarget() {
+        var memory = PullRequestMemory(storage: nil)
+        memory.add(link(7, "acme/api"), root: "/work/api", to: "source")
+        memory.copy("source", to: "target")
+
+        #expect(memory.merged([], of: "target") == [link(7, "acme/api")])
+        #expect(memory.rooted(of: "target").map(\.root) == ["/work/api"])
+        #expect(memory.merged([], of: "source") == [link(7, "acme/api")])
+    }
+
     @Test func reportsWhenASessionHitTheLimit() {
         var memory = PullRequestMemory(storage: nil)
         _ = memory.merged((1..<PullRequestMemory.limit).map { link($0) }, of: "a")
