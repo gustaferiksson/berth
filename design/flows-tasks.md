@@ -169,9 +169,12 @@ Built (slice 1b, review part). Decided from the mock: card `fold`, repos `stack`
   task's other members (newest member's folder per repo; worktrees merge into their repo, as in
   Grouping), then repos the session edited outside its own. A session in no task with edits elsewhere
   gets the repository sections. A session in no task and no outside edits shows the single-repo panel.
-- Each repository uses `SidebarSection` with its name and an always-visible accessory. Extra
-  repositories show branch → base. The header also shows the repository’s pull request tags, which
-  combine member and branch PRs (`Store.pullRequests(inRoot:of:branch:)`, deduped by number).
+- Each repository uses `SidebarSection` and a two-line header that is the same height for every
+  repository: line 1 the name (truncates in the middle) and the counts (files, pull request tags,
+  merged count, which fall back to "N PRs" and then to the file count as the panel narrows), line 2
+  the branch → base (`ReviewBranchCaption`: the base drops its `origin/` prefix and is left out when it
+  is the repository's default, and the pair gives way to the branch alone before anything truncates
+  to noise). The header's pull request tags combine member and branch PRs (`Store.pullRequests(inRoot:of:branch:)`, deduped by number).
   Collapse state is kept in memory by repository root. Expanded repositories show the branch card,
   threads, and Uncommitted and Committed rows. The session’s own repository also shows Commits and
   Files. A session outside Git that edited repositories shows the stack.

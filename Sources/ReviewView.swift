@@ -556,7 +556,7 @@ struct ReviewFileList: View {
     }
 
     func pullRequestBase(_ changes: ReviewChanges, root: String?) -> String? {
-        shownPullRequest(root: root, branch: changes.branch)?.pullRequest?.baseRefName ?? (changes.isDefaultBranch ? nil : changes.base)
+        shownPullRequest(root: root, branch: changes.branch)?.pullRequest?.baseRefName ?? (changes.isDefaultBranch || changes.base == changes.defaultBase ? nil : changes.base)
     }
 
     @ViewBuilder
@@ -582,8 +582,8 @@ struct ReviewFileList: View {
                 threadSection(in: model, root: nil)
                 stackedRows(changes, in: model, root: nil)
             } header: { expansion in
-                ReviewRepositoryHeader(title: title, help: ownRoot, isExpanded: expansion) {
-                    ReviewRepositoryAccessory(branch: nil, base: nil, pullRequests: store.pullRequests(inRoot: nil, of: sessionID, branch: changes.branch), hiding: expansion.wrappedValue ? shownPullRequest(root: nil, branch: changes.branch)?.pullRequest?.number : nil, fileCount: changes.uncommitted.count + changes.committed.count)
+                ReviewRepositoryHeader(title: title, help: ownRoot, branch: changes.branch, base: pullRequestBase(changes, root: nil), isExpanded: expansion) {
+                    ReviewRepositoryAccessory(pullRequests: store.pullRequests(inRoot: nil, of: sessionID, branch: changes.branch), hiding: expansion.wrappedValue ? shownPullRequest(root: nil, branch: changes.branch)?.pullRequest?.number : nil, fileCount: changes.uncommitted.count + changes.committed.count)
                 }
                 .contextMenu { repositoryMenu(ownRoot) }
             }
@@ -601,8 +601,8 @@ struct ReviewFileList: View {
                         .reviewRow(bottom: 6)
                 }
             } header: { expansion in
-                ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, isExpanded: expansion) {
-                    ReviewRepositoryAccessory(branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { $0.isDefaultBranch ? nil : $0.base }, pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil, fileCount: extra.model.changes.map { $0.uncommitted.count + $0.committed.count })
+                ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) }, isExpanded: expansion) {
+                    ReviewRepositoryAccessory(pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil, fileCount: extra.model.changes.map { $0.uncommitted.count + $0.committed.count })
                 }
                 .contextMenu { repositoryMenu(extra.repository.root) }
             }

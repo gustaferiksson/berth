@@ -27,7 +27,7 @@ extension Snapshot {
         // swiftlint:disable:next hosting_without_sizing_options - only asked for its size, never shown
         let panel = NSHostingController(rootView: SessionPanel().environment(store).environment(\.ghosttyTheme, store.theme))
         let narrowest = panel.sizeThatFits(in: CGSize(width: 0, height: 800)).width
-        split.setPosition(split.bounds.width - requested - split.dividerThickness, ofDividerAt: split.subviews.count - 2)
+        split.setPosition(split.bounds.width - requested - split.dividerThickness, ofDividerAt: split.arrangedSubviews.count - 2)
         try? await Task.sleep(for: .seconds(1.5))
         print("panel column requested \(requested), got \(item.viewController.view.frame.width), declared minimum \(item.minimumThickness), content minimum \(narrowest)")
     }

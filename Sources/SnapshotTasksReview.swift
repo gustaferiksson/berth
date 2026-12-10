@@ -114,7 +114,17 @@ extension Snapshot {
       git add . && git commit -q -m init
       git remote add origin "https://github.com/acme/$name.git"
     done
-    for name in $2; do git -C "$1/$name" checkout -q -b chore/node-26; done
+    for name in $2; do
+      git -C "$1/$name" checkout -q -b chore/node-26
+      git -C "$1/$name" update-ref refs/remotes/origin/main main
+    done
+    if [ -n "$4" ]; then
+      count=0
+      for name in $2; do
+        count=$((count + 1))
+        for file in $(seq 1 $((count % 4))); do printf 'change\\n' > "$1/$name/change-$file.txt"; done
+      done
+    fi
     if [ -n "$3" ]; then
       repository "$1" scratch
       printf 'notes\\n' > notes.txt
@@ -131,7 +141,7 @@ extension Snapshot {
         let folder = FileManager.default.currentDirectoryPath + "/.build/tasks-review"
         let process = Process()
         process.executableURL = URL(filePath: "/bin/sh")
-        process.arguments = ["-c", tasksReviewScript, "sh", folder, tasksReviewExtraRepositories.joined(separator: " "), reviewSections == "single" ? "scratch" : ""]
+        process.arguments = ["-c", tasksReviewScript, "sh", folder, tasksReviewExtraRepositories.joined(separator: " "), reviewSections == "single" ? "scratch" : "", tasksReviewManyRepositories ? "many" : ""]
         try? process.run()
         process.waitUntilExit()
         return folder
@@ -157,6 +167,9 @@ extension Snapshot {
         if reviewSections == "single" {
             rows += tasksReviewExtraRepositories.enumerated().map { index, name in ("acme/\(name)", 31 + index * 10, "Move \(name) to Node 26", index.isMultiple(of: 2) ? .open : .draft, "chore/node-26") }
         }
+        if reviewSections == "single", tasksReviewManyRepositories {
+            rows += tasksReviewExtraRepositories.enumerated().filter { $0.offset % 3 == 1 }.map { index, name in ("acme/\(name)", 32 + index * 10, "Move \(name) to Node 25", .merged, nil) }
+        }
         var pullRequests = Dictionary(uniqueKeysWithValues: rows.map { row in
             let link = PullRequestLink(repository: row.repository, number: row.number)
             let url = URL(string: "https://github.com/\(row.repository)/pull/\(row.number)")!
@@ -179,7 +192,15 @@ extension Snapshot {
         files: [ReviewFile(path: "package.json", oldPath: nil, status: .modified, additions: 2, deletions: 1), ReviewFile(path: "src/runtime.ts", oldPath: nil, status: .added, additions: 14, deletions: nil)]
     )
 
-    static let tasksReviewExtraRepositories = reviewSections == "single" ? ["auth", "gateway", "portal", "reports", "search"] : []
+    static let tasksReviewManyRepositories = UserDefaults.standard.bool(forKey: "snapshotReviewManyRepos")
+
+    static let tasksReviewExtraRepositories: [String] = {
+        guard reviewSections == "single" else { return [] }
+        guard tasksReviewManyRepositories else { return ["auth", "gateway", "portal", "reports", "search"] }
+
+        let stems = ["phase-one-xyz-pre-processing", "customer-onboarding-workflow", "gateway", "invoice-reconciliation-service", "web", "notification-dispatcher-worker", "ledger-export-pipeline", "auth", "mobile-release-automation", "usage-metering-collector"]
+        return (0..<20).map { index in index < 10 ? "acme-\(stems[index])" : "\(stems[index - 10])-\(index)" }
+    }()
 
     static func sectionClosing(repository: String, number: Int, usage: [ClosingIssue]) -> [ClosingIssue] {
         if reviewSections == "single" { return usage }
