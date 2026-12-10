@@ -562,7 +562,7 @@ enum Snapshot {
         if showsReviewPullRequestDetails {
             guard let pullRequest = reviewPullRequestFixture else { fail("Review PR details require a branch pull request fixture") }
 
-            model.openPullRequestDetails(ReviewPullRequest(pullRequest: pullRequest, repository: repository, root: changes.root))
+            model.openPullRequestDetails(PullRequestLink(repository: repository, number: pullRequest.number), pullRequest)
         }
     }
     #endif

@@ -13,7 +13,9 @@ struct ReviewDocument: Hashable {
     var pullRequestLink: PullRequestLink?
     var pullRequestTab: PullRequestTab?
     var pullRequestOrigin: ReviewPullRequestOrigin?
+    var issue: IssueRef?
 
+    var showsItemDetails: Bool { issue != nil || pullRequestTab == .details }
     var pullRequestNumber: Int? { pullRequestLink?.number ?? pullRequestOrigin?.link.number }
 }
 
@@ -411,9 +413,13 @@ final class ReviewModel {
         revealLine = nil
     }
 
-    func openPullRequestDetails(_ entry: ReviewPullRequest) {
-        pullRequestsForDetails[entry.id] = entry.pullRequest
-        open(ReviewDocument(path: "", compare: nil, pullRequestLink: entry.id, pullRequestTab: .details))
+    func openPullRequestDetails(_ link: PullRequestLink, _ pullRequest: PullRequest) {
+        pullRequestsForDetails[link] = pullRequest
+        open(ReviewDocument(path: "", compare: nil, pullRequestLink: link, pullRequestTab: .details))
+    }
+
+    func openIssueDetails(_ issue: IssueRef) {
+        open(ReviewDocument(path: "", compare: nil, issue: issue))
     }
 
     func pullRequestContents(_ document: ReviewDocument) async throws -> ReviewContents {
@@ -476,7 +482,7 @@ final class ReviewModel {
     func existing(_ document: ReviewDocument) -> ReviewDocument? {
         guard let changes else { return nil }
 
-        if document.pullRequestTab != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
+        if document.pullRequestTab != nil || document.issue != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
 
         return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
     }
@@ -632,7 +638,7 @@ final class ReviewModel {
     }
 
     func isReadOnly(_ document: ReviewDocument) -> Bool {
-        if document.pullRequestTab != nil { return true }
+        if document.pullRequestTab != nil || document.issue != nil { return true }
 
         return switch document.compare {
         case .commit, .range: true
@@ -642,8 +648,19 @@ final class ReviewModel {
         }
     }
 
+    func readOnlyReason(_ document: ReviewDocument) -> String? {
+        guard isReadOnly(document) else { return nil }
+        if document.pullRequestTab != nil { return "Pull request diffs can’t be edited here. Check out the branch to edit it." }
+
+        return switch document.compare {
+        case .commit, .range: "Commit diffs can’t be edited."
+        case .committed: "This file also has uncommitted changes. Edit it under Uncommitted."
+        case .uncommitted, nil: "This file is outside a repository, so it can’t be edited or commented on."
+        }
+    }
+
     private func loadContents(of document: ReviewDocument) async {
-        guard document.pullRequestTab != .details, !document.path.isEmpty else { return }
+        guard !document.showsItemDetails, !document.path.isEmpty else { return }
 
         if isSessionFiles {
             do {

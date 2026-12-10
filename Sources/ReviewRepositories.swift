@@ -689,9 +689,21 @@ extension View {
 
 struct ReviewBranchCommitRow: View {
     let commit: ReviewCommit
+    let model: ReviewModel
+    @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
+        Button { store.reveal(.commit(commit.sha, in: model)) } label: { row }
+            .buttonStyle(.plain)
+            .contextMenu {
+                RevealMenu(target: .commit(commit.sha, in: model)) {
+                    Button("Copy SHA") { copyToPasteboard(commit.sha) }
+                }
+            }
+    }
+
+    private var row: some View {
         HStack(spacing: 7) {
             Circle()
                 .fill(commit.isPushed ? theme.secondary : .clear)
@@ -709,6 +721,7 @@ struct ReviewBranchCommitRow: View {
                 .foregroundStyle(theme.secondary)
         }
         .frame(height: 22)
+        .contentShape(.rect)
         .help(commit.subject)
     }
 }
@@ -723,7 +736,6 @@ struct ReviewBranchCard: View {
     let createPullRequest: (() -> Void)?
     let showThreads: () -> Void
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let found = pullRequest ?? nil
@@ -906,23 +918,13 @@ struct ReviewBranchCard: View {
     }
 
     private func moreMenu(_ found: PullRequest) -> some View {
-        Menu {
-            Button("Open on GitHub", systemImage: "arrow.up.right.square") { openURL(found.url) }
-            Button("Copy Link", systemImage: "link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(found.url.absoluteString, forType: .string)
+        EllipsisMenu(label: "Pull Request Actions") {
+            if let link = found.link {
+                RevealMenu(target: .pullRequest(link)) {
+                    Button("Copy Number") { copyToPasteboard("#\(found.number)") }
+                }
             }
-            Button("Copy Number", systemImage: "number") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("#\(found.number)", forType: .string)
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .accessibilityLabel("More")
         }
-        .menuIndicator(.hidden)
-        .foregroundStyle(theme.secondary)
-        .frame(width: 20, alignment: .trailing)
         .padding(.trailing, 2)
     }
 

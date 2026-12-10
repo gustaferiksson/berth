@@ -449,7 +449,7 @@ struct ReviewFileList: View {
             repositoryCount: Set((members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).map { store.repositories[RepositoryRoot.resolve($0)].flatMap(\.self)?.lowercased() ?? $0 } + relatedEntries.map(\.id.repository)).count,
             showsRepositories: !showsRepositoryList,
             isExpanded: Binding(get: { store.expandedReviewTasks.contains(task.id) }, set: { if $0 { store.expandedReviewTasks.insert(task.id) } else { store.expandedReviewTasks.remove(task.id) } }),
-            activate: { store.activate(.session($0)) }
+            activate: { store.reveal(.session($0)) }
         )
     }
 
@@ -905,7 +905,7 @@ struct ReviewFileList: View {
         let commits = isFiltering ? branchCommits.filter { $0.subject.localizedStandardContains(filterQuery) || $0.sha.hasPrefix(filterQuery.lowercased()) } : branchCommits
         let history = expansion(of: "history", defaultExpanded: false)
         ForEach(commits, id: \.sha) { commit in
-            ReviewBranchCommitRow(commit: commit)
+            ReviewBranchCommitRow(commit: commit, model: model)
                 .font(.callout)
                 .lineLimit(1)
                 .reviewRow()
@@ -1570,32 +1570,25 @@ private struct ReviewFileNode: View {
 
 struct PullRequestStatePill: View {
     let pullRequest: PullRequest
-    var opensOnGitHub = true
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
+    @Environment(Store.self) private var store
     @State private var isHovering = false
 
     var body: some View {
-        if opensOnGitHub {
-            Button { openURL(pullRequest.url) } label: { pill }
-                .buttonStyle(.plain)
-                .onHover { isHovering = $0 }
-                .pointerStyle(.link)
-                .help("Open pull request #\(String(pullRequest.number)) on GitHub")
-        } else {
-            pill
-        }
-    }
-
-    private var pill: some View {
         let color = pullRequest.state.color(in: theme)
-        return Label { Text(pullRequest.state.rawValue) } icon: { OcticonImage(Octicon(pullRequest.state)) }
-            .labelStyle(CompactLabel())
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(isHovering ? 0.28 : 0.16), in: PillKind.pullRequest.shape)
+        Button { store.reveal(pullRequest) } label: {
+            Label { Text(pullRequest.state.rawValue) } icon: { OcticonImage(Octicon(pullRequest.state)) }
+                .labelStyle(CompactLabel())
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(color)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(color.opacity(isHovering ? 0.28 : 0.16), in: PillKind.pullRequest.shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .pointerStyle(.link)
+        .help("Show pull request #\(String(pullRequest.number))")
     }
 }
 
@@ -1657,6 +1650,13 @@ struct ReviewDiffColumn: View {
                     ReviewPullRequestDetails(pullRequest: pullRequest)
                         .id(link)
                 }
+            } else if let model = store.reviewModel, let tab = shownTab(of: model), let issue = tab.document.issue {
+                VStack(spacing: 0) {
+                    strip(model, tab: tab, style: style)
+                    Divider()
+                    ReviewIssueDetails(issue: issue)
+                        .id(issue)
+                }
             } else if let model = store.reviewModel, let tab = shownTab(of: model), tab.document.pullRequestTab == .diff, tab.document.path.isEmpty {
                 VStack(spacing: 0) {
                     strip(model, tab: tab, style: style)
@@ -1712,7 +1712,7 @@ struct ReviewDiffColumn: View {
                             clearMarks: { store.clearReviewMarks() },
                             loadBlame: { [weak store] in
                                 var blame = await model.loadBlame(for: document)
-                                blame?.openLink = { store?.openLink($0) }
+                                blame?.openLink = { store?.openExternalLink($0) }
                                 return blame
                             },
                             language: areLanguageServersEnabled ? model.language(for: document) : nil,
@@ -1950,6 +1950,8 @@ struct ReviewDiffColumn: View {
             case .diff: "PR #\(number)"
             case nil: "PR #\(number) · \(name)"
             }
+        } else if let issue = document.issue {
+            "Issue #\(issue.number)"
         } else if document.compare?.isHistorical == true {
             name + compare
         } else {

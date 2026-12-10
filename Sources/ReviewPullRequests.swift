@@ -8,7 +8,6 @@ struct ReviewIssueCard: View {
     @AppStorage(ProjectsModel.enabledKey) private var projectsEnabled = false
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let state = preview?.issueState ?? issue.state
@@ -16,7 +15,7 @@ struct ReviewIssueCard: View {
         let tint = state.color(in: theme)
         let status = projectsEnabled ? store.projects.status(forRepository: issue.ref.repository, number: issue.ref.number)?.statusName : nil
         Button {
-            if let url = issue.ref.url { openURL(url) }
+            store.reveal(.issue(issue.ref))
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -31,6 +30,7 @@ struct ReviewIssueCard: View {
                     Text(verbatim: issue.ref.repository).lineLimit(1)
                     Spacer(minLength: 0)
                     Text("Issue")
+                    Color.clear.frame(width: 22, height: 1)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -62,12 +62,12 @@ struct ReviewIssueCard: View {
             .modifier(ReviewPullRequestCardChrome(tint: .indigo))
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            if let url = issue.ref.url {
-                Button("Open on GitHub") { openURL(url) }
-                Button("Copy Link") { copyToPasteboard(url.absoluteString) }
-            }
+        .overlay(alignment: .topTrailing) {
+            EllipsisMenu(label: "Issue Actions") { RevealMenu(.issue(issue.ref)) }
+                .padding(.top, 8)
+                .padding(.trailing, 8)
         }
+        .contextMenu { RevealMenu(.issue(issue.ref)) }
         .task(id: issue.ref) {
             preview = nil
             guard let url = issue.ref.url, let reference = ItemReference(url: url) else { return }
@@ -96,11 +96,11 @@ struct ReviewPullRequestCard: View {
         let status = projectsEnabled ? store.projects.status(forRepository: entry.id.repository, number: entry.id.number)?.statusName : nil
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                PullRequestStatePill(pullRequest: pullRequest, opensOnGitHub: false)
+                PullRequestStatePill(pullRequest: pullRequest)
                 Text(verbatim: "#\(entry.id.number)").monospacedDigit()
                 Text(verbatim: entry.id.repository).lineLimit(1)
                 Spacer(minLength: 0)
-                ReviewPullRequestMenu {
+                EllipsisMenu(label: "Pull Request Actions") {
                     ReviewPullRequestActions(entry: entry, model: model)
                 }
             }
@@ -159,8 +159,9 @@ struct ReviewPullRequestCard: View {
             .foregroundStyle(.secondary)
         }
         .modifier(ReviewPullRequestCardChrome(isSelected: selected))
-        .onTapGesture { Task { await model.openPullRequestDiff(entry) } }
+        .onTapGesture { store.reveal(.pullRequest(entry.id)) }
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction(named: "Open") { store.reveal(.pullRequest(entry.id)) }
         .accessibilityAction(named: "Show Diff in Review") { Task { await model.openPullRequestDiff(entry) } }
         .contextMenu { ReviewPullRequestActions(entry: entry, model: model) }
     }
@@ -224,7 +225,7 @@ struct ReviewPullRequestEmpty: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 0)
-                    ReviewPullRequestMenu {
+                    EllipsisMenu(label: "Pull Request Actions") {
                         Button("Create Pull Request…") { store.createPullRequest(sessionID: sessionID, model: model) }
                             .disabled(store.liveBySession[sessionID] == nil)
                         Button("Add Existing Pull Request…") { AppAction.showPullRequestInReview.perform(on: store) }
@@ -253,10 +254,9 @@ struct ReviewCompactPullRequestRow: View {
     var isThisBranch = false
     var isExpanded = false
     var toggleExpansion: (() -> Void)?
-    @State private var isHovering = UserDefaults.standard.bool(forKey: "snapshotHoverPullRequestRows")
+    @State private var isHovering = false
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let pullRequest = entry.pullRequest
@@ -290,11 +290,7 @@ struct ReviewCompactPullRequestRow: View {
                 .accessibilityLabel(isExpanded ? "Hide Changed Files" : "Show Changed Files")
             }
             Button {
-                if NSEvent.modifierFlags.contains(.command) {
-                    openURL(pullRequest.url)
-                } else {
-                    Task { await model.openPullRequestDiff(entry) }
-                }
+                store.reveal(.pullRequest(entry.id))
             } label: {
                 HStack(spacing: 5) {
                     OcticonImage(Octicon(pullRequest.state))
@@ -328,9 +324,7 @@ struct ReviewCompactPullRequestRow: View {
                     }
                     .frame(minWidth: 22, alignment: .trailing)
                     .fixedSize()
-                    .opacity(isHovering ? 0 : 1)
-                    .allowsHitTesting(!isHovering)
-                    .accessibilityHidden(isHovering)
+                    Color.clear.frame(width: 22, height: 1)
                 }
                 .frame(minHeight: rowHeight)
                 .contentShape(.rect)
@@ -339,12 +333,9 @@ struct ReviewCompactPullRequestRow: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityValue(isThisBranch ? "This branch" : "")
             .overlay(alignment: .trailing) {
-                ReviewPullRequestMenu {
+                EllipsisMenu(label: "Pull Request Actions") {
                     ReviewPullRequestActions(entry: entry, model: model)
                 }
-                .opacity(isHovering ? 1 : 0)
-                .allowsHitTesting(isHovering)
-                .accessibilityHidden(!isHovering)
             }
         }
         .font(.caption)
@@ -403,41 +394,21 @@ struct ReviewPullRequestStackRows: View {
     }
 }
 
-private struct ReviewPullRequestMenu<Actions: View>: View {
-    @ViewBuilder let actions: () -> Actions
-
-    var body: some View {
-        Menu(content: actions) {
-            Image(systemName: "ellipsis")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(Color.secondary)
-                .frame(width: 22, height: 20)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("Pull Request Actions")
-    }
-}
-
 private struct ReviewPullRequestActions: View {
     let entry: ReviewPullRequest
     let model: ReviewModel
     @AppStorage(ProjectsModel.enabledKey) private var projectsEnabled = false
     @Environment(Store.self) private var store
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let pullRequest = entry.pullRequest
-        Button("Show Details") { model.openPullRequestDetails(entry) }
-        Button("Open on GitHub") { openURL(pullRequest.url) }
-        Button("Show Diff in Review") { Task { await model.openPullRequestDiff(entry) } }
-        if projectsEnabled,
-           let item = store.projects.selectedBoards.lazy.filter({ $0.statusFieldID != nil && !$0.statusOptions.isEmpty })
-               .flatMap(\.items).first(where: { $0.linkKey == "\(entry.id.repository)#\(entry.id.number)" }) {
-            ProjectMoveToStatusMenu(item: item)
+        RevealMenu(target: .pullRequest(entry.id)) {
+            Button("Show Diff in Review") { Task { await model.openPullRequestDiff(entry) } }
+            if projectsEnabled,
+               let item = store.projects.selectedBoards.lazy.filter({ $0.statusFieldID != nil && !$0.statusOptions.isEmpty })
+                   .flatMap(\.items).first(where: { $0.linkKey == "\(entry.id.repository)#\(entry.id.number)" }) {
+                ProjectMoveToStatusMenu(item: item)
+            }
         }
-        Button("Copy Link") { copyToPasteboard(pullRequest.url.absoluteString) }
     }
 }
 

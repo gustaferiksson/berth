@@ -61,6 +61,15 @@ struct ReviewPathBar: View {
             Spacer(minLength: 8)
             if document.isSVG, document.compare != nil { svgSwitch }
             if let drift = document.pullRequestOrigin?.drift { Text(drift) }
+            if let reason = model.readOnlyReason(document) {
+                Label(model.isSessionFiles ? "Read-only, no comments" : "Read-only", systemImage: "lock.fill")
+                    .labelStyle(CompactLabel())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color(nsColor: style.secondary).opacity(0.16), in: .capsule)
+                    .fixedSize()
+                    .help(reason)
+            }
             switch document.compare {
             case .uncommitted: Text("Uncommitted")
 

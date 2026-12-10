@@ -420,7 +420,7 @@ extension Store {
             if Snapshot.launcherKeys != nil {
                 print("snapshot openURL \(preview.url.absoluteString)")
             } else {
-                self.openLink(preview.url)
+                self.openExternalLink(preview.url)
             }
             dismiss()
         })

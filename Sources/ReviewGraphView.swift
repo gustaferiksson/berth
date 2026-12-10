@@ -51,6 +51,7 @@ private struct ReviewGraphCommitRow: View {
     let gutterWidth: CGFloat
     let model: ReviewModel
     let changes: ReviewChanges
+    @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @State private var isHovering = false
 
@@ -70,7 +71,7 @@ private struct ReviewGraphCommitRow: View {
         let byline = "\(commit.author), \(Self.relativeDate.localizedString(for: commit.date, relativeTo: .now))"
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                Task { await model.openCommit(commit.sha) }
+                store.reveal(.commit(commit.sha, in: model))
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -99,6 +100,11 @@ private struct ReviewGraphCommitRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                RevealMenu(target: .commit(commit.sha, in: model)) {
+                    Button("Copy SHA") { copyToPasteboard(commit.sha) }
+                }
+            }
             .accessibilityLabel(Text(commit.subject))
             .accessibilityValue(Text(([byline] + refs.map(\.name)).joined(separator: ", ")))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
