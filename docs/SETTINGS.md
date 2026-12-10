@@ -61,7 +61,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `simulatorEnabled` | `-bool` | `false` | Shows Simulator in the pane switcher (⇧⌘I) when Xcode's `simctl` exists. The sidebar lists the Mac's simulators. AXe (`brew install axe`) adds live view and input for iOS simulators. Settings > Simulator. See design/simulator-pane.md. |
 | `simulatorMaxRunning` | `-int` | `2` | Maximum running simulators in Settings > Simulator. Berth counts every booted device on the Mac before starting another. Values are clamped to 1 through 6. Stored in UserDefaults independently of `persistsTabs`. |
 | `agentSimulatorControl` | `-string` | `ask` | Whether agents may boot and control a simulator: `ask` prompts once per Claude session (kept until Berth quits), `allow` skips the prompt and `off` refuses. Separate from `agentBrowserControl`, so allowing one never allows the other. Settings > Simulator. |
-| `githubLinksOpenInBerth` | `-bool` | `false` | Open http and https links to `github.com` and `www.github.com` in a new tab in the current session’s Browser pane. Without a session, links open in the default browser. Settings > Browser. |
+| `githubLinksOpenInBerth` | `-bool` | `false` | Open http and https links to `github.com` and `www.github.com` that are not a pull request or issue (those always open in Review) in a new tab in the current session’s Browser pane. Without a session, links open in the default browser. Settings > Browser. |
 | `remoteEnabled` | `-bool` | `false` | Berth Remote. Turn it on in Settings, which creates the token; a `defaults write` alone does nothing. |
 
 ## Terminal overrides
