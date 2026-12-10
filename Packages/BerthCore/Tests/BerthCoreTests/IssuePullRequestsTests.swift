@@ -34,10 +34,18 @@ struct IssuePullRequestsTests {
         #expect(!arguments[3].contains("acme"))
     }
 
-    @Test func parsesUniqueOpenPullRequestsAcrossRepositories() throws {
+    @Test func parsesUniquePullRequestsAcrossRepositoriesOpenFirst() throws {
         let fixture = try #require(Bundle.module.url(forResource: "Fixtures", withExtension: nil)).appending(path: "issue-pull-requests.json")
-        let pullRequests = try IssuePullRequests.parse(Data(contentsOf: fixture)).get()
+        let all = try IssuePullRequests.parse(Data(contentsOf: fixture)).get()
+        let pullRequests = all.filter(\.isOpen)
 
+        #expect(all.map(\.link) == [
+            PullRequestLink(repository: "acme/api", number: 11),
+            PullRequestLink(repository: "acme/web", number: 11),
+            PullRequestLink(repository: "acme/infra", number: 13),
+            PullRequestLink(repository: "acme/mobile", number: 12),
+        ])
+        #expect(all.map(\.state) == [.open, .open, .merged, .closed])
         #expect(pullRequests.map(\.link) == [
             PullRequestLink(repository: "acme/api", number: 11),
             PullRequestLink(repository: "acme/web", number: 11),
