@@ -1,4 +1,5 @@
 #if DEBUG
+import AppKit
 import BerthCore
 import Foundation
 
@@ -6,6 +7,7 @@ extension Snapshot {
     static let segment: SidebarSegment? = UserDefaults.standard.string(forKey: "snapshotSegment").map { name in
         name == "prs" ? .pullRequests : SidebarSegment(rawValue: name) ?? .sessions
     }
+
     static let opensSegmentItem = UserDefaults.standard.bool(forKey: "snapshotSegmentOpen")
 
     @MainActor
@@ -54,6 +56,34 @@ extension Snapshot {
         Dictionary(uniqueKeysWithValues: scopes.enumerated().map { index, scope in
             (scope, ItemListCounts(open: 1 + (index * 3) % 5, closed: (index * 7) % 6))
         })
+    }
+
+    @MainActor
+    static func probeItemKeys(to output: URL, store: Store, window: NSWindow) async {
+        func press(_ characters: String, keyCode: UInt16) {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) else { return }
+
+            window.sendEvent(event)
+        }
+        func state(_ label: String) {
+            print("item keys \(label): segment \(store.sidebarSegment.rawValue) cursor \(store.itemLists.cursorID ?? "-") opened \(store.itemLists.opened.map { "\($0.repository)#\($0.number)" } ?? "-") responder \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "-")")
+        }
+        store.sidebarSegment = .pullRequests
+        store.itemLists.opened = nil
+        store.itemLists.cursorID = nil
+        try? await Task.sleep(for: .seconds(1))
+        state("opened list")
+        let down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+        let up = String(UnicodeScalar(NSUpArrowFunctionKey)!)
+        for (label, characters, code) in [("down", down, UInt16(125)), ("down", down, 125), ("up", up, 126), ("return", "\r", 36)] {
+            press(characters, keyCode: code)
+            try? await Task.sleep(for: .milliseconds(300))
+            state(label)
+        }
+        try? await Task.sleep(for: .seconds(1))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let bitmap = window.contentView.flatMap { view in view.bitmapImageRepForCachingDisplay(in: view.bounds).map { rep in view.cacheDisplay(in: view.bounds, to: rep); return rep } }
+        if let data = bitmap?.representation(using: .png, properties: [:]) { try? data.write(to: output.deletingPathExtension().appendingPathExtension("keys.png")) }
     }
 }
 #endif

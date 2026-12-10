@@ -12,7 +12,6 @@ struct ItemsCentre: View {
             ItemDetailColumn()
         }
         .background(theme.chrome ?? Color(nsColor: .windowBackgroundColor))
-        .onAppear { store.itemLists.link(store.linkedAgents()) }
         .onChange(of: store.activeSessions.count) { store.itemLists.link(store.linkedAgents()) }
     }
 }
@@ -96,7 +95,10 @@ private struct ItemListColumn: View {
             }
         }
         .onChange(of: model.query.scope) { search = "" }
-        .task { isFocused = true }
+        .task {
+            try? await Task.sleep(for: .milliseconds(50))
+            isFocused = true
+        }
     }
 
     private func open(_ row: ItemRow) {

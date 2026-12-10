@@ -327,6 +327,15 @@ extension Snapshot {
                 (AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges).perform(on: store)
             }
         }
+        if steps.contains("segments") {
+            try? await Task.sleep(for: .milliseconds(150))
+            let order = (UserDefaults.standard.string(forKey: "snapshotPerfSegments") ?? "terminals,issues,prs,sessions").split(separator: ",").map { $0 == "prs" ? SidebarSegment.pullRequests : SidebarSegment(rawValue: String($0)) ?? .sessions }
+            await toggle("switch sidebar segment", rounds * 8) { store.sidebarSegment = order[$0 % order.count] }
+            store.sidebarSegment = .pullRequests
+            let scopes = ItemListScope.pullRequests
+            await toggle("open pull request list", rounds * 8) { store.itemLists.show(scopes[$0 % scopes.count]) }
+            store.sidebarSegment = .sessions
+        }
         if steps.contains("select") {
             if !(UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").contains("openTabs") { openTabs(count: 6) }
             try? await Task.sleep(for: .seconds(1))
