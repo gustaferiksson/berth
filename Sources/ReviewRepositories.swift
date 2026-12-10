@@ -191,30 +191,41 @@ struct ReviewRepoRows<RowMenu: View>: View {
                             Image(systemName: row.id == "all" ? "square.stack.3d.up" : "folder")
                                 .foregroundStyle(theme.secondary)
                                 .accessibilityHidden(true)
-                            Text(row.name)
-                                .fontWeight(.semibold)
-                                .lineLimit(1)
-                            if let branch = row.branch {
-                                Text(row.base.map { "\(branch) → \($0)" } ?? branch)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(theme.branch)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(row.name)
+                                    .fontWeight(.semibold)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
-                                    .layoutPriority(-1)
+                                if row.id != "all" {
+                                    ReviewBranchCaption(branch: row.branch, base: row.base)
+                                }
                             }
+                            .frame(minWidth: 88, alignment: .leading)
                             Spacer(minLength: 0)
                         }
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    ForEach(row.pullRequests, id: \.number) { pullRequest in
-                        PullRequestTag(pullRequest: pullRequest)
+                    if !row.pullRequests.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(row.pullRequests, id: \.number) { pullRequest in
+                                    PullRequestTag(pullRequest: pullRequest)
+                                }
+                            }
                             .fixedSize()
+                            Text("\(row.pullRequests.count) PR\(row.pullRequests.count == 1 ? "" : "s")")
+                                .font(.caption)
+                                .foregroundStyle(theme.secondary)
+                                .lineLimit(1)
+                        }
+                        .layoutPriority(1)
                     }
                 }
                 .font(.callout)
                 .padding(.horizontal, 4)
-                .frame(height: 28)
+                .padding(.vertical, 3)
+                .frame(minHeight: 28)
                 .background(theme.foreground.opacity(isSelected(row.id) ? 0.09 : 0), in: .rect(cornerRadius: 8))
                 .help(row.id == "all" ? "Show every repository" : "Show \(row.name)")
                 .contextMenu { menu(row.id) }
@@ -496,9 +507,34 @@ struct ReviewFolderRow<Label: View>: View {
     }
 }
 
+struct ReviewBranchCaption: View {
+    let branch: String?
+    let base: String?
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let branchOnly = Text(branch ?? " ")
+        ViewThatFits(in: .horizontal) {
+            if let branch, let base {
+                Text("\(branch) → \(base.trimmingPrefix("origin/"))")
+                    .fixedSize()
+            }
+            branchOnly
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .font(.caption.monospaced())
+        .foregroundStyle(theme.branch)
+        .help(branch.map { "\($0)\(base.map { " → \($0)" } ?? "")" } ?? "")
+        .transaction { $0.animation = nil }
+    }
+}
+
 struct ReviewRepositoryHeader<Accessory: View>: View {
     let title: String
     let help: String
+    let branch: String?
+    let base: String?
     let isExpanded: Binding<Bool>
     @ViewBuilder let accessory: () -> Accessory
 
@@ -508,12 +544,17 @@ struct ReviewRepositoryHeader<Accessory: View>: View {
 
     private var titleButton: some View {
         Button { isExpanded.wrappedValue.toggle() } label: {
-            HStack(spacing: 4) {
-                Text(title)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer(minLength: 4)
-                accessory()
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(minWidth: 88, alignment: .leading)
+                    Spacer(minLength: 0)
+                    accessory()
+                        .layoutPriority(1)
+                }
+                ReviewBranchCaption(branch: branch, base: base)
             }
             .contentShape(.rect)
         }
@@ -524,8 +565,6 @@ struct ReviewRepositoryHeader<Accessory: View>: View {
 }
 
 struct ReviewRepositoryAccessory: View {
-    let branch: String?
-    let base: String?
     let pullRequests: [PullRequest]
     let hiding: Int?
     let fileCount: Int?
@@ -534,38 +573,36 @@ struct ReviewRepositoryAccessory: View {
     var body: some View {
         let shown = pullRequests.filter { $0.number != hiding }
         let merged = shown.filter { $0.state == .merged }
-        HStack(spacing: 6) {
-            if let fileCount {
-                Text(fileCount == 1 ? "1 file" : "\(fileCount) files")
-                    .font(.caption)
-                    .foregroundStyle(theme.secondary)
-                    .fixedSize()
-            }
-            if let branch {
-                Text(base.map { "\(branch) → \($0)" } ?? branch)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(theme.branch)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(-1)
-                    .transaction { $0.animation = nil }
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(shown.filter { $0.state != .merged }, id: \.number) { pullRequest in
-                        PullRequestTag(pullRequest: pullRequest)
-                            .fixedSize()
-                    }
-                    if !merged.isEmpty {
-                        Text("\(merged.count) merged")
-                            .foregroundStyle(theme.merged)
-                    }
+        let files = fileCount.map { $0 == 1 ? "1 file" : "\($0) files" }
+        let total = "\(shown.count) PR\(shown.count == 1 ? "" : "s")"
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                if let files {
+                    Text(files).foregroundStyle(theme.secondary)
                 }
-                Text("\(shown.count) PRs")
+                ForEach(shown.filter { $0.state != .merged }, id: \.number) { pullRequest in
+                    PullRequestTag(pullRequest: pullRequest)
+                }
+                if !merged.isEmpty {
+                    Text("\(merged.count) merged").foregroundStyle(theme.merged)
+                }
             }
-            .font(.caption)
-            .help(merged.isEmpty ? "" : "Merged pull requests \(merged.map { "#\($0.number)" }.joined(separator: ", "))")
+            .fixedSize()
+            HStack(spacing: 6) {
+                if let files {
+                    Text(files).foregroundStyle(theme.secondary)
+                }
+                if !shown.isEmpty {
+                    Text(total)
+                }
+            }
+            .fixedSize()
+            Text(files ?? (shown.isEmpty ? "" : total))
+                .foregroundStyle(theme.secondary)
+                .lineLimit(1)
         }
+        .font(.caption)
+        .help(merged.isEmpty ? "" : "Merged pull requests \(merged.map { "#\($0.number)" }.joined(separator: ", "))")
         .animation(.easeInOut(duration: 0.2), value: hiding)
     }
 }
