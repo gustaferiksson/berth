@@ -11,7 +11,8 @@ extension Snapshot {
     static let opensSegmentItem = UserDefaults.standard.bool(forKey: "snapshotSegmentOpen")
 
     @MainActor
-    static func prepareSegment(store: Store) {
+    static func prepareSegmentAndRemote(store: Store) {
+        if UserDefaults.standard.bool(forKey: "snapshotRemote") { store.remote.update() }
         let target = segment ?? .sessions
         store.sidebarSegment = target
         guard let kind = target.itemKind, opensSegmentItem else { return }
@@ -59,7 +60,7 @@ extension Snapshot {
     }
 
     @MainActor
-    static func probeItemKeys(to output: URL, store: Store, window: NSWindow) async {
+    static func probeItemKeys(store: Store, window: NSWindow) async {
         func press(_ characters: String, keyCode: UInt16) {
             guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) else { return }
 
@@ -80,10 +81,6 @@ extension Snapshot {
             try? await Task.sleep(for: .milliseconds(300))
             state(label)
         }
-        try? await Task.sleep(for: .seconds(1))
-        window.contentView?.layoutSubtreeIfNeeded()
-        let bitmap = window.contentView.flatMap { view in view.bitmapImageRepForCachingDisplay(in: view.bounds).map { rep in view.cacheDisplay(in: view.bounds, to: rep); return rep } }
-        if let data = bitmap?.representation(using: .png, properties: [:]) { try? data.write(to: output.deletingPathExtension().appendingPathExtension("keys.png")) }
     }
 }
 #endif

@@ -327,6 +327,7 @@ extension Snapshot {
                 (AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges).perform(on: store)
             }
         }
+        if steps.contains("keys") { await probeItemKeys(store: store, window: window) }
         if steps.contains("segments") {
             try? await Task.sleep(for: .milliseconds(150))
             let order = (UserDefaults.standard.string(forKey: "snapshotPerfSegments") ?? "terminals,issues,prs,sessions").split(separator: ",").map { $0 == "prs" ? SidebarSegment.pullRequests : SidebarSegment(rawValue: String($0)) ?? .sessions }

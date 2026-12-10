@@ -713,8 +713,7 @@ enum Snapshot {
         } else if let busySidebar {
             prepareBusySidebar(busySidebar, store: store)
         }
-        prepareSegment(store: store)
-        if UserDefaults.standard.bool(forKey: "snapshotRemote") { store.remote.update() }
+        prepareSegmentAndRemote(store: store)
         if UserDefaults.standard.bool(forKey: "snapshotFakeWaiting") {
             for (step, waiting) in [false, true, true, false, true].enumerated() {
                 if step == 2, let session = store.groups.first(where: { !$0.sessions.isEmpty })?.sessions.first {
@@ -1890,7 +1889,6 @@ enum Snapshot {
     private static func captureWindowProbes(to output: URL, store: Store, window: NSWindow, topSessions: [SessionSummary], showsStats: Bool) async {
         if UserDefaults.standard.bool(forKey: "snapshotHarnessProbe") { await harnessProbe(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotPerf") { await measurePerformance(window: window, store: store) }
-        if UserDefaults.standard.bool(forKey: "snapshotItemKeys") { await probeItemKeys(to: output, store: store, window: window) }
         if let spec = UserDefaults.standard.string(forKey: "snapshotMultiSelect") {
             let order = topSessions.map { SidebarItem.session($0.id) }
             let rows = spec.split(separator: "|").map(String.init)
