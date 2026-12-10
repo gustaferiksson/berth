@@ -1,4 +1,0 @@
-module TreeSitterJSON {
-umbrella "/Users/gustaf/Library/Caches/dev.gustaf.berth.build/SourcePackages/checkouts/tree-sitter-json/bindings/swift"
-export *
-}

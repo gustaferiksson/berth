@@ -1,4 +1,0 @@
-module TreeSitterMarkdown {
-umbrella "/Users/gustaf/Library/Caches/dev.gustaf.berth.build/SourcePackages/checkouts/tree-sitter-markdown/tree-sitter-markdown/bindings/swift"
-export *
-}
