@@ -1843,24 +1843,7 @@ struct ReviewDiffColumn: View {
                     }
                     .padding(.leading, 10)
                 }
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 2) {
-                            ForEach(model.tabs) { tabButton($0, in: model, style: style).id($0.id) }
-                        }
-                        .padding(.leading, 6)
-                        .padding(.vertical, 4)
-                    }
-                    .scrollIndicators(.hidden)
-                    .onChange(of: model.selectedTabID, initial: true) { _, id in
-                        guard let id else { return }
-
-                        proxy.scrollTo(id)
-                    }
-                }
-                previewTabButton(in: model, style: style)
-                    .padding(.trailing, 2)
-                    .padding(.vertical, 4)
+                tabBar(model)
                 if tab?.document.compare != nil {
                     GlassCapsule {
                         Button("Previous Change", systemImage: "chevron.up") { model.changeStep = -1 }
@@ -1905,34 +1888,28 @@ struct ReviewDiffColumn: View {
         .frame(height: 32)
     }
 
-    private func previewTabButton(in model: ReviewModel, style: ReviewStyle) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "globe")
-                .font(.caption)
-                .accessibilityHidden(true)
-            Text("Preview")
-                .lineLimit(1)
-            if model.isPreviewOpen {
-                Button("Close Preview", systemImage: "xmark") { model.closePreview() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .font(.caption2)
-            }
-        }
-        .font(.callout)
-        .foregroundStyle(Color(nsColor: model.isPreviewSelected ? style.foreground : style.secondary))
-        .opacity(model.isPreviewOpen ? 1 : 0.6)
-        .padding(.horizontal, 10)
-        .frame(maxHeight: .infinity)
-        .background(Color(nsColor: style.foreground).opacity(model.isPreviewSelected ? 0.1 : 0), in: .rect(cornerRadius: 8))
-        .contentShape(.rect)
-        .onTapGesture { model.showPreview() }
-        .help(model.isPreviewOpen ? "Preview" : "Open Preview (View ▸ Open Preview)")
+    private func tabBar(_ model: ReviewModel) -> some View {
+        DocumentTabBar(
+            items: tabItems(of: model),
+            selection: model.isPreviewSelected ? ReviewModel.previewTabID : model.selectedTabID,
+            select: { model.showTab($0) },
+            close: { id in
+                if id == ReviewModel.previewTabID { model.closePreview() } else { store.closeDiff(tab: id) }
+            },
+            move: { model.moveTab($0, to: $1) },
+            actions: { tabActions(for: $0, in: model) }
+        )
     }
 
-    private func tabButton(_ tab: ReviewTab, in model: ReviewModel, style: ReviewStyle) -> some View {
+    private func tabItems(of model: ReviewModel) -> [DocumentTabItem] {
+        let items = model.tabs.map { tabItem($0, in: model) }
+        guard model.isPreviewOpen else { return items }
+
+        return items + [DocumentTabItem(id: ReviewModel.previewTabID, title: "Preview", help: "Preview")]
+    }
+
+    private func tabItem(_ tab: ReviewTab, in model: ReviewModel) -> DocumentTabItem {
         let document = tab.document
-        let isSelected = tab.id == model.selectedTabID && !model.isPreviewSelected
         let name = (document.path as NSString).lastPathComponent
         let folders = document.path.split(separator: "/").dropLast()
         let namesakes = Set(model.tabs.map(\.document.path)).subtracting([document.path]).filter { ($0 as NSString).lastPathComponent == name }.map { $0.split(separator: "/").dropLast() }
@@ -1957,60 +1934,43 @@ struct ReviewDiffColumn: View {
         } else {
             name
         }
-        let previewHint = if !tab.isPreview { "" } else if model.isReadOnly(document) { ". Double-click to keep this preview tab." } else { ". Double-click or edit to keep this preview tab." }
-        return HStack(spacing: 6) {
-            Image(systemName: document.compare == nil ? "doc" : "plus.forwardslash.minus")
-                .font(.caption)
-                .accessibilityHidden(true)
-            Text(title)
-                .monospaced()
-                .italic(tab.isPreview)
-                .lineLimit(1)
-            if !parents.isEmpty {
-                Text(parents.joined(separator: "/"))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Button("Close Tab", systemImage: "xmark") { store.closeDiff(tab: tab.id) }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .font(.caption2)
-        }
-        .font(.callout)
-        .foregroundStyle(Color(nsColor: isSelected ? style.foreground : style.secondary))
-        .padding(.horizontal, 10)
-        .frame(maxHeight: .infinity)
-        .background(Color(nsColor: style.foreground).opacity(isSelected ? 0.1 : 0), in: .rect(cornerRadius: 8))
-        .contentShape(.rect)
-        .onTapGesture { model.selectedTabID = tab.id }
-        .simultaneousGesture(TapGesture(count: 2).onEnded { model.keep(tab.id) })
-        .help("\(document.path.isEmpty ? title : document.path + compare)\(previewHint)")
-        .contextMenu {
-            if !document.path.isEmpty {
-                let absolute = (document.root ?? model.changes?.root).map { ($0 as NSString).appendingPathComponent(document.path) }
-                if let absolute {
-                    Button("Copy Path") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(absolute, forType: .string)
-                    }
-                }
-                Button("Copy Relative Path") {
+        let previewHint = if !tab.isPreview { "" } else if model.isReadOnly(document) { ". Keep this preview tab from its menu." } else { ". Edit to keep this preview tab." }
+        return DocumentTabItem(
+            id: tab.id,
+            title: parents.isEmpty ? title : "\(title) · \(parents.joined(separator: "/"))",
+            help: "\(document.path.isEmpty ? title : document.path + compare)\(previewHint)",
+            isPreview: tab.isPreview
+        )
+    }
+
+    private func tabActions(for id: UUID, in model: ReviewModel) -> [DocumentTabAction] {
+        guard let tab = model.tabs.first(where: { $0.id == id }) else { return [DocumentTabAction(title: "Close") { model.closePreview() }] }
+
+        let document = tab.document
+        var actions: [DocumentTabAction] = []
+        if !document.path.isEmpty {
+            let absolute = (document.root ?? model.changes?.root).map { ($0 as NSString).appendingPathComponent(document.path) }
+            if let absolute {
+                actions.append(DocumentTabAction(title: "Copy Path") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(document.path, forType: .string)
-                }
-                Button("Reveal in Files") {
-                    model.selectedTabID = tab.id
-                    model.filesReveal = document.path
-                }
-                .disabled(document.pullRequestLink != nil || model !== store.primaryReviewModel || !FileManager.default.fileExists(atPath: absolute ?? ""))
-                Divider()
+                    NSPasteboard.general.setString(absolute, forType: .string)
+                })
             }
-            Button("Close") { store.closeDiff(tab: tab.id) }
-            Button("Close Others") {
-                model.selectedTabID = tab.id
-                for other in model.tabs where other.id != tab.id { model.close(other.id) }
-            }
-            .disabled(model.tabs.count == 1)
+            actions.append(DocumentTabAction(title: "Copy Relative Path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(document.path, forType: .string)
+            })
+            actions.append(DocumentTabAction(title: "Reveal in Files", isEnabled: document.pullRequestLink == nil && model === store.primaryReviewModel && FileManager.default.fileExists(atPath: absolute ?? "")) {
+                model.selectedTabID = id
+                model.filesReveal = document.path
+            })
         }
+        if tab.isPreview { actions.append(DocumentTabAction(title: "Keep Tab", startsSection: true) { model.keep(id) }) }
+        actions.append(DocumentTabAction(title: "Close", startsSection: !tab.isPreview) { store.closeDiff(tab: id) })
+        actions.append(DocumentTabAction(title: "Close Others", isEnabled: model.tabs.count > 1) {
+            model.selectedTabID = id
+            for other in model.tabs where other.id != id { model.close(other.id) }
+        })
+        return actions
     }
 }

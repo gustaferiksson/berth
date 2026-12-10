@@ -68,6 +68,7 @@ enum ReviewDiffLayout: String {
 @Observable
 final class ReviewModel {
     static let changesAsTreeKey = "reviewChangesAsTree"
+    static let previewTabID = UUID()
 
     let folder: String
     let isSessionFiles: Bool
@@ -451,6 +452,22 @@ final class ReviewModel {
         tabs[preview].history = Array(tabs[preview].history.prefix(tabs[preview].index + 1)) + [document]
         tabs[preview].index += 1
         selectedTabID = tabs[preview].id
+    }
+
+    func showTab(_ id: UUID) {
+        guard id != Self.previewTabID else { return showPreview() }
+        guard id != selectedTabID || isPreviewSelected else { return }
+
+        selectedTabID = id
+    }
+
+    func moveTab(_ id: UUID, to index: Int) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+
+        let to = min(index, tabs.count - 1)
+        guard to != from else { return }
+
+        tabs.insert(tabs.remove(at: from), at: to)
     }
 
     func showPreview() {

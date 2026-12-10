@@ -3,7 +3,12 @@ import AppKit
 import BerthCore
 
 extension Snapshot {
-    static func probeRevealMatrix(store: Store, model: ReviewModel, save: (String) -> Void) async {
+    static func probeRevealSurfaces(store: Store, model: ReviewModel, save: (String) -> Void) async {
+        if UserDefaults.standard.bool(forKey: "snapshotRevealMatrix") { await probeRevealMatrix(store: store, model: model, save: save) }
+        if UserDefaults.standard.bool(forKey: "snapshotDocumentTabs") { await probeDocumentTabs(store: store, model: model, save: save) }
+    }
+
+    private static func probeRevealMatrix(store: Store, model: ReviewModel, save: (String) -> Void) async {
         let settle = { try? await Task.sleep(for: .seconds(2)) }
         let landed = { (kind: String) in
             let document = model.selectedDocument
