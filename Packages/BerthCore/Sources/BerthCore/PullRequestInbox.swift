@@ -20,7 +20,7 @@ public struct InboxPullRequest: Sendable, Hashable, Identifiable {
         public let title: String
     }
 
-    public enum ReviewDecision: String, Sendable {
+    public enum ReviewDecision: String, Sendable, Codable {
         case approved = "APPROVED"
         case changesRequested = "CHANGES_REQUESTED"
         case reviewRequired = "REVIEW_REQUIRED"

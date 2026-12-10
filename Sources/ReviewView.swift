@@ -74,7 +74,7 @@ struct ReviewFileList: View {
             }
             .onChange(of: owners.contains { $0.model.hasUnsavedEdits || !$0.model.comments.isEmpty }) { store.prepareReviewModel() }
             .task(id: selection) { await (store.reviewModel ?? model).loadSelectedContents() }
-            .task(id: extraStates) { for extra in extras { await prepare(extra.repository, extra.model) } }
+            .task(id: extraStates) { await store.prepareReviewRepositories(extras.map { ($0.repository, $0.model) }, loading: loadedRoots, of: sessionID) }
             .task(id: [shown?.repository, shown?.pullRequest?.number.formatted(), branchStackKey?.head, branchStackKey?.base]) { await loadPullRequestDetail() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 Task {
@@ -360,9 +360,9 @@ struct ReviewFileList: View {
 
     var extras: [(repository: ReviewRepository, model: ReviewModel)] {
         allExtras.filter { extra in
-            guard extra.repository.isEdited, let changes = extra.model.changes else { return true }
+            guard extra.repository.isEdited, let fileCount = extra.model.fileCount else { return true }
 
-            return !changes.uncommitted.isEmpty || !changes.committed.isEmpty || !extra.model.comments.isEmpty
+            return fileCount > 0 || !extra.model.comments.isEmpty
         }
     }
 
@@ -423,22 +423,11 @@ struct ReviewFileList: View {
     var isStacked: Bool { store.task(containing: sessionID) != nil || !extras.isEmpty }
 
     private var extraStates: [String] {
-        extras.map { "\($0.repository.root)|\($0.model.changes?.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.changes?.branch).map { "\($0.number)\($0.baseRefName ?? "")" })" }
+        loadedRoots.sorted() + extras.map { "\($0.repository.root)|\($0.model.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.branch).map { "\($0.number)\($0.baseRefName ?? "")" })" }
     }
 
-    private func prepare(_ repository: ReviewRepository, _ model: ReviewModel) async {
-        if model.changes == nil { await model.load() }
-        guard let branch = model.changes?.branch else { return }
-
-        let key = store.pullRequestBranch(inRoot: repository.root, branch: branch)
-        let found = key.flatMap { store.pullRequests[$0] ?? nil }
-        if let shown = shownPullRequest(root: repository.root, branch: branch), let number = shown.pullRequest?.number, model.pullRequestDetails[number] == nil { await model.loadPullRequestDetail(repository: shown.repository, number: number) }
-        if let key, store.pullRequests[key] == nil, Snapshot.output == nil { await store.fetchPullRequests([key]) }
-        let base = found?.baseRefName.map { (branch: branch, base: $0) }
-        guard base?.branch != model.pullRequestBase?.branch || base?.base != model.pullRequestBase?.base else { return }
-
-        model.pullRequestBase = base
-        await model.load()
+    private var loadedRoots: Set<String> {
+        Set(extras.map(\.repository.root).filter { repositoryExpansion($0).wrappedValue || $0 == shownRepo })
     }
 
     func repositoryExpansion(_ key: String) -> Binding<Bool> {
@@ -456,7 +445,7 @@ struct ReviewFileList: View {
             issue: task.issue,
             members: members,
             currentID: sessionID,
-            pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.changes?.branch).count } + relatedEntries.count,
+            pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.branch).count } + relatedEntries.count,
             repositoryCount: Set((members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).map { store.repositories[RepositoryRoot.resolve($0)].flatMap(\.self)?.lowercased() ?? $0 } + relatedEntries.map(\.id.repository)).count,
             showsRepositories: !showsRepositoryList,
             isExpanded: Binding(get: { store.expandedReviewTasks.contains(task.id) }, set: { if $0 { store.expandedReviewTasks.insert(task.id) } else { store.expandedReviewTasks.remove(task.id) } }),
@@ -601,8 +590,8 @@ struct ReviewFileList: View {
                         .reviewRow(bottom: 6)
                 }
             } header: { expansion in
-                ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) }, isExpanded: expansion) {
-                    ReviewRepositoryAccessory(pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil, fileCount: extra.model.changes.map { $0.uncommitted.count + $0.committed.count })
+                ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, branch: extra.model.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) } ?? extra.model.cachedSummary?.base, isExpanded: expansion) {
+                    ReviewRepositoryAccessory(pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil, fileCount: extra.model.fileCount, isStale: extra.model.isShowingCachedStatus)
                 }
                 .contextMenu { repositoryMenu(extra.repository.root) }
             }

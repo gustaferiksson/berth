@@ -383,6 +383,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await Snapshot.captureLaunchTiming(store: store) }
             return
         }
+        if let fixture = Snapshot.probesRepoStatus {
+            Task { await Snapshot.captureRepoStatus(store: store, fixture: fixture) }
+            return
+        }
         #endif
         Task { await Snapshot.capture(to: output, store: store) }
     }

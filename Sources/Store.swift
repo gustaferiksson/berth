@@ -81,6 +81,8 @@ struct ReviewRepository: Hashable {
     var name: String { URL(filePath: RepositoryRoot.resolve(root)).lastPathComponent }
 }
 
+typealias StatusCache = RepoStatusCache<PullRequest>
+
 @Observable
 final class Store {
     enum LinkOrigin {
@@ -89,6 +91,7 @@ final class Store {
 
     static let shared = Store()
     static let claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
+    nonisolated static let repoStatusFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "repo-status.json")
     static let codexDirectory = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
     static let antigravityDirectory = AntigravityIndex.home(user: FileManager.default.homeDirectoryForCurrentUser)
 
@@ -229,7 +232,7 @@ final class Store {
     var isReviewTextFocused = false
     @ObservationIgnored private var reviewWatchers: [FileWatcher] = []
     @ObservationIgnored private var repositoryWatcher: FileWatcher?
-    @ObservationIgnored private var reviewReload: Task<Void, Never>?
+    @ObservationIgnored private var reviewReloads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var reviewIgnored: [String: [String]] = [:]
     @ObservationIgnored private var editedTask: Task<Void, Never>?
     @ObservationIgnored private var editedTranscripts: [String: (url: URL, edits: TranscriptEdits)] = [:]
@@ -372,19 +375,21 @@ final class Store {
 
     private(set) var hasScanned = false { didSet { if hasScanned { LaunchTiming.mark("scanDone") } } }
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
-    private(set) var pullRequests = Snapshot.fixturePullRequests {
+    var pullRequests = Snapshot.fixturePullRequests {
         didSet {
             guard oldValue != pullRequests else { return }
 
+            taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
             prepareReviewModel()
         }
     }
 
-    private(set) var linkedPullRequests = Snapshot.fixtureLinkedPullRequests {
+    var linkedPullRequests = Snapshot.fixtureLinkedPullRequests {
         didSet {
             guard oldValue != linkedPullRequests else { return }
 
+            taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
             prepareReviewModel()
         }
@@ -394,6 +399,7 @@ final class Store {
         didSet {
             guard oldValue != issueLinks else { return }
 
+            taskSessionInputs += 1
             if persistsTabs { UserDefaults.standard.set(issueLinks.storage, forKey: "issueLinks") }
             formTasks()
         }
@@ -454,7 +460,12 @@ final class Store {
     @ObservationIgnored private var unreadableTasks = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
     @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:] {
-        didSet { if oldValue != repositoryRoots { refreshSharedSidebarPullRequests() } }
+        didSet {
+            guard oldValue != repositoryRoots else { return }
+
+            taskSessionInputs += 1
+            refreshSharedSidebarPullRequests()
+        }
     }
 
     @ObservationIgnored private var checkouts: [String: String] = [:]
@@ -463,6 +474,7 @@ final class Store {
         didSet {
             guard oldValue != repositories else { return }
 
+            taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
             prepareReviewModel()
         }
@@ -520,7 +532,13 @@ final class Store {
         didSet { if !isPointerInSidebar { applyGroups() } }
     }
 
-    @ObservationIgnored private var pullRequestsFetchedAt = Date.distantPast
+    @ObservationIgnored var statusCache = StatusCache()
+    @ObservationIgnored var taskSessionInputs = 0
+    @ObservationIgnored var taskSessionMemo: [String: (summary: SessionSummary, inputs: Int, value: TaskSession)] = [:]
+    @ObservationIgnored var repoStatusLoad: Task<Void, Never>?
+    @ObservationIgnored var repoStatusSave: Task<Void, Never>?
+    @ObservationIgnored var isFetchingPullRequests = false
+    @ObservationIgnored private var resolvingRepositories: Set<String> = []
     @ObservationIgnored private var inboxFetchedAt = Date.distantPast
     @ObservationIgnored private var issueInboxFetchedAt = Date.distantPast
     @ObservationIgnored private var planUsageFetchedAt = Date.distantPast
@@ -562,8 +580,11 @@ final class Store {
         defaults.set(SidebarLayoutMigration.version, forKey: "sidebarLayoutVersion")
     }
 
+    var persistsRepoStatus: Bool { persistsTabs || Snapshot.cachesRepoStatus }
+
     func start(restoringTabs: Bool) {
         migrateSidebarLayout()
+        repoStatusLoad = Task { await loadRepoStatus() }
         updater.busySessions = { [weak self] in self?.busySessionCount ?? 0 }
         updater.isIdle = { [weak self] in self?.isIdle ?? false }
         let sessions = Self.claudeDirectory.appending(path: "sessions").path
@@ -705,31 +726,14 @@ final class Store {
 
         let visible = grouping.visible(summaries)
         let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession))
+        let ids = Set(visible.map(\.id))
+        taskSessionMemo = taskSessionMemo.filter { ids.contains($0.key) }
         if result.state != tasks { tasks = result.state }
         if result.shown != shownTasks { shownTasks = result.shown }
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
         if suggestions != taskSuggestions { taskSuggestions = suggestions }
         applyGroups()
         prepareReviewModel()
-    }
-
-    func taskSession(_ session: SessionSummary) -> TaskSession {
-        let root = repositoryRoots[session.checkout]
-        let repository = root.flatMap { repositories[$0] ?? nil }?.lowercased() ?? root
-        let looked = pullRequestBranches(of: session).lazy.compactMap { branch in (self.pullRequests[branch] ?? nil).map { (repository: branch.repository, pullRequest: $0) } }.first { $0.pullRequest.state != .closed }
-        let link = looked.map { PullRequestLink(repository: $0.repository, number: $0.pullRequest.number) }
-        let links = session.pullRequests + (link.flatMap { session.pullRequests.contains($0) ? nil : [$0] } ?? [])
-        return TaskSession(
-            id: session.id,
-            lastPrompt: session.lastPrompt,
-            repository: repository,
-            repositories: Set([repository].compactMap(\.self) + links.map { $0.repository.lowercased() }),
-            typedIssues: session.issueRefs + verifiedShortIssues(of: session),
-            closingIssues: looked?.pullRequest.closingIssues.map(\.ref) ?? [],
-            pullRequests: links,
-            issuePullRequests: relatedPullRequests(of: session),
-            branches: session.branches
-        )
     }
 
     func repositoryRoot(ofSession sessionID: String) -> String? {
@@ -799,40 +803,6 @@ final class Store {
         Dictionary(grouping: activeSessions + archivedSessions, by: \.checkout)
             .map { (path: $0.key, sessions: $0.value.count, lastActivity: $0.value.map(\.lastActivity).max() ?? .distantPast) }
             .sorted { $0.lastActivity > $1.lastActivity }
-    }
-
-    func refreshPullRequests() {
-        guard Snapshot.output == nil else { return }
-
-        #if DEBUG
-        guard !Snapshot.usesBusySidebar else { return }
-
-        #endif
-
-        let sessions = pinnedSessions + groups.flatMap(\.sessions) + archivedSessions
-        refreshIssueLinks()
-        let branches = Set(sessions.flatMap(pullRequestBranches))
-        let watched = transcriptWatches.compactMap { id, watch -> PullRequestLink? in
-            guard let number = watch.number,
-                  let repo = watch.repository ?? sessionsByID[id].flatMap({ repositoryRoots[$0.checkout] }).flatMap({ repositories[$0] ?? nil })
-            else { return nil }
-
-            return PullRequestLink(repository: repo.lowercased(), number: number)
-        }
-        let linked = Set((sessions.flatMap(\.pullRequests) + sessions.flatMap(relatedPullRequests(of:)) + watched).filter { [nil, .open, .draft].contains(linkedPullRequests[$0]?.state) })
-        guard !branches.isEmpty || !linked.isEmpty, pullRequestsFetchedAt.timeIntervalSinceNow < -60 else { return }
-
-        pullRequestsFetchedAt = .now
-        Task { await fetchPullRequests(branches, linked: linked) }
-    }
-
-    func fetchPullRequests(_ branches: Set<PullRequestBranch>, linked: Set<PullRequestLink> = []) async {
-        let fetched = await Task.detached { await PullRequestStatus.fetch(branches, linked: linked) }.value
-        let merged = pullRequests.merging(fetched.branches) { $1 }
-        if merged != pullRequests { pullRequests = merged }
-        let mergedLinked = linkedPullRequests.merging(fetched.linked) { $1 }
-        if mergedLinked != linkedPullRequests { linkedPullRequests = mergedLinked }
-        formTasks()
     }
 
     func refreshPlanUsage() async {
@@ -997,10 +967,12 @@ final class Store {
     }
 
     private func resolvePullRequests() {
-        let unresolved = Set(summaries.compactMap { repositoryRoots[$0.checkout] } + reviewRepositories.values.flatMap { $0.map(\.root) }).filter { repositories[$0] == nil }
+        let unresolved = Set(summaries.compactMap { repositoryRoots[$0.checkout] } + reviewRepositories.values.flatMap { $0.map(\.root) }).filter { repositories[$0] == nil && !resolvingRepositories.contains($0) }
+        resolvingRepositories.formUnion(unresolved)
         Task {
             if !unresolved.isEmpty {
                 await repositories.merge(Task.detached { await RepositoryRoot.gitHubRepositories(of: unresolved) }.value) { $1 }
+                resolvingRepositories.subtract(unresolved)
                 formTasks()
             }
             let sessions = pinnedSessions + groups.flatMap(\.sessions) + archivedSessions
@@ -1020,7 +992,7 @@ final class Store {
         if shared != sharedSidebarPullRequests { sharedSidebarPullRequests = shared }
     }
 
-    private func pullRequestBranches(of session: SessionSummary) -> [PullRequestBranch] {
+    func pullRequestBranches(of session: SessionSummary) -> [PullRequestBranch] {
         guard let repository = repositoryRoots[session.checkout].flatMap({ repositories[$0] ?? nil }) else { return [] }
 
         let branches = session.branches.map { PullRequestBranch(repository: repository, branch: $0) }
@@ -1850,12 +1822,17 @@ final class Store {
         return true
     }
 
+    func refreshReview(inRoot root: String) async {
+        for model in reviewModels.values where (model.changes?.root ?? model.folder) == root { await model.load() }
+    }
+
     func refreshReview() async {
+        await ReviewGit.resetFetchThrottle()
         refresh()
         await waitForScan()
         reloadReviewWorktrees()
         prepareReviewModel()
-        for model in sessionReviewModels { await model.load() }
+        for model in sessionReviewModels where !model.isShowingCachedStatus { await model.load() }
     }
 
     func pullRequests(inRoot root: String?, of sessionID: String, branch: String?) -> [PullRequest] {
@@ -1897,7 +1874,8 @@ final class Store {
 
     func watchReview(_ roots: [String]) async {
         reviewWatchers = []
-        reviewReload?.cancel()
+        reviewReloads.values.forEach { $0.cancel() }
+        reviewReloads = [:]
         reviewIgnored = [:]
         var watchers: [FileWatcher] = []
         for root in roots {
@@ -1915,12 +1893,12 @@ final class Store {
                 }
                 guard isRelevant else { return }
 
-                reviewReload?.cancel()
-                reviewReload = Task {
+                reviewReloads[root]?.cancel()
+                reviewReloads[root] = Task {
                     guard await (try? Task.sleep(for: .milliseconds(500))) != nil else { return }
 
                     reviewIgnored[root] = await (try? ReviewGit.ignoredDirectories(in: root)) ?? reviewIgnored[root]
-                    await refreshReview()
+                    await refreshReview(inRoot: root)
                 }
             })
         }

@@ -1,4 +1,4 @@
-public enum PullRequestState: String, Sendable {
+public enum PullRequestState: String, Sendable, Codable {
     case open = "Open"
     case draft = "Draft"
     case merged = "Merged"

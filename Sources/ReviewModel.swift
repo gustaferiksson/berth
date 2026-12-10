@@ -71,6 +71,7 @@ final class ReviewModel {
     let isSessionFiles: Bool
     private(set) var changes: ReviewChanges?
     private(set) var status: ReviewBranchStatus?
+    var cachedSummary: StatusCache.Summary?
     var since: String?
     private(set) var tree: [ReviewFileTree] = []
     private(set) var pullRequestDetails: [Int: PullRequestDetail] = [:]
@@ -176,6 +177,12 @@ final class ReviewModel {
         isSessionFiles = true
     }
 
+    var branch: String? { changes?.branch ?? cachedSummary?.branch }
+
+    var fileCount: Int? { changes.map { $0.uncommitted.count + $0.committed.count } ?? cachedSummary?.changedFiles }
+
+    var isShowingCachedStatus: Bool { changes == nil && cachedSummary != nil }
+
     func load() async {
         _ = Self.launchPrune
         if let queuedLoad { return await queuedLoad.value }
@@ -217,6 +224,8 @@ final class ReviewModel {
             status = try? await ReviewGit.branchStatus(of: changes)
             if changes.since == nil { since = nil }
             self.changes = changes
+            cachedSummary = nil
+            Store.shared.recordRepoStatus(changes, status, in: folder)
             tree = ReviewFileTree.nodes(files)
             error = nil
             if language?.root != changes.root {
@@ -510,7 +519,7 @@ final class ReviewModel {
 
         let started = Date.now
         pullRequestDetailsLoadedAt[number] = (repository, started)
-        let detail = Snapshot.output != nil ? Snapshot.fixturePullRequestDetail : await Task.detached { PullRequestStatus.detail(repository: repository, number: number) }.value
+        let detail = Snapshot.fixturesPullRequests ? Snapshot.fixturePullRequestDetail : await Task.detached { PullRequestStatus.detail(repository: repository, number: number) }.value
         if let detail, pullRequestDetailsLoadedAt[number]?.date == started, pullRequestDetailsLoadedAt[number]?.repository == repository {
             pullRequestDetails[number] = detail
             pullRequestDetailsLoadedAt[number] = (repository, .now)
