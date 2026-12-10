@@ -163,7 +163,8 @@ struct ComposerTextView: UIViewRepresentable {
         view.onKey = onKey
         view.onDeleteAtStart = onDeleteAtStart
         view.onPasteImages = onPasteImages
-        view.isEditable = context.environment.isEnabled
+        let isEditable = context.environment.isEnabled
+        if view.isEditable != isEditable { Task { @MainActor in view.isEditable = isEditable } }
         coordinator.isUpdating = true
         defer { coordinator.isUpdating = false }
 
