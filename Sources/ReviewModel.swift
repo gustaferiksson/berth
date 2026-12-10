@@ -78,7 +78,6 @@ final class ReviewModel {
     private(set) var tree: [ReviewFileTree] = []
     private(set) var pullRequestDetails: [Int: PullRequestDetail] = [:]
     private(set) var pullRequestStacks: [ReviewPullRequestStackKey: ReviewPullRequestStack] = [:]
-    private(set) var pullRequestsForDetails: [PullRequestLink: PullRequest] = [:]
     private(set) var error: (any Error)?
     private(set) var isLoading = false
     private(set) var contents: [ReviewDocument: ReviewContents] = [:]
@@ -411,15 +410,6 @@ final class ReviewModel {
         tabs[index].history[tabs[index].index] = fileDocument
         reveal = nil
         revealLine = nil
-    }
-
-    func openPullRequestDetails(_ link: PullRequestLink, _ pullRequest: PullRequest) {
-        pullRequestsForDetails[link] = pullRequest
-        open(ReviewDocument(path: "", compare: nil, pullRequestLink: link, pullRequestTab: .details))
-    }
-
-    func openIssueDetails(_ issue: IssueRef) {
-        open(ReviewDocument(path: "", compare: nil, issue: issue))
     }
 
     func pullRequestContents(_ document: ReviewDocument) async throws -> ReviewContents {
