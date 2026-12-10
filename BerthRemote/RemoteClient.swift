@@ -322,7 +322,7 @@ final class RemoteClient {
 
         let now = Date.now
         let isAsking = UserDefaults.standard.bool(forKey: "snapshotDemoQuestions")
-        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isAsking ? "waiting" : UserDefaults.standard.bool(forKey: "snapshotDemoBusy") ? "busy" : "idle", waitingFor: isAsking ? "permission prompt" : nil, waitingSince: isAsking ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: .legacyClaude)
+        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isAsking ? "waiting" : UserDefaults.standard.bool(forKey: "snapshotDemoBusy") ? "busy" : "idle", waitingFor: isAsking ? "permission prompt" : nil, waitingSince: isAsking ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: isAsking ? RemoteAgent(name: "Claude", asset: "HarnessClaude", canChangeSettings: true, canAttach: true, canRunBash: true, canAnswerWithText: true) : .legacyClaude)
         groups = Self.showsDemoList ? demoListGroups(session: session, now: now) : [RemoteGroup(id: "recent:active", title: "Active", sessions: [session])]
         entries[session.id] = [
             RemoteEntry(id: "prompt-1", kind: .prompt, text: "Find out why the activity feed jumps when a new entry arrives."),
@@ -412,9 +412,9 @@ final class RemoteClient {
         ] : []
         if !tasks.isEmpty { features.append(RemoteTaskStopFeature.name) }
         if isAsking {
-            let questions = #"{"questions":[{"header":"Format","question":"Which format should the export use?","multiSelect":false,"options":[{"label":"CSV","description":"Opens in any spreadsheet"},{"label":"JSON","description":"Keeps nested fields"}]},{"header":"Fields","question":"Which fields should it include?","multiSelect":true,"options":[{"label":"Name","description":"The display name"},{"label":"Email","description":"The contact address"},{"label":"Plan","description":"The subscription tier"}]}]}"#
+            let questions = #"{"questions":[{"header":"Format","question":"Which format should the export use?","multiSelect":false,"options":[{"label":"CSV","description":"Opens in any spreadsheet","preview":"id,name,plan\n1,Ada,Pro"},{"label":"JSON","description":"Keeps nested fields","preview":"{\n  \"id\": 1,\n  \"name\": \"Ada\"\n}"}]},{"header":"Fields","question":"Which fields should it include?","multiSelect":true,"options":[{"label":"Name","description":"The display name"},{"label":"Email","description":"The contact address"},{"label":"Plan","description":"The subscription tier"}]}]}"#
             entries[session.id]?.append(RemoteEntry(id: "tool-questions", kind: .toolUse, text: questions, toolID: "toolu_questions", name: "AskUserQuestion"))
-            features.append(RemoteQuestionsFeature.name)
+            features += [RemoteQuestionsFeature.name, RemoteQuestionTextFeature.name]
         }
         let mode = UserDefaults.standard.string(forKey: "snapshotDemoMode")
         if mode != nil { features += [RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName] }
