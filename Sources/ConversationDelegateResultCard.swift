@@ -9,17 +9,19 @@ struct ConversationDelegateResultCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Circle()
                     .fill(tint)
                     .frame(width: 8, height: 8)
-                Text(verbatim: result.title ?? "Delegated task")
-                    .font(.headline)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: result.title ?? "Delegated task")
+                        .font(.headline)
+                        .lineLimit(2)
+                    Text(verbatim: "\(harnessName) \(result.status.rawValue)")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondary)
+                }
                 Spacer(minLength: 0)
-                Text(verbatim: "\(harnessName) \(result.status.rawValue)")
-                    .font(.caption)
-                    .foregroundStyle(theme.secondary)
             }
             if let summary = result.summary {
                 Text(verbatim: summary)
