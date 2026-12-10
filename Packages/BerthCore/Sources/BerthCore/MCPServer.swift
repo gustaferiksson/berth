@@ -1,0 +1,294 @@
+import Foundation
+
+/// A stdio MCP server (newline-delimited JSON-RPC) that exposes Berth's delegation tools by forwarding them to the control socket.
+public struct MCPServer: Sendable {
+    public typealias Send = @Sendable (ControlRequest) throws -> ControlResponse
+
+    static let fallbackProtocol = "2025-06-18"
+
+    private let identity: (socket: String, token: String, tab: String)?
+    private let send: Send
+
+    public init(environment: [String: String], send: Send? = nil) {
+        if let socket = environment[ControlEnvironment.socket], let token = environment[ControlEnvironment.token], let tab = environment[ControlEnvironment.tab] {
+            identity = (socket, token, tab)
+            self.send = send ?? { try ControlClient.send($0, socketPath: socket) }
+        } else {
+            identity = nil
+            self.send = send ?? { _ in .failure("Not inside a Berth tab") }
+        }
+    }
+
+    public static func run(environment: [String: String]) {
+        let server = Self(environment: environment)
+        let output = NSLock()
+        let group = DispatchGroup()
+        while let line = readLine(strippingNewline: true) {
+            group.enter()
+            DispatchQueue.global().async {
+                defer { group.leave() }
+
+                guard let reply = server.respond(to: line) else { return }
+
+                output.withLock {
+                    FileHandle.standardOutput.write(Data((reply + "\n").utf8))
+                }
+            }
+        }
+        group.wait()
+    }
+
+    public func respond(to line: String) -> String? {
+        guard let message = try? JSONDecoder().decode(Message.self, from: Data(line.utf8)) else {
+            return Self.encode(Reply(id: nil, error: RPCError(code: -32_700, message: "Parse error")))
+        }
+        guard let id = message.id else { return nil }
+
+        switch message.method {
+        case "initialize":
+            return Self.encode(Reply(id: id, result: InitializeResult(protocolVersion: message.params?.protocolVersion ?? Self.fallbackProtocol)))
+
+        case "ping":
+            return Self.encode(Reply(id: id, result: [String: String]()))
+
+        case "tools/list":
+            return Self.encode(Reply(id: id, result: ["tools": Self.tools]))
+
+        case "tools/call":
+            return Self.encode(Reply(id: id, result: call(message.params?.name, message.params?.arguments ?? Arguments())))
+
+        default:
+            return Self.encode(Reply(id: id, error: RPCError(code: -32_601, message: "Method not found")))
+        }
+    }
+
+    private func call(_ name: String?, _ arguments: Arguments) -> ToolResult {
+        guard let name, Self.tools.contains(where: { $0.name == name }) else { return .failure("Unknown tool \(name ?? "")") }
+        guard let identity else {
+            return name == "berth_capabilities" ? .text(Self.outsideBerth) : .failure("delegate tools only work in a session that Berth started. Berth sets BERTH_TAB_ID, BERTH_SOCKET and BERTH_TOKEN for its own tabs, and this process has none of them. Turn on Agent control in Berth's Settings, General, and open the session from Berth.")
+        }
+
+        let request: ControlRequest
+        switch Self.request(for: name, arguments, token: identity.token, caller: identity.tab) {
+        case let .success(built): request = built
+        case let .failure(error): return .failure(error.message)
+        }
+        do {
+            let response = try send(request)
+            guard response.succeeded else { return .failure(response.error ?? "failed") }
+
+            return .text(Self.json(response.capabilities) ?? Self.json(response.delegate) ?? Self.json(response.delegates) ?? "{}")
+        } catch {
+            return .failure("Can't reach Berth (\(error)). Is Agent control on in Berth's Settings, General?")
+        }
+    }
+
+    private struct ArgumentError: Error {
+        let message: String
+    }
+
+    private static func request(for tool: String, _ arguments: Arguments, token: String, caller: String) -> Result<ControlRequest, ArgumentError> {
+        switch tool {
+        case "berth_capabilities":
+            return .success(ControlRequest(token: token, caller: caller, operation: .capabilities))
+
+        case "delegate_list":
+            return .success(ControlRequest(token: token, caller: caller, operation: .delegateList))
+
+        case "delegate_task":
+            guard let prompt = arguments.prompt, prompt.contains(where: { !$0.isWhitespace }) else { return .failure(ArgumentError(message: "prompt is required, and the delegate sees nothing else")) }
+
+            let agent = arguments.harness.map { Agent(rawValue: $0) }
+            if let agent, agent == nil { return .failure(ArgumentError(message: "harness must be claude, codex or antigravity")) }
+            if let mode = arguments.mode, mode != "async", mode != "wait" { return .failure(ArgumentError(message: "mode must be async or wait")) }
+
+            let options = ControlDelegateOptions(model: arguments.model, effort: arguments.effort, title: arguments.title, isolation: arguments.isolation, permission: arguments.permission, waits: arguments.mode == "wait")
+            return .success(ControlRequest(token: token, caller: caller, operation: .delegateTask, cwd: arguments.cwd, text: prompt, timeout: arguments.timeoutSec, agent: agent ?? nil, delegate: options))
+
+        default:
+            guard let id = arguments.delegateId, !id.isEmpty else { return .failure(ArgumentError(message: "delegateId is required")) }
+
+            switch tool {
+            case "delegate_status": return .success(ControlRequest(token: token, caller: caller, operation: .delegateStatus, tab: id))
+            case "delegate_wait": return .success(ControlRequest(token: token, caller: caller, operation: .delegateWait, tab: id, timeout: arguments.timeoutSec))
+            case "delegate_cancel": return .success(ControlRequest(token: token, caller: caller, operation: .delegateCancel, tab: id))
+            default:
+                guard let text = arguments.text, !text.isEmpty else { return .failure(ArgumentError(message: "text is required")) }
+
+                return .success(ControlRequest(token: token, caller: caller, operation: .delegateSend, tab: id, text: text))
+            }
+        }
+    }
+
+    private static func json(_ value: (some Encodable)?) -> String? {
+        guard let value else { return nil }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    private static func encode(_ reply: some Encodable) -> String? {
+        json(reply)
+    }
+
+    private static let outsideBerth = #"{"insideBerth":false,"message":"This process was not started by a Berth tab, so no sessions can be delegated to. delegate_task and the other delegate tools work only in a session that Berth started with Agent control on."}"#
+
+    private struct Message: Decodable {
+        let id: RPCID?
+        let method: String?
+        let params: Params?
+    }
+
+    private struct Params: Decodable {
+        let name: String?
+        let arguments: Arguments?
+        let protocolVersion: String?
+    }
+
+    private struct Arguments: Decodable {
+        var prompt: String?
+        var harness: String?
+        var model: String?
+        var effort: String?
+        var title: String?
+        var isolation: String?
+        var cwd: String?
+        var permission: String?
+        var mode: String?
+        var timeoutSec: Double?
+        var delegateId: String?
+        var text: String?
+    }
+
+    private enum RPCID: Codable {
+        case number(Int)
+        case string(String)
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let number = try? container.decode(Int.self) { self = .number(number) } else { self = try .string(container.decode(String.self)) }
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case let .number(number): try container.encode(number)
+            case let .string(string): try container.encode(string)
+            }
+        }
+    }
+
+    private struct RPCError: Encodable {
+        let code: Int
+        let message: String
+    }
+
+    private struct Reply<Result: Encodable>: Encodable {
+        let jsonrpc = "2.0"
+        let id: RPCID?
+        var result: Result?
+        var error: RPCError?
+
+        init(id: RPCID?, result: Result) {
+            self.id = id
+            self.result = result
+        }
+
+        init(id: RPCID?, error: RPCError) where Result == [String: String] {
+            self.id = id
+            self.error = error
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(jsonrpc, forKey: .jsonrpc)
+            try container.encode(id, forKey: .id)
+            try container.encodeIfPresent(result, forKey: .result)
+            try container.encodeIfPresent(error, forKey: .error)
+        }
+
+        enum CodingKeys: String, CodingKey { case jsonrpc, id, result, error }
+    }
+
+    private struct InitializeResult: Encodable {
+        struct Capabilities: Encodable {
+            let tools = [String: String]()
+        }
+
+        struct ServerInfo: Encodable {
+            let name = "berth"
+            let version = "1"
+        }
+
+        let protocolVersion: String
+        let capabilities = Capabilities()
+        let serverInfo = ServerInfo()
+    }
+
+    private struct ToolResult: Encodable {
+        struct Content: Encodable {
+            let type = "text"
+            let text: String
+        }
+
+        let content: [Content]
+        let isError: Bool
+
+        static func text(_ text: String) -> Self {
+            Self(content: [Content(text: text)], isError: false)
+        }
+
+        static func failure(_ message: String) -> Self {
+            Self(content: [Content(text: message)], isError: true)
+        }
+    }
+
+    private struct Tool: Encodable {
+        let name: String
+        let description: String
+        let inputSchema: JSONSchema
+    }
+
+    private struct JSONSchema: Encodable {
+        struct Property: Encodable {
+            let type: String
+            let description: String
+            var enumeration: [String]?
+
+            enum CodingKeys: String, CodingKey { case type, description, enumeration = "enum" }
+        }
+
+        let type = "object"
+        let properties: [String: Property]
+        let required: [String]
+    }
+
+    private static let delegateID = JSONSchema.Property(type: "string", description: "The delegateId that delegate_task returned")
+    private static let waitSeconds = JSONSchema.Property(type: "number", description: "Seconds to wait, at most \(Int(DelegatePolicy.maxWaitSeconds)). A timeout never cancels the delegate")
+
+    private static let tools = [
+        Tool(name: "berth_capabilities", description: "Lists the harnesses, models, efforts, isolation modes and limits that delegate_task accepts in this Berth. Call it before delegating to a different harness or model.", inputSchema: JSONSchema(properties: [:], required: [])),
+        Tool(
+            name: "delegate_task",
+            description: "Starts another agent session in Berth to do a task and returns at once with a delegateId. The delegate sees only your prompt, so put everything it needs in it. When it finishes, Berth sends you a message with its result, so keep working or end your turn and do not poll with delegate_status or delegate_wait. Use mode wait only for short work. Prefer your own subagents for short same-harness work, and delegate_task for another harness, a worktree, or long independent work.",
+            inputSchema: JSONSchema(properties: [
+                "prompt": .init(type: "string", description: "The complete task. The delegate sees nothing else from this conversation"),
+                "harness": .init(type: "string", description: "Which agent runs it. Defaults to your own harness", enumeration: ["claude", "codex", "antigravity"]),
+                "model": .init(type: "string", description: "A model slug from berth_capabilities. Defaults to the harness's default"),
+                "effort": .init(type: "string", description: "A reasoning effort from berth_capabilities"),
+                "title": .init(type: "string", description: "A short label for the delegate in results and lists"),
+                "isolation": .init(type: "string", description: "worktree starts the delegate in its own git worktree. Defaults to shared, your folder", enumeration: ["shared", "worktree"]),
+                "cwd": .init(type: "string", description: "An existing folder to run in. Defaults to your folder"),
+                "permission": .init(type: "string", description: "inherit is the only value: the delegate never gets more permission than you", enumeration: ["inherit"]),
+                "mode": .init(type: "string", description: "async returns at once. wait holds for up to timeoutSec", enumeration: ["async", "wait"]),
+                "timeoutSec": waitSeconds,
+            ], required: ["prompt"])
+        ),
+        Tool(name: "delegate_status", description: "Returns a delegate's status (starting, working, waiting, idle, failed, cancelled), its latest summary and any pending question. Berth already messages you when a delegate finishes, so call this only when you need it now.", inputSchema: JSONSchema(properties: ["delegateId": delegateID], required: ["delegateId"])),
+        Tool(name: "delegate_wait", description: "Blocks for up to timeoutSec (at most \(Int(DelegatePolicy.maxWaitSeconds))) until a delegate finishes or needs an answer, then returns its status. A timeout does not cancel the delegate and Berth still messages you when it finishes.", inputSchema: JSONSchema(properties: ["delegateId": delegateID, "timeoutSec": waitSeconds], required: ["delegateId"])),
+        Tool(name: "delegate_send", description: "Sends a follow-up message to a delegate that is idle. The reply comes back to you the same way as the first result.", inputSchema: JSONSchema(properties: ["delegateId": delegateID, "text": .init(type: "string", description: "The follow-up message")], required: ["delegateId", "text"])),
+        Tool(name: "delegate_cancel", description: "Interrupts a delegate and closes its tab. Its transcript stays in Berth's sidebar if it got as far as writing one.", inputSchema: JSONSchema(properties: ["delegateId": delegateID], required: ["delegateId"])),
+        Tool(name: "delegate_list", description: "Lists the delegates you started with their status.", inputSchema: JSONSchema(properties: [:], required: [])),
+    ]
+}

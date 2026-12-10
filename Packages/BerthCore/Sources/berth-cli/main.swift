@@ -2,6 +2,11 @@ import BerthCore
 import Darwin
 import Foundation
 
+if CommandLine.arguments.dropFirst().first == "mcp" {
+    MCPServer.run(environment: ProcessInfo.processInfo.environment)
+    exit(0)
+}
+
 let invocation: ControlCommand.Invocation
 
 do {

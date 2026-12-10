@@ -1,0 +1,181 @@
+@testable import BerthCore
+import Foundation
+import Testing
+
+struct MCPServerTests {
+    private final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var requests: [ControlRequest] = []
+
+        var all: [ControlRequest] { lock.withLock { requests } }
+
+        func add(_ request: ControlRequest) {
+            lock.withLock { requests.append(request) }
+        }
+    }
+
+    private func text(of reply: String?) throws -> (text: String, isError: Bool) {
+        let reply = try #require(reply)
+        let root = try #require(JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
+        let result = try #require(root["result"] as? [String: Any])
+        let content = try #require((result["content"] as? [[String: Any]])?.first)
+        return try (#require(content["text"] as? String), result["isError"] as? Bool ?? false)
+    }
+
+    private func call(_ name: String, _ arguments: String) -> String {
+        #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"\#(name)","arguments":\#(arguments)}}"#
+    }
+
+    @Test func delegateCallsReachTheControlSocketAsDelegateRequests() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "mcp-\(UUID().uuidString.prefix(8))").path
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+
+        let seen = Seen()
+        let path = ControlEnvironment.socketPath(directory: directory)
+        let server = ControlServer(path: path, token: "secret") { request in
+            seen.add(request)
+            return ControlResponse(delegate: ControlDelegate(delegateId: "abcd1234", status: .working, harness: "codex", title: request.delegate?.title))
+        }
+        try server.start()
+        defer { server.stop() }
+
+        let mcp = MCPServer(environment: [ControlEnvironment.socket: path, ControlEnvironment.token: "secret", ControlEnvironment.tab: "parent-tab"])
+        let reply = try text(of: mcp.respond(to: call("delegate_task", #"{"prompt":"Fix it","harness":"codex","title":"Fix","isolation":"worktree","mode":"wait","timeoutSec":300}"#)))
+
+        #expect(!reply.isError)
+        #expect(reply.text == #"{"delegateId":"abcd1234","harness":"codex","status":"working","title":"Fix"}"#)
+        #expect(seen.all == [ControlRequest(token: "secret", caller: "parent-tab", operation: .delegateTask, text: "Fix it", timeout: 300, agent: .codex, delegate: ControlDelegateOptions(title: "Fix", isolation: "worktree", waits: true))])
+    }
+
+    @Test func waitingAndCancellingNameTheDelegate() {
+        let seen = Seen()
+        let mcp = MCPServer(environment: [ControlEnvironment.socket: "/x", ControlEnvironment.token: "t", ControlEnvironment.tab: "tab"]) { request in
+            seen.add(request)
+            return ControlResponse(delegate: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "claude", summary: "done"))
+        }
+
+        _ = mcp.respond(to: call("delegate_wait", #"{"delegateId":"abcd1234","timeoutSec":10}"#))
+        _ = mcp.respond(to: call("delegate_cancel", #"{"delegateId":"abcd1234"}"#))
+        _ = mcp.respond(to: call("delegate_send", #"{"delegateId":"abcd1234","text":"more"}"#))
+
+        #expect(seen.all.map(\.operation) == [.delegateWait, .delegateCancel, .delegateSend])
+        #expect(seen.all.map(\.tab) == ["abcd1234", "abcd1234", "abcd1234"])
+        #expect(seen.all[0].timeout == 10)
+        #expect(seen.all[2].text == "more")
+    }
+
+    @Test func outsideBerthOnlyCapabilitiesAnswers() throws {
+        let mcp = MCPServer(environment: [:])
+        let initialize = mcp.respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#)
+        let list = mcp.respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        let capabilities = try text(of: mcp.respond(to: call("berth_capabilities", "{}")))
+        let delegate = try text(of: mcp.respond(to: call("delegate_task", #"{"prompt":"hi"}"#)))
+
+        #expect(try #require(initialize).contains("2025-03-26"))
+        #expect(try #require(list).contains("delegate_cancel"))
+        #expect(!capabilities.isError)
+        #expect(delegate.isError)
+        #expect(delegate.text.contains("BERTH_TAB_ID"))
+        #expect(mcp.respond(to: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
+    }
+
+    @Test func badArgumentsAreToolErrorsNotRequests() throws {
+        let seen = Seen()
+        let mcp = MCPServer(environment: [ControlEnvironment.socket: "/x", ControlEnvironment.token: "t", ControlEnvironment.tab: "tab"]) { request in
+            seen.add(request)
+            return ControlResponse()
+        }
+
+        #expect(try text(of: mcp.respond(to: call("delegate_task", #"{"prompt":"  "}"#))).isError)
+        #expect(try text(of: mcp.respond(to: call("delegate_task", #"{"prompt":"x","harness":"gemini"}"#))).isError)
+        #expect(try text(of: mcp.respond(to: call("delegate_status", "{}"))).isError)
+        #expect(seen.all.isEmpty)
+    }
+}
+
+struct DelegatePolicyTests {
+    @Test func refusesTheFifthRunningChildAndAThirdLevel() {
+        #expect(DelegatePolicy.refusal(runningChildren: 3, parentDepth: 0) == nil)
+        #expect(DelegatePolicy.refusal(runningChildren: 4, parentDepth: 0)?.contains("at most 4") == true)
+        #expect(DelegatePolicy.refusal(runningChildren: 0, parentDepth: 1) == nil)
+        #expect(DelegatePolicy.refusal(runningChildren: 0, parentDepth: 2)?.contains("stops at 2") == true)
+    }
+
+    @Test func oneWaitIsCappedAtFortyFiveSeconds() {
+        #expect(DelegatePolicy.waitSeconds(nil) == 45)
+        #expect(DelegatePolicy.waitSeconds(600) == 45)
+        #expect(DelegatePolicy.waitSeconds(-3) == 0)
+        #expect(DelegatePolicy.waitSeconds(12) == 12)
+    }
+
+    @Test func promptsAndWakeMessagesLeaveOnlyTheRealTextInBubblesAndTitles() {
+        #expect(Handoff.message(in: DelegatePolicy.childPrompt("Fix the build")) == "Fix the build")
+        let wake = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Fix", summary: "All green"))
+        #expect(wake.contains("All green"))
+        #expect(Handoff.message(in: wake) == #"Delegated task "Fix" is idle. Continue from its result above."#)
+    }
+
+    @Test func aSummaryCannotCloseTheBlockEarly() throws {
+        let summary = try #require(DelegatePolicy.summary(of: "done \(DelegatePolicy.closeTag) more"))
+        #expect(!summary.contains(DelegatePolicy.closeTag))
+        #expect(DelegatePolicy.summary(of: "   ") == nil)
+        #expect(try #require(DelegatePolicy.summary(of: String(repeating: "x", count: 5000))).count < 4200)
+    }
+
+    @Test func sessionStatesMapToDelegateStatuses() {
+        #expect(DelegateStatus(sessionState: "idle") == .idle)
+        #expect(DelegateStatus(sessionState: "waiting:permission") == .waiting)
+        #expect(DelegateStatus(sessionState: "exited") == .failed)
+        #expect(DelegateStatus(sessionState: "starting").isRunning)
+    }
+}
+
+struct BerthMCPLaunchTests {
+    @Test func claudeGetsTheConfigFromTheEnvironmentAndTheGlobStaysLiteral() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "berth-mcp-launch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fake = directory.appending(path: "claude")
+        try "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > \"$0.args\"\n".write(to: fake, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        let config = ControlInstall.claudeMCPConfig(command: "/Applications/It's \"Berth\".app/berth-cli")
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true)).replacing("/bin/zsh -ilc", with: "/bin/zsh -fc")]
+        process.currentDirectoryURL = directory
+        process.environment = ["PATH": directory.path + ":/usr/bin:/bin", ClaudeLaunch.sessionVariable: "session", ClaudeLaunch.mcpConfigVariable: config]
+        try process.run()
+        process.waitUntilExit()
+        let args = try String(contentsOf: directory.appending(path: "claude.args"), encoding: .utf8).split(separator: "\0", omittingEmptySubsequences: false).dropLast()
+
+        #expect(args == ["--session-id", "session", "--mcp-config", config[...], "--allowedTools", "mcp__berth__*"])
+    }
+
+    @Test func attachingAndPlainLaunchesAddNothing() {
+        #expect(ClaudeLaunch.command(.new, LaunchOptions()) == ClaudeLaunch.command(.new))
+        #expect(!ClaudeLaunch.command(.attach, LaunchOptions(berthMCP: true)).contains("mcp"))
+        #expect(!CodexLaunch.command(.attach, LaunchOptions(berthMCP: true)).contains("mcp_servers"))
+        #expect(!CodexLaunch.command(.new, LaunchOptions()).contains("mcp_servers"))
+    }
+
+    @Test func codexForwardsTheControlVariablesAndSkipsApprovalForBerthsTools() {
+        let command = CodexLaunch.command(.new, LaunchOptions(model: "m", berthMCP: true))
+
+        #expect(command.contains(#"-c "mcp_servers.berth.command=\"$BERTH_MCP_COMMAND\"""#))
+        #expect(command.contains(#"mcp_servers.berth.env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\"]"#))
+        #expect(command.contains(#"mcp_servers.berth.default_tools_approval_mode=\"approve\""#))
+        #expect(command.hasSuffix(#"-m m || exec /bin/zsh -il'"#))
+    }
+}
+
+struct AntigravityMCPInstallTests {
+    @Test func theEntryJoinsTheOthersAndAnEmptyFileIsFine() throws {
+        let existing = Data(#"{"mcpServers":{"fs":{"command":"npx","args":["x"],"disabled":false}}}"#.utf8)
+        let merged = try ControlInstall.mcpConfig(adding: existing, command: "/b/berth-cli")
+
+        #expect(ControlInstall.mcpCommand(in: merged) == "/b/berth-cli")
+        #expect(String(decoding: merged, as: UTF8.self).contains(#""fs""#))
+        #expect(try ControlInstall.mcpConfig(adding: Data(), command: "/b/berth-cli") == ControlInstall.mcpConfig(adding: nil, command: "/b/berth-cli"))
+        #expect(throws: ControlInstall.SettingsError.self) { try ControlInstall.mcpConfig(adding: Data("[1]".utf8), command: "/b") }
+    }
+}
