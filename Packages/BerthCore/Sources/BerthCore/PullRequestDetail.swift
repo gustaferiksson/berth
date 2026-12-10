@@ -1,7 +1,7 @@
 import Foundation
 
 public struct PullRequestChecks: Sendable, Hashable {
-    public enum State: String, Sendable {
+    public enum State: String, Sendable, Codable {
         case passed
         case failed
         case running
