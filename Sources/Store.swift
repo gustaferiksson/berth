@@ -116,6 +116,7 @@ final class Store {
     }
 
     private var tabsBySessionID: [String: Tab] = [:]
+    @ObservationIgnored private var isReviewPreparationPending = false
 
     var selectedTabID: Tab.ID? {
         didSet {
@@ -381,7 +382,7 @@ final class Store {
 
             taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
-            prepareReviewModel()
+            requestReviewModelPreparation()
         }
     }
 
@@ -391,7 +392,7 @@ final class Store {
 
             taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
-            prepareReviewModel()
+            requestReviewModelPreparation()
         }
     }
 
@@ -476,7 +477,7 @@ final class Store {
 
             taskSessionInputs += 1
             refreshSharedSidebarPullRequests()
-            prepareReviewModel()
+            requestReviewModelPreparation()
         }
     }
 
@@ -736,7 +737,7 @@ final class Store {
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
         if suggestions != taskSuggestions { taskSuggestions = suggestions }
         applyGroups()
-        prepareReviewModel()
+        requestReviewModelPreparation()
     }
 
     func repositoryRoot(ofSession sessionID: String) -> String? {
@@ -1727,6 +1728,16 @@ final class Store {
                     return
                 }
             }
+        }
+    }
+
+    func requestReviewModelPreparation() {
+        guard !isReviewPreparationPending else { return }
+
+        isReviewPreparationPending = true
+        Task {
+            isReviewPreparationPending = false
+            prepareReviewModel()
         }
     }
 
