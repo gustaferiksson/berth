@@ -195,6 +195,10 @@ public enum ReviewGit {
         return ReviewChanges(root: root, branch: branch, isDefaultBranch: isDefaultBranch, defaultBase: defaultBase, base: base, baseReason: baseReason, bases: bases, head: head, mergeBase: mergeBase, since: resolvedSince, uncommitted: uncommitted, committed: committed, total: total, fetchedAt: fetch?.fetchedAt, fetchError: fetch?.error)
     }
 
+    public static func resetFetchThrottle() async {
+        await FetchThrottle.shared.reset()
+    }
+
     public static func ensureCommit(_ sha: String, pullRequest number: Int, in root: String) async -> Bool {
         guard (try? validateCommitSHA(sha)) != nil else { return false }
 
@@ -666,7 +670,7 @@ actor FetchThrottle {
     }
 
     static let shared = FetchThrottle()
-    private static let interval: TimeInterval = 15
+    private static let interval: TimeInterval = 300
     private static let timeout: TimeInterval = 20
     private var outcomes: [String: Outcome] = [:]
     private var pullRequestFetches: [String: Task<String, any Error>] = [:]
@@ -696,6 +700,10 @@ actor FetchThrottle {
         }
         pullRequestFetches[root] = task
         return try await task.value
+    }
+
+    func reset() {
+        outcomes = [:]
     }
 
     func fetch(_ refspecs: [String], in root: String) async -> Outcome {

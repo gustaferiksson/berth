@@ -8,6 +8,12 @@ extension Snapshot {
     #endif
 
     static var fixturesPullRequests: Bool { output != nil && probesRepoStatus == nil }
+
+    #if DEBUG
+    static var cachesRepoStatus: Bool { probesRepoStatus != nil && usesTemporaryHome }
+    #else
+    static var cachesRepoStatus: Bool { false }
+    #endif
 }
 
 #if DEBUG
@@ -44,11 +50,10 @@ extension Snapshot {
         store.prepareReviewModel()
         guard let ownModel = store.reviewModels[session] else { fail("no review model, pass -reviewEnabled YES") }
 
-        let openReview = {
-            let own = ReviewRepository(root: RepositoryRoot.resolve(repositories[0]), folder: repositories[0], isEdited: false)
-            let extras = (store.reviewRepositories[session] ?? []).compactMap { repository in store.reviewModels[Store.reviewKey(session, root: repository.root)].map { (repository, $0) } }
-            for (repository, model) in [(own, ownModel)] + extras { await store.prepareReviewRepository(repository, model, of: session) }
-        }
+        let own = ReviewRepository(root: RepositoryRoot.resolve(repositories[0]), folder: repositories[0], isEdited: false)
+        let extras = (store.reviewRepositories[session] ?? []).compactMap { repository in store.reviewModels[Store.reviewKey(session, root: repository.root)].map { (repository, $0) } }
+        let expanded = Set(([own] + extras.map(\.0)).prefix(1 + UserDefaults.standard.integer(forKey: "snapshotRepoStatusExpanded")).map(\.root))
+        let openReview = { await store.prepareReviewRepositories([(own, ownModel)] + extras, loading: expanded, of: session) }
         let deadline = ContinuousClock.now + .seconds(30)
         while store.reviewRepositories[session]?.count != repositories.count - 1 || store.reviewRepositories[session]?.contains(where: { store.repositories[$0.root] == nil }) != false, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
@@ -56,13 +61,18 @@ extension Snapshot {
         report("setup")
         await openReview()
         report("open review, \(repositories.count) repositories")
+        let branches = Set(([(own, ownModel)] + extras).compactMap { item in item.1.branch.flatMap { store.pullRequestBranch(inRoot: item.0.root, branch: $0) } })
+        await store.fetchPullRequests(branches.filter { !store.isFresh($0) })
+        report("poll tick inside the lifetime, \(branches.count) branches")
+        await store.fetchPullRequests(branches)
+        report("poll tick after the lifetime, \(branches.count) branches")
         await openReview()
         report("open review settles, second pass")
         await openReview()
         report("switch away and back")
         await store.refreshReview()
         report("refresh button")
-        let roots = store.sessionReviewModels.compactMap { $0.changes?.root }
+        let roots = store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder }
         await store.watchReview(roots)
         try? await Task.sleep(for: .seconds(1))
         began = .now
@@ -75,6 +85,7 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(idle))
             report("idle \(idle) s")
         }
+        print("repo status cache file \(Store.repoStatusFile.path) \(FileManager.default.fileExists(atPath: Store.repoStatusFile.path) ? "exists" : "missing")")
         print("repo status shown: \(roots.count) roots, \(store.pullRequests.values.compactMap(\.self).count) branch pull requests")
         exit(0)
     }

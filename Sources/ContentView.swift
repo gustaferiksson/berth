@@ -39,7 +39,7 @@ struct ContentView: View {
         let matchesTheme = matchesSidebarBackground && windowBackground != .glass
         let sidebarFill = matchesTheme ? store.theme.background?.opacity(1 - min(windowTransparency, WindowBackdrop.maxTransparency)) : nil
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
-        let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root } : []
+        let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
         let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
         let handoffSessionID = store.selectedSessionID
         let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0

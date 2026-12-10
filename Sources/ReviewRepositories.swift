@@ -568,6 +568,7 @@ struct ReviewRepositoryAccessory: View {
     let pullRequests: [PullRequest]
     let hiding: Int?
     let fileCount: Int?
+    var isStale = false
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -602,7 +603,8 @@ struct ReviewRepositoryAccessory: View {
                 .lineLimit(1)
         }
         .font(.caption)
-        .help(merged.isEmpty ? "" : "Merged pull requests \(merged.map { "#\($0.number)" }.joined(separator: ", "))")
+        .opacity(isStale ? 0.6 : 1)
+        .help(isStale ? "Last known status" : merged.isEmpty ? "" : "Merged pull requests \(merged.map { "#\($0.number)" }.joined(separator: ", "))")
         .animation(.easeInOut(duration: 0.2), value: hiding)
     }
 }

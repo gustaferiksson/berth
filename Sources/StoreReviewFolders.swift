@@ -72,19 +72,37 @@ extension Store {
         }
     }
 
-    func prepareReviewRepository(_ repository: ReviewRepository, _ model: ReviewModel, of sessionID: String) async {
-        if model.changes == nil { await model.load() }
-        guard let branch = model.changes?.branch else { return }
+    func prepareReviewRepositories(_ items: [(repository: ReviewRepository, model: ReviewModel)], loading wanted: Set<String>, of sessionID: String) async {
+        await repoStatusLoad?.value
+        for item in items where item.model.changes == nil { item.model.cachedSummary = statusCache.summaries[item.model.folder] }
+        let live = items.filter { wanted.contains($0.repository.root) || $0.model.cachedSummary == nil }
+        let unloaded = live.map(\.model).filter { $0.changes == nil }
+        for item in live where item.model.changes == nil && item.model.pullRequestBase == nil {
+            guard let summary = item.model.cachedSummary, let key = pullRequestBranch(inRoot: item.repository.root, branch: summary.branch), let base = (pullRequests[key] ?? nil)?.baseRefName else { continue }
 
-        let key = pullRequestBranch(inRoot: repository.root, branch: branch)
-        let found = key.flatMap { pullRequests[$0] ?? nil }
-        if let shown = shownReviewPullRequest(for: model, sessionID: sessionID, root: repository.root), let number = shown.pullRequest?.number, model.pullRequestDetails[number] == nil { await model.loadPullRequestDetail(repository: shown.repository, number: number) }
-        if let key, pullRequests[key] == nil, !Snapshot.fixturesPullRequests { await fetchPullRequests([key]) }
-        let base = found?.baseRefName.map { (branch: branch, base: $0) }
-        guard base?.branch != model.pullRequestBase?.branch || base?.base != model.pullRequestBase?.base else { return }
+            item.model.pullRequestBase = (summary.branch, base)
+        }
+        for start in stride(from: 0, to: unloaded.count, by: 4) {
+            let loads = unloaded[start..<min(start + 4, unloaded.count)].map { model in Task { await model.load() } }
+            for load in loads { await load.value }
+        }
+        let keys = Set(items.compactMap { item in item.model.branch.flatMap { pullRequestBranch(inRoot: item.repository.root, branch: $0) } }.filter { !isFresh($0) })
+        if !keys.isEmpty, !Snapshot.fixturesPullRequests { await fetchPullRequests(keys) }
+        for item in live {
+            let repository = item.repository
+            let model = item.model
+            guard let branch = model.changes?.branch else { continue }
 
-        model.pullRequestBase = base
-        await model.load()
+            if wanted.contains(repository.root), let shown = shownReviewPullRequest(for: model, sessionID: sessionID, root: repository.root), let number = shown.pullRequest?.number, model.pullRequestDetails[number] == nil {
+                await model.loadPullRequestDetail(repository: shown.repository, number: number)
+            }
+            let found = pullRequestBranch(inRoot: repository.root, branch: branch).flatMap { pullRequests[$0] ?? nil }
+            let base = found?.baseRefName.map { (branch: branch, base: $0) }
+            guard base?.branch != model.pullRequestBase?.branch || base?.base != model.pullRequestBase?.base else { continue }
+
+            model.pullRequestBase = base
+            await model.load()
+        }
     }
 
     func reloadReviewWorktrees() {

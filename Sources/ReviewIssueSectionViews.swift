@@ -27,7 +27,7 @@ extension ReviewFileList {
     var repositorySources: [ReviewRepositorySource] {
         let own = ReviewRepositorySource(id: ownRoot, name: URL(filePath: ownRoot).lastPathComponent, branch: model.changes?.branch, base: model.changes.flatMap { pullRequestBase($0, root: nil) }, repository: store.repositories[RepositoryRoot.resolve(ownRoot)].flatMap(\.self) ?? ownRoot, model: model, pullRequests: store.pullRequests(inRoot: nil, of: sessionID, branch: model.changes?.branch))
         let others = extras.map { extra in
-            ReviewRepositorySource(id: extra.repository.root, name: extra.repository.name, branch: extra.model.changes?.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) }, repository: store.repositories[RepositoryRoot.resolve(extra.repository.root)].flatMap(\.self) ?? extra.repository.root, model: extra.model, pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.changes?.branch))
+            ReviewRepositorySource(id: extra.repository.root, name: extra.repository.name, branch: extra.model.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) } ?? extra.model.cachedSummary?.base, repository: store.repositories[RepositoryRoot.resolve(extra.repository.root)].flatMap(\.self) ?? extra.repository.root, model: extra.model, pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.branch))
         }
         return [own] + others
     }
