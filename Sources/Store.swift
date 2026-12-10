@@ -85,10 +85,6 @@ typealias StatusCache = RepoStatusCache<PullRequest>
 
 @Observable
 final class Store {
-    enum LinkOrigin {
-        case app, conversation
-    }
-
     static let shared = Store()
     static let claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
     nonisolated static let repoStatusFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "repo-status.json")
