@@ -19,6 +19,7 @@ struct ConversationAgentButton<Content: View>: View {
     let title: String
     var beforeOpen: (() -> Void)?
     var taskID: String?
+    var terminalID: Tab.ID?
     @ViewBuilder let content: () -> Content
 
     @Environment(\.openAgentConversation) private var open
@@ -40,7 +41,11 @@ struct ConversationAgentButton<Content: View>: View {
         } else if let taskID {
             let showTask = {
                 beforeOpen?()
-                store.showTasksPane(selecting: taskID)
+                if let terminalID {
+                    store.activate(.tab(terminalID))
+                } else {
+                    store.showTasksPane(selecting: taskID)
+                }
             }
             Button(action: showTask) {
                 content()
@@ -48,8 +53,8 @@ struct ConversationAgentButton<Content: View>: View {
             }
             .buttonStyle(PopoverRowButtonStyle())
             .focusEffectDisabled()
-            .accessibilityLabel("Show \(title) in Background Tasks")
-            .help("Show in Background Tasks")
+            .accessibilityLabel(terminalID == nil ? "Show \(title) in Background Tasks" : "Show terminal \(title)")
+            .help(terminalID == nil ? "Show in Background Tasks" : "Show Terminal")
             #if DEBUG
             .onAppear {
                 if UserDefaults.standard.string(forKey: "snapshotConversationOpenTask") == taskID { showTask() }

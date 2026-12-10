@@ -161,6 +161,10 @@ final class ConversationModel {
         return base + shellTasks
     }
 
+    var pillTasks: [RemoteTask] {
+        tasks + store.runningTerminalTasks(of: tabID).map(RemoteTask.init(terminal:))
+    }
+
     func approval(for live: LiveSession?, harness: Harness) -> PendingApproval? {
         guard let live, live.status == "waiting" else { return nil }
         guard harness.readApproval != nil else { return PendingApproval.resolve(waitingFor: live.waitingFor, call: turns.last?.openCall) }

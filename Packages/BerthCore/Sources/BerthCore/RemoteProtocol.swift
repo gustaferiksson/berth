@@ -390,12 +390,17 @@ public struct RemoteActivity: Codable, Sendable, Hashable {
         self.permissionMode = permissionMode
         self.permissionModes = permissionModes
     }
+
+    public func adding(_ extra: [RemoteTask]) -> Self {
+        Self(tasks: tasks + extra, context: context, approval: approval, permissionMode: permissionMode, permissionModes: permissionModes)
+    }
 }
 
 public struct RemoteTask: Codable, Sendable, Hashable, Identifiable {
     public static let agent = "agent"
     public static let shell = "shell"
     public static let monitor = "monitor"
+    public static let terminal = "terminal"
 
     public let id: String
     public let kind: String
@@ -424,15 +429,15 @@ public struct RemoteTask: Codable, Sendable, Hashable, Identifiable {
 
 public extension RemoteTask {
     var symbol: String {
-        kind == Self.agent ? "person.2" : kind == Self.monitor ? "eye" : "terminal"
+        kind == Self.agent ? "person.2" : kind == Self.monitor ? "eye" : kind == Self.terminal ? "apple.terminal" : "terminal"
     }
 
     var kindName: String {
-        kind == Self.agent ? "Agent" : kind == Self.shell ? "Shell" : kind == Self.monitor ? "Monitor" : "Task"
+        kind == Self.agent ? "Agent" : kind == Self.shell ? "Shell" : kind == Self.monitor ? "Monitor" : kind == Self.terminal ? "Terminal" : "Task"
     }
 
     static func summary(of tasks: [Self]) -> String {
-        let counts = [([agent], "agent", "agents"), ([shell], "shell", "shells"), ([monitor], "monitor", "monitors")]
+        let counts = [([agent], "agent", "agents"), ([shell], "shell", "shells"), ([monitor], "monitor", "monitors"), ([terminal], "terminal", "terminals")]
             .compactMap { kinds, one, many -> String? in
                 let count = tasks.count { kinds.contains($0.kind) }
                 return count == 0 ? nil : "\(count) \(count == 1 ? one : many)"

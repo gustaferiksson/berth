@@ -1353,6 +1353,10 @@ extension Snapshot {
         }
         store.tabs.replaceAll(store.tabs.map { $0.id == store.selectedTabID ? Tab(id: $0.id, kind: .claude, cwd: conversationFolder, sessionID: sessionID, agent: agent, terminal: $0.terminal) : $0 })
         let waitingFor = UserDefaults.standard.string(forKey: "snapshotConversationWaitingFor") ?? "permission prompt"
+        if UserDefaults.standard.bool(forKey: "snapshotConversationTerminalTask"), let parent = store.selectedTabID {
+            store.openShell(cwd: conversationFolder, command: "/bin/sh -c 'exec /bin/sleep 600'", parent: parent, taskTitle: "npm run dev")
+            store.activate(.tab(parent))
+        }
         if usesCodexConversation {
             seedCodexConversationFixture()
             if showsCodexTasks {

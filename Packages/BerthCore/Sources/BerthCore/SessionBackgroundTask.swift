@@ -39,6 +39,7 @@ public struct SessionBackgroundTask: Identifiable, Equatable, Sendable {
         let kind: Kind = switch task.kind {
         case RemoteTask.agent: .agent
         case RemoteTask.monitor: .monitor
+        case RemoteTask.terminal: .terminal
         default: .shell
         }
         self.init(id: task.id, kind: kind, title: task.title, started: task.started, toolUseID: task.toolUseID, agentID: kind == .agent ? task.id : nil, prompt: task.command, result: task.call?.phrase)
@@ -46,6 +47,12 @@ public struct SessionBackgroundTask: Identifiable, Equatable, Sendable {
 
     public func elapsed(at date: Date) -> Duration {
         .seconds(max(0, date.timeIntervalSince(started)).rounded(.down))
+    }
+}
+
+public extension RemoteTask {
+    init(terminal task: SessionBackgroundTask) {
+        self.init(id: task.id, kind: Self.terminal, title: task.title, started: task.started)
     }
 }
 

@@ -399,6 +399,10 @@ final class RemoteServer {
         guard let connection = clients[id]?.connection, clients[id]?.sessionID == sessionID else { return }
 
         let notify = { (message: String) in self.send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection) }
+        if let session = store.tab(forSession: sessionID), let terminal = store.runningTerminalTasks(of: session.id).first(where: { $0.id == taskID }), let terminalID = UUID(uuidString: terminal.id) {
+            store.close(terminalID, stopsTask: true)
+            return
+        }
         let agent = store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude
         guard agent.harness.usesTranscriptActivity else { return notify("Tasks can’t be stopped from here for \(agent.harness.name) sessions") }
 
@@ -1035,7 +1039,7 @@ final class RemoteServer {
         let previous = url == client.transcript ? client.activity : activities[url]?.activity ?? TranscriptActivity(scope: .sinceLastCompaction)
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
-        let (chunk, activity, logs, report) = await Task.detached { () -> (TranscriptTail.Chunk?, TranscriptActivity, [String: AgentLog], RemoteActivity?) in
+        let (chunk, activity, logs, transcriptReport) = await Task.detached { () -> (TranscriptTail.Chunk?, TranscriptActivity, [String: AgentLog], RemoteActivity?) in
             let read = harness.usesTranscriptActivity ? { (url: URL, offset: Int?, queue: [String]) in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) } : readTranscript
             let chunk = read(url, after, queue).map { chunk in
                 guard let folder else { return chunk }
@@ -1061,6 +1065,7 @@ final class RemoteServer {
         }.value
         guard let current = clients[id] else { return }
 
+        let report = transcriptReport?.adding(tab.map { store.runningTerminalTasks(of: $0.id).map(RemoteTask.init(terminal:)) } ?? [])
         let readMilliseconds = Int((ContinuousClock.now - began) / .milliseconds(1))
         if let chunk {
             remoteLog.info("transcript \(sessionID, privacy: .public) read in \(readMilliseconds) ms, scanned \(chunk.end - chunk.start) bytes of \(chunk.end), \(chunk.entries.count) entries, \(chunk.isContinuation ? "continuation" : "cold", privacy: .public)")

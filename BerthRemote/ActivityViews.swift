@@ -2,7 +2,7 @@ import SwiftUI
 
 extension RemoteTask {
     var stopTitle: LocalizedStringKey {
-        kind == Self.shell ? "Stop Shell" : kind == Self.monitor ? "Stop Monitor" : "Stop Subagent"
+        kind == Self.shell ? "Stop Shell" : kind == Self.monitor ? "Stop Monitor" : kind == Self.terminal ? "Stop Terminal" : "Stop Subagent"
     }
 
     var stats: Text? {
@@ -20,7 +20,7 @@ struct RunningStrip: View {
     private var summary: String { RemoteTask.summary(of: tasks) }
 
     var body: some View {
-        let kinds = [RemoteTask.agent, RemoteTask.shell, RemoteTask.monitor].filter { kind in tasks.contains { $0.kind == kind } }
+        let kinds = [RemoteTask.agent, RemoteTask.shell, RemoteTask.monitor, RemoteTask.terminal].filter { kind in tasks.contains { $0.kind == kind } }
         let newest = tasks.max { $0.started < $1.started }
         let oldest = tasks.min { $0.started < $1.started }
 
@@ -180,7 +180,7 @@ private extension View {
         confirmationDialog(task.wrappedValue?.stopTitle ?? "Stop", isPresented: Binding(get: { task.wrappedValue != nil }, set: { if !$0 { task.wrappedValue = nil } }), titleVisibility: .visible, presenting: task.wrappedValue) { task in
             Button(task.stopTitle, role: .destructive) { stop(task) }
         } message: { task in
-            Text(task.kind == RemoteTask.shell ? "This ends the command on your Mac." : "This ends the \(task.kind == RemoteTask.monitor ? "monitor" : "subagent") in this session.")
+            Text(task.kind == RemoteTask.shell ? "This ends the command on your Mac." : task.kind == RemoteTask.terminal ? "This closes the terminal tab on your Mac." : "This ends the \(task.kind == RemoteTask.monitor ? "monitor" : "subagent") in this session.")
         }
     }
 }
