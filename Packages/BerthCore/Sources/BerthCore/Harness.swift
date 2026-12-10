@@ -12,8 +12,12 @@ public enum LaunchStart: Sendable {
 public struct LaunchOptions: Sendable {
     public let model: String?
     public let effort: String?
+    public let berthMCP: Bool
+    public let startsInPlan: Bool
 
-    public init(model: String? = nil, effort: String? = nil) {
+    public init(model: String? = nil, effort: String? = nil, berthMCP: Bool = false, startsInPlan: Bool = false) {
+        self.berthMCP = berthMCP
+        self.startsInPlan = startsInPlan
         let validValue = /[A-Za-z0-9._-]+/
         self.model = model.flatMap { $0.wholeMatch(of: validValue) == nil ? nil : $0 }
         self.effort = effort.flatMap { $0.wholeMatch(of: validValue) == nil ? nil : $0 }

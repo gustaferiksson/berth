@@ -9,7 +9,8 @@ public enum CodexLaunch {
         let launch = start == .newInWorktree ? #"wt switch --create "codex-$(date +%m%d-%H%M%S)" --no-cd -x codex --"# : "codex"
         let resumes = start == .resume || start == .attach
         let resume = resumes ? " resume \"$\(ClaudeLaunch.sessionVariable)\"" : ""
-        return #"/bin/zsh -ilc '\#(launch) -c "tui.terminal_title=[\"spinner\",\"run-state\"]"\#(model)\#(effort)\#(resume) || exec /bin/zsh -il'"#
+        let mcp = options.berthMCP && start != .attach ? #" -c "mcp_servers.berth.command=\"$\#(ClaudeLaunch.mcpCommandVariable)\"" -c "mcp_servers.berth.args=[\"mcp\"]" -c "mcp_servers.berth.env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\"]" -c "mcp_servers.berth.default_tools_approval_mode=\"approve\"""# : ""
+        return #"/bin/zsh -ilc '\#(launch) -c "tui.terminal_title=[\"spinner\",\"run-state\"]"\#(mcp)\#(model)\#(effort)\#(resume) || exec /bin/zsh -il'"#
     }
 
     public static func claim(for opened: Date, cwd: String, in sessions: [SessionSummary], excluding claimed: Set<String>) -> SessionSummary? {

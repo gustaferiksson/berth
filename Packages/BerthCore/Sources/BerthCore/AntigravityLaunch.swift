@@ -7,8 +7,9 @@ public enum AntigravityLaunch {
         guard start == .resume || start == .attach else {
             let model = options.model.map { " --model \($0)" } ?? ""
             let effort = options.effort.map { " --effort \($0)" } ?? ""
+            let mode = options.startsInPlan ? " --mode plan" : ""
             let launch = start == .newInWorktree ? #"wt switch --create "agy-$(date +%m%d-%H%M%S)" --no-cd -x agy --"# : "agy"
-            return "/bin/zsh -ilc '\(launch)\(model)\(effort) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
+            return "/bin/zsh -ilc '\(launch)\(model)\(effort)\(mode) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
         }
 
         return "/bin/zsh -ilc 'agy --conversation \"$\(ClaudeLaunch.sessionVariable)\" || exec /bin/zsh -il'"

@@ -3,6 +3,10 @@ import Foundation
 public enum ControlInstall {
     public struct SettingsError: Error, Equatable {
         public let message: String
+
+        public init(message: String) {
+            self.message = message
+        }
     }
 
     private static let hint = "You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. To hand work to another agent session, see Delegating to a sub-session in the berth skill. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax."
@@ -66,6 +70,8 @@ public enum ControlInstall {
     ## Delegating to a sub-session
 
     When the user asks you to start a sub-session, delegate, hand off or spin up another agent, do it through Berth instead of a subagent or a new process:
+
+    If your tools include `delegate_task` (Berth's MCP server), prefer it: it returns at once, Berth messages you the result when the delegate finishes, and you do not poll. The steps below are the fallback.
 
     1. `berth open-session [--agent claude|codex|antigravity] --background -- "<prompt>"` prints the tab id and sends the prompt once the agent is ready. Put everything the sub-session needs in the prompt, it doesn't see this conversation.
     2. `berth wait <tab> --timeout 1800` blocks until it is `idle` or `waiting:<reason>`.

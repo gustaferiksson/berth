@@ -1,0 +1,299 @@
+#if DEBUG
+import AppKit
+import BerthCore
+import Foundation
+import GhosttyTerminal
+
+extension Snapshot {
+    private nonisolated struct McpReply: Decodable {
+        struct Result: Decodable {
+            struct Content: Decodable { let text: String }
+
+            let content: [Content]?
+            let isError: Bool?
+        }
+
+        let id: Int?
+        let result: Result?
+    }
+
+    private struct Parent {
+        let id: Tab.ID
+        let session: String
+    }
+
+    private static func eventually(_ seconds: Double, _ condition: () async -> Bool) async -> Double? {
+        let started = Date.now
+        while Date.now.timeIntervalSince(started) < seconds {
+            if await condition() { return Date.now.timeIntervalSince(started) }
+
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return await condition() ? Date.now.timeIntervalSince(started) : nil
+    }
+
+    private static func report(_ name: String, _ passed: Bool, _ detail: String = "") {
+        print("delegate-live \(passed ? "PASS" : "FAIL") \(name) \(detail)")
+        fflush(stdout)
+    }
+
+    private static func options(for agent: Agent) -> LaunchOptions {
+        switch agent {
+        case .claude: LaunchOptions(model: "haiku")
+        case .codex: LaunchOptions(model: "gpt-6-luna", effort: "low")
+        case .antigravity: LaunchOptions(model: "claude-sonnet-5-5-low")
+        }
+    }
+
+    private static func childModel(for agent: Agent) -> String {
+        options(for: agent).model ?? ""
+    }
+
+    private static func mcpCall(_ name: String, _ arguments: String, environment: [String: String]) async -> (text: String, isError: Bool) {
+        guard let tool = ControlService.cliTool else { return ("no berth-cli", true) }
+
+        let lines = [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"\#(name)","arguments":\#(arguments)}}"#,
+        ].joined(separator: "\n") + "\n"
+        return await Task.detached {
+            let process = Process()
+            let input = Pipe()
+            let output = Pipe()
+            process.executableURL = tool
+            process.arguments = ["mcp"]
+            process.environment = environment
+            process.standardInput = input
+            process.standardOutput = output
+            do { try process.run() } catch { return (error.localizedDescription, true) }
+
+            input.fileHandleForWriting.write(Data(lines.utf8))
+            try? input.fileHandleForWriting.close()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let replies = String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { try? JSONDecoder().decode(McpReply.self, from: Data($0.utf8)) }
+            guard let result = replies.first(where: { $0.id == 2 })?.result else { return ("no reply", true) }
+
+            return (result.content?.first?.text ?? "", result.isError ?? false)
+        }.value
+    }
+
+    private nonisolated struct Delegated: Decodable {
+        let delegateId: String?
+        let status: String?
+    }
+
+    private static func delegated(_ json: String) -> Delegated? {
+        try? JSONDecoder().decode(Delegated.self, from: Data(json.utf8))
+    }
+
+    private static func turns(of tab: Tab, store: Store) async -> [ControlTurn] {
+        guard let session = tab.sessionID, let url = store.sessionIndex(for: tab.agent).url(ofSession: session), let read = tab.agent.harness.readTranscript else { return [] }
+
+        let entries = await Task.detached { read(url, nil, [])?.entries }.value
+        return entries.map { ControlSessionRead.turns(from: $0, last: 50) } ?? []
+    }
+
+    private static func receivedWake(_ tab: Tab, store: Store) async -> Bool {
+        await turns(of: tab, store: store).contains { $0.prompt?.contains("Delegated task") == true }
+    }
+
+    private static func send(_ text: String, to tab: Tab, store: Store) async -> String? {
+        if tab.agent == .claude {
+            guard await eventually(90, { store.liveBySession[tab.sessionID ?? ""] != nil }) != nil, let session = tab.sessionID else { return nil }
+
+            _ = await store.submit(text, files: [], to: session)
+            return session
+        }
+
+        tab.terminal.paste(text: text)
+        try? await Task.sleep(for: .milliseconds(500))
+        tab.terminal.sendKey(.enter)
+        return await eventually(120) { store.tabs.first { $0.id == tab.id }?.sessionID != nil } == nil ? nil : store.tabs.first { $0.id == tab.id }?.sessionID
+    }
+
+    private static func startParent(_ agent: Agent, folder: String, store: Store, first prompt: String) async -> Parent? {
+        guard let id = store.openSession(agent, cwd: folder, checkout: .main, options: options(for: agent)) else { return nil }
+
+        try? await Task.sleep(for: .seconds(8))
+        if let tab = store.tabs.first(where: { $0.id == id }) {
+            if agent == .claude { tab.terminal.sendKey(TerminalKeyPress(.arrowDown)) }
+            tab.terminal.sendKey(.enter)
+        }
+        try? await Task.sleep(for: .seconds(6))
+        guard let tab = store.tabs.first(where: { $0.id == id }), let session = await send(prompt, to: tab, store: store) else { return nil }
+
+        store.selectedTabID = id
+        return Parent(id: id, session: session)
+    }
+
+    private static var lastApprovalPress = Date.distantPast
+
+    private static func approvePending(_ tab: Tab, store: Store) async -> Bool {
+        guard tab.agent == .antigravity, let session = tab.sessionID, let url = store.sessionIndex(for: tab.agent).url(ofSession: session), let read = tab.agent.harness.readApproval,
+              await Task.detached(operation: { read(url) }).value != nil, lastApprovalPress.timeIntervalSinceNow < -5
+        else { return false }
+
+        lastApprovalPress = .now
+        tab.terminal.sendKey(TerminalKeyPress(.digit1))
+        return true
+    }
+
+    private static func delegatePrompt(to child: Agent) -> String {
+        #"Call the delegate_task tool from the berth MCP server now with harness "\#(child.rawValue)", model "\#(childModel(for: child))", title "pong" and prompt "Reply with only the word PONG". Do not call any other tool and do not wait for the delegate: end your turn right after delegate_task returns. When a message about the delegated task arrives, reply with only the word RECEIVED."#
+    }
+
+    private static func idle(_ session: String, store: Store) -> Bool {
+        store.refreshLive()
+        return store.liveBySession[session]?.controlState == "idle"
+    }
+
+    private static func environment(for tab: Tab.ID, store: Store) -> [String: String] {
+        store.control.environment(for: tab).merging(["PATH": "/usr/bin:/bin"]) { current, _ in current }
+    }
+
+    private static func leftovers(of child: Tab.ID, session: String?, store: Store) -> String {
+        var found: [String] = []
+        if store.tabs.contains(where: { $0.id == child }) { found.append("tab") }
+        if store.parentClaims[child] != nil { found.append("parentClaim") }
+        if let session, store.parentLinks[session] != nil { found.append("parentLink") }
+        if let session, store.pendingChildJoins.contains(session) { found.append("pendingJoin") }
+        return found.isEmpty ? "none" : found.joined(separator: ",")
+    }
+
+    private static func teardown(_ store: Store) -> Never {
+        for tab in store.tabs { store.close(tab.id) }
+        ProcessAncestry.hangUpDescendants()
+        exit(0)
+    }
+
+    static func captureDelegateLive(route: String, store: Store, window _: NSWindow, output _: URL) async -> Never {
+        let folder = UserDefaults.standard.string(forKey: "snapshotDelegateLiveFolder") ?? ""
+        guard !folder.isEmpty, FileManager.default.fileExists(atPath: folder), UserDefaults.standard.bool(forKey: ControlService.enabledKey), ControlService.isIsolated, Store.isEnabled(.codex), Store.isEnabled(.antigravity) else {
+            fail("-snapshotDelegateLive pair:<agent>><agent>|wake|timeout|cancel|limit needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
+        }
+
+        store.control.update()
+        let parts = route.split(separator: ":").map(String.init)
+        if parts.first == "pair", parts.count == 2 {
+            let agents = parts[1].split(separator: ">").compactMap { Agent(rawValue: String($0)) }
+            guard agents.count == 2 else { fail("pair needs <parent>><child>") }
+
+            await runPair(parent: agents[0], child: agents[1], folder: folder, store: store)
+        }
+        await runScenario(route, folder: folder, store: store)
+    }
+
+    private static func runPair(parent agent: Agent, child agentChild: Agent, folder: String, store: Store) async -> Never {
+        let label = "\(agent.rawValue)>\(agentChild.rawValue)"
+        guard let parent = await startParent(agent, folder: folder, store: store, first: delegatePrompt(to: agentChild)) else { fail("the \(agent.name) parent never started") }
+
+        var approvals = 0
+        let called = await eventually(240) {
+            if let tab = store.tabs.first(where: { $0.id == parent.id }), await approvePending(tab, store: store) { approvals += 1 }
+            return store.control.delegates.contains { $0.value.parent == parent.id }
+        }
+        print("delegate-live INFO parent tool approvals pressed \(approvals)")
+        report("\(label) parent called delegate_task", called != nil, called.map { "after \(Int($0)) s" } ?? "never, parent state \(store.liveBySession[parent.session]?.controlState ?? "unknown")")
+        guard let childID = store.control.delegates.first(where: { $0.value.parent == parent.id })?.key, let child = store.tabs.first(where: { $0.id == childID }) else { teardown(store) }
+
+        report("\(label) child opened in the background", child.agent == agentChild && store.selectedTabID == parent.id, "agent \(child.agent.rawValue), selected parent \(store.selectedTabID == parent.id)")
+        if agentChild != .claude {
+            try? await Task.sleep(for: .seconds(8))
+            if let tab = store.tabs.first(where: { $0.id == childID }), tab.sessionID == nil { tab.terminal.sendKey(.enter) }
+        }
+        let woke = await eventually(300) { await receivedWake(store.tabs.first { $0.id == parent.id } ?? child, store: store) }
+        let record = store.control.delegates[childID]
+        print("delegate-live INFO child terminal title \(store.tabs.first { $0.id == childID }?.terminal.title ?? "closed"), session \(store.tabs.first { $0.id == childID }?.sessionID ?? "none")")
+        report("\(label) child settled with a summary", record?.lastStatus == .idle && record?.lastSummary?.contains("PONG") == true, "status \(record?.lastStatus.rawValue ?? "none"), summary length \(record?.lastSummary?.count ?? 0)")
+        report("\(label) wake started a parent turn", woke != nil, woke.map { "after \(Int($0)) s" } ?? "never, parent state \(store.liveBySession[parent.session]?.controlState ?? "unknown")")
+        let answered = await eventually(120) {
+            guard idle(parent.session, store: store) else { return false }
+
+            return await turns(of: store.tabs.first { $0.id == parent.id } ?? child, store: store).last?.reply.isEmpty == false
+        }
+        report("\(label) parent answered the wake", answered != nil)
+        let childSession = await eventually(60) { store.tabs.first { $0.id == childID }?.sessionID != nil } != nil ? store.tabs.first { $0.id == childID }?.sessionID : nil
+        let nested = await eventually(60) { childSession.map { store.parentLinks[$0] == parent.session && store.task(containing: $0)?.id == store.task(containing: parent.session)?.id && store.task(containing: $0) != nil } == true }
+        report("\(label) nested under the parent and in its task", nested != nil, "parentLink \(childSession.flatMap { store.parentLinks[$0] } == parent.session)")
+        store.close(childID)
+        try? await Task.sleep(for: .seconds(2))
+        report("\(label) child's link survives closing the child", childSession.map { store.parentLinks[$0] == parent.session } == true)
+        store.close(parent.id)
+        try? await Task.sleep(for: .seconds(2))
+        report("\(label) no leftover tabs", !store.tabs.contains { $0.id == childID || $0.id == parent.id } && store.parentClaims[childID] == nil)
+        teardown(store)
+    }
+
+    private static func runScenario(_ name: String, folder: String, store: Store) async -> Never {
+        guard let parent = await startParent(.claude, folder: folder, store: store, first: name == "wake" ? "Output the integers 1 to 1500, one per line, nothing else." : "Reply with only the word ok") else { fail("the Claude parent never started") }
+
+        let env = environment(for: parent.id, store: store)
+        let model = childModel(for: .claude)
+        let pong = #""prompt":"Reply with only the word PONG","harness":"claude","model":"\#(model)""#
+        switch name {
+        case "wake":
+            await report("wake parent busy", eventually(60) { store.refreshLive(); return store.liveBySession[parent.session]?.status == "busy" } != nil)
+            let started = await mcpCall("delegate_task", "{\(pong)}", environment: env)
+            report("wake delegate started", !started.isError, "id \(delegated(started.text)?.delegateId ?? "none")")
+            let held = await eventually(240) { store.control.wakeQueues[parent.id]?.isEmpty == false && store.liveBySession[parent.session]?.status == "busy" }
+            report("wake held while the parent was busy", held != nil, held.map { "after \(Int($0)) s" } ?? "never queued during the busy turn")
+            let delivered = await eventually(300) { await receivedWake(store.tabs.first { $0.id == parent.id }!, store: store) }
+            let drained = await eventually(15) { store.control.wakeQueues[parent.id] == nil }
+            report("wake delivered once the parent was idle", delivered != nil && drained != nil, delivered.map { "after \(Int($0)) s" } ?? "never")
+
+        case "timeout", "slowstart":
+            let waited = await mcpCall("delegate_task", #"{\#(pong),"mode":"wait","timeoutSec":\#(name == "timeout" ? 3 : 30)}"#, environment: env)
+            let status = delegated(waited.text)?.status ?? "none"
+            let id = delegated(waited.text)?.delegateId
+            let child = store.control.delegates.first { $0.value.parent == parent.id }
+            report("timeout wait returned still running", !waited.isError && (status == "starting" || status == "working"), "status \(status)")
+            report("timeout did not cancel the child", child != nil && child?.value.isCancelled == false && store.tabs.contains { $0.id == child?.key }, "id \(id ?? "none")")
+            let woke = await eventually(300) { await receivedWake(store.tabs.first { $0.id == parent.id }!, store: store) }
+            report("timeout child finished and woke the parent", woke != nil && child.map { store.control.delegates[$0.key]?.lastStatus == .idle } == true, woke.map { "after \(Int($0)) s" } ?? "never")
+
+        case "cancel":
+            let tasksBefore = store.tasks
+            let linksBefore = store.parentLinks
+            let started = await mcpCall("delegate_task", "{\(pong)}", environment: env)
+            guard let id = delegated(started.text)?.delegateId, let childID = store.control.delegates.first(where: { $0.value.parent == parent.id })?.key else { report("cancel delegate started", false, started.text); teardown(store) }
+
+            let childSession = store.tabs.first { $0.id == childID }?.sessionID
+            let immediate = await mcpCall("delegate_cancel", #"{"delegateId":"\#(id)"}"#, environment: env)
+            report("immediate cancel", delegated(immediate.text)?.status == "cancelled", "status \(delegated(immediate.text)?.status ?? "none")")
+            report("immediate cancel leaves nothing behind", leftovers(of: childID, session: childSession, store: store) == "none" && store.tasks == tasksBefore && store.parentLinks == linksBefore, "leftovers \(leftovers(of: childID, session: childSession, store: store)), tasks unchanged \(store.tasks == tasksBefore), parent links unchanged \(store.parentLinks == linksBefore)")
+            let working = await mcpCall("delegate_task", #"{"prompt":"Output the integers 1 to 3000, one per line, nothing else.","harness":"claude","model":"\#(model)"}"#, environment: env)
+            guard let second = delegated(working.text)?.delegateId, let secondID = store.control.delegates.first(where: { $0.value.parent == parent.id && !$0.value.isCancelled })?.key else { report("cancel second delegate started", false, working.text); teardown(store) }
+
+            await report("second delegate working", eventually(120) { store.refreshLive(); return store.tabs.first { $0.id == secondID }?.sessionID.flatMap { store.liveBySession[$0]?.status } == "busy" } != nil)
+            let turnsBefore = await turns(of: store.tabs.first { $0.id == parent.id }!, store: store).count
+            let cancelled = await mcpCall("delegate_cancel", #"{"delegateId":"\#(second)"}"#, environment: env)
+            report("mid-work cancel", delegated(cancelled.text)?.status == "cancelled" && !store.tabs.contains { $0.id == secondID }, "status \(delegated(cancelled.text)?.status ?? "none"), tab closed \(!store.tabs.contains { $0.id == secondID })")
+            try? await Task.sleep(for: .seconds(20))
+            let turnsAfter = await turns(of: store.tabs.first { $0.id == parent.id }!, store: store).count
+            report("cancelled delegates send no wake", turnsAfter == turnsBefore && store.control.wakeQueues[parent.id] == nil, "parent turns \(turnsBefore) then \(turnsAfter)")
+            report("cancelled delegates leave no pending links", store.parentClaims.isEmpty && store.pendingChildJoins.isEmpty, "claims \(store.parentClaims.count), joins \(store.pendingChildJoins.count)")
+
+        case "limit":
+            var ids: [String] = []
+            for index in 1...4 {
+                let started = await mcpCall("delegate_task", #"{"prompt":"Output the integers 1 to 3000, one per line, nothing else.","harness":"claude","model":"\#(model)","title":"busy\#(index)"}"#, environment: env)
+                if let id = delegated(started.text)?.delegateId { ids.append(id) } else { report("limit child \(index) started", false, started.text) }
+            }
+            report("limit four children running", ids.count == 4, "\(ids.count) started")
+            let fifth = await mcpCall("delegate_task", #"{"prompt":"Reply with only the word PONG","harness":"claude","model":"\#(model)"}"#, environment: env)
+            report("limit fifth child refused", fifth.isError && fifth.text.contains("at most 4"), "isError \(fifth.isError), refused text \(fifth.text.contains("at most 4"))")
+            let listed = await mcpCall("delegate_list", "{}", environment: env)
+            report("limit list shows four", listed.text.components(separatedBy: "delegateId").count == 5, "\(listed.text.components(separatedBy: "delegateId").count - 1) listed")
+            for id in ids { _ = await mcpCall("delegate_cancel", #"{"delegateId":"\#(id)"}"#, environment: env) }
+            try? await Task.sleep(for: .seconds(3))
+            report("limit all cancelled and closed", store.tabs.allSatisfy { $0.id == parent.id }, "\(store.tabs.count - 1) child tabs left")
+
+        default:
+            fail("unknown -snapshotDelegateLive route \(name)")
+        }
+        teardown(store)
+    }
+}
+#endif

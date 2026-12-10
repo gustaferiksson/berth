@@ -6,7 +6,13 @@ import WebKit
 @Observable
 final class ControlService {
     static let enabledKey = "controlEnabled"
-    static let directory = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "control").path
+    static let directory: String = {
+        #if DEBUG
+        if let override = UserDefaults.standard.string(forKey: "snapshotControlDirectory") { return override }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "control").path
+    }()
+
     static let cliTool = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "berth-cli")
 
     private static let exitsDirectory = directory + "/exits"
@@ -17,8 +23,12 @@ final class ControlService {
     @ObservationIgnored unowned let store: Store
     @ObservationIgnored private var server: ControlServer?
     @ObservationIgnored private var token = ""
-    @ObservationIgnored private var openedBy: [UUID: UUID] = [:]
-    @ObservationIgnored private var pendingTurns: [UUID: Date] = [:]
+    @ObservationIgnored var openedBy: [UUID: UUID] = [:]
+    @ObservationIgnored var pendingTurns: [UUID: Date] = [:]
+    @ObservationIgnored var delegates: [UUID: DelegateRecord] = [:]
+    @ObservationIgnored var delegateWatchers: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var wakeQueues: [UUID: [String]] = [:]
+    @ObservationIgnored var wakeDeliveries: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var deferredBrowserSelections: [String: (tab: BrowserTab.ID, visible: BrowserTab.ID?)] = [:]
 
     init(store: Store) {
@@ -29,9 +39,10 @@ final class ControlService {
         guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return stop() }
         guard server == nil else { return }
 
-        for agent in Agent.allCases {
+        for agent in Agent.allCases where !Self.isIsolated {
             try? ControlInstall.refreshInstalled(skillFile: ControlInstaller.skillFile(for: agent), settingsFile: ControlInstaller.hooksFile(for: agent), agent: agent)
         }
+        if !Self.isIsolated { ControlInstaller.refreshAntigravityMCP() }
         do {
             let token = try ControlEnvironment.persistentToken(directory: Self.directory)
             try? FileManager.default.removeItem(atPath: Self.exitsDirectory)
@@ -44,6 +55,22 @@ final class ControlService {
             failure = nil
         } catch {
             failure = "Couldn’t listen for the berth command: \(error)"
+        }
+    }
+
+    #if DEBUG
+    static let isIsolated = UserDefaults.standard.string(forKey: "snapshotControlDirectory") != nil
+    #else
+    static let isIsolated = false
+    #endif
+
+    func mcpEnvironment(for agent: Agent) -> [String: String] {
+        guard server != nil, let command = Self.cliTool?.path else { return [:] }
+
+        switch agent {
+        case .claude: return [ClaudeLaunch.mcpConfigVariable: ControlInstall.claudeMCPConfig(command: command)]
+        case .codex: return [ClaudeLaunch.mcpCommandVariable: command]
+        case .antigravity: return [:]
         }
     }
 
@@ -60,6 +87,11 @@ final class ControlService {
         failure = nil
         openedBy = [:]
         pendingTurns = [:]
+        for task in Array(delegateWatchers.values) + Array(wakeDeliveries.values) { task.cancel() }
+        delegates = [:]
+        delegateWatchers = [:]
+        wakeQueues = [:]
+        wakeDeliveries = [:]
         deferredBrowserSelections = [:]
     }
 
@@ -83,6 +115,8 @@ final class ControlService {
         if request.operation == .list { return list(for: caller) }
 
         if request.operation.isTask { return handleTask(request, for: caller) }
+
+        if request.operation.isDelegate { return await handleDelegate(request, for: caller) }
 
         if request.operation == .compacting {
             store.markCompacting(tab: caller)
@@ -515,14 +549,14 @@ final class ControlService {
         return ControlResponse(exit: status)
     }
 
-    private func sessionState(of tab: Tab) -> String? {
+    func sessionState(of tab: Tab) -> String? {
         guard tab.kind == .claude else { return nil }
         guard let sessionID = tab.sessionID else { return "starting" }
 
         return store.liveBySession[sessionID]?.controlState ?? (tab.opened.timeIntervalSinceNow > -20 ? "starting" : "exited")
     }
 
-    private func submit(_ text: String, to tab: Tab) async -> ControlResponse {
+    func submit(_ text: String, to tab: Tab) async -> ControlResponse {
         let outcome = if let sessionID = tab.sessionID { await store.submit(text, files: [], to: sessionID) } else { await store.submit(text, files: [], toUnclaimedTab: tab.id) }
         if case let .refused(message) = outcome { return .failure(message) }
 
@@ -530,7 +564,7 @@ final class ControlService {
         return ControlResponse()
     }
 
-    private func transcriptURL(of tab: Tab) async -> URL? {
+    func transcriptURL(of tab: Tab) async -> URL? {
         guard let sessionID = tab.sessionID else { return nil }
 
         if let url = store.sessionIndex(for: tab.agent).url(ofSession: sessionID) { return url }
@@ -540,7 +574,7 @@ final class ControlService {
         return store.sessionIndex(for: tab.agent).url(ofSession: sessionID)
     }
 
-    private func pendingQuestion(of tab: Tab, live: LiveSession, transcript url: URL) async -> String {
+    func pendingQuestion(of tab: Tab, live: LiveSession, transcript url: URL) async -> String {
         let harness = tab.agent.harness
         if let readApproval = harness.readApproval {
             let approval = await Task.detached { readApproval(url) }.value
@@ -552,7 +586,7 @@ final class ControlService {
         return ControlSessionRead.describe(PendingApproval.resolve(waitingFor: live.waitingFor, call: Turn.turns(from: entries).last?.openCall), waitingFor: live.waitingFor)
     }
 
-    private func read(_ tab: Tab, turns count: Int) async -> ControlResponse {
+    func read(_ tab: Tab, turns count: Int) async -> ControlResponse {
         guard tab.kind == .claude, let read = tab.agent.harness.readTranscript else { return .failure("Only a session tab has a transcript to read") }
         guard let url = await transcriptURL(of: tab) else { return .failure("The session hasn’t written a transcript yet. Try again in a moment.") }
         guard let entries = await Task.detached(operation: { read(url, nil, [])?.entries }).value else { return .failure("The session’s transcript couldn’t be read") }
@@ -566,7 +600,7 @@ final class ControlService {
         return ControlResponse(text: ControlSessionRead.text(of: turns, pending: question, state: state), state: state, turns: turns, pending: question)
     }
 
-    private func waitForTurn(_ id: UUID, timeout: Double?) async -> ControlResponse {
+    func waitForTurn(_ id: UUID, timeout: Double?) async -> ControlResponse {
         let deadline = timeout.map { Date.now.addingTimeInterval($0) }
         var sawWorking = false
         var liveSince: Date?
@@ -602,7 +636,7 @@ final class ControlService {
         return ControlResponse(text: "exited", state: "exited")
     }
 
-    private func hasStartedTurn(_ tab: Tab, sawWorking: Bool, liveSince: Date?) async -> Bool {
+    func hasStartedTurn(_ tab: Tab, sawWorking: Bool, liveSince: Date?) async -> Bool {
         guard let sentAt = pendingTurns[tab.id], !sawWorking, Date.now.timeIntervalSince(max(sentAt, liveSince ?? sentAt)) <= 20 else { return true }
         guard let url = await transcriptURL(of: tab), let read = tab.agent.harness.readTranscript, let entries = await Task.detached(operation: { read(url, nil, [])?.entries }).value else { return false }
 
