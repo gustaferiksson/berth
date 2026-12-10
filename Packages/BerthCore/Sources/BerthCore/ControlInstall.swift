@@ -94,7 +94,7 @@ public enum ControlInstall {
     You can only send to and close terminal and session tabs you opened. Close them when you are done with them. Output of a command that has exited is gone, so redirect it to a file if you need it.
     """
 
-    public static let compactHookCommand = #"[ -z "$BERTH_TAB_ID" ] || berth compacting >/dev/null 2>&1; true"#
+    public static let compactHookCommand = #"[ -z "$BERTH_TAB_ID" ] || grep -q '"agent_id":' || berth compacting >/dev/null 2>&1; true"#
 
     private static let hookSignature = #"[ -z "$BERTH_TAB_ID" ] ||"#
 
