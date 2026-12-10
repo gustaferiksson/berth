@@ -86,7 +86,7 @@ struct ReviewScopeBar: View {
         .coordinateSpace(.named("scopeBar"))
         .background { thumb }
         .background {
-            Color.clear.glassEffect(.regular.tint(Color.black.opacity(colorScheme == .dark ? 0.28 : 0.07)), in: .capsule)
+            Capsule().fill(Color.primary.opacity(colorScheme == .dark ? 0.1 : 0.07))
         }
     }
 
