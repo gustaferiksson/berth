@@ -109,6 +109,7 @@ targets:
         ARCHS: arm64
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Berth-Bridging-Header.h
     info:
       path: Resources/Info.plist
       properties:
