@@ -331,9 +331,13 @@ struct ConversationView: View {
                 return .handled
             }
             .onChange(of: store.conversationFocusRequests, initial: true) {
+                guard store.launcherMode == nil else { return }
+
                 if isActionable, isDraftEmpty { isFocused = true } else { composerFocus += 1 }
             }
             .onChange(of: isActionable) {
+                guard store.launcherMode == nil else { return }
+
                 if isActionable, isDraftEmpty { isFocused = true } else if !isActionable { composerFocus += 1 }
             }
     }

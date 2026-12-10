@@ -321,6 +321,7 @@ struct Launcher: View {
             Snapshot.launcherSelection = highlighted
             #endif
         }
+        .task { isQueryFocused = true }
         .onDisappear { store.launcherActionsShown = false }
         .onAppear {
             store.launcherActionsShown = false
@@ -330,7 +331,6 @@ struct Launcher: View {
             store.probeLauncherIssue = nil
             #endif
             store.launcherQuery = ""
-            isQueryFocused = true
             if mode == .search { store.updateSearchIndex() }
             if showsPullRequests { store.refreshInbox() }
             if mode == .issues {

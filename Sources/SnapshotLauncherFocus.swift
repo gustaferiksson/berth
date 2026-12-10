@@ -6,6 +6,8 @@ import GhosttyTerminal
 
 extension Snapshot {
     static func probeLauncherFocus(store: Store, window: NSWindow) async {
+        guard UserDefaults.standard.bool(forKey: "snapshotLauncherFocus") else { return }
+
         let name = { (responder: NSResponder?) in responder.map { "\(type(of: $0))" } ?? "nil" }
         let isField = { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         let text = UserDefaults.standard.string(forKey: "snapshotLauncherFocusType") ?? "context kl"
