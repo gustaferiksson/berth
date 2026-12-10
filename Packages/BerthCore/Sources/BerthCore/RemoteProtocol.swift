@@ -63,8 +63,10 @@ public struct RemoteSession: Codable, Sendable, Hashable, Identifiable {
     public let isPinned: Bool?
     public let isFlagged: Bool?
     public let isCompacting: Bool?
+    public let parentID: String?
+    public let waitingChildren: Int?
 
-    public init(id: String, title: String, folder: String, branch: String?, lastActivity: Date, status: String?, waitingFor: String?, waitingSince: Double?, isOpen: Bool, isLocked: Bool, lastPrompt: Date? = nil, pullRequest: RemotePullRequest? = nil, isUnread: Bool? = nil, turnStartedAt: Date? = nil, agent: RemoteAgent? = nil, pullRequestWatch: PullRequestWatch? = nil, isPinned: Bool? = nil, isFlagged: Bool? = nil, isCompacting: Bool? = nil) {
+    public init(id: String, title: String, folder: String, branch: String?, lastActivity: Date, status: String?, waitingFor: String?, waitingSince: Double?, isOpen: Bool, isLocked: Bool, lastPrompt: Date? = nil, pullRequest: RemotePullRequest? = nil, isUnread: Bool? = nil, turnStartedAt: Date? = nil, agent: RemoteAgent? = nil, pullRequestWatch: PullRequestWatch? = nil, isPinned: Bool? = nil, isFlagged: Bool? = nil, isCompacting: Bool? = nil, parentID: String? = nil, waitingChildren: Int? = nil) {
         self.id = id
         self.title = title
         self.folder = folder
@@ -84,6 +86,8 @@ public struct RemoteSession: Codable, Sendable, Hashable, Identifiable {
         self.isPinned = isPinned
         self.isFlagged = isFlagged
         self.isCompacting = isCompacting
+        self.parentID = parentID
+        self.waitingChildren = waitingChildren
     }
 }
 
@@ -254,7 +258,7 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
 
     public let id: String
     public let kind: Kind
-    public let text: String
+    public var text: String
     public let toolID: String?
     public let name: String?
     public let command: String?
@@ -955,6 +959,138 @@ public struct RemoteInbox: Codable, Sendable, Equatable {
     }
 }
 
+public enum RemoteItemFeature {
+    public static let name = "items"
+}
+
+public struct RemoteItemScope: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let kind: RemoteInboxItem.Kind
+    public let title: String
+    public let symbol: String
+    public let isRepository: Bool
+
+    public init(id: String, kind: RemoteInboxItem.Kind, title: String, symbol: String, isRepository: Bool) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.symbol = symbol
+        self.isRepository = isRepository
+    }
+}
+
+public struct RemoteListedItem: Codable, Sendable, Hashable, Identifiable {
+    public let kind: RemoteInboxItem.Kind
+    public let repository: String
+    public let number: Int
+    public let title: String
+    public let state: String
+    public let author: String?
+    public let updatedAt: Date
+    public let labels: [String]
+    public let commentCount: Int
+    public let reviewDecision: String?
+    public let checks: String?
+
+    public var id: String { "\(kind.rawValue)/\(repository)#\(number)" }
+
+    public init(kind: RemoteInboxItem.Kind, repository: String, number: Int, title: String, state: String, author: String?, updatedAt: Date, labels: [String], commentCount: Int, reviewDecision: String?, checks: String?) {
+        self.kind = kind
+        self.repository = repository
+        self.number = number
+        self.title = title
+        self.state = state
+        self.author = author
+        self.updatedAt = updatedAt
+        self.labels = labels
+        self.commentCount = commentCount
+        self.reviewDecision = reviewDecision
+        self.checks = checks
+    }
+}
+
+public struct RemoteItemListPage: Codable, Sendable, Hashable {
+    public let items: [RemoteListedItem]
+    public let endCursor: String?
+    public let openCount: Int
+    public let closedCount: Int
+
+    public init(items: [RemoteListedItem], endCursor: String?, openCount: Int, closedCount: Int) {
+        self.items = items
+        self.endCursor = endCursor
+        self.openCount = openCount
+        self.closedCount = closedCount
+    }
+}
+
+public struct RemoteItemEntry: Codable, Sendable, Hashable, Identifiable {
+    public let id: Int
+    public let author: String?
+    public let date: Date?
+    public let kind: String
+    public let text: String
+    public let state: String?
+
+    public init(id: Int, author: String?, date: Date?, kind: String, text: String, state: String?) {
+        self.id = id
+        self.author = author
+        self.date = date
+        self.kind = kind
+        self.text = text
+        self.state = state
+    }
+}
+
+public struct RemoteItemPage: Codable, Sendable, Hashable {
+    public let kind: RemoteInboxItem.Kind
+    public let repository: String
+    public let number: Int
+    public let title: String
+    public let state: String
+    public let url: URL
+    public let author: String?
+    public let body: String
+    public let labels: [String]
+    public let reviewDecision: String?
+    public let checks: String?
+    public let additions: Int?
+    public let deletions: Int?
+    public let changedFiles: Int?
+    public let timeline: [RemoteItemEntry]
+    public let isOpen: Bool
+    public let canReview: Bool
+
+    public init(kind: RemoteInboxItem.Kind, repository: String, number: Int, title: String, state: String, url: URL, author: String?, body: String, labels: [String], reviewDecision: String?, checks: String?, additions: Int?, deletions: Int?, changedFiles: Int?, timeline: [RemoteItemEntry], isOpen: Bool, canReview: Bool) {
+        self.kind = kind
+        self.repository = repository
+        self.number = number
+        self.title = title
+        self.state = state
+        self.url = url
+        self.author = author
+        self.body = body
+        self.labels = labels
+        self.reviewDecision = reviewDecision
+        self.checks = checks
+        self.additions = additions
+        self.deletions = deletions
+        self.changedFiles = changedFiles
+        self.timeline = timeline
+        self.isOpen = isOpen
+        self.canReview = canReview
+    }
+
+    public var id: String { "\(kind.rawValue)/\(repository)#\(number)" }
+}
+
+public enum RemoteItemAction: Codable, Sendable, Hashable {
+    case comment(String)
+    case approve(String)
+    case requestChanges(String)
+    case close
+    case reopen
+}
+
 public enum RemoteClientMessage: Codable, Sendable {
     case auth(hmac: Data)
     case subscribe(sessionID: String)
@@ -999,6 +1135,10 @@ public enum RemoteClientMessage: Codable, Sendable {
     case browserTabs(sessionID: String)
     case browserCookies(sessionID: String, tabID: String?, hosts: [String], cookies: [RemoteCookie])
     case antigravityUsage
+    case itemScopes
+    case itemList(scope: String, state: String, text: String, after: String?)
+    case itemPage(repository: String, number: Int)
+    case itemAction(repository: String, number: Int, action: RemoteItemAction)
 }
 
 public enum RemoteServerMessage: Codable, Sendable {
@@ -1032,4 +1172,8 @@ public enum RemoteServerMessage: Codable, Sendable {
     case browserTabs(sessionID: String, tabs: [RemoteBrowserTab])
     case browserCookiesApplied(sessionID: String, applied: Int, refused: Int)
     case antigravityUsage(AntigravityUsage?)
+    case itemScopes([RemoteItemScope])
+    case itemList(scope: String, state: String, text: String, after: String?, page: RemoteItemListPage?)
+    case itemPage(repository: String, number: Int, page: RemoteItemPage?)
+    case itemActionResult(repository: String, number: Int, error: String?, page: RemoteItemPage?)
 }
