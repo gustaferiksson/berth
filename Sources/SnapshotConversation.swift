@@ -589,6 +589,15 @@ extension Snapshot {
         return records
     }
 
+    private static func delegateResultRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard UserDefaults.standard.bool(forKey: "snapshotConversationDelegateResult") else { return [] }
+
+        let finished = ControlDelegate(delegateId: "a1b2c3d4", status: .idle, harness: "codex", title: "Check the export timeout", summary: "The timeout comes from the 30 s gateway limit, not the query. Streaming rows fixes it, and the regression test passes.")
+        let failed = ControlDelegate(delegateId: "e5f6a7b8", status: .failed, harness: "antigravity", title: "Reproduce in the browser")
+        let wake = [finished, failed].map(DelegatePolicy.wakeMessage(for:)).joined(separator: "\n\n")
+        return [base("user", 4, ["role": "user", "content": wake]), base("assistant", 3, ["role": "assistant", "content": [["type": "text", "text": "Codex found the cause and the browser check failed to start, so I will rerun that one."]]])]
+    }
+
     private static func apiErrorRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
         guard showsApiError else { return [] }
 
@@ -781,7 +790,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + stoppedAgentRecords(base: base, assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + delegateResultRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + stoppedAgentRecords(base: base, assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 
