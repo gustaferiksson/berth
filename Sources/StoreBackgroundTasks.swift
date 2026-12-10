@@ -81,12 +81,15 @@ extension Store {
         let live = (conversationModels[tab.id]?.tasks ?? []).filter { task in
             !history.contains { $0.id == task.id || $0.toolUseID == task.id }
         }.map(SessionBackgroundTask.init)
-        let terminals = tabs.compactMap { owned -> SessionBackgroundTask? in
-            guard owned.parentTabID == tab.id, let title = owned.taskTitle else { return nil }
+        return history + live + runningTerminalTasks(of: tab.id) + finishedTerminalTasks[tab.id, default: []]
+    }
+
+    func runningTerminalTasks(of sessionTabID: Tab.ID) -> [SessionBackgroundTask] {
+        tabs.compactMap { owned in
+            guard owned.parentTabID == sessionTabID, let title = owned.taskTitle else { return nil }
 
             return SessionBackgroundTask(id: owned.id.uuidString, kind: .terminal, title: title, started: owned.opened)
         }
-        return history + live + terminals + finishedTerminalTasks[tab.id, default: []]
     }
 
     func canStop(_ task: SessionBackgroundTask) -> Bool {

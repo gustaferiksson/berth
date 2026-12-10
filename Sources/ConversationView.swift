@@ -239,7 +239,7 @@ struct ConversationView: View {
             .frame(maxWidth: .infinity)
         }
         .contentMargins(.top, Self.topMargin, for: .scrollContent)
-        .contentMargins(.bottom, barHeight + (model.tasks.isEmpty ? 16 : 58), for: .scrollContent)
+        .contentMargins(.bottom, barHeight + (model.pillTasks.isEmpty ? 16 : 58), for: .scrollContent)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsStatus)
@@ -789,7 +789,7 @@ private struct ConversationStatusBar: View {
     }
 
     private var taskHeader: some View {
-        let kinds = [RemoteTask.agent, RemoteTask.shell, RemoteTask.monitor].compactMap { kind in tasks.first { $0.kind == kind } }
+        let kinds = [RemoteTask.agent, RemoteTask.shell, RemoteTask.monitor, RemoteTask.terminal].compactMap { kind in tasks.first { $0.kind == kind } }
 
         return Button { setShowsTasks(!showsTasks) } label: {
             HStack(spacing: 8) {
@@ -829,7 +829,7 @@ private struct ConversationTaskList: View {
             ForEach(tasks) { task in
                 let stoppable = task.kind == RemoteTask.agent || task.kind == RemoteTask.monitor ? store.backgroundTask(matching: task.id).flatMap { background in store.subagentStop(for: background).map { (background, $0) } } : nil
                 HStack(spacing: 8) {
-                    ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close, taskID: task.id) {
+                    ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close, taskID: task.id, terminalID: task.kind == RemoteTask.terminal ? UUID(uuidString: task.id) : nil) {
                         HStack(spacing: 10) {
                             Image(systemName: task.symbol)
                                 .foregroundStyle(task.kind == RemoteTask.agent ? theme.conversationAgentTint(for: .running) : theme.secondary)
@@ -851,7 +851,10 @@ private struct ConversationTaskList: View {
                         .padding(.vertical, 6)
                         .accessibilityElement(children: .combine)
                     }
-                    if model.processShellIDs.contains(task.id) {
+                    if task.kind == RemoteTask.terminal, let terminalID = UUID(uuidString: task.id) {
+                        StopButton(title: "Stop Terminal") { store.close(terminalID, stopsTask: true) }
+                            .help("Stop Terminal")
+                    } else if model.processShellIDs.contains(task.id) {
                         StopButton(title: "Stop Shell") { model.stopProcessShell(task.id) }
                             .help("Stop Shell")
                     } else if task.kind == RemoteTask.shell {
@@ -869,7 +872,7 @@ private struct ConversationTaskList: View {
                 .padding(.trailing, 8)
                 .modifier(PopoverRowHover())
             }
-            if let selectable = tasks.first(where: { !model.processShellIDs.contains($0.id) }) {
+            if let selectable = tasks.first(where: { !model.processShellIDs.contains($0.id) && $0.kind != RemoteTask.terminal }) {
                 Divider()
                     .padding(.vertical, 4)
                 Button {
@@ -948,7 +951,7 @@ private struct ConversationBottomBar: View {
     @State private var showsTasks = conversationShowsTasksExpanded
 
     var body: some View {
-        let tasks = model.tasks
+        let tasks = model.pillTasks
         let presentsTasks = showsTasks && !tasks.isEmpty
 
         bar(tasks: tasks, presentsTasks: presentsTasks)
