@@ -13,6 +13,16 @@ final class ControlInstaller {
         configDirectory(for: agent).appending(path: agent == .claude ? "settings.json" : "hooks.json")
     }
 
+    static var antigravityMCPFile: URL {
+        configDirectory(for: .antigravity).appending(path: "mcp_config.json")
+    }
+
+    static func refreshAntigravityMCP() {
+        guard let tool = ControlService.cliTool?.path, let existing = try? Data(contentsOf: antigravityMCPFile), let command = ControlInstall.mcpCommand(in: existing), command != tool else { return }
+
+        try? ControlInstall.mcpConfig(adding: existing, command: tool).write(to: antigravityMCPFile, options: .atomic)
+    }
+
     private static func configDirectory(for agent: Agent) -> URL {
         switch agent {
         case .claude: Store.claudeDirectory
@@ -50,6 +60,7 @@ final class ControlInstaller {
 
     private static func isInstalled(_ agent: Agent) -> Bool {
         FileManager.default.fileExists(atPath: skillFile(for: agent).path) && ControlInstall.hasHook(in: try? Data(contentsOf: hooksFile(for: agent)), agent: agent)
+            && (agent != .antigravity || ControlInstall.mcpCommand(in: try? Data(contentsOf: antigravityMCPFile)) != nil)
     }
 
     func installSkill() {
@@ -73,6 +84,7 @@ final class ControlInstaller {
         let merged = try ControlInstall.settings(adding: existing, agent: agent)
         try FileManager.default.createDirectory(at: skillFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(ControlInstall.skill.utf8).write(to: skillFile, options: .atomic)
+        if agent == .antigravity { try installAntigravityMCP() }
         guard merged != existing else { return }
 
         if existing != nil {
@@ -81,6 +93,24 @@ final class ControlInstaller {
             try FileManager.default.copyItem(at: hooksFile, to: backup)
         }
         try merged.write(to: hooksFile, options: .atomic)
+    }
+}
+
+private extension ControlInstaller {
+    func installAntigravityMCP() throws {
+        guard let tool = ControlService.cliTool?.path else { throw ControlInstall.SettingsError(message: "This build of Berth has no berth-cli tool") }
+
+        let file = Self.antigravityMCPFile
+        let existing = try? Data(contentsOf: file)
+        let merged = try ControlInstall.mcpConfig(adding: existing, command: tool)
+        guard merged != existing else { return }
+
+        if existing != nil {
+            let backup = file.appendingPathExtension("berth-backup")
+            try? FileManager.default.removeItem(at: backup)
+            try FileManager.default.copyItem(at: file, to: backup)
+        }
+        try merged.write(to: file, options: .atomic)
     }
 }
 
@@ -130,6 +160,9 @@ private struct ControlSkillSheet: View {
                             Text(ControlInstall.hookPreview(for: agent))
                                 .font(.system(.caption, design: .monospaced))
                                 .textSelection(.enabled)
+                            if agent == .antigravity {
+                                Text("Adds the berth MCP server to \(ControlInstaller.antigravityMCPFile.path(percentEncoded: false)), so delegate_task works from Antigravity. Claude and Codex get it on each launch from Berth instead.")
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

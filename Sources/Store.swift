@@ -2067,7 +2067,9 @@ final class Store {
             .new
         }
         let id = UUID()
-        let options = options ?? LaunchChoice(agent: agent).options
+        let mcp = control.mcpEnvironment(for: agent)
+        let chosen = options ?? LaunchChoice(agent: agent).options
+        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty)
         #if DEBUG
         if opensAreProbed {
             probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))
@@ -2079,7 +2081,7 @@ final class Store {
             return nil
         }
 
-        var environment = session.map { [ClaudeLaunch.sessionVariable: attachID ?? $0] } ?? [:]
+        var environment = (session.map { [ClaudeLaunch.sessionVariable: attachID ?? $0] } ?? [:]).merging(mcp) { current, _ in current }
         if let variable = harness.launchPromptVariable, let prompt, start == .new || start == .newInWorktree {
             environment[variable] = prompt
         }
@@ -2339,6 +2341,10 @@ final class Store {
         finishedTerminalTasks[id] = nil
         tabs.remove(id: id)
         parentClaims[id] = nil
+        if let sessionID, !summaries.contains(where: { $0.id == sessionID }) {
+            parentLinks[sessionID] = nil
+            pendingChildJoins.remove(sessionID)
+        }
         controlDrives.release(id.uuidString)
         if controlledTabs.contains(id) { refreshControlDrives() }
         if let parent, sessionPanes[parent] == .terminal, !tabs.contains(where: { $0.parentTabID == parent }) { sessionPanes[parent] = nil }
