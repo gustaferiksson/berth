@@ -657,7 +657,8 @@ final class Store {
         let summaries = grouping.visible(summaries)
         let enabled = Agent.allCases.filter(Self.isEnabled)
         if hasScanned {
-            let listed = Dictionary(uniqueKeysWithValues: enabled.map { agent in (agent, Set(summaries.filter { $0.agent == agent }.map(\.id))) })
+            let idsByAgent = Dictionary(grouping: summaries, by: \.agent).mapValues { Set($0.map(\.id)) }
+            let listed = Dictionary(uniqueKeysWithValues: enabled.map { ($0, idsByAgent[$0] ?? []) })
             let merged = listedIDs.merging(listed) { _, new in new }
             if merged != listedIDs { listedIDs = merged }
         }
@@ -674,10 +675,12 @@ final class Store {
         let split = SessionArchive.split(summaries, archivedAt: archivedAt)
         let keptArchive = split.kept.merging(archivedAt.filter { retained.contains($0.key) }) { first, _ in first }
         if hasScanned, keptArchive != archivedAt { archivedAt = keptArchive }
-        if split.archived != archivedSessions { archivedSessions = split.archived }
-        if split.active != activeSessions { activeSessions = split.active }
-        let byID = Dictionary((split.active + split.archived).map { ($0.id, $0) }) { first, _ in first }
-        if byID != sessionsByID { sessionsByID = byID }
+        let archivedChanged = split.archived != archivedSessions
+        if archivedChanged { archivedSessions = split.archived }
+        let activeChanged = split.active != activeSessions
+        if activeChanged { activeSessions = split.active }
+        let byID = archivedChanged || activeChanged ? Dictionary((split.active + split.archived).map { ($0.id, $0) }) { first, _ in first } : sessionsByID
+        if archivedChanged || activeChanged { sessionsByID = byID }
         let selected = multiSelection.filter { item in if case let .session(id) = item { byID[id] != nil } else { true } }
         if selected != multiSelection { multiSelection = selected }
         let waiting = Set(liveBySession.values.filter { if case .needsInput = $0.activity { true } else { false } }.map(\.sessionId))
@@ -693,7 +696,7 @@ final class Store {
         if hasScanned, keptPins != pinnedIDs { pinnedIDs = keptPins }
         if pins.pinned != pinnedSessions { pinnedSessions = pins.pinned }
         let live = grouping.active(snooze.awake, live: liveBySession)
-        let liveRank = Dictionary(liveSessions.enumerated().map { ($1.id, $0) }) { first, _ in first }
+        let liveRank = isPointerInSidebar ? Dictionary(liveSessions.enumerated().map { ($1.id, $0) }) { first, _ in first } : [:]
         let shownLive = isPointerInSidebar ? live.sorted { liveRank[$0.id, default: -1] < liveRank[$1.id, default: -1] } : live
         if shownLive != liveSessions { liveSessions = shownLive }
         let restByID = Dictionary(pins.rest.map { ($0.id, $0) }) { first, _ in first }
@@ -711,7 +714,7 @@ final class Store {
         groupOrder = folders.filter { !known.contains($0) } + groupOrder.filter(folders.contains)
         let automatic = fresh.filter { $0.custom == nil && $0.folder == nil } + groupOrder.compactMap { folder in fresh.first { $0.folder == folder } }
         let ordered = SessionGrouping.place(fresh.filter { $0.custom != nil }, among: automatic)
-        let previous = Dictionary(groups.map { ($0.id, $0) }) { first, _ in first }
+        let previous = isPointerInSidebar ? Dictionary(groups.map { ($0.id, $0) }) { first, _ in first } : [:]
         let shownGroups = ordered.map { group in
             guard isPointerInSidebar, let shown = previous[group.id] else { return group }
 
@@ -1070,8 +1073,9 @@ final class Store {
         followed.continuing(continued)
         if followed != tasks { tasks = followed }
         repositoryRoots = roots
+        let cwds = Dictionary(self.summaries.map { ($0.id, $0.cwd) }) { first, _ in first }
         for index in tabs.indices {
-            guard let cwd = self.summaries.first(where: { $0.id == tabs[index].sessionID })?.cwd, cwd != tabs[index].cwd else { continue }
+            guard let cwd = tabs[index].sessionID.flatMap({ cwds[$0] }), cwd != tabs[index].cwd else { continue }
 
             tabs[index].cwd = cwd
         }
