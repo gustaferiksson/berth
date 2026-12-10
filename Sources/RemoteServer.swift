@@ -818,7 +818,7 @@ final class RemoteServer {
         if push.isConfigured != isPushConfigured { isPushConfigured = push.isConfigured }
     }
 
-    private var sessionsMessage: RemoteServerMessage {
+    var sessionsMessage: RemoteServerMessage {
         let layout = store.sidebarLayout(filter: "", status: .all)
         let open = Set(store.tabs.compactMap(\.sessionID))
         let pinned = Set(store.pinnedSessions.map(\.id))
@@ -858,7 +858,7 @@ final class RemoteServer {
                       let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
 
                 let live = store.liveBySession[id]
-                return RemoteSession(id: id, title: "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness, models: store.modelCatalogs[tab.agent]), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil)
+                return RemoteSession(id: id, title: store.handoffLinks[id]?.title ?? "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness, models: store.modelCatalogs[tab.agent]), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil)
             }
             if group.source.kind == .tasks {
                 let titles = Dictionary(store.sessionTasks.map { ($0.id, $0.title) }) { first, _ in first }

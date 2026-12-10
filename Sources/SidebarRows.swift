@@ -319,7 +319,7 @@ struct TabRow: View {
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
-                RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: nil))
+                RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let watch, state == nil {
                     Spacer(minLength: 0)

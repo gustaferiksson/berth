@@ -35,6 +35,7 @@ public struct AntigravityIndex: SessionIndex {
         let issueNumbers: [Int]
         let referenced: [PullRequestLink]
         let scannedEnd: Int
+        let isTitleRecorded: Bool
     }
 
     public let root: URL
@@ -43,6 +44,7 @@ public struct AntigravityIndex: SessionIndex {
     private var historySize = 0
     private var historyInode: UInt64?
     private var titles: [String: CachedTitle] = [:]
+    private var workspaces: [String: String] = [:]
 
     public init(root: URL) {
         self.root = root
@@ -54,7 +56,14 @@ public struct AntigravityIndex: SessionIndex {
 
     public mutating func refresh() -> [SessionSummary] {
         readHistory()
-        return history.compactMap { id, entry in
+        readWorkspaces()
+        let unlisted = workspaces.compactMap { id, workspace -> (String, History)? in
+            guard history[id] == nil, let started = creationDate(ofSession: id) else { return nil }
+
+            let line = HistoryLine(display: "", timestamp: started.timeIntervalSince1970 * 1000, workspace: workspace, conversationId: id, type: nil)
+            return (id, History(oldest: line, newest: line))
+        }
+        return history.merging(unlisted) { current, _ in current }.compactMap { id, entry in
             guard let url = transcriptURL(for: id), FileManager.default.fileExists(atPath: root.appending(path: "conversations/\(id).db").path) else { return nil }
 
             let transcript = AntigravityTranscript(url)
@@ -68,16 +77,17 @@ public struct AntigravityIndex: SessionIndex {
                 let knownIssues = earlier?.issueRefs ?? []
                 let knownNumbers = earlier?.issueNumbers ?? []
                 let knownReferenced = earlier?.referenced ?? []
+                let recordedTitle = annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }
                 titles[id] = CachedTitle(
                     transcript: transcript, annotationModified: annotationModified,
-                    title: (annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }
-                        ?? transcript?.firstPrompt()).map(Self.displayTitle),
+                    title: (recordedTitle ?? transcript?.firstPrompt().map(Handoff.message(in:))).map(Self.displayTitle),
                     context: transcript?.lastContext(),
                     pullRequests: knownPullRequests + (found?.pullRequests ?? []).filter { !knownPullRequests.contains($0) },
                     issueRefs: knownIssues + (found?.issueRefs ?? []).filter { !knownIssues.contains($0) },
                     issueNumbers: knownNumbers + (found?.issueNumbers ?? []).filter { !knownNumbers.contains($0) },
                     referenced: knownReferenced + (found?.referenced ?? []).filter { !knownReferenced.contains($0) },
-                    scannedEnd: found?.end ?? 0
+                    scannedEnd: found?.end ?? 0,
+                    isTitleRecorded: recordedTitle != nil
                 )
             }
 
@@ -86,7 +96,7 @@ public struct AntigravityIndex: SessionIndex {
             return SessionSummary(
                 id: id,
                 cwd: entry.newest.workspace,
-                title: titles[id]?.title ?? Self.displayTitle(entry.firstPrompt?.display ?? entry.oldest.display),
+                title: titles[id]?.title ?? (entry.oldest.display.isEmpty ? "New \(Agent.antigravity.name) Session" : Self.displayTitle(entry.firstPrompt?.display ?? entry.oldest.display)),
                 lastActivity: transcript?.modified ?? lastPrompt ?? started,
                 lastPrompt: lastPrompt ?? started,
                 lastTypedPrompt: lastPrompt,
@@ -96,7 +106,8 @@ public struct AntigravityIndex: SessionIndex {
                 referencedPullRequests: titles[id]?.referenced ?? [],
                 context: titles[id]?.context,
                 agent: .antigravity,
-                startedAt: started
+                startedAt: started,
+                titleIsDerived: titles[id]?.isTitleRecorded != true
             )
         }
     }
@@ -108,7 +119,7 @@ public struct AntigravityIndex: SessionIndex {
     }
 
     public var searchSources: [TranscriptSearchIndex.Source] {
-        history.keys.compactMap { id in
+        Set(history.keys).union(workspaces.keys).compactMap { id in
             guard let url = url(ofSession: id), let transcript = AntigravityTranscript(url) else { return nil }
 
             return TranscriptSearchIndex.Source(sessionID: id, url: url, modified: transcript.modified, size: transcript.size, agent: .antigravity)
@@ -119,6 +130,18 @@ public struct AntigravityIndex: SessionIndex {
         guard id.utf8.count == 36, UUID(uuidString: id) != nil else { return nil }
 
         return root.appending(path: "brain/\(id)/.system_generated/logs/transcript_full.jsonl")
+    }
+
+    private func creationDate(ofSession id: String) -> Date? {
+        let database = root.appending(path: "conversations/\(id).db")
+        return (try? database.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+    }
+
+    private mutating func readWorkspaces() {
+        let url = root.appending(path: "cache/last_conversations.json")
+        guard let data = try? Data(contentsOf: url), let latest = try? JSONDecoder().decode([String: String].self, from: data) else { return }
+
+        for (workspace, id) in latest where id.utf8.count == 36 && UUID(uuidString: id) != nil { workspaces[id] = workspace }
     }
 
     private mutating func readHistory() {

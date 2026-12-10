@@ -988,6 +988,7 @@ enum Snapshot {
         if probesBrowserFocus { await captureBrowserFocus(store: store, window: window) } else if probesShortcutsBrowser { await captureShortcutsBrowser(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotControlBrowser") { await captureControlBrowser(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulatorLifecycle") { await captureControlSimulatorLifecycle(store: store) }
+        if let route = UserDefaults.standard.string(forKey: "snapshotHandoffLive") { await captureHandoffLive(route: route, store: store, window: window, output: output) }
         if let folder = UserDefaults.standard.string(forKey: "snapshotRemoteLive") { await captureRemoteLive(folder: folder, store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotRemoteAccess") { await captureRemoteAccess(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotRemoteBrowserHandoff") { await captureRemoteBrowserHandoff(store: store) }

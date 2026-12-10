@@ -3,10 +3,12 @@ import Foundation
 public struct HandoffLink: Codable, Equatable, Sendable {
     public let source: Agent
     public let sessionID: String
+    public let title: String?
 
-    public init(source: Agent, sessionID: String) {
+    public init(source: Agent, sessionID: String, title: String? = nil) {
         self.source = source
         self.sessionID = sessionID
+        self.title = title
     }
 }
 

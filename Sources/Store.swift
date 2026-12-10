@@ -358,7 +358,7 @@ final class Store {
         }
     }
 
-    private(set) var flaggedIDs = Set(UserDefaults.standard.stringArray(forKey: "flaggedSessions") ?? []) {
+    var flaggedIDs = Set(UserDefaults.standard.stringArray(forKey: "flaggedSessions") ?? []) {
         didSet { if persistsTabs { UserDefaults.standard.set(flaggedIDs.sorted(), forKey: "flaggedSessions") } }
     }
 
@@ -442,7 +442,7 @@ final class Store {
     @ObservationIgnored private(set) var searchIndexTask: Task<Void, Never>?
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var themeWatcher: FileWatcher?
-    @ObservationIgnored private(set) var summaries: [SessionSummary] = [] { didSet { if !summaries.isEmpty { LaunchTiming.mark("firstSessions") } } }
+    @ObservationIgnored var summaries: [SessionSummary] = [] { didSet { if !summaries.isEmpty { LaunchTiming.mark("firstSessions") } } }
     @ObservationIgnored private(set) var shownTasks: [StoredTask] = [] {
         didSet {
             tasksBySessionID = Dictionary(shownTasks.flatMap { task in task.sessionIDs.map { ($0, task) } }) { first, _ in first }
@@ -490,7 +490,7 @@ final class Store {
     }
 
     @ObservationIgnored private var snoozeWake: Task<Void, Never>?
-    @ObservationIgnored private var pinnedIDs = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
+    @ObservationIgnored var pinnedIDs = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
         didSet { if persistsTabs { UserDefaults.standard.set(pinnedIDs, forKey: "pinnedSessions") } }
     }
 
@@ -505,6 +505,7 @@ final class Store {
     }
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
+    @ObservationIgnored var pendingInheritance: [String: String] = [:]
     var parentLinks = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") } }
     }
@@ -631,7 +632,7 @@ final class Store {
         }
     }
 
-    private func applyGroups() {
+    func applyGroups() {
         let summaries = grouping.visible(summaries)
         let enabled = Agent.allCases.filter(Self.isEnabled)
         if hasScanned {
@@ -1082,7 +1083,7 @@ final class Store {
         catalogModels = catalog
         let listed = Set(summaries.map(\.id))
         let continued = Dictionary(summaries.compactMap { summary in summary.continuedIn.flatMap { listed.contains($0) ? (summary.id, $0) : nil } }) { first, _ in first }
-        self.summaries = rememberingPullRequests(in: summaries.filter { continued[$0.id] == nil }, continued: continued, listed: listed)
+        self.summaries = carryingHandoffTitles(rememberingPullRequests(in: summaries.filter { continued[$0.id] == nil }, continued: continued, listed: listed))
         for index in tabs.indices {
             guard let target = tabs[index].sessionID.flatMap({ continued[$0] }) else { continue }
 
@@ -1103,6 +1104,7 @@ final class Store {
             tabs[index].cwd = cwd
         }
         claimNewSessions()
+        inheritPending()
         if !hasScanned { hasScanned = true }
         formTasks()
         refreshLive()
@@ -1214,9 +1216,9 @@ final class Store {
     }
 
     func sessionTitle(of tab: Tab) -> String? {
-        guard let id = tab.sessionID else { return nil }
+        guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title }
 
-        return activeSessions.first { $0.id == id }?.title
+        return activeSessions.first { $0.id == id }?.title ?? handoffLinks[id]?.title
     }
 
     func tab(forSession id: String) -> Tab? {
@@ -1490,7 +1492,7 @@ final class Store {
     }
 
     var selectedSessionID: String? {
-        sessionTab?.sessionID
+        sessionTab.map { $0.sessionID ?? $0.id.uuidString }
     }
 
     var mainTabID: Tab.ID? {
@@ -1754,19 +1756,16 @@ final class Store {
 
     func prepareReviewModel() {
         guard showsReviewPanel, UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey),
-              let tab = sessionTab,
-              let sessionID = tab.sessionID
+              let tab = sessionTab
         else { return }
 
+        let sessionID = tab.sessionID ?? tab.id.uuidString
         if let model = reviewModels[sessionID], model.folder == tab.cwd || model.hasUnsavedEdits || !model.comments.isEmpty {
             let moved = model.folder == tab.cwd ? nil : tab.cwd
             if model.movedFolder != moved { model.movedFolder = moved }
         } else {
             let model = ReviewModel(folder: tab.cwd)
-            model.onOpen = { [weak self] in
-                self?.activeReviewRoots[sessionID] = nil
-                self?.leaveTerminalPane(of: self?.tab(forSession: sessionID))
-            }
+            model.onOpen = reviewOpener(of: sessionID)
             reviewModels[sessionID] = model
         }
         prepareRepositoryModels(of: sessionID, folder: tab.cwd)
@@ -2139,7 +2138,7 @@ final class Store {
 
             browser.rekey(from: BrowserModel.key(of: tabs[index]), to: session.id)
             tabs[index].sessionID = session.id
-            if let link = handoffClaims.removeValue(forKey: tabs[index].id) { handoffLinks[session.id] = link }
+            finishClaim(of: tabs[index].id, session: session.id)
             claimed.insert(session.id)
         }
         resolveParentClaims()

@@ -36,12 +36,67 @@ extension Store {
         let startsWithPrompt = target.harness.launchPromptVariable != nil
         guard let newID = openSession(target, cwd: tab.cwd, checkout: .main, pasting: startsWithPrompt ? prompt : nil, options: handoffLaunch[id]?.options) else { return "The folder is missing" }
 
-        let link = HandoffLink(source: tab.agent, sessionID: sessionID)
-        if let newSession = tabs.first(where: { $0.id == newID })?.sessionID { handoffLinks[newSession] = link } else { handoffClaims[newID] = link }
+        let link = HandoffLink(source: tab.agent, sessionID: sessionID, title: sessionsByID[sessionID]?.title)
+        if let newSession = tabs.first(where: { $0.id == newID })?.sessionID { linkHandoff(link, to: newSession) } else { handoffClaims[newID] = link }
         linkChildTab(newID, to: tab)
         pendingHandoffs[id] = nil
         if !startsWithPrompt { Task { await deliver(prompt, to: newID) } }
         return nil
+    }
+
+    func reviewOpener(of sessionID: String) -> () -> Void {
+        { [weak self] in
+            self?.activeReviewRoots[sessionID] = nil
+            self?.leaveTerminalPane(of: self?.tab(forSession: sessionID))
+        }
+    }
+
+    func finishClaim(of tab: Tab.ID, session: String) {
+        let temporaryKey = tab.uuidString
+        if let model = reviewModels.removeValue(forKey: temporaryKey), reviewModels[session] == nil {
+            model.onOpen = reviewOpener(of: session)
+            reviewModels[session] = model
+        }
+        for key in reviewModels.keys where key.hasPrefix(temporaryKey + "\n") { reviewModels[key] = nil }
+        if let scope = reviewScopes.removeValue(forKey: temporaryKey) { reviewScopes[session] = scope }
+        if let folders = addedReviewFolders.removeValue(forKey: temporaryKey) { addedReviewFolders[session] = folders }
+        if let hidden = hiddenReviewRepositories.removeValue(forKey: temporaryKey) { hiddenReviewRepositories[session] = hidden }
+        if let link = handoffClaims.removeValue(forKey: tab) { linkHandoff(link, to: session) }
+        prepareReviewModel()
+    }
+
+    func linkHandoff(_ link: HandoffLink, to session: String) {
+        handoffLinks[session] = link
+        pendingInheritance[session] = link.sessionID
+        summaries = carryingHandoffTitles(summaries)
+        inheritPending()
+    }
+
+    func inheritPending() {
+        for (child, source) in pendingInheritance where summaries.contains(where: { $0.id == child }) {
+            pendingInheritance[child] = nil
+            inheritState(of: source, into: child)
+        }
+    }
+
+    func carryingHandoffTitles(_ sessions: [SessionSummary]) -> [SessionSummary] {
+        sessions.map { session in
+            guard session.titleIsDerived, let title = handoffLinks[session.id]?.title, title != session.title else { return session }
+
+            var carried = session
+            carried.title = title
+            return carried
+        }
+    }
+
+    func inheritState(of source: String, into child: String) {
+        pullRequestMemory.copy(source, to: child)
+        if let index = pinnedIDs.firstIndex(of: source), !pinnedIDs.contains(child) { pinnedIDs.insert(child, at: index + 1) }
+        if flaggedIDs.contains(source) { flaggedIDs.insert(child) }
+        addedReviewFolders[child] = addedReviewFolders[source]
+        hiddenReviewRepositories[child] = hiddenReviewRepositories[source]
+        reviewScopes[child] = reviewScopes[source]
+        applyGroups()
     }
 
     func deliver(_ prompt: String, to id: Tab.ID) async {

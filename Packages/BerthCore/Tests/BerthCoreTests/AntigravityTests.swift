@@ -79,6 +79,46 @@ struct AntigravityTests {
         #expect(index.url(ofSession: second)?.path == added.path)
     }
 
+    @Test func listsAndClaimsAFreshSessionThatTypedNoHistory() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let opened = Date.now.addingTimeInterval(-1)
+        var index = AntigravityIndex(root: fixture.root)
+        #expect(index.refresh().isEmpty)
+
+        let handoff = "\(Handoff.openTag)\\nEarlier turns\\n\(Handoff.closeTag)\\n\\nContinue the work"
+        _ = try fixture.writeTranscript(id: first, lines: [prompt(handoff)])
+        try fixture.setLatestConversation(first, in: "/fixture/folder")
+        let sessions = index.refresh()
+        let session = try #require(sessions.first)
+        #expect(session.id == first)
+        #expect(session.cwd == "/fixture/folder")
+        #expect(session.title == "Continue the work")
+        #expect(session.titleIsDerived)
+        #expect(session.startedAt.map { $0 >= opened } == true)
+        #expect(AntigravityLaunch.claim(for: opened, cwd: "/fixture/folder", in: sessions, excluding: [])?.id == first)
+
+        try fixture.setLatestConversation(second, in: "/fixture/folder")
+        #expect(index.refresh().map(\.id).contains(first))
+        try fixture.annotate(first, with: #"title: "Agent title""#)
+        let titled = try #require(index.refresh().first { $0.id == first })
+        #expect(titled.title == "Agent title")
+        #expect(!titled.titleIsDerived)
+    }
+
+    @Test func keepsTwoLaunchesInOneFolderEvenWhenTheCacheFileMovesOn() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        _ = try fixture.writeTranscript(id: first, lines: [prompt("One")])
+        _ = try fixture.writeTranscript(id: second, lines: [prompt("Two")])
+        var index = AntigravityIndex(root: fixture.root)
+        try fixture.setLatestConversation(first, in: "/fixture/folder")
+        #expect(index.refresh().map(\.id) == [first])
+        try fixture.setLatestConversation(second, in: "/fixture/folder")
+        #expect(Set(index.refresh().map(\.id)) == [first, second])
+        #expect(Set(index.searchSources.map(\.sessionID)) == [first, second])
+    }
+
     @Test func refreshReadsAppendsAndResetsAfterHistoryShrinks() throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -430,6 +470,12 @@ struct AntigravityTests {
             let conversations = root.appending(path: "conversations")
             try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
             try Data().write(to: conversations.appending(path: "\(id).db"))
+        }
+
+        func setLatestConversation(_ id: String, in workspace: String) throws {
+            let cache = root.appending(path: "cache")
+            try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+            try JSONEncoder().encode([workspace: id]).write(to: cache.appending(path: "last_conversations.json"))
         }
 
         func annotate(_ id: String, with text: String) throws {

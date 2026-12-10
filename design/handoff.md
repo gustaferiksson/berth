@@ -12,8 +12,10 @@ Context: not a model-written summary. `Handoff.context` takes the parsed turns o
 
 Link: `Store.handoffLinks` (new session id to `HandoffLink` with the source agent and session id), stored as the `handoffLinks` JSON string in UserDefaults behind `persistsTabs`. A Codex tab gets its link when the rollout is claimed (`Store.handoffClaims`). The new conversation starts with `HandoffDivider` (Context handoff, "Claude to Codex" with logos, Open source conversation) and its sidebar row shows "Continued from Claude", both selecting the source session, which stays open.
 
+The new session inherits the source's state (`Store.inheritState`, applied once the new session is listed): its remembered pull requests, pin, flag, added and hidden Review folders and Review scope, and it joins the source's task through `linkChildTab`. Until the target agent writes a title of its own (`SessionSummary.titleIsDerived` is false), the row shows the source's title, snapshotted in `HandoffLink.title` (Mac sidebar, window title and Remote alike). The tab shows that title from the moment it opens, before it is claimed.
+
 Handing back is the same action from the new session and sends the full bounded history again. Sending only what changed since the last handoff is not built.
 
-Unverified against the real CLIs: Codex's Ready title arriving before the first message, and how Claude Code and Codex display a 64 KB paste.
+Verified against the real CLIs with `-snapshotHandoffLive handoff|delegate:<from>><to>` (docs/SNAPSHOTS.md): every pair among Claude, Codex and Antigravity claims its new session, fills the Conversation view, shares the task and shows Review. Codex asks to trust a folder it has not seen, and until that is answered the Ready title never arrives, so a handoff prompt to Codex lands in the new tab’s draft after 60 s. Unverified: how Claude Code and Codex display a 64 KB paste.
 
 Snapshots: `-snapshotHandoff pending|divider|send:<message>|sendWithoutPending:<message>` (docs/SNAPSHOTS.md).
