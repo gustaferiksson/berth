@@ -442,9 +442,35 @@ extension Snapshot {
 
             do { try await measureModeChip(store: store, sessionID: sessionID, model: model) } catch { conversationPerfFailure("mode fixture: \(error)") }
         }
+        if steps.contains("typing") { await measureComposerTyping(window: window) }
         if steps.contains("scroll") { await scrollPerformance(window: window, conversation: true) }
         let otherSteps = steps.filter { ["resize", "sidebar", "panel"].contains($0) }
         if !otherSteps.isEmpty { await measurePerformance(window: window, store: store, requestedSteps: otherSteps) }
+    }
+
+    private static func measureComposerTyping(window: NSWindow) async {
+        func composer(in view: NSView) -> ComposerTextView? {
+            (view as? ComposerTextView) ?? view.subviews.lazy.compactMap(composer).first
+        }
+
+        guard let content = window.contentView, let textView = composer(in: content) else { conversationPerfFailure("could not find the composer") }
+
+        window.makeFirstResponder(textView)
+        flushDisplay(window)
+        var times: [Double] = []
+        var mainTimes: [Double] = []
+        for character in String(repeating: "Check the ledger export. ", count: 3).map(String.init) {
+            let mainStart = mainThreadMilliseconds()
+            let start = ContinuousClock.now
+            textView.insertText(character, replacementRange: textView.selectedRange())
+            flushDisplay(window)
+            times.append(milliseconds(ContinuousClock.now - start))
+            mainTimes.append(mainThreadMilliseconds() - mainStart)
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        let sorted = times.sorted()
+        let mainSorted = mainTimes.sorted()
+        print("perf conversation typing: \(times.count) characters, wall median \(String(format: "%.1f", sorted[sorted.count / 2])) ms, max \(String(format: "%.1f", sorted[sorted.count - 1])) ms, main thread CPU median \(String(format: "%.1f", mainSorted[mainSorted.count / 2])) ms, max \(String(format: "%.1f", mainSorted[mainSorted.count - 1])) ms")
     }
 
     private static func measureModeChip(store _: Store, sessionID _: String, model: ConversationModel) async throws {

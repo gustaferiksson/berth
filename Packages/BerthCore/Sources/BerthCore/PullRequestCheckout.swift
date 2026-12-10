@@ -81,11 +81,16 @@ public enum PullRequestCheckout {
     }
 
     public static func worktrees(in root: String) async -> [WorktreeEntry] {
+        let fingerprint = WorktreeListCache.fingerprint(of: root)
+        if let fingerprint, let cached = await WorktreeListCache.shared.entries(in: root, fingerprint: fingerprint) { return cached }
+
         guard let porcelain = try? await line(["worktree", "list", "--porcelain"], in: root) else { return [] }
 
-        return worktrees(porcelain: porcelain)
+        let entries = worktrees(porcelain: porcelain)
             .filter { FileManager.default.fileExists(atPath: $0.path) }
             .map { WorktreeEntry(path: $0.path, branch: $0.branch) }
+        if let fingerprint { await WorktreeListCache.shared.store(entries, in: root, fingerprint: fingerprint) }
+        return entries
     }
 
     public static func checkedOutWorktree(branch: String, head: String, in root: String) async -> CheckedOutWorktree? {

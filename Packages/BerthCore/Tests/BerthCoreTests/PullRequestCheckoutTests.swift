@@ -64,6 +64,24 @@ final class PullRequestCheckoutTests {
         #expect(entries.map(\.branch) == ["main", nil])
     }
 
+    @Test func worktreeListFollowsAddedWorktreesAndBranchSwitches() async throws {
+        let repo = base.appending(path: "widgets")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try await git(repo, "init", "--quiet", "-b", "main")
+        try await commit(repo, "one")
+        #expect(await PullRequestCheckout.worktrees(in: repo.path).map(\.branch) == ["main"])
+
+        let linked = base.appending(path: "widgets.worktrees/x")
+        try await git(repo, "worktree", "add", "--quiet", "-b", "x", linked.path)
+        #expect(await PullRequestCheckout.worktrees(in: repo.path).map(\.branch) == ["main", "x"])
+
+        try await git(linked, "switch", "--quiet", "-c", "y")
+        #expect(await PullRequestCheckout.worktrees(in: repo.path).map(\.branch) == ["main", "y"])
+
+        try await git(repo, "switch", "--quiet", "-c", "z")
+        #expect(await PullRequestCheckout.worktrees(in: repo.path).map(\.branch) == ["z", "y"])
+    }
+
     @Test func opensFreshWorktreeOnHeadBranchThenReusesAndFastForwards() async throws {
         let (origin, checkout) = try await remote()
         let head = PullRequestHead(branch: "feature/login-fix", owner: "acme", isCrossRepository: false)

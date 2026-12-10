@@ -74,6 +74,7 @@ public struct ReviewChanges: Sendable {
     public let uncommitted: [ReviewFile]
     public let committed: [ReviewFile]
     public let total: (additions: Int, deletions: Int)?
+    let ownUpstream: String?
     public let fetchedAt: Date?
     public let fetchError: String?
 }
@@ -160,16 +161,19 @@ public enum ReviewGit {
             if RepositoryRoot.enclosingRepository(folder) == nil { throw ReviewGitError.notARepository }
             throw error
         }
-        let branch = await (try? line(["symbolic-ref", "--short", "HEAD"], in: root)) ?? "HEAD"
-        let configuredBase = await base(in: root)
-        let defaultBase = await defaultBranch(in: root) ?? configuredBase
+        let refs = await ReviewRefSnapshot.read(in: root)
+        let branch = if let current = refs?.current { current.branch } else { await (try? line(["symbolic-ref", "--short", "HEAD"], in: root)) ?? "HEAD" }
+        let configuredBase = await base(in: root, branch: branch, refs: refs)
+        let defaultBase = await defaultBranch(in: root, refs: refs) ?? configuredBase
         let isDefaultBranch = configuredBase == branch || configuredBase == "origin/\(branch)"
         let baseRefspecs = configuredBase.map { $0.hasPrefix("origin/") ? ["+refs/heads/\($0.dropFirst("origin/".count)):refs/remotes/\($0)"] : [] } ?? []
 
         let fetch = await (baseRefspecs.isEmpty ? nil : FetchThrottle.shared.fetch(baseRefspecs, in: root))
-        let head = if let head = try? await line(["rev-parse", "--verify", "--quiet", "HEAD"], in: root) { head } else { try await line(["hash-object", "-t", "tree", "/dev/null"], in: root) }
+        let head = if let sha = refs?.current?.sha { sha } else if let head = try? await line(["rev-parse", "--verify", "--quiet", "HEAD"], in: root) { head } else { try await line(["hash-object", "-t", "tree", "/dev/null"], in: root) }
+        let ownUpstream = if let current = refs?.current { current.mergeRef == "refs/heads/\(branch)" ? current.upstream : nil } else { await ownUpstream(of: branch, in: root) }
         let comparableBase = isDefaultBranch ? nil : defaultBase
-        var bases = if let comparableBase { await bases(of: head, branch: branch, defaultBase: comparableBase, in: root) } else { [ReviewBase]() }
+        let found = if let comparableBase { await bases(of: head, branch: branch, defaultBase: comparableBase, in: root) } else { (bases: [ReviewBase](), mergeBase: String?.none) }
+        var bases = found.bases
 
         let preferred = comparableBase == nil ? (picked: nil, pullRequest: nil) : preferredBase(root, branch)
         var chosen: (ref: String, reason: ReviewBaseReason)?
@@ -187,12 +191,13 @@ public enum ReviewGit {
 
         let resolvedSince = if let since { await resolveSince(since, head: head, in: root) } else { ReviewSince?.none }
         let comparedBase = isDefaultBranch ? nil : base
-        let mergeBase = if let resolvedSince { resolvedSince.sha } else if let comparedBase { try await line(["merge-base", comparedBase, head], in: root) } else { head }
+        let mergeBase = if let resolvedSince { resolvedSince.sha } else if let comparedBase { if comparedBase == comparableBase, let known = found.mergeBase { known } else { try await line(["merge-base", comparedBase, head], in: root) } } else { head }
 
         let committed = try await changedFiles(from: mergeBase, to: head, in: root)
-        let uncommitted = try await workingTreeChanges(from: head, in: root)
-        let total = try await comparedBase == nil && resolvedSince == nil ? nil : workingTreeChanges(from: mergeBase, in: root).reduce((additions: 0, deletions: 0)) { ($0.additions + ($1.additions ?? 0), $0.deletions + ($1.deletions ?? 0)) }
-        return ReviewChanges(root: root, branch: branch, isDefaultBranch: isDefaultBranch, defaultBase: defaultBase, base: base, baseReason: baseReason, bases: bases, head: head, mergeBase: mergeBase, since: resolvedSince, uncommitted: uncommitted, committed: committed, total: total, fetchedAt: fetch?.fetchedAt, fetchError: fetch?.error)
+        let untracked = try await untrackedFiles(in: root)
+        let uncommitted = try await workingTreeChanges(from: head, untracked: untracked, in: root)
+        let total = try await comparedBase == nil && resolvedSince == nil ? nil : workingTreeChanges(from: mergeBase, untracked: untracked, in: root).reduce((additions: 0, deletions: 0)) { ($0.additions + ($1.additions ?? 0), $0.deletions + ($1.deletions ?? 0)) }
+        return ReviewChanges(root: root, branch: branch, isDefaultBranch: isDefaultBranch, defaultBase: defaultBase, base: base, baseReason: baseReason, bases: bases, head: head, mergeBase: mergeBase, since: resolvedSince, uncommitted: uncommitted, committed: committed, total: total, ownUpstream: ownUpstream, fetchedAt: fetch?.fetchedAt, fetchError: fetch?.error)
     }
 
     public static func resetFetchThrottle() async {
@@ -255,7 +260,7 @@ public enum ReviewGit {
             target = remoteBase
         } else if let base, let fetched = try? await FetchThrottle.shared.fetchHead("refs/heads/\(base)", record: "branch '\(base)'", in: root) {
             target = fetched
-        } else if let fallback = await defaultBranch(in: root) {
+        } else if let fallback = await defaultBranch(in: root, refs: nil) {
             target = fallback
         } else if let fallback = await Self.base(in: root) {
             target = fallback
@@ -281,10 +286,9 @@ public enum ReviewGit {
         let head = changes.head
         let baseCounts = try await line(["rev-list", "--left-right", "--count", "\(changes.base ?? head)...\(head)"], in: root).split(separator: "\t").compactMap { Int($0) }
 
-        let upstream = try? await line(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], in: root)
-        let merge = try? await line(["config", "--get", "branch.\(changes.branch).merge"], in: root)
-        let ownUpstream = merge == "refs/heads/\(changes.branch)" ? upstream : nil
-        let upstreamSides = if let ownUpstream { try await line(["rev-list", "--left-right", "\(ownUpstream)...\(head)"], in: root).split(separator: "\n") } else { [Substring]() }
+        let fetchedSides = if let upstream = changes.ownUpstream { try? await line(["rev-list", "--left-right", "\(upstream)...\(head)"], in: root).split(separator: "\n") } else { [Substring]?.none }
+        let ownUpstream = fetchedSides == nil ? nil : changes.ownUpstream
+        let upstreamSides = fetchedSides ?? []
         let unpushed = Set(upstreamSides.filter { $0.hasPrefix(">") }.map { $0.dropFirst() })
 
         let range = changes.since == nil && (changes.isDefaultBranch || changes.base == nil) ? ["-n", "2", head] : ["-n", "50", "\(changes.mergeBase)..\(head)"]
@@ -357,31 +361,53 @@ public enum ReviewGit {
 
     public static func base(in root: String) async -> String? {
         let branch = await (try? line(["rev-parse", "--abbrev-ref", "HEAD"], in: root)) ?? "HEAD"
+        return await base(in: root, branch: branch, refs: nil)
+    }
+
+    private static func base(in root: String, branch: String, refs: ReviewRefSnapshot?) async -> String? {
         let configured = try? await line(["config", "--get", "branch.\(branch).gh-merge-base"], in: root)
-        let merge = try? await line(["config", "--get", "branch.\(branch).merge"], in: root)
-        let upstream = try? await line(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], in: root)
+        let merge: String?
+        let upstream: String?
+        if let current = refs?.current {
+            (merge, upstream) = (current.mergeRef, current.upstream)
+        } else {
+            merge = try? await line(["config", "--get", "branch.\(branch).merge"], in: root)
+            upstream = try? await line(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], in: root)
+        }
         let otherUpstream = merge == "refs/heads/\(branch)" ? nil : upstream
 
         for candidate in [configured.map { "origin/\($0)" }, configured, otherUpstream].compactMap(\.self) where !candidate.hasPrefix("-") {
-            if await (try? git(["rev-parse", "--verify", "--quiet", "\(candidate)^{commit}"], in: root)) != nil { return candidate }
+            if await commitExists(candidate, refs: refs, in: root) { return candidate }
         }
-        return await defaultBranch(in: root)
+        return await defaultBranch(in: root, refs: refs)
     }
 
-    private static func defaultBranch(in root: String) async -> String? {
-        let originHead = try? await line(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], in: root)
+    private static func defaultBranch(in root: String, refs: ReviewRefSnapshot?) async -> String? {
+        let originHead = if let refs { refs.originHead } else { try? await line(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], in: root) }
 
         for candidate in [originHead, "origin/main", "origin/master", "main", "master"].compactMap(\.self) where !candidate.hasPrefix("-") {
-            if await (try? git(["rev-parse", "--verify", "--quiet", "\(candidate)^{commit}"], in: root)) != nil { return candidate }
+            if await commitExists(candidate, refs: refs, in: root) { return candidate }
         }
         return nil
     }
 
-    private static func bases(of head: String, branch: String, defaultBase: String, in root: String) async -> [ReviewBase] {
+    private static func commitExists(_ candidate: String, refs: ReviewRefSnapshot?, in root: String) async -> Bool {
+        if let known = refs?.resolves(candidate) { return known }
+
+        return await (try? git(["rev-parse", "--verify", "--quiet", "\(candidate)^{commit}"], in: root)) != nil
+    }
+
+    private static func ownUpstream(of branch: String, in root: String) async -> String? {
+        let merge = try? await line(["config", "--get", "branch.\(branch).merge"], in: root)
+        let upstream = try? await line(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], in: root)
+        return merge == "refs/heads/\(branch)" ? upstream : nil
+    }
+
+    private static func bases(of head: String, branch: String, defaultBase: String, in root: String) async -> (bases: [ReviewBase], mergeBase: String?) {
         guard let mergeBase = try? await line(["merge-base", defaultBase, head], in: root),
               let distance = try? await Int(line(["rev-list", "--count", "\(mergeBase)..\(head)"], in: root)),
               let refs = try? await line(["for-each-ref", "--merged=\(head)", "--contains=\(mergeBase)", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes/origin"], in: root)
-        else { return [] }
+        else { return ([], nil) }
 
         let excluded: Set = [branch, "origin/\(branch)", "origin/HEAD", defaultBase]
         let named = refs.split(separator: "\n").compactMap { entry -> (sha: Substring, name: String)? in
@@ -400,7 +426,7 @@ public enum ReviewGit {
             bases.append(ReviewBase(ref: ref.name, distance: distance))
         }
         let nearestFirst = bases.sorted { ($0.distance, $0.ref) < ($1.distance, $1.ref) }
-        return nearestFirst.filter { $0.ref.hasPrefix("origin/") } + nearestFirst.filter { !$0.ref.hasPrefix("origin/") } + [ReviewBase(ref: defaultBase, distance: distance)]
+        return (nearestFirst.filter { $0.ref.hasPrefix("origin/") } + nearestFirst.filter { !$0.ref.hasPrefix("origin/") } + [ReviewBase(ref: defaultBase, distance: distance)], mergeBase)
     }
 
     public static func contents(of file: ReviewFile, compare: ReviewCompare, in changes: ReviewChanges) async throws -> ReviewContents {
@@ -604,10 +630,9 @@ public enum ReviewGit {
         return parent.appending(path: String(name))
     }
 
-    private static func workingTreeChanges(from revision: String, in root: String) async throws -> [ReviewFile] {
-        let diff = try await git(["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-color", revision], in: root)
+    private static func untrackedFiles(in root: String) async throws -> [ReviewFile] {
         let untracked = try await git(["ls-files", "--others", "--exclude-standard", "-z"], in: root)
-        let added = untracked.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { !$0.hasSuffix("/") }.map { path in
+        return untracked.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { !$0.hasSuffix("/") }.map { path in
             let data = try? Data(contentsOf: URL(filePath: root).appending(path: path), options: .alwaysMapped)
             let isCountable = data.map { $0.count <= maxBytes && !$0.prefix(binaryProbeBytes).contains(0) } ?? false
             guard let data, isCountable else { return ReviewFile(path: path, oldPath: nil, status: .untracked, additions: nil, deletions: nil) }
@@ -615,7 +640,11 @@ public enum ReviewGit {
             let lines = data.reduce(0) { $1 == 10 ? $0 + 1 : $0 } + (data.last == nil || data.last == 10 ? 0 : 1)
             return ReviewFile(path: path, oldPath: nil, status: .untracked, additions: lines, deletions: 0)
         }
-        return (changes(diff) + added).sorted { $0.path < $1.path }
+    }
+
+    private static func workingTreeChanges(from revision: String, untracked: [ReviewFile], in root: String) async throws -> [ReviewFile] {
+        let diff = try await git(["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-color", revision], in: root)
+        return (changes(diff) + untracked).sorted { $0.path < $1.path }
     }
 
     private static func changes(_ output: Data) -> [ReviewFile] {
