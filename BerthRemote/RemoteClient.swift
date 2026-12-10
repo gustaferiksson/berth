@@ -350,7 +350,7 @@ final class RemoteClient {
                 RemoteEntry(id: "notice-task", kind: .toolResult, text: "Ledger export finished", name: "notice", command: "task", detail: "completed"),
                 RemoteEntry(id: "notice-reply", kind: .reply, text: "The export finished and all 412 rows are in place."),
                 RemoteEntry(id: "notice-peer", kind: .toolResult, text: "The totals match last month's report.", name: "notice", command: "peer", detail: "reviewer"),
-                RemoteEntry(id: "notice-recap", kind: .toolResult, text: "Ledger export verified against last month.", name: "notice", command: "recap"),
+                RemoteEntry(id: "notice-recap", kind: .toolResult, text: "Ledger export verified against last month: all 412 rows are present and the totals match the March report to the cent. The nightly job still needs a retry policy for the bucket upload, and the two invoices with a missing currency code were left out on purpose. Next step is to add the retry policy, rerun the export for April and compare the row counts again.", name: "notice", command: "recap"),
                 RemoteEntry(id: "notice-warning", kind: .toolResult, text: "Context is 90% full", name: "notice", command: "warning"),
             ])
         }
