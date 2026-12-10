@@ -319,7 +319,7 @@ struct ReviewCompactPullRequestRow: View {
                                 .labelStyle(CompactLabel())
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
-                                .help("\(pullRequest.commentCount) comments")
+                                .help("^[\(pullRequest.commentCount) comment](inflect: true)")
                         }
                     }
                     .frame(minWidth: 22, alignment: .trailing)

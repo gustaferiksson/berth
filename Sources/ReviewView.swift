@@ -1924,14 +1924,10 @@ struct ReviewDiffColumn: View {
         }
         let title = if let agent = document.agent {
             store.sessionsByID[agent]?.title ?? "Agent"
-        } else if let issue = document.issue {
-            "Issue #\(issue.number)"
+        } else if let item = document.item {
+            "#\(item.number) \(store.itemTitles[item] ?? "")".trimmingCharacters(in: .whitespaces)
         } else if let number = document.pullRequestNumber {
-            switch document.pullRequestTab {
-            case .details: "PR #\(number) details"
-            case .diff: "PR #\(number)"
-            case nil: "PR #\(number) · \(name)"
-            }
+            document.pullRequestTab == nil ? "PR #\(number) · \(name)" : "PR #\(number)"
         } else if document.compare?.isHistorical == true {
             name + compare
         } else {

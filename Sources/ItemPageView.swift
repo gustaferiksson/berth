@@ -49,7 +49,10 @@ struct ItemPageView: View {
                 }
             }
         }
-        .task(id: reference) { await model.load() }
+        .task(id: reference) {
+            await model.load()
+            if let title = model.page?.preview.title { store.itemTitles[reference] = title }
+        }
     }
 }
 
