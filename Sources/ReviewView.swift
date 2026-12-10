@@ -450,13 +450,14 @@ struct ReviewFileList: View {
     func taskCard(_ task: StoredTask) -> some View {
         let ownRoot = store.repositoryRoot(ofSession: sessionID) ?? model.folder
         let members = task.sessionIDs.compactMap { store.sessionsByID[$0] }.sorted { $0.lastPrompt > $1.lastPrompt }
+        let relatedEntries = store.sessionsByID[sessionID].map { store.reviewPullRequests(store.relatedPullRequests(of: $0), of: sessionID, excluding: nil) } ?? []
         return ReviewTaskHeader(
             title: store.title(of: task),
             issue: task.issue,
             members: members,
             currentID: sessionID,
-            pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.changes?.branch).count },
-            repositoryCount: Set(members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).count,
+            pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.changes?.branch).count } + relatedEntries.count,
+            repositoryCount: Set((members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).map { store.repositories[RepositoryRoot.resolve($0)].flatMap(\.self)?.lowercased() ?? $0 } + relatedEntries.map(\.id.repository)).count,
             showsRepositories: !showsRepositoryList,
             isExpanded: Binding(get: { store.expandedReviewTasks.contains(task.id) }, set: { if $0 { store.expandedReviewTasks.insert(task.id) } else { store.expandedReviewTasks.remove(task.id) } }),
             activate: { store.activate(.session($0)) }
@@ -783,6 +784,7 @@ struct ReviewFileList: View {
                         .reviewRow(bottom: 4)
                 }
             }
+            linkedIssuePullRequestRows(changes)
             if let changes { branchPullRequestArea(changes) }
             threadSection(in: model, root: nil)
         } else if !isFiltering, let shownRepo {
@@ -829,7 +831,7 @@ struct ReviewFileList: View {
     private func count(of scope: ReviewScope) -> Int? {
         let count: Int? = switch scope {
         case .changes: changeCount
-        case .pullRequests: groupsPullRequests ? groupedPullRequestEntries.count : (branchPullRequest == nil ? 0 : 1) + (showsSessionPullRequests ? sessionPullRequests(in: model.changes).reduce(0) { $0 + $1.entries.count } : 0)
+        case .pullRequests: groupsPullRequests ? groupedPullRequestEntries.count : (branchPullRequest == nil ? 0 : 1) + issuePullRequests(in: model.changes).count + (showsSessionPullRequests ? sessionPullRequests(in: model.changes).reduce(0) { $0 + $1.entries.count } : 0)
         case .commits: model.changes?.isDefaultBranch == false ? branchCommits.count : nil
         case .files: model.tree.isEmpty ? nil : fileCount(of: model.tree)
         case .edited: allSessionFiles.count
@@ -841,6 +843,22 @@ struct ReviewFileList: View {
 
     private var changeCount: Int {
         (shownRepo == nil ? [model] + extras.map(\.model) : [shownModel]).compactMap(\.changes).reduce(0) { $0 + $1.uncommitted.count + $1.committed.count }
+    }
+
+    private func issuePullRequests(in changes: ReviewChanges?) -> [ReviewPullRequest] {
+        guard !isStacked else { return [] }
+
+        let branchNumber = changes.flatMap { shownPullRequest(root: nil, branch: $0.branch)?.pullRequest?.number }
+        return store.issueReviewPullRequests(of: sessionID, excluding: branchNumber)
+    }
+
+    @ViewBuilder
+    private func linkedIssuePullRequestRows(_ changes: ReviewChanges?) -> some View {
+        let entries = issuePullRequests(in: changes)
+        if !entries.isEmpty {
+            ReviewSubheading(title: "Issue Pull Requests", count: entries.count)
+            ReviewOtherPullRequests(entries: entries, model: model, changesAsTree: changesAsTree) { expansion(of: "issuePullRequests." + $0, defaultExpanded: $0 != RecentBucket.older.rawValue) }
+        }
     }
 
     private var showsSessionPullRequests: Bool {
@@ -942,7 +960,7 @@ struct ReviewFileList: View {
     private func expandedSessionPullRequests(in changes: ReviewChanges?) -> [(entry: ReviewPullRequest, loaded: ReviewPullRequestFiles, model: ReviewModel)] {
         guard scope == .pullRequests, showsSessionPullRequests else { return [] }
 
-        return visibleSessionPullRequests(in: changes).flatMap { group in
+        return (visibleSessionPullRequests(in: changes) + [(root: nil, entries: issuePullRequests(in: changes), model: model)]).flatMap { group in
             group.entries.compactMap { entry in
                 guard group.model.expandedPullRequests.contains(entry.id), group.model.loadingPullRequests[entry.location] == nil,
                       let loaded = group.model.pullRequestFiles[entry.location], !loaded.files.isEmpty
@@ -966,6 +984,16 @@ struct ReviewFileList: View {
     private func sessionPullRequestRows(_ changes: ReviewChanges?) -> some View {
         let groups = visibleSessionPullRequests(in: changes)
         let count = groups.reduce(0) { $0 + $1.entries.count }
+        if count > 0 || issuePullRequests(in: changes).isEmpty {
+            sessionPullRequestHeader(count: count, changes: changes)
+        }
+        ForEach(groups, id: \.root) { group in
+            ReviewOtherPullRequests(entries: group.entries, model: group.model, changesAsTree: changesAsTree) { expansion(of: "pullRequests." + $0, defaultExpanded: $0 != RecentBucket.older.rawValue, root: group.root) }
+        }
+    }
+
+    @ViewBuilder
+    private func sessionPullRequestHeader(count: Int, changes: ReviewChanges?) -> some View {
         HStack(spacing: 4) {
             Text("Session pull requests")
                 .lineLimit(1)
@@ -983,9 +1011,6 @@ struct ReviewFileList: View {
         .reviewRow(top: 8)
         if count == 0, isFiltering || changes == nil {
             ReviewScopeEmpty(title: isFiltering ? "No matching pull requests" : "No pull requests", symbol: "arrow.triangle.pull")
-        }
-        ForEach(groups, id: \.root) { group in
-            ReviewOtherPullRequests(entries: group.entries, model: group.model, changesAsTree: changesAsTree) { expansion(of: "pullRequests." + $0, defaultExpanded: $0 != RecentBucket.older.rawValue, root: group.root) }
         }
     }
 

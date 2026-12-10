@@ -41,6 +41,9 @@ Numbers below were measured over 60 days of the author's transcripts (253 sessio
 | Signal | Source | Effect | Measured |
 |---|---|---|---|
 | Typed issue URL | `github.com/<o>/<r>/issues/<n>` in a typed prompt, read from transcript head and tail like the title, remembered in memory across scans like branches | Joins the session to that issue's task | 40 of 253 sessions; 5 issues join 16 sessions that share no PR |
+| Typed short issue ref | `#n`, `issue n` or `issue #n` in a typed prompt (`IssueRef.shortNumbers`, `SessionSummary.issueNumbers`, at most 3 per session, `[Image #1]`-style tokens and `owner/repo#n` ignored), resolved against the session's repository remote | The same as a typed URL, once the cached issue lookup (`IssueLinkMemory`) says it is an issue and not a PR | not measured |
+| Issue's linked PRs | The timeline of every issue the session names (`Store.issuePullRequestLinks`, one `gh` call per issue, kept in `issueLinks`) and PRs it names in `gh pr … --repo X` calls (`referencedPullRequests`, ignored at 6 or more) | `TaskSession.issuePullRequests`: counted as the session's PR refs and repositories, never toward the sweep | not measured |
+| Handoff, delegated child | `Store.parentLinks` (set by `berth open-session`, `berth open-path` and a harness handoff, `linkChildTab`) | The child joins its parent's task, or both form an agent task | the parent's task, always |
 | PR closes an issue | `closingIssuesReferences` of the session's PRs (pr-link records and the branch lookup) | Joins the PR's sessions to that issue's task | 81 of 105 PRs close an issue; 3 issues join sessions that share no PR |
 | Same PR | `SessionSummary.pullRequests` (pr-link) or the branch lookup's PR | Joins both sessions | 10 groups of 26 sessions; 2 span repos |
 | Same branch name | `SessionSummary.branches` in two repos | Suggests only | 9 of 124 branch names |
@@ -65,8 +68,8 @@ thread, over every listed session, archived ones included.
    (the issue and member PRs of a task it was removed from) is no signal for forming either, so two
    removed sessions that share the issue never form a second task of their own.
 4. Remaining sessions are unioned by shared issue ref or PR ref. A component forms a new task when it
-   has 2 or more sessions, or 1 session whose repos (checkout roots and its PRs' repositories, not the
-   issue's) number 2 or more. 47 of 73 PR-linked sessions share nothing with another session, and 36 of
+   has 2 or more sessions, or 1 session whose repos (checkout roots, its PRs' repositories and its issue's
+   linked PRs' repositories, not the issue's own) number 2 or more. 47 of 73 PR-linked sessions share nothing with another session, and 36 of
    those stay in one repo: they look exactly as today.
 5. Order of the three outcomes: stored first, then new tasks, then suggestions.
 6. Pinned and archived do not change membership.

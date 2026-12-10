@@ -20,11 +20,18 @@ public struct IssueReference: Sendable, Hashable {
 }
 
 public struct LinkedPullRequest: Sendable, Hashable {
+    public enum State: Int, Sendable {
+        case open, merged, closed
+    }
+
     public let link: PullRequestLink
+    public let state: State
     public let title: String
     public let url: URL
     public let isDraft: Bool
     public let headRefName: String
+
+    public var isOpen: Bool { state == .open }
 }
 
 public enum IssuePullRequests {
@@ -114,10 +121,21 @@ public enum IssuePullRequests {
         let headRefName: String?
         let repository: RepositoryName?
 
-        var openLink: PullRequestLink? {
-            guard type == "PullRequest", state == "OPEN", let number, let repository else { return nil }
+        var link: PullRequestLink? {
+            guard type == "PullRequest", let number, let repository else { return nil }
 
             return PullRequestLink(repository: repository.nameWithOwner, number: number)
+        }
+
+        var openLink: PullRequestLink? { state == "OPEN" ? link : nil }
+
+        var linkedState: LinkedPullRequest.State? {
+            switch state {
+            case "OPEN": .open
+            case "MERGED": .merged
+            case "CLOSED": .closed
+            default: nil
+            }
         }
     }
 
@@ -155,13 +173,13 @@ public enum IssuePullRequests {
 
         var seen: Set<PullRequestLink> = []
         let pullRequests = issue.timelineItems.subjects.compactMap { subject -> LinkedPullRequest? in
-            guard let link = subject.openLink, let title = subject.title, let url = subject.url,
+            guard let link = subject.link, let state = subject.linkedState, let title = subject.title, let url = subject.url,
                   let isDraft = subject.isDraft, let headRefName = subject.headRefName,
                   seen.insert(PullRequestLink(repository: link.repository.lowercased(), number: link.number)).inserted
             else { return nil }
 
-            return LinkedPullRequest(link: link, title: title, url: url, isDraft: isDraft, headRefName: headRefName)
+            return LinkedPullRequest(link: link, state: state, title: title, url: url, isDraft: isDraft, headRefName: headRefName)
         }
-        return .success(pullRequests)
+        return .success(pullRequests.sorted { $0.state.rawValue < $1.state.rawValue })
     }
 }

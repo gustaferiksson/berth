@@ -4,6 +4,12 @@ import Foundation
 extension Store {
     func pullRequests(of session: SessionSummary) -> [SessionPullRequest] {
         let repository = repositoryRoots[session.checkout].flatMap { repositories[$0] ?? nil }
+        let related = relatedPullRequests(of: session).compactMap { link in linkedPullRequests[link].map { SessionPullRequest(repository: link.repository, pullRequest: $0, head: $0.headRefName) } }
+        return PullRequestSelection.order(ownPullRequests(of: session) + related, currentRepository: repository, branches: session.branches)
+    }
+
+    func ownPullRequests(of session: SessionSummary) -> [SessionPullRequest] {
+        let repository = repositoryRoots[session.checkout].flatMap { repositories[$0] ?? nil }
         let linked = session.pullRequests.compactMap { link in linkedPullRequests[link].map { SessionPullRequest(repository: link.repository, pullRequest: $0, head: $0.headRefName) } }
         let looked = repository.map { repository in session.branches.compactMap { branch in (pullRequests[PullRequestBranch(repository: repository, branch: branch)] ?? nil).map { SessionPullRequest(repository: repository, pullRequest: $0, head: branch) } } } ?? []
         return PullRequestSelection.order(linked + looked, currentRepository: repository, branches: session.branches)
@@ -32,9 +38,9 @@ extension Store {
         let repo = watch.repository ?? session.flatMap { repositoryRoots[$0.checkout] }.flatMap { repositories[$0] ?? nil }
         let target = if let number = watch.number {
             repo.flatMap { linkedPullRequests[PullRequestLink(repository: $0.lowercased(), number: number)] }
-                ?? (pullRequests ?? session.map(self.pullRequests(of:)) ?? []).first { $0.number == number && (repo == nil || $0.repository.lowercased() == repo?.lowercased()) }?.pullRequest
+                ?? (pullRequests ?? session.map(ownPullRequests(of:)) ?? []).first { $0.number == number && (repo == nil || $0.repository.lowercased() == repo?.lowercased()) }?.pullRequest
         } else {
-            (pullRequests ?? session.map(self.pullRequests(of:)))?.first?.pullRequest
+            (pullRequests ?? session.map(ownPullRequests(of:)))?.first?.pullRequest
         }
         if let target, [.merged, .closed].contains(target.state) {
             if watch.number != nil || target.closedAt.map({ $0 >= watch.since }) == true { return nil }
@@ -100,8 +106,29 @@ extension Store {
         }.sorted { $0.root < $1.root }
     }
 
+    func reviewPullRequests(_ links: [PullRequestLink], of sessionID: String, excluding branchNumber: Int?) -> [ReviewPullRequest] {
+        guard let session = sessionsByID[sessionID], let ownRoot = repositoryRoot(ofSession: sessionID) ?? Optional(session.checkout) else { return [] }
+
+        let ownRepository = (repositories[ownRoot] ?? nil)?.lowercased()
+        return links.compactMap { link in
+            let repository = link.repository.lowercased()
+            guard let pullRequest = linkedPullRequests[link], !(link.number == branchNumber && repository == ownRepository) else { return nil }
+
+            return ReviewPullRequest(location: ReviewPullRequestLocation(link: PullRequestLink(repository: repository, number: link.number), root: localCheckout(of: repository) ?? ownRoot), pullRequest: pullRequest)
+        }
+    }
+
+    func issueReviewPullRequests(of sessionID: String, excluding branchNumber: Int?) -> [ReviewPullRequest] {
+        guard let session = sessionsByID[sessionID] else { return [] }
+
+        return reviewPullRequests(issuePullRequestLinks(of: session), of: sessionID, excluding: branchNumber)
+    }
+
     func sessionReviewPullRequests(of sessionID: String, changes: ReviewChanges?, excluding branchNumber: Int?) -> [ReviewPullRequest] {
         var entries = shownReviewPullRequests[sessionID] ?? [:]
+        for referenced in reviewPullRequests(sessionsByID[sessionID].map(referencedPullRequestLinks(of:)) ?? [], of: sessionID, excluding: branchNumber) where entries[referenced.id] == nil {
+            entries[referenced.id] = referenced
+        }
         for remembered in pullRequestMemory.rooted(of: sessionID) where entries[remembered.link] == nil {
             guard let root = remembered.root, let pullRequest = linkedPullRequests[remembered.link] else { continue }
 

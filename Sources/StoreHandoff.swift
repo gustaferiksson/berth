@@ -38,6 +38,7 @@ extension Store {
 
         let link = HandoffLink(source: tab.agent, sessionID: sessionID)
         if let newSession = tabs.first(where: { $0.id == newID })?.sessionID { handoffLinks[newSession] = link } else { handoffClaims[newID] = link }
+        linkChildTab(newID, to: tab)
         pendingHandoffs[id] = nil
         if !startsWithPrompt { Task { await deliver(prompt, to: newID) } }
         return nil

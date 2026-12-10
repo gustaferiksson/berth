@@ -274,6 +274,10 @@ nonisolated enum PullRequestStatus {
     }
 
     static func linkedPullRequests(issue: IssueReference) -> Result<[LinkedPullRequest], IssuePullRequests.LookupError> {
+        issueTimeline(issue: issue).map { $0.filter(\.isOpen) }
+    }
+
+    static func issueTimeline(issue: IssueReference) -> Result<[LinkedPullRequest], IssuePullRequests.LookupError> {
         guard let gh else { return .failure(.missingCLI) }
         guard let output = run(gh, arguments: IssuePullRequests.arguments(issue: issue)) else { return .failure(.requestFailed) }
 

@@ -58,6 +58,9 @@ public enum CodexRollout {
             issueRefs: (headRecords + tailRecords).compactMap(\.prompt).flatMap(IssueRef.typed).reduce(into: []) { refs, ref in
                 if !refs.contains(ref) { refs.append(ref) }
             },
+            issueNumbers: (headRecords + tailRecords).compactMap(\.prompt).flatMap(IssueRef.shortNumbers).reduce(into: []) { numbers, number in
+                if !numbers.contains(number) { numbers.append(number) }
+            },
             context: context,
             modelSettings: settings,
             agent: .codex,
@@ -66,15 +69,18 @@ public enum CodexRollout {
     }
 
     static let pullKeyword = Data("/pull/".utf8)
+    static let commandKeyword = Data("gh pr".utf8)
+    static let callKeyword = Data(#""function_call""#.utf8)
     static let outputKeywords = ["function_call_output", "custom_tool_call_output", "item_completed"].map { Data($0.utf8) }
 
-    static func pullRequests(in url: URL, from offset: Int) -> (links: [PullRequestLink], end: Int) {
-        guard let handle = try? FileHandle(forReadingFrom: url), (try? handle.seek(toOffset: UInt64(max(0, offset)))) != nil else { return ([], offset) }
+    static func pullRequests(in url: URL, from offset: Int) -> (links: [PullRequestLink], referenced: [PullRequestLink], end: Int) {
+        guard let handle = try? FileHandle(forReadingFrom: url), (try? handle.seek(toOffset: UInt64(max(0, offset)))) != nil else { return ([], [], offset) }
 
         defer { try? handle.close() }
         let decoder = JSONDecoder()
         let limit = 4 * 1024 * 1024
         var links: [PullRequestLink] = []
+        var referenced: [PullRequestLink] = []
         var seen = Set<PullRequestLink>()
         var end = max(0, offset)
         var dropping = false
@@ -93,6 +99,11 @@ public enum CodexRollout {
 
                 let payload = record.payload
                 let output: String
+                if record.type == "response_item", payload.type == "function_call" {
+                    let values = (try? decoder.decode(CodexTranscript.Arguments.self, from: Data((payload.arguments ?? "").utf8)).strings) ?? [:]
+                    referenced += PullRequestCommand.links(in: values.values.joined(separator: "\n")).filter { !referenced.contains($0) }
+                    continue
+                }
                 if record.type == "response_item", payload.type == "function_call_output" || payload.type == "custom_tool_call_output" {
                     output = payload.output?.text ?? ""
                 } else if record.type == "event_msg", payload.type == "item_completed", payload.item?.type == "CommandExecution" {
@@ -115,7 +126,7 @@ public enum CodexRollout {
             end += consumed
             guard (try? handle.seek(toOffset: UInt64(end))) != nil else { break }
         }
-        return (links, end)
+        return (links, referenced, end)
     }
 
     static func linesMentioningPullRequests(in data: Data, dropFirst: Bool) -> [Data] {
@@ -138,7 +149,9 @@ public enum CodexRollout {
                     continue
                 }
                 let line = UnsafeRawBufferPointer(rebasing: buffer[start..<end])
-                if contains(line, pullKeyword), outputKeywords.contains(where: { contains(line, $0) }) { lines.append(Data(line)) }
+                let isOutput = contains(line, pullKeyword) && outputKeywords.contains { contains(line, $0) }
+                let isCommand = contains(line, commandKeyword) && contains(line, callKeyword)
+                if isOutput || isCommand { lines.append(Data(line)) }
             }
             return lines
         }
@@ -328,6 +341,7 @@ public struct CodexIndex: SessionIndex {
         let name: String?
         let summary: SessionSummary?
         let pullRequests: [PullRequestLink]
+        let referenced: [PullRequestLink]
         let scannedEnd: Int
     }
 
@@ -395,17 +409,22 @@ public struct CodexIndex: SessionIndex {
     private static func parse(_ file: URL, modified: Date, size: Int, name: String?, cached: Entry?) -> Entry {
         let reset = size < (cached?.size ?? 0)
         let earlier = reset ? [] : cached?.pullRequests ?? []
+        let earlierReferenced = reset ? [] : cached?.referenced ?? []
         let earlierEnd = reset ? 0 : cached?.scannedEnd ?? 0
         guard var summary = CodexRollout.summary(of: file, name: name, pullRequests: earlier) else {
-            return Entry(modified: modified, size: size, name: name, summary: cached?.summary, pullRequests: earlier, scannedEnd: earlierEnd)
+            return Entry(modified: modified, size: size, name: name, summary: cached?.summary, pullRequests: earlier, referenced: earlierReferenced, scannedEnd: earlierEnd)
         }
 
         let scanned = CodexRollout.pullRequests(in: file, from: earlierEnd)
         let links = scanned.links.reduce(into: earlier) { links, link in
             if !links.contains(link) { links.append(link) }
         }
+        let referenced = scanned.referenced.reduce(into: earlierReferenced) { links, link in
+            if !links.contains(link) { links.append(link) }
+        }
         summary.pullRequests = links
-        return Entry(modified: modified, size: size, name: name, summary: summary, pullRequests: links, scannedEnd: scanned.end)
+        summary.referencedPullRequests = referenced
+        return Entry(modified: modified, size: size, name: name, summary: summary, pullRequests: links, referenced: referenced, scannedEnd: scanned.end)
     }
 
     public func url(ofSession id: String) -> URL? {

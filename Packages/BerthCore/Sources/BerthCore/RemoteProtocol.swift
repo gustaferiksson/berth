@@ -776,16 +776,18 @@ public struct RemoteSessionPullRequest: Codable, Sendable, Hashable, Identifiabl
     public let state: String
     public let url: URL
     public let checks: String?
+    public let reviewDecision: String?
 
     public var id: String { "\(repository)#\(number)" }
 
-    public init(repository: String, number: Int, title: String, state: String, url: URL, checks: String?) {
+    public init(repository: String, number: Int, title: String, state: String, url: URL, checks: String?, reviewDecision: String? = nil) {
         self.repository = repository
         self.number = number
         self.title = title
         self.state = state
         self.url = url
         self.checks = checks
+        self.reviewDecision = reviewDecision
     }
 }
 

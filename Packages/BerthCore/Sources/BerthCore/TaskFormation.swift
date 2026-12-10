@@ -13,6 +13,19 @@ public struct IssueRef: Codable, Hashable, Sendable {
 
     public var url: URL? { URL(string: "https://github.com/\(repository)/issues/\(number)") }
 
+    public static func shortNumbers(in text: String) -> [Int] {
+        guard text.contains("#") || text.localizedCaseInsensitiveContains("issue") else { return [] }
+
+        let prose = text.replacing(/\[[^\]\n]{0,40}#[0-9]+[^\]\n]*\]/, with: "")
+        let words = prose.matches(of: /(?i:\bissues?\s+#?)([0-9]{1,7})\b/).map(\.1)
+        let hashes = prose.matches(of: /(?:^|[^\w\/&#.])#([0-9]{1,7})\b/).map(\.1)
+        return (words + hashes).reduce(into: []) { numbers, digits in
+            guard let number = Int(digits), number > 0, !numbers.contains(number) else { return }
+
+            numbers.append(number)
+        }
+    }
+
     public static func typed(in text: String) -> [Self] {
         guard text.contains("/issues/") else { return [] }
 
@@ -57,9 +70,10 @@ public struct TaskSession: Sendable, Equatable {
     public let typedIssues: [IssueRef]
     public let closingIssues: [IssueRef]
     public let pullRequests: [PullRequestLink]
+    public let issuePullRequests: [PullRequestLink]
     public let branches: [String]
 
-    public init(id: String, lastPrompt: Date, repository: String?, repositories: Set<String>, typedIssues: [IssueRef] = [], closingIssues: [IssueRef] = [], pullRequests: [PullRequestLink] = [], branches: [String] = []) {
+    public init(id: String, lastPrompt: Date, repository: String?, repositories: Set<String>, typedIssues: [IssueRef] = [], closingIssues: [IssueRef] = [], pullRequests: [PullRequestLink] = [], issuePullRequests: [PullRequestLink] = [], branches: [String] = []) {
         self.id = id
         self.lastPrompt = lastPrompt
         self.repository = repository
@@ -67,7 +81,12 @@ public struct TaskSession: Sendable, Equatable {
         self.typedIssues = typedIssues
         self.closingIssues = closingIssues
         self.pullRequests = pullRequests
+        self.issuePullRequests = issuePullRequests
         self.branches = branches
+    }
+
+    var spannedRepositories: Set<String> {
+        repositories.union(issuePullRequests.map { $0.repository.lowercased() })
     }
 
     var isSweep: Bool {
@@ -78,8 +97,10 @@ public struct TaskSession: Sendable, Equatable {
         isSweep ? [] : Array(NSOrderedSet(array: typedIssues + closingIssues).array.compactMap { $0 as? IssueRef }.prefix(TaskFormation.maxIssues))
     }
 
+    var pullRequestKeys: [String] { (pullRequests + issuePullRequests).map(\.key) }
+
     public var keys: [String] {
-        isSweep ? [] : issues.map(\.key) + pullRequests.map(\.key)
+        isSweep ? [] : issues.map(\.key) + pullRequestKeys
     }
 }
 
@@ -187,7 +208,7 @@ public enum TaskFormation {
             let allowed = state.tasks.filter { !$0.excluded.contains(session.id) }
             let byIssue = session.issues.lazy.filter { !state.dismissed.contains($0.key) }.compactMap { issue in allowed.first { $0.issue == issue } }.first
             let pullRequests = Set(session.keys).subtracting(state.dismissed)
-            let byPullRequest = allowed.filter { task in task.sessionIDs.contains { id in !pullRequests.isDisjoint(with: byID[id]?.pullRequests.map(\.key) ?? []) } }
+            let byPullRequest = allowed.filter { task in task.sessionIDs.contains { id in !pullRequests.isDisjoint(with: byID[id]?.pullRequestKeys ?? []) } }
             let matches = Set((byIssue.map { [$0] } ?? []) + byPullRequest)
             guard matches.count == 1, let task = matches.first, let index = state.tasks.firstIndex(of: task) else { continue }
 
@@ -203,7 +224,7 @@ public enum TaskFormation {
         let rank = Dictionary(ordered.enumerated().map { ($1.id, $0) }) { first, _ in first }
         let formed = components(of: keyed)
             .map { $0.sorted { rank[$0, default: 0] < rank[$1, default: 0] } }
-            .filter { $0.count >= 2 || byID[$0[0]].map { $0.repositories.count >= 2 } == true }
+            .filter { $0.count >= 2 || byID[$0[0]].map { $0.spannedRepositories.count >= 2 } == true }
             .sorted { rank[$0[0], default: 0] < rank[$1[0], default: 0] }
         for members in formed {
             let task = StoredTask(id: makeID(), origin: .auto, sessionIDs: members)
@@ -219,7 +240,7 @@ public enum TaskFormation {
 
         let isShown = { (task: StoredTask) in
             task.sessionIDs.count >= 2 || task.name != nil || task.origin != .auto
-                || task.sessionIDs.count == 1 && (byID[task.sessionIDs[0]]?.repositories.count ?? 0) >= 2
+                || task.sessionIDs.count == 1 && (byID[task.sessionIDs[0]]?.spannedRepositories.count ?? 0) >= 2
         }
         state.tasks.removeAll { task in
             task.origin == .auto && (task.sessionIDs.isEmpty || !isShown(task) && task.excluded.isEmpty)
@@ -245,7 +266,7 @@ public enum TaskFormation {
     }
 
     private static func owned(by task: StoredTask, in sessions: [String: TaskSession]) -> Set<String> {
-        Set((task.issue.map { [$0.key] } ?? []) + task.sessionIDs.flatMap { sessions[$0]?.pullRequests.map(\.key) ?? [] })
+        Set((task.issue.map { [$0.key] } ?? []) + task.sessionIDs.flatMap { sessions[$0]?.pullRequestKeys ?? [] })
     }
 
     private static func suggestions(for sessions: [TaskSession], tasks: [StoredTask], dismissed: Set<String>) -> [TaskSuggestion] {
