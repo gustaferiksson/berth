@@ -49,15 +49,24 @@ struct ReviewScopeBar: View {
     @Namespace private var pill
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            control(showsIcons: true)
-            control(showsIcons: false)
+        Group {
+            if #available(macOS 27, *) {
+                ViewThatFits(in: .horizontal) {
+                    ReviewScopeControl(scopes: scopes, selection: selection, showsIcons: true, select: select)
+                    ReviewScopeControl(scopes: scopes, selection: selection, showsIcons: false, select: select)
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    control(showsIcons: true)
+                    control(showsIcons: false)
+                }
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.2), value: selection)
+                .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: pressed)
+            }
         }
         .padding(.horizontal, ReviewInset.fill)
         .padding(.vertical, 4)
         .padding(.bottom, 2)
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.2), value: selection)
-        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: pressed)
     }
 
     private func control(showsIcons: Bool) -> some View {
@@ -136,6 +145,61 @@ private struct ScopePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .onChange(of: configuration.isPressed) { _, isPressed in onPressChange(isPressed) }
+    }
+}
+
+@available(macOS 27, *)
+private struct ReviewScopeControl: NSViewRepresentable {
+    let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
+    let selection: ReviewScope
+    let showsIcons: Bool
+    let select: (ReviewScope) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl()
+        control.role = .tabs
+        control.trackingMode = .selectOne
+        control.segmentDistribution = .fillEqually
+        control.controlSize = .large
+        control.target = context.coordinator
+        control.action = #selector(Coordinator.changed(_:))
+        control.setAccessibilityLabel("Review scope")
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.scopes = scopes.map(\.scope)
+        context.coordinator.select = select
+        control.segmentCount = scopes.count
+        for (index, item) in scopes.enumerated() {
+            let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
+            control.setLabel(count ?? (showsIcons ? "" : item.scope.title), forSegment: index)
+            control.setImage(
+                showsIcons || count == nil ? NSImage(systemSymbolName: item.scope.symbol, accessibilityDescription: nil) : nil,
+                forSegment: index
+            )
+            control.setToolTip("\(item.scope.title) (⌃\(item.scope.shortcutNumber))", forSegment: index)
+            control.setWidth(0, forSegment: index)
+        }
+        control.selectedSegment = scopes.firstIndex { $0.scope == selection } ?? -1
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context _: Context) -> CGSize? {
+        let ideal = control.fittingSize
+        return CGSize(width: max(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
+    }
+
+    final class Coordinator: NSObject {
+        var scopes: [ReviewScope] = []
+        var select: (ReviewScope) -> Void = { _ in }
+
+        @objc func changed(_ control: NSSegmentedControl) {
+            guard scopes.indices.contains(control.selectedSegment) else { return }
+
+            select(scopes[control.selectedSegment])
+        }
     }
 }
 
