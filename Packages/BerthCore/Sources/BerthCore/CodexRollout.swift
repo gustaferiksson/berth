@@ -26,7 +26,8 @@ public enum CodexRollout {
         else { return nil }
 
         let firstPrompt = headRecords.lazy.compactMap(\.prompt).first.map(Handoff.message(in:))
-        guard let title = name.flatMap({ $0.isEmpty ? nil : $0 }) ?? firstPrompt else { return nil }
+        let recordedName = name.flatMap { $0.isEmpty ? nil : $0 }
+        guard let title = recordedName ?? firstPrompt else { return nil }
 
         let id = meta.id ?? String(url.deletingPathExtension().lastPathComponent.suffix(36))
         let started = meta.timestamp.flatMap(date)
@@ -64,7 +65,8 @@ public enum CodexRollout {
             context: context,
             modelSettings: settings,
             agent: .codex,
-            startedAt: started
+            startedAt: started,
+            titleIsDerived: recordedName == nil
         )
     }
 

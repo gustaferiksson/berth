@@ -59,7 +59,7 @@ public struct SessionModelSettings: Sendable, Hashable, Codable {
 public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let id: String
     public let cwd: String
-    public let title: String
+    public var title: String
     public let lastActivity: Date
     public let lastPrompt: Date
     public let lastTypedPrompt: Date?
@@ -79,10 +79,11 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let startedAt: Date?
     public let recap: String?
     public let entrypoint: String?
+    public let titleIsDerived: Bool
 
     public var isHeadless: Bool { entrypoint == "sdk-cli" }
 
-    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil) {
+    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil, titleIsDerived: Bool = false) {
         self.id = id
         self.cwd = cwd
         checkout = cwd
@@ -105,6 +106,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
         self.startedAt = startedAt
         self.recap = recap
         self.entrypoint = entrypoint
+        self.titleIsDerived = titleIsDerived
     }
 }
 
@@ -214,7 +216,8 @@ public enum Transcript {
             originalCwd: entered?.originalCwd,
             context: context,
             recap: SessionRecap.line(in: tail),
-            entrypoint: head.lazy.compactMap(\.entrypoint).first
+            entrypoint: head.lazy.compactMap(\.entrypoint).first,
+            titleIsDerived: recordedTitle == nil
         )
     }
 
