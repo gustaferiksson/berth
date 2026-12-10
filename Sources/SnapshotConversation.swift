@@ -627,7 +627,7 @@ extension Snapshot {
                 assistant(2, [text("The export finished and all 412 rows are in place.")]),
                 opener(["kind": "peer", "name": "reviewer", "body": "The totals match last month's report."], "Another session says the totals match."),
                 assistant(2, [text("Good, I will mark the export as verified.")]),
-                system("away_summary", ["content": "Ledger export verified against last month. (turn off recaps in /config)"]),
+                system("away_summary", ["content": "Ledger export verified against last month: all 412 rows are present and the totals match the March report to the cent. The nightly job still needs a retry policy for the bucket upload, and the two invoices with a missing currency code were left out on purpose. Next step is to add the retry policy, rerun the export for April and compare the row counts again. (turn off recaps in /config)"]),
                 system("informational", ["level": "warning", "content": "Context is 90% full"]),
                 system("scheduled_task_fire", ["prompt": "check the nightly export", "cron": "0 2 * * *"]),
                 system("agents_killed", [:]),

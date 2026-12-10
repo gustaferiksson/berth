@@ -259,8 +259,8 @@ public enum CodexTranscript {
         }
         guard let (kind, text, detail) = fields else { return nil }
 
-        let oneLine = { (text: String) in String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(TranscriptTail.maxDetail)) }
-        return RemoteEntry(id: id, kind: .toolResult, text: oneLine(text), name: "notice", command: kind, date: date, detail: detail.map(oneLine))
+        let oneLine = { (text: String, limit: Int) in String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(limit)) }
+        return RemoteEntry(id: id, kind: .toolResult, text: oneLine(text, TranscriptTail.maxText), name: "notice", command: kind, date: date, detail: detail.map { oneLine($0, TranscriptTail.maxDetail) })
     }
 
     static func promptImageSources(_ payload: Payload) -> [String] {

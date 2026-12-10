@@ -26,6 +26,14 @@ struct TranscriptNoticeTests {
         #expect(notices.allSatisfy { $0.kind == .toolResult && $0.toolID == nil })
     }
 
+    @Test func aLongRecapKeepsItsFullText() {
+        let recap = Array(repeating: "Ledger export verified.", count: 40).joined(separator: " ")
+        let line = #"{"type":"system","uuid":"s1","subtype":"away_summary","content":"\#(recap) (turn off recaps in /config)"}"#
+        let notice = TranscriptTail.entries(in: Data((line + "\n").utf8), dropFirst: false, queue: []).entries.first { $0.name == "notice" }
+
+        #expect(notice?.text == recap)
+    }
+
     @Test func aNoticeOpensItsOwnTurnSoTheReplyDoesNotMergeIntoThePreviousOne() {
         let turns = Turn.turns(from: entries)
 

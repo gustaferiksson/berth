@@ -12,6 +12,53 @@ let expandsCalls = false
 let focusesAndExpands = false
 #endif
 
+private struct NoticeRow: View {
+    let notice: RemoteEntry
+    let symbol: String
+
+    @State private var isExpanded = false
+
+    var body: some View {
+        if isExpanded {
+            toggleRow(lineLimit: nil)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                row(lineLimit: nil).fixedSize(horizontal: true, vertical: false)
+                toggleRow(lineLimit: 1)
+            }
+        }
+    }
+
+    private func toggleRow(lineLimit: Int?) -> some View {
+        Button {
+            withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
+        } label: {
+            row(lineLimit: lineLimit, showsChevron: true)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(isExpanded ? "Shows less" : "Shows the full text")
+    }
+
+    private func row(lineLimit: Int?, showsChevron: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol)
+                .accessibilityHidden(true)
+            Text(notice.text).lineLimit(lineLimit)
+            if let detail = notice.detail { Text(detail).opacity(0.7) }
+            if showsChevron {
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+    }
+}
+
 struct TurnView: View {
     let sessionID: String
     let turn: Turn
@@ -45,14 +92,7 @@ struct TurnView: View {
                 }
             }
             if let notice = turn.notice, let symbol = turn.noticeSymbol {
-                HStack(spacing: 6) {
-                    Image(systemName: symbol)
-                        .accessibilityHidden(true)
-                    Text(notice.text).lineLimit(1)
-                    if let detail = notice.detail { Text(detail).opacity(0.7) }
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                NoticeRow(notice: notice, symbol: symbol)
             }
             if let prompt = turn.prompt {
                 PromptBubble(entry: prompt)

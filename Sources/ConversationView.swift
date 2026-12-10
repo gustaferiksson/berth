@@ -528,15 +528,7 @@ struct ConversationTurnView: View {
                 }
             }
             if let notice = turn.notice, let symbol = turn.noticeSymbol {
-                HStack(spacing: 6) {
-                    Image(systemName: symbol)
-                        .accessibilityHidden(true)
-                    Text(notice.text).lineLimit(1)
-                    if let detail = notice.detail { Text(detail).opacity(0.7) }
-                }
-                .font(.subheadline)
-                .foregroundStyle(theme.secondary)
-                .textSelection(.enabled)
+                ConversationNoticeRow(notice: notice, symbol: symbol)
             }
             if let prompt = turn.prompt {
                 ConversationPrompt(entry: prompt, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty)
@@ -606,6 +598,48 @@ struct ConversationTurnView: View {
         }
         .font(.subheadline.monospacedDigit())
         .padding(.leading, 2)
+    }
+}
+
+private struct ConversationNoticeRow: View {
+    let notice: RemoteEntry
+    let symbol: String
+
+    @State private var isExpanded = conversationExpandsAll
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        if isExpanded {
+            row(lineLimit: nil, hasToggle: true)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                row(lineLimit: nil, hasToggle: false).fixedSize(horizontal: true, vertical: false)
+                row(lineLimit: 1, hasToggle: true)
+            }
+        }
+    }
+
+    private func row(lineLimit: Int?, hasToggle: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol)
+                .accessibilityHidden(true)
+            Text(notice.text).lineLimit(lineLimit).textSelection(.enabled)
+            if let detail = notice.detail { Text(detail).opacity(0.7).textSelection(.enabled) }
+            if hasToggle {
+                Spacer(minLength: 0)
+                Button(isExpanded ? "Show less" : "Show full text", systemImage: "chevron.right") {
+                    withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .pointerStyle(.link)
+                .font(.system(size: 10, weight: .semibold))
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .help(isExpanded ? "Show less" : "Show full text")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(theme.secondary)
     }
 }
 
