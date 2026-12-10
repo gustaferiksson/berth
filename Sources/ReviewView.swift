@@ -1635,159 +1635,148 @@ struct ReviewDiffColumn: View {
 
     var body: some View {
         let style = ReviewStyle.matching(scheme: colorScheme, fontFamily: fontFamily, fontSize: fontSize, lineHeightMultiple: lineHeight, ghostty: store.theme).withSyntaxColors(syntaxColors)
-        Group {
-            if let model = store.reviewModel, model.isPreviewSelected, !isFiles {
-                VStack(spacing: 0) {
-                    strip(model, tab: nil, style: style)
-                    Divider()
-                    ReviewPreviewView(model: model, rootPID: store.selectedSessionID.flatMap { store.liveBySession[$0]?.pid })
-                }
-            } else if let model = store.reviewModel, let tab = shownTab(of: model), tab.document.pullRequestTab == .details,
-                      let link = tab.document.pullRequestLink {
-                VStack(spacing: 0) {
-                    strip(model, tab: tab, style: style)
-                    Divider()
-                    ItemPageView(reference: ItemReference(repository: link.repository, number: link.number, isPullRequest: true))
-                        .id(link)
-                }
-            } else if let model = store.reviewModel, let tab = shownTab(of: model), let agent = tab.document.agent {
-                VStack(spacing: 0) {
-                    strip(model, tab: tab, style: style)
-                    Divider()
-                    ChildAgentTabView(sessionID: agent)
-                        .id(agent)
-                        .task(id: store.tab(forSession: agent)?.id) {
-                            guard let tab = store.tab(forSession: agent), store.isConversationEnabled, tab.agent.harness.supports(.conversation) else { return }
-
-                            store.startSideConversation(for: tab)
-                        }
-                }
-            } else if let model = store.reviewModel, let tab = shownTab(of: model), let issue = tab.document.issue {
-                VStack(spacing: 0) {
-                    strip(model, tab: tab, style: style)
-                    Divider()
-                    ItemPageView(reference: ItemReference(repository: issue.repository, number: issue.number, isPullRequest: false))
-                        .id(issue)
-                }
-            } else if let model = store.reviewModel, let tab = shownTab(of: model), tab.document.pullRequestTab == .diff, tab.document.path.isEmpty {
-                VStack(spacing: 0) {
-                    strip(model, tab: tab, style: style)
-                    Divider()
-                    ContentUnavailableView("No changed files", systemImage: "doc")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else if let model = store.reviewModel, let tab = shownTab(of: model) {
-                let document = tab.document
-                let path = document.path
-                let sessionID = store.selectedSessionID
-                let root = sessionID.flatMap { store.activeReviewRoots[$0] }
-                let target = sessionID.flatMap { store.shownReviewPullRequest(for: model, sessionID: $0, root: root) }
-                let number = target?.pullRequest?.number
-                let detail = number.flatMap { model.pullRequestDetails[$0] }
-                let isOtherClone = document.root.map { $0 != model.changes?.root } == true
-                let revealLine = model.revealLine.flatMap { $0.document == document ? (line: $0.line, side: $0.side) : nil }
-                let isReadOnly = model.isReadOnly(document)
-                VStack(spacing: 0) {
-                    if !isFiles {
-                        strip(model, tab: tab, style: style)
-                        Divider()
+        VStack(spacing: 0) {
+            if !isFiles {
+                if let model = store.reviewModel { strip(model, tab: model.isPreviewSelected ? nil : model.selectedTab, style: style) } else { Spacer().frame(height: DocumentTabBar.height + 4) }
+                Divider()
+            }
+            Group {
+                if let model = store.reviewModel, model.isPreviewSelected, !isFiles {
+                    VStack(spacing: 0) {
+                        ReviewPreviewView(model: model, rootPID: store.selectedSessionID.flatMap { store.liveBySession[$0]?.pid })
                     }
-                    ReviewPathBar(model: model, document: document, style: style)
-                        .overlay(alignment: .trailing) { if isFiles { filesActions(document: document, style: style) } }
-                    Divider()
-                    if !isReadOnly, model.hasDiskConflict(path) { ReviewDiskChangeBar(model: model, path: path) }
-                    if isFiles, document.isImage {
-                        FilesImageView(url: URL(filePath: model.changes?.root ?? model.folder).appending(path: path))
-                            .id(path)
-                    } else if !isFiles, document.hasVisualDiff, !(document.isSVG && model.svgSourceDocuments.contains(document)) {
-                        ReviewImageDiff(path: path, style: style, reloadToken: workingFileDate(document, in: model), load: { try await model.imageSides(for: document) })
+                } else if let model = store.reviewModel, let tab = shownTab(of: model), tab.document.pullRequestTab == .details,
+                          let link = tab.document.pullRequestLink {
+                    VStack(spacing: 0) {
+                        ItemPageView(reference: ItemReference(repository: link.repository, number: link.number, isPullRequest: true))
+                            .id(link)
+                    }
+                } else if let model = store.reviewModel, let tab = shownTab(of: model), let agent = tab.document.agent {
+                    VStack(spacing: 0) {
+                        ChildAgentTabView(sessionID: agent)
+                            .id(agent)
+                            .task(id: store.tab(forSession: agent)?.id) {
+                                guard let tab = store.tab(forSession: agent), store.isConversationEnabled, tab.agent.harness.supports(.conversation) else { return }
+
+                                store.startSideConversation(for: tab)
+                            }
+                    }
+                } else if let model = store.reviewModel, let tab = shownTab(of: model), let issue = tab.document.issue {
+                    VStack(spacing: 0) {
+                        ItemPageView(reference: ItemReference(repository: issue.repository, number: issue.number, isPullRequest: false))
+                            .id(issue)
+                    }
+                } else if let model = store.reviewModel, let tab = shownTab(of: model), tab.document.pullRequestTab == .diff, tab.document.path.isEmpty {
+                    VStack(spacing: 0) {
+                        ContentUnavailableView("No changed files", systemImage: "doc")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else if let model = store.reviewModel, let tab = shownTab(of: model) {
+                    let document = tab.document
+                    let path = document.path
+                    let sessionID = store.selectedSessionID
+                    let root = sessionID.flatMap { store.activeReviewRoots[$0] }
+                    let target = sessionID.flatMap { store.shownReviewPullRequest(for: model, sessionID: $0, root: root) }
+                    let number = target?.pullRequest?.number
+                    let detail = number.flatMap { model.pullRequestDetails[$0] }
+                    let isOtherClone = document.root.map { $0 != model.changes?.root } == true
+                    let revealLine = model.revealLine.flatMap { $0.document == document ? (line: $0.line, side: $0.side) : nil }
+                    let isReadOnly = model.isReadOnly(document)
+                    VStack(spacing: 0) {
+                        ReviewPathBar(model: model, document: document, style: style)
+                            .overlay(alignment: .trailing) { if isFiles { filesActions(document: document, style: style) } }
+                        Divider()
+                        if !isReadOnly, model.hasDiskConflict(path) { ReviewDiskChangeBar(model: model, path: path) }
+                        if isFiles, document.isImage {
+                            FilesImageView(url: URL(filePath: model.changes?.root ?? model.folder).appending(path: path))
+                                .id(path)
+                        } else if !isFiles, document.hasVisualDiff, !(document.isSVG && model.svgSourceDocuments.contains(document)) {
+                            ReviewImageDiff(path: path, style: style, reloadToken: workingFileDate(document, in: model), load: { try await model.imageSides(for: document) })
+                                .id(document)
+                        } else if let contents = model.contents[document], isReadOnly || model.editors[path] != nil {
+                            ReviewDiffPane(
+                                path: path,
+                                compare: document.compare,
+                                contents: contents,
+                                editor: isReadOnly ? nil : model.editors[path],
+                                draft: isReadOnly ? .constant(nil) : Binding(get: { model.drafts[path] }, set: { draft in
+                                    model.drafts[path] = draft
+                                    model.keep(tab.id)
+                                }),
+                                comments: Bindable(model).comments,
+                                threads: detail?.threads.filter { $0.path == path && $0.line != nil && document.compare?.isHistorical != true } ?? [],
+                                replyDrafts: Bindable(model).replyDrafts,
+                                collapse: Bindable(model).commentCollapse,
+                                isWritingPullRequest: model.isWritingPullRequest,
+                                style: style,
+                                blameHead: model.blameHead,
+                                marks: sessionID.flatMap { store.reviewMarks[$0] }?.filter { $0.path == path && document.compare?.isHistorical != true } ?? [],
+                                dismissMark: { store.dismissReviewMark($0) },
+                                clearMarks: { store.clearReviewMarks() },
+                                loadBlame: { [weak store] in
+                                    var blame = await model.loadBlame(for: document)
+                                    blame?.openLink = { store?.openExternalLink($0) }
+                                    return blame
+                                },
+                                language: areLanguageServersEnabled ? model.language(for: document) : nil,
+                                reveal: model.reveal.flatMap { $0.document == document ? $0.range : nil },
+                                revealLine: revealLine,
+                                isUnified: isUnified || !model.selectedDocumentHasBothSides,
+                                takesFocus: model.focusesEditor,
+                                changeStep: model.changeStep,
+                                onRevealed: { model.reveal = nil },
+                                onLineRevealed: {
+                                    if let pending = model.revealLine, pending.document == document, pending.line == revealLine?.line, pending.side == revealLine?.side {
+                                        model.revealLine = nil
+                                    }
+                                },
+                                onChangeStepped: { model.changeStep = nil },
+                                editsComment: model.editingComment,
+                                onEditing: { model.editingComment = nil },
+                                onDefinition: model.goToDefinition,
+                                onCaret: { position, isEdit in model.noteCaret(position, in: tab.id, document: document, isEdit: isEdit) },
+                                onReply: { threadID, body in
+                                    guard let target, let number else { return false }
+
+                                    return await model.sendReply(repository: target.repository, number: number, threadID: threadID, body: body)
+                                },
+                                onSendThread: { thread in
+                                    guard let sessionID else { return }
+
+                                    let repository = root.map { (URL(filePath: $0).lastPathComponent, model.changes?.root ?? $0) }
+                                    Task { await store.sendReviewPrompt(ReviewThread.prompt(for: thread, repository: repository), sessionID: sessionID, noticeIn: model) }
+                                },
+                                onSendComment: document.compare?.isHistorical != true && detail?.id != nil ? { comment in
+                                    guard let target, let number else { return }
+
+                                    Task { await model.sendToPullRequest(comment, repository: target.repository, number: number) }
+                                } : nil,
+                                onSendAll: {
+                                    guard let sessionID else { return }
+
+                                    Task { await store.sendReviewComments(sessionID: sessionID, model: model) }
+                                },
+                                workingText: { model.workingText(path) },
+                                markdown: store.rendersMarkdown && document.isMarkdown && !isOtherClone ? ReviewMarkdownContext(root: URL(filePath: model.changes?.root ?? model.folder), open: { model.open(model.workingDocument($0)) }) : nil
+                            )
                             .id(document)
-                    } else if let contents = model.contents[document], isReadOnly || model.editors[path] != nil {
-                        ReviewDiffPane(
-                            path: path,
-                            compare: document.compare,
-                            contents: contents,
-                            editor: isReadOnly ? nil : model.editors[path],
-                            draft: isReadOnly ? .constant(nil) : Binding(get: { model.drafts[path] }, set: { draft in
-                                model.drafts[path] = draft
-                                model.keep(tab.id)
-                            }),
-                            comments: Bindable(model).comments,
-                            threads: detail?.threads.filter { $0.path == path && $0.line != nil && document.compare?.isHistorical != true } ?? [],
-                            replyDrafts: Bindable(model).replyDrafts,
-                            collapse: Bindable(model).commentCollapse,
-                            isWritingPullRequest: model.isWritingPullRequest,
-                            style: style,
-                            blameHead: model.blameHead,
-                            marks: sessionID.flatMap { store.reviewMarks[$0] }?.filter { $0.path == path && document.compare?.isHistorical != true } ?? [],
-                            dismissMark: { store.dismissReviewMark($0) },
-                            clearMarks: { store.clearReviewMarks() },
-                            loadBlame: { [weak store] in
-                                var blame = await model.loadBlame(for: document)
-                                blame?.openLink = { store?.openExternalLink($0) }
-                                return blame
-                            },
-                            language: areLanguageServersEnabled ? model.language(for: document) : nil,
-                            reveal: model.reveal.flatMap { $0.document == document ? $0.range : nil },
-                            revealLine: revealLine,
-                            isUnified: isUnified || !model.selectedDocumentHasBothSides,
-                            takesFocus: model.focusesEditor,
-                            changeStep: model.changeStep,
-                            onRevealed: { model.reveal = nil },
-                            onLineRevealed: {
-                                if let pending = model.revealLine, pending.document == document, pending.line == revealLine?.line, pending.side == revealLine?.side {
-                                    model.revealLine = nil
-                                }
-                            },
-                            onChangeStepped: { model.changeStep = nil },
-                            editsComment: model.editingComment,
-                            onEditing: { model.editingComment = nil },
-                            onDefinition: model.goToDefinition,
-                            onCaret: { position, isEdit in model.noteCaret(position, in: tab.id, document: document, isEdit: isEdit) },
-                            onReply: { threadID, body in
-                                guard let target, let number else { return false }
-
-                                return await model.sendReply(repository: target.repository, number: number, threadID: threadID, body: body)
-                            },
-                            onSendThread: { thread in
-                                guard let sessionID else { return }
-
-                                let repository = root.map { (URL(filePath: $0).lastPathComponent, model.changes?.root ?? $0) }
-                                Task { await store.sendReviewPrompt(ReviewThread.prompt(for: thread, repository: repository), sessionID: sessionID, noticeIn: model) }
-                            },
-                            onSendComment: document.compare?.isHistorical != true && detail?.id != nil ? { comment in
-                                guard let target, let number else { return }
-
-                                Task { await model.sendToPullRequest(comment, repository: target.repository, number: number) }
-                            } : nil,
-                            onSendAll: {
-                                guard let sessionID else { return }
-
-                                Task { await store.sendReviewComments(sessionID: sessionID, model: model) }
-                            },
-                            workingText: { model.workingText(path) },
-                            markdown: store.rendersMarkdown && document.isMarkdown && !isOtherClone ? ReviewMarkdownContext(root: URL(filePath: model.changes?.root ?? model.folder), open: { model.open(model.workingDocument($0)) }) : nil
-                        )
-                        .id(document)
-                        .id(isReadOnly)
-                        .task(id: model.focusesEditor) { model.focusesEditor = false }
-                    } else {
-                        ProgressView()
+                            .id(isReadOnly)
+                            .task(id: model.focusesEditor) { model.focusesEditor = false }
+                        } else {
+                            ProgressView()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        Text("No File Open")
+                            .font(.title2)
+                            .foregroundStyle(Color(nsColor: style.secondary))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-            } else {
-                VStack(spacing: 0) {
-                    if !isFiles {
-                        if let model = store.reviewModel { strip(model, tab: nil, style: style) } else { Spacer().frame(height: 32) }
-                        Divider()
-                    }
-                    Text("No File Open")
-                        .font(.title2)
-                        .foregroundStyle(Color(nsColor: style.secondary))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Color(nsColor: style.foreground))
