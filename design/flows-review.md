@@ -310,7 +310,7 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 
 - The issue card shows the first issue the branch PR closes, or the session's task issue. Every other issue (typed, created, other closing issues) follows as a one-line card under it, the same card the stacked view uses for issues without PRs.
   It shows state, repository and title. The cached GitHub preview adds the assignee and labels.
-  Click to open the issue. The context menu also offers Copy Link.
+  Click to open the issue's page in a tab (`Store.reveal(.issue)`). The `...` menu and the context menu are the shared reveal menu: Open, Open on GitHub, Copy Link.
 - The branch PR card shows its state, number, repository, title and head → base. The footer
   shows check counts, review decision and unresolved threads. Click the thread count to expand
   and scroll to Review Threads. Issue and PR cards show project status when available.
@@ -321,13 +321,16 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
   Stack and session PR rows show a combined check and review indicator and the comment count.
   Session PR chevrons expand the changed files. Click a file to see its read-only diff or
   ⌘-click to open the file.
-- Click a PR card or row to open a read-only PR #N diff tab. It starts at the first changed
-  file. Use the path bar to switch files. The menu also offers Show Diff in Review,
-  Show Details, Open on GitHub, 
-  Move To Status for editable project items, and Copy Link.
-- Show Details opens a PR #N details tab with the linked issue, selectable Markdown description,
-  reviewers, latest comments and named checks. It uses the same preview, keep, history and close
-  controls as a diff tab. Opening the same details again focuses its existing tab.
+- Click a PR card or row to open its page in a tab (`Store.reveal(.pullRequest)`, docs/adr/0014), titled
+  "#N title". The page is native (`ItemPageView`): header with Summary, Timeline, Files and Checks tabs, a
+  comment composer, review verdicts and Merge, all through `gh`. Its Files tab opens the read-only
+  PR #N diff tab, which starts at the first changed file; use the path bar to switch files. The
+  always-visible `...` menu and the context menu are the shared reveal menu (Open, Open on GitHub,
+  Copy Link) plus Show Diff in Review and, for editable project items, Move To Status. Opening the
+  same page again focuses its existing tab, and the page uses the same preview, keep, history and
+  close controls as a diff tab.
+- Issue and PR tabs are titled "#N title" once the page has loaded (`Store.itemTitles`), "#N" before.
+- A PR or issue revealed with no Review session shows in the centre (`ItemsCentre`, design/flows-sidebar.md).
 
 ## Create Pull Request
 

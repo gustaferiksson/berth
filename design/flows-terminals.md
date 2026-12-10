@@ -28,9 +28,10 @@ the terminal area exactly like Claude tabs.
 
 ## Sidebar
 
-- A "Terminals" group sits at the very top, above Pinned, hidden when there are no
-  terminals. Same header as other groups: chevron, title, count, + (New Terminal).
-  Collapse state is shared with the other groups (`collapsedGroups`, id `terminals`).
+- Terminals are the sidebar's Terminals segment (`Store.sidebarSegment`, design/flows-sidebar.md), a
+  list under the same header as other groups: chevron, title, count, + (New Terminal). Collapse
+  state is shared with the other groups (`collapsedGroups`, id `terminals`). The Sessions segment
+  has no Terminals group.
 - Rows in opening order. Line 1: Ghostty's title while a command runs, else the folder
   name. Line 2: the folder, abbreviated with `~`. Working dots while a command runs, else a terminal symbol in the same leading slot as session status dots, so titles align with session titles; the close button sits at the same trailing inset as a session's age.
   Same selection and hover chrome as session rows. Context menu: Close Terminal.
@@ -88,11 +89,11 @@ folder, else home.
   float over the split with its size while the column is collapsed (docs/adr/0010).
 - Relaunch opens or reattaches an owned terminal with its parent already set, so its surface
   never moves between the terminal area and the pane.
-- Closing the last terminal: the Terminals group disappears and selection falls back as
+- Closing the last terminal: the Terminals segment shows no rows and selection falls back as
   above; with no tabs left the terminal area shows "No Open Session".
 - ⌘J with no Claude tab while on a terminal: no-op, focus stays.
 - ⌘J or ⌘T while the launcher is open: the launcher closes, then the switch happens.
-- ⌘J with the Terminals group collapsed: the terminal is selected and shown; the group
+- ⌘J with the Terminals list collapsed: the terminal is selected and shown; the group
   stays collapsed (its count still shows), the same as a Claude tab in a collapsed group.
 - Update when idle treats any terminal running a command as busy.
 
