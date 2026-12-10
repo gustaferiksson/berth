@@ -76,6 +76,15 @@ struct TranscriptTailTests {
         #expect(parsed.entries[4].command == "swift test" && parsed.entries[4].toolID == "t2")
     }
 
+    @Test func keepsADelegateResultBlockWholeSoConversationCanDrawACard() throws {
+        let wake = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Fix", summary: "All green"))
+        let content = try String(decoding: JSONSerialization.data(withJSONObject: wake, options: .fragmentsAllowed), as: UTF8.self)
+        let record = #"{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00.000Z","message":{"role":"user","content":"# + content + #"}}"#
+        let parsed = TranscriptTail.entries(in: Data((record + "\n").utf8), dropFirst: false, queue: [])
+        #expect(parsed.entries.count == 1)
+        #expect(DelegatePolicy.results(in: parsed.entries[0].text).map(\.delegateId) == ["abcd1234"])
+    }
+
     @Test func groupsAnAdvisorCallWithTheToolsAroundIt() {
         let data = Data("""
         {"type":"user","uuid":"u1","timestamp":"2026-01-01T10:00:00.000Z","message":{"content":"Plan the lantern"}}

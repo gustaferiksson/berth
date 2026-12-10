@@ -362,6 +362,7 @@ extension Store {
     }
 
     func interrupt(_ sessionID: String) -> InputOutcome {
+        stopChildren(of: sessionID)
         if (tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent)?.harness.liveSource == .tabSignals {
             guard let terminal = tab(forSession: sessionID)?.terminal else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
 

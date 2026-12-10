@@ -124,6 +124,8 @@ public enum DelegatePolicy {
     public static let summaryCharacters = 4000
     public static let openTag = "<berth_delegate>"
     public static let closeTag = "</berth_delegate>"
+    public static let resultOpenTag = "<berth_delegate_result>"
+    public static let resultCloseTag = "</berth_delegate_result>"
 
     public static func refusal(runningChildren: Int, parentDepth: Int) -> String? {
         if parentDepth >= maxDepth { return "This session is already \(parentDepth) delegation levels deep, and delegation stops at \(maxDepth). Do the work yourself." }
@@ -156,14 +158,34 @@ public enum DelegatePolicy {
     }
 
     public static func wakeMessage(for delegate: ControlDelegate) -> String {
-        let name = delegate.title ?? delegate.delegateId
-        let lines = [
-            openTag,
-            "Delegated task \"\(name)\" (id \(delegate.delegateId), \(delegate.harness)) is \(delegate.status.rawValue).",
-            delegate.summary.map { "Its last message:\n\($0)" },
-            closeTag,
-            "Delegated task \"\(name)\" is \(delegate.status.rawValue). Continue from its result above.",
-        ]
-        return lines.compactMap(\.self).joined(separator: "\n")
+        var result = delegate
+        result.note = "Continue from this result."
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let json = (try? encoder.encode(result)).flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
+        return [resultOpenTag, json, resultCloseTag].joined(separator: "\n")
+    }
+
+    public static func results(in prompt: String) -> [ControlDelegate] {
+        var results: [ControlDelegate] = []
+        var rest = prompt[...]
+        while rest.hasPrefix(resultOpenTag), let close = rest.range(of: resultCloseTag) {
+            let json = rest[rest.index(rest.startIndex, offsetBy: resultOpenTag.count)..<close.lowerBound]
+            guard let result = try? JSONDecoder().decode(ControlDelegate.self, from: Data(json.utf8)) else { break }
+
+            results.append(result)
+            rest = rest[close.upperBound...].drop(while: \.isWhitespace)
+        }
+        return results
+    }
+
+    public static func readable(_ prompt: String) -> String {
+        let results = results(in: prompt)
+        guard !results.isEmpty else { return prompt }
+
+        return results.map { result in
+            let name = result.title ?? result.delegateId
+            return ["Delegated task \"\(name)\" (\(result.harness)) is \(result.status.rawValue).", result.summary].compactMap(\.self).joined(separator: "\n\n")
+        }.joined(separator: "\n\n")
     }
 }

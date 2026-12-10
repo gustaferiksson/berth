@@ -1,0 +1,376 @@
+import SwiftUI
+
+enum ItemStyle {
+    static func state(_ state: String, kind: RemoteInboxItem.Kind) -> (title: String, symbol: String, color: Color) {
+        switch state {
+        case "open": ("Open", kind == .pullRequest ? "arrow.triangle.pull" : "circle.dotted", .green)
+        case "draft": ("Draft", "arrow.triangle.pull", .secondary)
+        case "merged": ("Merged", "arrow.triangle.merge", .purple)
+        case "completed": ("Completed", "checkmark.circle", .purple)
+        case "notPlanned": ("Not Planned", "slash.circle", .secondary)
+        default: ("Closed", kind == .pullRequest ? "arrow.triangle.pull" : "xmark.circle", .red)
+        }
+    }
+
+    static func decision(_ decision: String) -> (title: String, symbol: String, color: Color) {
+        switch decision {
+        case "APPROVED": ("Approved", "checkmark.seal.fill", .green)
+        case "CHANGES_REQUESTED": ("Changes requested", "exclamationmark.bubble.fill", .red)
+        default: ("Review required", "eye", .secondary)
+        }
+    }
+
+    static func review(_ state: String?) -> String {
+        switch state {
+        case "APPROVED": "approved"
+        case "CHANGES_REQUESTED": "requested changes"
+        case "DISMISSED": "review dismissed"
+        default: "reviewed"
+        }
+    }
+}
+
+struct ItemBrowser: View {
+    let kind: RemoteInboxItem.Kind
+
+    @Environment(RemoteClient.self) private var client
+    @State private var chosenScope: String?
+    @State private var state = "open"
+    @State private var draft = ""
+    @State private var text = ""
+
+    private var scopes: [RemoteItemScope] {
+        (client.itemScopes ?? []).filter { $0.kind == kind }
+    }
+
+    private var scope: RemoteItemScope? {
+        scopes.first { $0.id == chosenScope } ?? scopes.first
+    }
+
+    var body: some View {
+        let list = client.itemList.flatMap { $0.scope == scope?.id && $0.state == state && $0.text == text ? $0 : nil }
+
+        List {
+            Section {
+                Picker("Show", selection: $state) {
+                    Text("Open \(list?.openCount.formatted() ?? "")").tag("open")
+                    Text("Closed \(list?.closedCount.formatted() ?? "")").tag("closed")
+                }
+                .pickerStyle(.segmented)
+            }
+            Section {
+                ForEach(list?.items ?? []) { item in
+                    NavigationLink(value: item) { ItemRow(item: item) }
+                        .onAppear {
+                            guard item.id == list?.items.last?.id, let cursor = list?.endCursor, list?.phase == .loaded, let scope else { return }
+
+                            client.loadItems(scope: scope.id, state: state, text: text, after: cursor)
+                        }
+                }
+                if list?.phase == .loading, !(list?.items.isEmpty ?? true) {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                }
+                if list?.phase == .failed, !(list?.items.isEmpty ?? true) {
+                    Button("Couldn’t Load More, Try Again") { load(after: list?.endCursor) }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .overlay {
+            if list == nil || list?.phase == .loading, list?.items.isEmpty ?? true {
+                ProgressView()
+            } else if list?.phase == .failed, list?.items.isEmpty == true {
+                ContentUnavailableView("Couldn’t List Items", systemImage: "exclamationmark.circle", description: Text("Your Mac couldn’t reach GitHub with the GitHub CLI (gh)."))
+            } else if list?.items.isEmpty == true {
+                ContentUnavailableView(kind == .pullRequest ? "No Pull Requests" : "No Issues", systemImage: kind == .pullRequest ? "arrow.triangle.pull" : "circle.dotted")
+            }
+        }
+        .searchable(text: $draft, prompt: "Search")
+        .onSubmit(of: .search) { text = draft }
+        .onChange(of: draft) { if draft.isEmpty { text = "" } }
+        .refreshable { load() }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Scope", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
+                    Section("Saved") {
+                        ForEach(scopes.filter { !$0.isRepository }) { Label($0.title, systemImage: $0.symbol).tag($0.id) }
+                    }
+                    Section("Repositories") {
+                        ForEach(scopes.filter(\.isRepository)) { Label($0.title, systemImage: $0.symbol).tag($0.id) }
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+        }
+        .navigationDestination(for: RemoteListedItem.self) { ItemDetailView(repository: $0.repository, number: $0.number, title: $0.title) }
+        .task { client.loadItemScopes() }
+        .onChange(of: scope?.id, initial: true) { load() }
+        .onChange(of: state) { load() }
+        .onChange(of: text) { load() }
+    }
+
+    private func load(after: String? = nil) {
+        guard let scope else { return }
+
+        client.loadItems(scope: scope.id, state: state, text: text, after: after)
+    }
+}
+
+private struct ItemRow: View {
+    let item: RemoteListedItem
+
+    var body: some View {
+        let style = ItemStyle.state(item.state, kind: item.kind)
+
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.title)
+                .font(.body.weight(.semibold))
+                .lineLimit(2)
+            HStack(spacing: 6) {
+                Image(systemName: style.symbol)
+                    .foregroundStyle(style.color)
+                    .accessibilityLabel(style.title)
+                Text("\(item.repository) #\(String(item.number))")
+                if let author = item.author { Text("by \(author)") }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if let checks = item.checks {
+                    Image(systemName: ChecksStyle.symbol(checks))
+                        .foregroundStyle(ChecksStyle.color(checks))
+                        .accessibilityLabel(ChecksStyle.title(checks))
+                }
+                if let decision = item.reviewDecision {
+                    let style = ItemStyle.decision(decision)
+                    Image(systemName: style.symbol)
+                        .foregroundStyle(style.color)
+                        .accessibilityLabel(style.title)
+                }
+                if item.commentCount > 0 {
+                    Label(item.commentCount.formatted(), systemImage: "bubble")
+                }
+                Text(item.updatedAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if !item.labels.isEmpty {
+                Text(item.labels.joined(separator: ", "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ItemDetailView: View {
+    let repository: String
+    let number: Int
+    let title: String
+
+    @Environment(RemoteClient.self) private var client
+    @State private var comment = ""
+    @State private var isRequestingChanges = false
+
+    private var key: RemoteClient.ItemKey { RemoteClient.ItemKey(repository: repository, number: number) }
+
+    var body: some View {
+        let isSending = client.itemActions[key] == .sending
+
+        Group {
+            switch client.itemPages[key] {
+            case let .loaded(page):
+                ItemContent(page: page)
+
+            case .failed:
+                ContentUnavailableView {
+                    Label("Couldn’t Load \(title)", systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button("Try Again") { client.loadItemPage(repository: repository, number: number) }
+                }
+
+            default:
+                ProgressView()
+            }
+        }
+        .navigationTitle(Text(verbatim: "\(repository) #\(String(number))"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case let .loaded(page)? = client.itemPages[key] {
+                ToolbarItem(placement: .primaryAction) {
+                    if page.kind == .issue {
+                        Button(page.isOpen ? "Close Issue" : "Reopen Issue", systemImage: page.isOpen ? "xmark.circle" : "arrow.counterclockwise.circle") {
+                            client.performItemAction(page.isOpen ? .close : .reopen, repository: repository, number: number)
+                        }
+                        .disabled(isSending)
+                    } else if page.canReview {
+                        Menu("Review", systemImage: "checkmark.bubble") {
+                            Button("Approve", systemImage: "checkmark.circle") {
+                                client.performItemAction(.approve(""), repository: repository, number: number)
+                            }
+                            Button("Request Changes", systemImage: "exclamationmark.bubble") { isRequestingChanges = true }
+                        }
+                        .disabled(isSending)
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Add a comment", text: $comment, axis: .vertical)
+                    .lineLimit(1...5)
+                    .textFieldStyle(.roundedBorder)
+                Button("Send Comment", systemImage: "arrow.up.circle.fill") {
+                    client.performItemAction(.comment(comment), repository: repository, number: number)
+                }
+                .labelStyle(.iconOnly)
+                .font(.title)
+                .frame(minWidth: 44, minHeight: 44)
+                .disabled(isSending || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(Color(.systemGroupedBackground))
+        }
+        .sheet(isPresented: $isRequestingChanges) {
+            RequestChangesSheet { client.performItemAction(.requestChanges($0), repository: repository, number: number) }
+        }
+        .alert("Berth", isPresented: Binding { client.notice != nil } set: { if !$0 { client.notice = nil } }) {
+            Button("OK") {}
+        } message: {
+            Text(client.notice ?? "")
+        }
+        .onChange(of: client.itemActions[key]) { old, new in
+            if old == .sending, new == nil { comment = "" }
+        }
+        .task { client.loadItemPage(repository: repository, number: number) }
+    }
+}
+
+private struct ItemContent: View {
+    let page: RemoteItemPage
+
+    var body: some View {
+        let style = ItemStyle.state(page.state, kind: page.kind)
+
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(page.title)
+                        .font(.title3.weight(.semibold))
+                    Label(style.title, systemImage: style.symbol)
+                        .foregroundStyle(style.color)
+                    if let author = page.author {
+                        Text("Opened by \(author)")
+                            .foregroundStyle(.secondary)
+                    }
+                    if !page.labels.isEmpty {
+                        Text(page.labels.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let checks = page.checks {
+                    Label(ChecksStyle.title(checks), systemImage: ChecksStyle.symbol(checks))
+                        .foregroundStyle(ChecksStyle.color(checks))
+                }
+                if let decision = page.reviewDecision {
+                    let style = ItemStyle.decision(decision)
+                    Label(style.title, systemImage: style.symbol)
+                        .foregroundStyle(style.color)
+                }
+                if let files = page.changedFiles {
+                    LabeledContent("Files", value: files.formatted())
+                    LabeledContent("Changes") {
+                        Text("+\((page.additions ?? 0).formatted()) -\((page.deletions ?? 0).formatted())")
+                            .monospacedDigit()
+                    }
+                }
+                Link(destination: page.url) {
+                    Label("Open on GitHub", systemImage: "safari")
+                }
+            }
+            Section("Description") {
+                if page.body.isEmpty {
+                    Text("No description provided.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    MarkdownText(text: page.body)
+                }
+            }
+            if !page.timeline.isEmpty {
+                Section("Activity") {
+                    ForEach(page.timeline) { ItemEntryRow(entry: $0) }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+}
+
+private struct ItemEntryRow: View {
+    let entry: RemoteItemEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(header)
+                    .font(.subheadline.weight(.semibold))
+                if let date = entry.date {
+                    Text(date, format: .relative(presentation: .named))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
+            if entry.kind == "comment" || entry.kind == "review", !entry.text.isEmpty {
+                MarkdownText(text: entry.text)
+            } else if entry.kind == "commit" {
+                Text(entry.text)
+                    .font(.callout.monospaced())
+            }
+        }
+    }
+
+    private var header: String {
+        let author = entry.author ?? "Someone"
+        return switch entry.kind {
+        case "review": "\(author) \(ItemStyle.review(entry.state))"
+        case "commit": "\(author) committed"
+        case "event": "\(author) \(entry.text)"
+        default: author
+        }
+    }
+}
+
+private struct RequestChangesSheet: View {
+    let send: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("What needs to change", text: $text, axis: .vertical)
+                    .lineLimit(4...10)
+            }
+            .navigationTitle("Request Changes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") {
+                        send(text)
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}

@@ -91,7 +91,14 @@ struct ConversationPrompt: View {
     @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
-        if entry.name == "bash" { shell } else { promptBubble }
+        let results = DelegatePolicy.results(in: entry.text)
+        if !results.isEmpty {
+            VStack(alignment: .trailing, spacing: 8) { ForEach(results, id: \.delegateId) { ConversationDelegateResultCard(result: $0) } }
+        } else if entry.name == "bash" {
+            shell
+        } else {
+            promptBubble
+        }
     }
 
     private static let bubble = UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 2, topTrailingRadius: 10, style: .continuous)

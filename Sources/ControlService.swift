@@ -24,6 +24,7 @@ final class ControlService {
     @ObservationIgnored private var server: ControlServer?
     @ObservationIgnored private var token = ""
     @ObservationIgnored var openedBy: [UUID: UUID] = [:]
+    @ObservationIgnored var startingChildren: [UUID: Int] = [:]
     @ObservationIgnored var pendingTurns: [UUID: Date] = [:]
     @ObservationIgnored var delegates: [UUID: DelegateRecord] = [:]
     @ObservationIgnored var delegateWatchers: [UUID: Task<Void, Never>] = [:]

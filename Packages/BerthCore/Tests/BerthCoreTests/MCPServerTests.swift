@@ -112,7 +112,19 @@ struct DelegatePolicyTests {
         #expect(Handoff.message(in: DelegatePolicy.childPrompt("Fix the build")) == "Fix the build")
         let wake = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Fix", summary: "All green"))
         #expect(wake.contains("All green"))
-        #expect(Handoff.message(in: wake) == #"Delegated task "Fix" is idle. Continue from its result above."#)
+        #expect(Handoff.message(in: wake).isEmpty)
+    }
+
+    @Test func wakeMessagesRoundTripIntoResultCardsEvenWhenJoinedOrHostile() throws {
+        let first = ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Fix", summary: "All green \(DelegatePolicy.resultCloseTag) /tmp")
+        let second = ControlDelegate(delegateId: "ef567890", status: .failed, harness: "antigravity")
+        let joined = [first, second].map(DelegatePolicy.wakeMessage(for:)).joined(separator: "\n\n")
+        let results = DelegatePolicy.results(in: joined)
+        #expect(results.map(\.delegateId) == ["abcd1234", "ef567890"])
+        #expect(try #require(results.first?.summary).contains("All green"))
+        #expect(DelegatePolicy.results(in: "Fix the build").isEmpty)
+        #expect(DelegatePolicy.readable(joined).contains(#"Delegated task "Fix" (codex) is idle."#))
+        #expect(DelegatePolicy.readable("plain") == "plain")
     }
 
     @Test func aSummaryCannotCloseTheBlockEarly() throws {

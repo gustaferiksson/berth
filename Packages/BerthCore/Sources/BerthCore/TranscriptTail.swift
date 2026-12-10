@@ -181,6 +181,8 @@ public enum TranscriptTail {
                 }
                 if line.range(of: Data("<command-name>".utf8)) != nil, let slash = slashPrompt(record, id: uuid, date: date) { return [slash] }
 
+                if raw.hasPrefix(DelegatePolicy.resultOpenTag) { return [prompt(id: uuid, text: raw, date: date, blocks: blocks)] }
+
                 if let text = record.typedPrompt(includingSidechain: includeSidechain) {
                     return [prompt(id: uuid, text: text, date: date, blocks: blocks)]
                 }

@@ -275,6 +275,9 @@ struct ContentView: View {
         } message: { task in
             Text(task.runsInForeground ? "“\(task.title)” runs inside the current turn. Stop Turn interrupts everything the agent is doing in this session, the same as pressing Esc." : "The agent can’t stop “\(task.title)” on its own from here. Stop Turn interrupts the current turn, the same as pressing Esc, and background subagents may keep running.")
         }
+        .sheet(item: $store.confirmingUnload) { pending in
+            UnloadConfirmSheet(pending: pending, cancel: { store.confirmingUnload = nil }, confirm: { store.confirmUnload() })
+        }
         .alert("Couldn’t Stop Subagent", isPresented: Binding(get: { store.subagentStopFailure != nil }, set: { if !$0 { store.subagentStopFailure = nil } }), presenting: store.subagentStopFailure) { _ in
         } message: { message in
             Text(message)

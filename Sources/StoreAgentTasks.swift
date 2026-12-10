@@ -1,7 +1,85 @@
 import BerthCore
 import Foundation
 
+struct PendingUnload: Equatable, Identifiable {
+    let tabs: [Tab.ID]
+    let children: [Tab.ID]
+    let childTitles: [String]
+
+    var id: [Tab.ID] { tabs }
+}
+
 extension Store {
+    func runningChildren(of parent: String) -> [String] {
+        parentLinks.filter { $0.value == parent }.keys.sorted().filter { child in
+            guard tab(forSession: child) != nil else { return false }
+
+            let live = liveBySession[child]
+            return live == nil || live?.activity == .working || isWaitingOnUser(live)
+        }
+    }
+
+    func waitingChildCount(of parent: String) -> Int {
+        parentLinks.count { $0.value == parent && isWaitingOnUser(liveBySession[$0.key]) }
+    }
+
+    private func isWaitingOnUser(_ live: LiveSession?) -> Bool {
+        guard case .needsYou = rowState(of: live) else { return false }
+
+        return true
+    }
+
+    func delegationDepth(of tab: Tab) -> Int {
+        var depth = 0
+        var session = tab.sessionID
+        if session == nil, let claim = parentClaims[tab.id] {
+            depth = 1
+            session = claim.session
+        }
+        while depth <= DelegatePolicy.maxDepth, let current = session, let parent = parentLinks[current] {
+            depth += 1
+            session = parent
+        }
+        return depth
+    }
+
+    func sessionID(ofDelegate delegateID: String) -> String? {
+        tabs.first { $0.id.uuidString.lowercased().hasPrefix(delegateID.lowercased()) }?.sessionID
+    }
+
+    func stopChildren(of parent: String) {
+        for child in runningChildren(of: parent) where liveBySession[child] != nil {
+            stoppedChildren.insert(child)
+            _ = interrupt(child)
+        }
+    }
+
+    func unload(_ ids: [Tab.ID]) {
+        var queue = ids.compactMap { id in tabs.first { $0.id == id }?.sessionID }
+        var children: [Tab.ID] = []
+        while let parent = queue.popLast() {
+            for child in runningChildren(of: parent) {
+                guard let tab = tab(forSession: child), !ids.contains(tab.id), !children.contains(tab.id) else { continue }
+
+                children.append(tab.id)
+                queue.append(child)
+            }
+        }
+        guard !children.isEmpty else {
+            for id in ids { close(id) }
+            return
+        }
+
+        confirmingUnload = PendingUnload(tabs: ids, children: children, childTitles: children.compactMap { id in tabs.first { $0.id == id }.flatMap { sessionTitle(of: $0) } })
+    }
+
+    func confirmUnload() {
+        guard let pending = confirmingUnload else { return }
+
+        confirmingUnload = nil
+        for id in pending.children + pending.tabs { close(id) }
+    }
+
     func updateAgentTasks(_ updated: TaskState) {
         if updated != tasks { tasks = updated }
         formTasks()

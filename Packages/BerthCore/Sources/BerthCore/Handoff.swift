@@ -36,7 +36,7 @@ public enum Handoff {
 
     // A target harness's transcript keeps the whole prompt, so the leading Berth blocks are split off again to show only what the user typed.
     public static func message(in prompt: String) -> String {
-        let blocks = [(openTag, closeTag), (DelegatePolicy.openTag, DelegatePolicy.closeTag)]
+        let blocks = [(openTag, closeTag), (DelegatePolicy.openTag, DelegatePolicy.closeTag), (DelegatePolicy.resultOpenTag, DelegatePolicy.resultCloseTag)]
         var rest = prompt
         while let block = blocks.first(where: { rest.hasPrefix($0.0) }), let close = rest.range(of: block.1) {
             rest = String(rest[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)

@@ -1,6 +1,8 @@
 #if DEBUG
+import AppKit
 import BerthCore
 import Foundation
+import SwiftUI
 
 extension Snapshot {
     static let tasksFirst = output != nil && UserDefaults.standard.bool(forKey: "snapshotTasksFirst") ? SnapshotTasksFirst() : nil
@@ -69,7 +71,8 @@ struct SnapshotTasksFirst {
     }
 
     func prepare(store: Store) {
-        let activity = ["a1": "busy", "a2": "waiting", "b1": "busy", "b4": "busy", "c1": "busy", "c2": "busy", "l2": "waiting"]
+        let childWaits = UserDefaults.standard.bool(forKey: "snapshotChildWaiting")
+        let activity = ["a1": "busy", "a2": "waiting", "b1": "busy", "b4": childWaits ? "waiting" : "busy", "c1": "busy", "c2": "busy", "l2": "waiting"]
         store.fakeLiveSessions = sessions.compactMap { session in
             activity[session.id].map { LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: $0) }
         }
@@ -93,6 +96,38 @@ struct SnapshotTasksFirst {
         }
         store.refreshControlDrives()
         store.refreshLive()
+        if UserDefaults.standard.bool(forKey: "snapshotUnloadCascade") { proveUnloadCascade(in: store) }
+    }
+
+    private func proveUnloadCascade(in store: Store) {
+        let report = { (name: String, passed: Bool) in print("unload cascade \(name) \(passed ? "PASS" : "FAIL")") }
+        guard let parentSession = sessions.first(where: { $0.id == "c1" }),
+              let parent = store.openSession(parentSession.agent, cwd: parentSession.cwd, resuming: "c1", checkout: .main, selectsTab: false)
+        else { Snapshot.fail("could not open the cascade parent tab") }
+
+        store.refreshLive()
+        let children = store.runningChildren(of: "c1")
+        report("running children found", children == ["c2"])
+        store.unload([parent])
+        let pending = store.confirmingUnload
+        report("asks before unloading a parent with a running child", pending?.childTitles == ["Continue the provider work in Codex"] && store.tabs.contains { $0.id == parent })
+        if let pending, let output = Snapshot.output { render(UnloadConfirmSheet(pending: pending, cancel: {}, confirm: {}), to: output) }
+        store.confirmingUnload = nil
+        _ = store.interrupt("c1")
+        report("stop on the parent stops its running child", store.stoppedChildren == ["c2"])
+        store.unload([parent])
+        store.confirmUnload()
+        report("confirming unloads the parent and its child", !store.tabs.contains { $0.id == parent } && store.tab(forSession: "c2") == nil)
+    }
+
+    private func render(_ sheet: UnloadConfirmSheet, to output: URL) {
+        let renderer = ImageRenderer(content: sheet.background(.background).environment(\.colorScheme, .light))
+        renderer.scale = 2
+        let destination = URL(fileURLWithPath: "\(output.path).unload.png")
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+              (try? png.write(to: destination)) != nil
+        else { Snapshot.fail("could not write \(destination.path)") }
     }
 }
 #endif

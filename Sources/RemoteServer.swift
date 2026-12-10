@@ -19,6 +19,22 @@ final class RemoteServer {
     static let port: UInt16 = 7878
     #endif
 
+    private var items: RemoteItemHandler {
+        let store = store
+        return RemoteItemHandler(
+            repositories: { await MainActor.run { store.knownRepositories } },
+            list: { query, cursor in await Task.detached { PullRequestStatus.itemList(query, after: cursor) }.value },
+            page: { repository, number in await Task.detached { PullRequestStatus.page(repository: repository, number: number, includesProjects: false) }.value },
+            perform: { arguments in
+                await Task.detached {
+                    guard case let .failure(failure) = PullRequestStatus.perform(arguments) else { return nil }
+
+                    return failure.message
+                }.value
+            }
+        )
+    }
+
     private struct Client {
         let connection: NWConnection
         let nonce: Data
@@ -270,6 +286,10 @@ final class RemoteServer {
         case .inbox:
             Task { await sendInbox(to: connection) }
 
+        case .itemScopes, .itemList, .itemPage, .itemAction:
+            let items = items
+            Task { await send(items.respond(to: message).flatMap { try? JSONEncoder().encode($0) }, to: connection) }
+
         case let .startItem(kind, repository, number):
             Task { await startItem(kind, repository: repository, number: number, from: connection) }
 
@@ -477,7 +497,7 @@ final class RemoteServer {
         }
 
         imageLines[sessionID] = (imageLines[sessionID] ?? [:]).merging(chunk.imageLines) { $1 }
-        send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: chunk.entries, start: chunk.start > 0 ? chunk.start : nil)), to: current.connection, as: "earlier \(sessionID)")
+        send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: chunk.entries.readingDelegateResults(), start: chunk.start > 0 ? chunk.start : nil)), to: current.connection, as: "earlier \(sessionID)")
     }
 
     private func sendImage(_ imageID: String, variant: RemoteImageVariant, in sessionID: String, to connection: NWConnection) async {
@@ -829,6 +849,7 @@ final class RemoteServer {
                 guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote) else { return nil }
 
                 let live = store.liveBySession[id]
+                let waiting = store.waitingChildCount(of: id)
                 return RemoteSession(
                     id: id,
                     title: session.title,
@@ -848,7 +869,9 @@ final class RemoteServer {
                     pullRequestWatch: store.pullRequestWatch(for: id),
                     isPinned: pinned.contains(id),
                     isFlagged: flagged.contains(id),
-                    isCompacting: live?.isCompacting == true ? true : nil
+                    isCompacting: live?.isCompacting == true ? true : nil,
+                    parentID: store.parentLinks[id],
+                    waitingChildren: waiting > 0 ? waiting : nil
                 )
             }
         }
@@ -893,7 +916,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1087,7 +1110,7 @@ final class RemoteServer {
                 clients[id]?.sentActivity = report
             }
             if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries, isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries.readingDelegateResults(), isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }

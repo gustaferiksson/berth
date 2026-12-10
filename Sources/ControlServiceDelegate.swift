@@ -59,13 +59,6 @@ extension ControlService {
         return ControlResponse(capabilities: ControlCapabilities(harnesses: harnesses))
     }
 
-    private func depth(of tab: Tab.ID) -> Int {
-        var depth = 0
-        var current = tab
-        while let record = delegates[current], depth <= DelegatePolicy.maxDepth { depth += 1; current = record.parent }
-        return depth
-    }
-
     private func startDelegate(_ request: ControlRequest, from parent: Tab) async -> ControlResponse {
         guard let prompt = request.text, prompt.contains(where: { !$0.isWhitespace }) else { return .failure("prompt is required") }
 
@@ -86,31 +79,38 @@ extension ControlService {
         let launch = LaunchOptions(model: options.model, effort: options.effort, startsInPlan: startsInPlan)
         guard launch.model == options.model, launch.effort == options.effort else { return .failure("model and effort may only hold letters, digits, dots, dashes and underscores") }
 
-        var running = 0
-        for (id, record) in delegates where record.parent == parent.id {
-            if await status(of: id).isRunning { running += 1 }
+        let id: Tab.ID
+        do {
+            startingChildren[parent.id, default: 0] += 1
+            defer { startingChildren[parent.id, default: 1] -= 1 }
+
+            var running = 0
+            for (id, record) in delegates where record.parent == parent.id {
+                if await status(of: id).isRunning { running += 1 }
+            }
+            if let refusal = DelegatePolicy.refusal(runningChildren: running + (startingChildren[parent.id] ?? 1) - 1, parentDepth: store.delegationDepth(of: parent)) { return .failure(refusal) }
+
+            let cwd = request.cwd ?? parent.folder
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDirectory), isDirectory.boolValue else { return .failure("No folder \(cwd)") }
+
+            let isolation = options.isolation ?? "shared"
+            guard isolation == "shared" || isolation == "worktree" else { return .failure("isolation must be shared or worktree") }
+            guard isolation == "shared" || Store.canStartInWorktree(agent, in: cwd) else { return .failure("\(name) can't start in a worktree here: \(cwd) needs to be a git repository and \(name) needs worktree support. Use isolation shared.") }
+
+            let wrapped = DelegatePolicy.childPrompt(prompt)
+            let startsWithPrompt = agent.harness.launchPromptVariable != nil
+            guard let opened = store.openSession(agent, cwd: cwd, checkout: isolation == "worktree" ? .worktree : .main, pasting: startsWithPrompt ? wrapped : nil, options: launch, selectsTab: false) else { return .failure("Couldn’t open a \(name) session in \(cwd)") }
+
+            id = opened
+            openedBy = openedBy.filter { opened in store.tabs.contains { $0.id == opened.key } }
+            openedBy[id] = parent.id
+            pendingTurns[id] = .now
+            if !startsWithPrompt { Task { await store.deliver(wrapped, to: id) } }
+            store.linkChildTab(id, to: parent)
+            delegates[id] = DelegateRecord(parent: parent.id, agent: agent, title: options.title)
+            watch(id)
         }
-        if let refusal = DelegatePolicy.refusal(runningChildren: running, parentDepth: depth(of: parent.id)) { return .failure(refusal) }
-
-        let cwd = request.cwd ?? parent.folder
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDirectory), isDirectory.boolValue else { return .failure("No folder \(cwd)") }
-
-        let isolation = options.isolation ?? "shared"
-        guard isolation == "shared" || isolation == "worktree" else { return .failure("isolation must be shared or worktree") }
-        guard isolation == "shared" || Store.canStartInWorktree(agent, in: cwd) else { return .failure("\(name) can't start in a worktree here: \(cwd) needs to be a git repository and \(name) needs worktree support. Use isolation shared.") }
-
-        let wrapped = DelegatePolicy.childPrompt(prompt)
-        let startsWithPrompt = agent.harness.launchPromptVariable != nil
-        guard let id = store.openSession(agent, cwd: cwd, checkout: isolation == "worktree" ? .worktree : .main, pasting: startsWithPrompt ? wrapped : nil, options: launch, selectsTab: false) else { return .failure("Couldn’t open a \(name) session in \(cwd)") }
-
-        openedBy = openedBy.filter { opened in store.tabs.contains { $0.id == opened.key } }
-        openedBy[id] = parent.id
-        pendingTurns[id] = .now
-        if !startsWithPrompt { Task { await store.deliver(wrapped, to: id) } }
-        store.linkChildTab(id, to: parent)
-        delegates[id] = DelegateRecord(parent: parent.id, agent: agent, title: options.title)
-        watch(id)
         guard options.waits == true else { return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .starting, harness: agent.rawValue, title: options.title, note: Self.startedNote)) }
 
         return await ControlResponse(delegate: settled(id, within: DelegatePolicy.waitSeconds(request.timeout)))
@@ -187,6 +187,7 @@ extension ControlService {
         let sent = await submit(text, to: tab)
         guard sent.succeeded else { return sent }
 
+        if let session = tab.sessionID { store.stoppedChildren.remove(session) }
         delegates[id]?.isReported = false
         delegates[id]?.hasLanded = false
         delegates[id]?.sentAt = .now
@@ -231,6 +232,8 @@ extension ControlService {
 
     private func wake(_ id: Tab.ID) async {
         guard let record = delegates[id] else { return }
+
+        if let session = store.tabs.first(where: { $0.id == id })?.sessionID, store.stoppedChildren.contains(session) { return }
 
         let result = await snapshot(of: id)
         guard result.status.isSettled, result.status != .waiting, delegates[id]?.isReported == false, delegates[id]?.isCancelled == false else { return }

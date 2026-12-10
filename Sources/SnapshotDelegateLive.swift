@@ -96,7 +96,7 @@ extension Snapshot {
     }
 
     private static func receivedWake(_ tab: Tab, store: Store) async -> Bool {
-        await turns(of: tab, store: store).contains { $0.prompt?.contains("Delegated task") == true }
+        await turns(of: tab, store: store).contains { $0.prompt?.contains("\"delegateId\"") == true }
     }
 
     private static func send(_ text: String, to tab: Tab, store: Store) async -> String? {
@@ -171,7 +171,7 @@ extension Snapshot {
     static func captureDelegateLive(route: String, store: Store, window _: NSWindow, output _: URL) async -> Never {
         let folder = UserDefaults.standard.string(forKey: "snapshotDelegateLiveFolder") ?? ""
         guard !folder.isEmpty, FileManager.default.fileExists(atPath: folder), UserDefaults.standard.bool(forKey: ControlService.enabledKey), ControlService.isIsolated, Store.isEnabled(.codex), Store.isEnabled(.antigravity) else {
-            fail("-snapshotDelegateLive pair:<agent>><agent>|wake|timeout|cancel|limit needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
+            fail("-snapshotDelegateLive pair:<agent>><agent>|wake|timeout|cancel|limit|depth needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
         }
 
         store.control.update()
@@ -274,6 +274,29 @@ extension Snapshot {
             let turnsAfter = await turns(of: store.tabs.first { $0.id == parent.id }!, store: store).count
             report("cancelled delegates send no wake", turnsAfter == turnsBefore && store.control.wakeQueues[parent.id] == nil, "parent turns \(turnsBefore) then \(turnsAfter)")
             report("cancelled delegates leave no pending links", store.parentClaims.isEmpty && store.pendingChildJoins.isEmpty, "claims \(store.parentClaims.count), joins \(store.pendingChildJoins.count)")
+
+        case "depth":
+            let quick = #""prompt":"Reply with only the word ok","harness":"claude","model":"\#(model)""#
+            var caller = parent.id
+            var started: [String] = []
+            for level in 1...3 {
+                let reply = await mcpCall("delegate_task", "{\(quick)}", environment: environment(for: caller, store: store))
+                guard level < 3 else {
+                    report("depth third level refused", reply.isError && reply.text.contains("levels deep"), "isError \(reply.isError), refused text \(reply.text.contains("levels deep"))")
+                    break
+                }
+                guard let id = delegated(reply.text)?.delegateId, let next = store.control.delegates.first(where: { $0.value.parent == caller })?.key else {
+                    report("depth level \(level) started", false, reply.text)
+                    break
+                }
+
+                started.append(id)
+                report("depth level \(level) started", true, "depth \(store.tabs.first { $0.id == next }.map(store.delegationDepth(of:)) ?? -1)")
+                caller = next
+                try? await Task.sleep(for: .seconds(15))
+            }
+            report("depth two levels nested", started.count == 2, "\(started.count) started")
+            for tab in store.tabs where tab.id != parent.id { store.close(tab.id) }
 
         case "limit":
             var ids: [String] = []
