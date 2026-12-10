@@ -256,7 +256,7 @@ extension Store {
             tab.terminal.sendKey(.enter)
             try? await Task.sleep(for: .milliseconds(1200))
             for key in keys {
-                guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(name) started waiting for an answer, so the model change wasn’t finished") }
+                guard liveBySession[sessionID]?.status != "waiting" || liveBySession[sessionID]?.waitingFor == "dialog open" else { return .refused("\(name) started waiting for an answer, so the model change wasn’t finished") }
 
                 tab.terminal.sendKey(Self.press(key))
                 try? await Task.sleep(for: .milliseconds(150))
@@ -290,9 +290,17 @@ extension Store {
             terminal.paste(text: command)
             try? await Task.sleep(for: .milliseconds(300))
             terminal.sendKey(.enter)
-            try? await Task.sleep(for: .milliseconds(1200))
+            for _ in 0..<50 where liveBySession[sessionID]?.waitingFor != "dialog open" {
+                try? await Task.sleep(for: .milliseconds(100))
+                refreshLive()
+            }
+            guard liveBySession[sessionID]?.waitingFor == "dialog open" else {
+                terminal.sendKey(TerminalKeyPress(.escape))
+                return .refused("Claude didn’t open the picker, so nothing was changed")
+            }
+
             for key in keys {
-                guard liveBySession[sessionID]?.status != "waiting" else { return .refused("Claude started waiting for an answer, so the change wasn’t finished") }
+                guard liveBySession[sessionID]?.status != "waiting" || liveBySession[sessionID]?.waitingFor == "dialog open" else { return .refused("Claude started waiting for an answer, so the change wasn’t finished") }
 
                 terminal.sendKey(Self.press(key))
                 try? await Task.sleep(for: .milliseconds(150))
@@ -439,10 +447,11 @@ extension Store {
     }
 
     func setMode(_ sessionID: String, to target: String, reportedMode: String?) async -> InputOutcome {
-        let shownMode = tab(forSession: sessionID).flatMap { conversationModels[$0.id]?.shownPermissionMode }
+        let sessionTab = tab(forSession: sessionID)
+        let shownMode = sessionTab.flatMap { conversationModels[$0.id]?.shownPermissionMode ?? trackedMode(of: $0.id) }
         guard let current = shownMode ?? reportedMode else { return .refused("Berth doesn’t know this session’s mode yet, so the key wasn’t sent") }
 
-        let cycle = tab(forSession: sessionID)?.agent.harness.modeTracking?.cycle ?? permissionModeCycle
+        let cycle = sessionTab?.agent.harness.modeTracking?.cycle ?? permissionModeCycle
         guard let presses = cycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
         guard presses > 0 else { return .sent }
 
