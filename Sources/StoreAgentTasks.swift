@@ -1,10 +1,12 @@
 import BerthCore
 import Foundation
 
-struct PendingUnload: Equatable {
+struct PendingUnload: Equatable, Identifiable {
     let tabs: [Tab.ID]
     let children: [Tab.ID]
     let childTitles: [String]
+
+    var id: [Tab.ID] { tabs }
 }
 
 extension Store {
