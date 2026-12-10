@@ -45,6 +45,22 @@ struct TaskFormationTests {
         #expect(shared.shown[0].issue == nil)
     }
 
+    @Test func aLoneSessionOnAnIssueWithPullRequestsInThreeRepositoriesFormsATask() {
+        let linked = ["acme/core", "acme/hub-ui", "acme/hub"].map { PullRequestLink(repository: $0, number: 4) }
+        let lone = TaskSession(id: "a", lastPrompt: .now, repository: "acme/billing", repositories: ["acme/billing"], typedIssues: [usage], issuePullRequests: linked)
+        let result = form([lone])
+        #expect(result.shown.map(\.sessionIDs) == [["a"]])
+        #expect(result.shown[0].issue == usage)
+        #expect(form([TaskSession(id: "a", lastPrompt: .now, repository: "acme/billing", repositories: ["acme/billing"], typedIssues: [usage], issuePullRequests: [PullRequestLink(repository: "acme/billing", number: 4)])]).shown.isEmpty)
+    }
+
+    @Test func issuePullRequestsJoinSessionsAndNeverMakeASweep() {
+        let linked = (1...7).map { PullRequestLink(repository: "acme/core", number: $0) }
+        let first = TaskSession(id: "a", lastPrompt: .now, repository: "acme/billing", repositories: ["acme/billing"], issuePullRequests: linked)
+        let second = TaskSession(id: "b", lastPrompt: .now - 60, repository: "acme/web", repositories: ["acme/web"], issuePullRequests: [linked[3]])
+        #expect(form([first, second]).shown.map(\.sessionIDs) == [["a", "b"]])
+    }
+
     @Test func aLoneSessionFormsATaskOnlyWhenItSpansTwoRepositories() {
         #expect(form([session("a", pullRequests: [rounding])]).state.tasks.isEmpty)
         #expect(form([session("a", extraRepositories: ["acme/web"], pullRequests: [rounding])]).shown.map(\.sessionIDs) == [["a"]])
