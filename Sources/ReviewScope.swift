@@ -43,8 +43,9 @@ struct ReviewScopeBar: View {
     let selection: ReviewScope
     let select: (ReviewScope) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Namespace private var pill
+    @State private var showsLens = false
+    @State private var lensTick = 0
+    @Namespace private var lens
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -52,17 +53,28 @@ struct ReviewScopeBar: View {
             control(showsIcons: false)
         }
         .padding(.horizontal, ReviewInset.fill)
-        .padding(.bottom, 6)
+        .padding(.vertical, 4)
+        .padding(.bottom, 2)
+        .task(id: lensTick) {
+            guard showsLens else { return }
+
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(.spring(duration: 0.35, bounce: 0.25)) { showsLens = false }
+        }
     }
 
     private func control(showsIcons: Bool) -> some View {
-        HStack(spacing: 0) {
-            ForEach(scopes, id: \.scope) { item in
-                segment(item, showsIcons: showsIcons)
+        GlassEffectContainer {
+            HStack(spacing: 0) {
+                ForEach(scopes, id: \.scope) { item in
+                    segment(item, showsIcons: showsIcons)
+                }
+            }
+            .padding(2)
+            .background {
+                Color.clear.glassEffect(.regular.tint(.primary.opacity(0.1)), in: .capsule)
             }
         }
-        .padding(2)
-        .glassEffect(.regular, in: .capsule)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Review scope")
     }
@@ -71,7 +83,16 @@ struct ReviewScopeBar: View {
         let isSelected = item.scope == selection
         let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
         return Button {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { select(item.scope) }
+            guard !reduceMotion else {
+                withAnimation(.easeInOut(duration: 0.2)) { select(item.scope) }
+                return
+            }
+
+            withAnimation(.spring(duration: 0.4, bounce: 0.3)) {
+                showsLens = true
+                select(item.scope)
+            }
+            lensTick += 1
         } label: {
             HStack(spacing: 4) {
                 if showsIcons || count == nil {
@@ -89,21 +110,40 @@ struct ReviewScopeBar: View {
             .lineLimit(1)
             .foregroundStyle(isSelected ? Color.primary : Color.secondary)
             .frame(maxWidth: .infinity, minHeight: 26)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(colorScheme == .dark ? Color.primary.opacity(0.22) : Color.white)
-                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                        .matchedGeometryEffect(id: "selection", in: pill)
-                }
-            }
             .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ScopeSegmentStyle(isSelected: isSelected, showsLens: showsLens && !reduceMotion, lens: lens))
         .help("\(item.scope.title) (⌃\(item.scope.shortcutNumber))")
         .accessibilityLabel(item.scope.title)
         .accessibilityValue(count ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Selection rests as a solid capsule; while pressed or just clicked it becomes an oversized clear glass lens.
+private struct ScopeSegmentStyle: ButtonStyle {
+    let isSelected: Bool
+    let showsLens: Bool
+    let lens: Namespace.ID
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isLens = !reduceMotion && (configuration.isPressed || (isSelected && showsLens))
+        return configuration.label
+            .background {
+                if isLens {
+                    Color.clear
+                        .glassEffect(.clear.interactive(), in: .capsule)
+                        .glassEffectID("lens", in: lens)
+                        .scaleEffect(x: 1.1, y: 1.35)
+                } else if isSelected {
+                    Capsule()
+                        .fill(colorScheme == .dark ? Color.primary.opacity(0.22) : Color.white)
+                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                        .transition(.opacity)
+                }
+            }
     }
 }
 
