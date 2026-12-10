@@ -142,7 +142,7 @@ extension AppAction {
 
         case .unsnoozeSession: for id in sessionIDs(in: store) { store.unsnooze(id) }
 
-        case .unloadSession: for tab in sessionTabs(in: store) { store.close(tab.id) }
+        case .unloadSession: store.unload(sessionTabs(in: store).map(\.id))
 
         case .reopenSession: for id in sessionIDs(in: store) { store.unarchive(id) }
 

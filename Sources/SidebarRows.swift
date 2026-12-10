@@ -40,6 +40,7 @@ struct SessionRow: View {
     let isSnoozed: Bool
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
+    var waitingChildren = 0
     @Binding var showsLockedNotice: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
@@ -135,6 +136,7 @@ struct SessionRow: View {
     }
 
     @ViewBuilder private var flagsAndContext: some View {
+        if waitingChildren > 0 { WaitingChildrenBadge(count: waitingChildren, color: theme.needsYou) }
         if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
         if isLocked {
             RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
@@ -373,6 +375,28 @@ private struct RowTitle: View {
         } else {
             text
         }
+    }
+}
+
+private struct WaitingChildrenBadge: View {
+    let count: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "bubble.left.and.exclamationmark.bubble.right.fill")
+                .font(.system(size: 9))
+            Text(count, format: .number)
+                .font(.caption2.monospacedDigit())
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1)
+        .background(color.opacity(0.15), in: .capsule)
+        .fixedSize()
+        .help("\(count) of its agents waiting for you")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(count) of its agents waiting for you")
     }
 }
 

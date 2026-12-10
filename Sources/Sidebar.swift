@@ -745,7 +745,7 @@ private struct TabItem: View {
                     Button("Close Terminal") { store.close(id) }
                 } else {
                     Button("New Terminal") { store.newTerminal(for: id) }
-                    Button("Unload Session") { store.close(id) }
+                    Button("Unload Session") { store.unload([id]) }
                     ForEach(store.handoffTargets(from: tab), id: \.self) { target in
                         Button("Continue in \(target.name)") { store.beginHandoff(from: id, to: target) }
                     }
@@ -807,6 +807,7 @@ private struct SessionItem: View {
                         isSnoozed: place == .snoozed,
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
+                        waitingChildren: store.waitingChildCount(of: id),
                         showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
                     )
                     .padding(.leading, presentation != nil && isTaskMember ? (isDelegatedChild(of: task) ? 24 : 12) : 0)
@@ -901,7 +902,7 @@ private struct SessionItemMenu: View {
         if store.parentLinks[id] != nil { Button("Open in Side Tab") { store.reveal(.agent(id)) } }
         if let tab {
             Button("New Terminal") { store.newTerminal(for: tab.id) }
-            Button("Unload Session") { store.close(tab.id) }
+            Button("Unload Session") { store.unload([tab.id]) }
         }
         if place == .pinned {
             Button("Unpin") { store.unpin(id) }
@@ -963,7 +964,7 @@ struct MultiSelectionMenu: View {
         let flagged = sessions.filter { store.flaggedIDs.contains($0.id) }
         let unflagged = sessions.filter { !store.flaggedIDs.contains($0.id) }
         let actions: [(title: String.LocalizationValue, count: Int, perform: () -> Void)] = [
-            ("Unload ^[\(claudeTabs.count) Session](inflect: true)", claudeTabs.count, { for tab in claudeTabs { store.close(tab.id) } }),
+            ("Unload ^[\(claudeTabs.count) Session](inflect: true)", claudeTabs.count, { store.unload(claudeTabs.map(\.id)) }),
             ("Close ^[\(terminals.count) Terminal](inflect: true)", terminals.count, { for tab in terminals { store.close(tab.id) } }),
             ("Pin ^[\(unpinned.count) Session](inflect: true)", unpinned.count, { for session in unpinned { store.pin(session.id) } }),
             ("Unpin ^[\(pinned.count) Session](inflect: true)", pinned.count, { for session in pinned { store.unpin(session.id) } }),

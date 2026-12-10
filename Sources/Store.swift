@@ -181,6 +181,8 @@ final class Store {
     var stopWatchingFailure: String?
     var subagentStopFailure: String?
     var confirmingTurnStop: SessionBackgroundTask?
+    var confirmingUnload: PendingUnload?
+    @ObservationIgnored var stoppedChildren = Set<String>()
     private(set) var preparingPullRequests = Snapshot.fixturePreparingPullRequests
     @ObservationIgnored private var pullRequestPreparation: Task<Void, Never>?
     var editingGroup: CustomGroup?
