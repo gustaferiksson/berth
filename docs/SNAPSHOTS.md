@@ -128,6 +128,8 @@ Review snapshots use fixtures for GitHub data.
 
 `-snapshotReviewCreatePullRequest YES` fakes a live, idle Claude session and invokes the empty summary's Create Pull Request… action. With `-snapshotRemoteLog /abs/file` the terminal runs `tee -a` into that file. The hook clears focus, runs the action, logs the focus, notice and terminal output, saves `<out>.pr.png`, then presses Enter and reads the log again. The pasted prompt reaches the log after Enter.
 
+`-snapshotPanelColumnWidth <pt>` (Debug, with `-snapshotReview`) drags the Review panel column to that width and prints `panel column requested, got, declared minimum, content minimum`; got above requested means the panel content holds the column open.
+
 `-snapshotReviewRepository <owner/name>` replaces the fixture PRs' repository (default `acme/billing`); `-snapshotReviewRefresh "<x>,<y>"` clicks that point (401,55 is Refresh at the default width), prints the panel branch's lookup before and 8 s after, and saves `<out>.refreshed.png`. Every Review run also prints `review card` (base, default branch, ahead, behind, upstream, each commit pushed or not, the branch total, `base <ref> (<reason>)`, `bases [<ref> <distance>, …]`, PR details; `-snapshotReviewBase <ref>` puts a pick into the argument domain after the first load and reloads, `-snapshotReviewPullRequestBase <branch>` sets the fixture PR's `baseRefName`).
 
 It also prints each changed file per section, the file tree's top level and its expanded folders, with `-reviewChangesAsTree YES` each changed section as its compacted tree, and the open tabs (path, compare or `file`, preview or kept, history position; the selected tab in brackets), which `diff` in every state line repeats.

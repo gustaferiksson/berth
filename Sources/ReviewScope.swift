@@ -38,6 +38,11 @@ enum ReviewScope: String, CaseIterable {
     var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
 }
 
+private enum ReviewScopeLayout {
+    case iconsAndCounts
+    case iconsOnly
+}
+
 struct ReviewScopeBar: View {
     let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
     let selection: ReviewScope
@@ -52,13 +57,13 @@ struct ReviewScopeBar: View {
         Group {
             if #available(macOS 27, *) {
                 ViewThatFits(in: .horizontal) {
-                    ReviewScopeControl(scopes: scopes, selection: selection, showsIcons: true, select: select)
-                    ReviewScopeControl(scopes: scopes, selection: selection, showsIcons: false, select: select)
+                    ReviewScopeControl(scopes: scopes, selection: selection, layout: .iconsAndCounts, select: select)
+                    ReviewScopeControl(scopes: scopes, selection: selection, layout: .iconsOnly, select: select)
                 }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    control(showsIcons: true)
-                    control(showsIcons: false)
+                    control(layout: .iconsAndCounts)
+                    control(layout: .iconsOnly)
                 }
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.2), value: selection)
                 .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: pressed)
@@ -69,11 +74,11 @@ struct ReviewScopeBar: View {
         .padding(.bottom, 2)
     }
 
-    private func control(showsIcons: Bool) -> some View {
+    private func control(layout: ReviewScopeLayout) -> some View {
         GlassEffectContainer {
             HStack(spacing: 0) {
                 ForEach(scopes, id: \.scope) { item in
-                    segment(item, showsIcons: showsIcons)
+                    segment(item, layout: layout)
                 }
             }
             .padding(2)
@@ -85,23 +90,18 @@ struct ReviewScopeBar: View {
         .accessibilityLabel("Review scope")
     }
 
-    private func segment(_ item: (scope: ReviewScope, count: Int?, isCapped: Bool), showsIcons: Bool) -> some View {
+    private func segment(_ item: (scope: ReviewScope, count: Int?, isCapped: Bool), layout: ReviewScopeLayout) -> some View {
         let isSelected = item.scope == selection
-        let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
+        let count = layout == .iconsAndCounts ? item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" } : nil
         return Button {
             select(item.scope)
         } label: {
             HStack(spacing: 4) {
-                if showsIcons || count == nil {
-                    Image(systemName: item.scope.symbol)
-                        .accessibilityHidden(true)
-                }
+                Image(systemName: item.scope.symbol)
+                    .accessibilityHidden(true)
                 if let count {
                     Text(verbatim: count)
                         .font(.caption.monospacedDigit())
-                } else if !showsIcons {
-                    Text(verbatim: item.scope.title)
-                        .font(.caption)
                 }
             }
             .lineLimit(1)
@@ -134,7 +134,7 @@ struct ReviewScopeBar: View {
         })
         .help("\(item.scope.title) (⌃\(item.scope.shortcutNumber))")
         .accessibilityLabel(item.scope.title)
-        .accessibilityValue(count ?? "")
+        .accessibilityValue(item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" } ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -152,7 +152,7 @@ private struct ScopePressStyle: ButtonStyle {
 private struct ReviewScopeControl: NSViewRepresentable {
     let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
     let selection: ReviewScope
-    let showsIcons: Bool
+    let layout: ReviewScopeLayout
     let select: (ReviewScope) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -174,12 +174,9 @@ private struct ReviewScopeControl: NSViewRepresentable {
         context.coordinator.select = select
         control.segmentCount = scopes.count
         for (index, item) in scopes.enumerated() {
-            let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
-            control.setLabel(count ?? (showsIcons ? "" : item.scope.title), forSegment: index)
-            control.setImage(
-                showsIcons || count == nil ? NSImage(systemSymbolName: item.scope.symbol, accessibilityDescription: nil) : nil,
-                forSegment: index
-            )
+            let count = layout == .iconsAndCounts ? item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" } : nil
+            control.setLabel(count ?? "", forSegment: index)
+            control.setImage(NSImage(systemSymbolName: item.scope.symbol, accessibilityDescription: nil), forSegment: index)
             control.setToolTip("\(item.scope.title) (⌃\(item.scope.shortcutNumber))", forSegment: index)
             control.setWidth(0, forSegment: index)
         }
@@ -188,7 +185,8 @@ private struct ReviewScopeControl: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context _: Context) -> CGSize? {
         let ideal = control.fittingSize
-        return CGSize(width: max(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
+        let width = layout == .iconsOnly ? proposal.width ?? ideal.width : max(ideal.width, proposal.width ?? ideal.width)
+        return CGSize(width: width, height: ideal.height)
     }
 
     final class Coordinator: NSObject {
