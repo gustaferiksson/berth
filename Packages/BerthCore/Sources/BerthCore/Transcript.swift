@@ -63,8 +63,8 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let lastActivity: Date
     public let lastPrompt: Date
     public let lastTypedPrompt: Date?
-    public let branch: String?
-    public let branches: [String]
+    public var branch: String?
+    public var branches: [String]
     public var pullRequests: [PullRequestLink]
     public let issueRefs: [IssueRef]
     public let createdIssues: [IssueRef]

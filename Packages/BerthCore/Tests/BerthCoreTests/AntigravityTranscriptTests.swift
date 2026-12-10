@@ -117,6 +117,34 @@ struct AntigravityTranscriptTests {
         ])
     }
 
+    @Test func readsBothEditShapesAndMapsPlanSteps() throws {
+        let url = try write([
+            #"{"step_index":1,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"/fixture/a","Target":"old","Replacement":"new"}},{"name":"edit_file","args":{"Path":"/fixture/b","Edits":[{"Target":"one","Replacement":"uno"},{"Target":"two","Replacement":"dos"}]}},{"name":"update_steps","args":{"steps":[{"title":"Write it","status":"done"}]}}]}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let entries = try #require(AntigravityTranscript.read(url, after: nil, queue: [])).entries
+        #expect(entries[0].oldText == "old" && entries[0].newText == "new")
+        #expect(entries[1].oldText == "one\ntwo" && entries[1].newText == "uno\ndos")
+        #expect(entries[2].name == "TodoWrite")
+        #expect(entries[2].text == #"{"steps":[{"status":"done","title":"Write it"}]}"#)
+    }
+
+    @Test func listsBackgroundCommandsUntilTheyFinish() throws {
+        let running = { (index: Int, task: String) in
+            #"{"step_index":\#(index),"type":"GENERIC","status":"RUNNING","created_at":"2026-03-04T10:00:00Z","content":"Created At: x\nTool is running as a background task with task id: s/\#(task)\nTask Description: sleep 20\nTask logs are available at: file:///x"}"#
+        }
+        let url = try write([
+            running(2, "task-1"), running(4, "task-2"),
+            #"{"step_index":6,"type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE> content=Task id \"s/task-1\" finished with result:\nDuration: 20s </SYSTEM_MESSAGE>"}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let tasks = AntigravityTranscript.tasks(root: url.deletingLastPathComponent(), session: url)
+        #expect(tasks.map(\.id) == ["s/task-2"])
+        #expect(tasks.first?.title == "sleep 20")
+        #expect(tasks.first?.toolUseID == "step-4")
+        #expect(Harness.antigravity.readTasks != nil && Harness.antigravity.supports(.backgroundTasks))
+    }
+
     private func write(_ lines: [String], suffix: String = "") throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "agy-transcript-\(UUID().uuidString).jsonl")
         try (lines.joined(separator: "\n") + "\n" + suffix).write(to: url, atomically: true, encoding: .utf8)

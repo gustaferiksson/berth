@@ -125,7 +125,8 @@ struct AntigravityTests {
     @Test func newLaunchesPassTheModelAndEffortAndResumesIgnoreThem() {
         let options = LaunchOptions(model: "fixture-model-high", effort: "high")
         let plain = #"/bin/zsh -ilc 'agy ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#
-        for start in [LaunchStart.new, .newInWorktree] {
+        #expect(Harness.antigravity.command(.newInWorktree, options) == #"/bin/zsh -ilc 'wt switch --create "agy-$(date +%m%d-%H%M%S)" --no-cd -x agy -- --model fixture-model-high --effort high ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
+        for start in [LaunchStart.new] {
             #expect(Harness.antigravity.command(start, LaunchOptions()) == plain)
             #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --model fixture-model-high --effort high ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
             #expect(Harness.antigravity.command(start, LaunchOptions(model: "two words; echo fixture")) == plain)
@@ -186,7 +187,7 @@ struct AntigravityTests {
         #expect(AntigravityLaunch.claim(for: opened, cwd: "/tmp", in: sessions, excluding: ["first", "later"]) == nil)
     }
 
-    @Test func doesNotClaimFromALinkedWorktree() throws {
+    @Test func claimsFromALinkedWorktreeOfTheSameRepository() throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let main = fixture.root.appending(path: "repository")
@@ -198,7 +199,8 @@ struct AntigravityTests {
         try "../..\n".write(to: gitDirectory.appending(path: "commondir"), atomically: true, encoding: .utf8)
         let opened = Date(timeIntervalSince1970: 100)
         let session = SessionSummary(id: first, cwd: worktree.path, title: "Worktree", lastActivity: opened, agent: .antigravity, startedAt: opened)
-        #expect(AntigravityLaunch.claim(for: opened, cwd: main.path, in: [session], excluding: []) == nil)
+        #expect(AntigravityLaunch.claim(for: opened, cwd: main.path, in: [session], excluding: [])?.id == first)
+        #expect(AntigravityLaunch.claim(for: opened, cwd: fixture.root.appending(path: "other").path, in: [session], excluding: []) == nil)
     }
 
     @Test func reportsLiveStatusFromCompleteTranscriptSteps() throws {
@@ -379,6 +381,27 @@ struct AntigravityTests {
         #expect(tracking?.start == "auto")
         #expect(tracking?.cycle.reachable(from: "auto") == ["auto", "plan", "default", "acceptEdits"])
         #expect(tracking?.cycle.next(after: "acceptEdits") == "auto")
+    }
+
+    @Test func indexesPullRequestsAndIssuesFromTheTranscriptIncrementally() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory(#"{"display":"Fix it","timestamp":3000,"workspace":"/fixture/first","conversationId":"\#(first)"}"# + "\n")
+        let created = #"{"step_index":3,"type":"GENERIC","status":"DONE","content":"Command exited with code 0.\n\nCommand output:\nhttps://github.com/example/widgets/pull/42\n"}"#
+        let mentioned = #"{"step_index":5,"type":"GENERIC","status":"DONE","content":"Command exited with code 0.\n\nCommand output:\nSee https://github.com/example/other/pull/7 for context"}"#
+        let url = try fixture.writeTranscript(id: first, lines: [prompt("Fix https://github.com/example/widgets/issues/12"), created, mentioned])
+        var index = AntigravityIndex(root: fixture.root)
+        let session = try #require(index.refresh().first)
+        #expect(session.pullRequests == [PullRequestLink(repository: "example/widgets", number: 42)])
+        #expect(session.issueRefs == [IssueRef(repository: "example/widgets", number: 12)])
+
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((created.replacing("/pull/42", with: "/pull/43") + "\n").utf8))
+        try handle.close()
+        let later = try #require(index.refresh().first)
+        #expect(later.pullRequests.map(\.number) == [42, 43])
+        #expect(later.issueRefs == session.issueRefs)
     }
 
     private func prompt(_ text: String) -> String {

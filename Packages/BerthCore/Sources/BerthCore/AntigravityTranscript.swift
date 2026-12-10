@@ -19,7 +19,7 @@ struct AntigravityTranscript: Equatable, Sendable {
     struct Step: Decodable {
         struct ToolCall: Decodable {
             let name: String?
-            let args: CodexTranscript.Arguments?
+            let args: AntigravityArguments?
 
             var displayName: String {
                 switch name {
@@ -28,6 +28,7 @@ struct AntigravityTranscript: Equatable, Sendable {
                 case "edit_file": "Edit"
                 case "write_file": "Write"
                 case "search_web": "WebSearch"
+                case "update_steps": "TodoWrite"
                 default: name ?? "Tool call"
                 }
             }
@@ -195,6 +196,7 @@ struct AntigravityTranscript: Equatable, Sendable {
     private static func toolUse(_ call: Step.ToolCall, toolID: String, date: Date?, encoder: JSONEncoder, textLimit: Int) -> RemoteEntry {
         let id = "\(toolID)-use"
         let values = call.args?.strings ?? [:]
+        let edits = call.args?.edits ?? []
         let name = String(call.displayName.prefix(TranscriptTail.maxText))
         switch call.name {
         case "run_command":
@@ -207,11 +209,17 @@ struct AntigravityTranscript: Equatable, Sendable {
 
         case "read_file", "edit_file", "write_file":
             let path = values["Path"].map { String($0.prefix(TranscriptTail.maxText)) }
-            let old = call.name == "edit_file" ? values["Target"] : nil
-            let new = call.name == "edit_file" ? values["Replacement"] : call.name == "write_file" ? values["Content"] : nil
+            let targets = values["Target"].map { [$0] } ?? edits.compactMap(\.target)
+            let replacements = values["Replacement"].map { [$0] } ?? edits.compactMap(\.replacement)
+            let old = call.name == "edit_file" && !targets.isEmpty ? targets.joined(separator: "\n") : nil
+            let new = call.name == "edit_file" ? (replacements.isEmpty ? nil : replacements.joined(separator: "\n")) : call.name == "write_file" ? values["Content"] : nil
             var entry = RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, filePath: path, oldText: old.map { String($0.prefix(textLimit)) }, newText: new.map { String($0.prefix(textLimit)) }, date: date)
             if let longest = [new, old].compactMap(\.self).max(by: { $0.count < $1.count }) { entry.markCut(full: longest, limit: textLimit) }
             return entry
+
+        case "update_steps":
+            let raw = String(decoding: (try? encoder.encode(["steps": call.args?.steps ?? []])) ?? Data(), as: UTF8.self)
+            return RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: toolID, name: name, date: date)
 
         default:
             let detail = call.name == "search_web" ? values["query"] : values.sorted { $0.key < $1.key }.first { !$0.value.allSatisfy(\.isWhitespace) }?.value
@@ -269,5 +277,36 @@ struct AntigravityTranscript: Equatable, Sendable {
         guard first < lastNewline else { return [] }
 
         return data[first..<lastNewline].split(separator: newline)
+    }
+}
+
+struct AntigravityArguments: Decodable {
+    struct Edit: Decodable {
+        let target: String?
+        let replacement: String?
+
+        enum CodingKeys: String, CodingKey {
+            case target = "Target", replacement = "Replacement"
+        }
+    }
+
+    struct PlanStep: Codable {
+        let title: String?
+        let status: String?
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case edits = "Edits", steps
+    }
+
+    let strings: [String: String]
+    let edits: [Edit]
+    let steps: [PlanStep]
+
+    init(from decoder: any Decoder) throws {
+        strings = try CodexTranscript.Arguments(from: decoder).strings
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        edits = (try? container.decode([Edit].self, forKey: .edits)) ?? []
+        steps = (try? container.decode([PlanStep].self, forKey: .steps)) ?? []
     }
 }

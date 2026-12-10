@@ -34,6 +34,7 @@ extension Snapshot {
     private static var showsQueuedScript: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationScriptQueued") }
     private static var settlesQueuedScript: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationScriptSettled") }
     private static var showsCodexApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexApproval") }
+    private static var showsAntigravityTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationAntigravityTasks") }
     private static var showsCodexTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexTasks") }
     private static var showsAntigravityApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationAntigravityApproval") }
     private static var showsSlashCommands: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashCommands") }
@@ -49,7 +50,7 @@ extension Snapshot {
     }
 
     private static var usesAntigravityConversation: Bool {
-        showsAntigravityApproval || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "antigravity"
+        showsAntigravityApproval || showsAntigravityTasks || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "antigravity"
     }
 
     private static var conversationStart: Date { Date.now.addingTimeInterval(-420) }
@@ -452,6 +453,14 @@ extension Snapshot {
             lines += [
                 #"{"step_index":13,"type":"USER_INPUT","content":"<USER_REQUEST>Run the sample export too.</USER_REQUEST>"}"#,
                 #"{"step_index":14,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"./scripts/daily-export.sh --sample","toolSummary":"Generate a sample daily export to verify the UTC date."}}]}"#,
+            ]
+        }
+        if showsAntigravityTasks {
+            lines += [
+                #"{"step_index":13,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"update_steps","args":{"steps":[{"title":"Format dates in UTC","status":"done"},{"title":"Document the default","status":"in_progress"}]}},{"name":"edit_file","args":{"Path":"Sources/DailyExport.swift","Edits":[{"Target":"let day = Calendar.current","Replacement":"let day = utcCalendar"},{"Target":"formatter.locale = .current","Replacement":"formatter.locale = Locale(identifier: \"en_US_POSIX\")"}]}},{"name":"run_command","args":{"CommandLine":"swift test --filter DailyExportTests","WaitMsBeforeAsync":5000,"toolSummary":"Run the export tests"}}]}"#,
+                #"{"step_index":14,"type":"GENERIC","status":"DONE","content":"Plan updated"}"#,
+                #"{"step_index":15,"type":"GENERIC","status":"DONE","content":"Updated Sources/DailyExport.swift"}"#,
+                #"{"step_index":16,"type":"GENERIC","status":"RUNNING","created_at":"\#(ISO8601DateFormatter().string(from: .now - 50))","content":"Tool is running as a background task with task id: fixture/task-16\nTask Description: swift test --filter DailyExportTests\nTask logs are available at: file:///tmp/fixture.log"}"#,
             ]
         }
         try? (lines.joined(separator: "\n") + "\n").write(to: logs.appending(path: "transcript_full.jsonl"), atomically: true, encoding: .utf8)
@@ -1481,6 +1490,9 @@ extension Snapshot {
         if let mode = UserDefaults.standard.string(forKey: "snapshotAgentChrome") { await driveAgentChrome(mode, store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }
         save(".conversation.png")
+        if showsAntigravityTasks {
+            print("antigravity background tasks \(store.backgroundTasks.map(\.title))")
+        }
         if let turnsBack = UserDefaults.standard.string(forKey: "snapshotConversationScrolledUp").flatMap(Int.init), let id = store.conversationModels[tab.id]?.turns.dropLast(turnsBack).last?.id {
             ConversationProbe.scrollToTurnBottom?(id)
             try? await Task.sleep(for: .seconds(1))
