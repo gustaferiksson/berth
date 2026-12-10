@@ -34,11 +34,14 @@ public enum Handoff {
         context(turns: turns, source: source, sessionID: sessionID, transcript: transcript, hasEarlier: hasEarlier, budget: budget) + "\n\n" + message
     }
 
-    // A target harness's transcript keeps the whole prompt, so the history block is split off again to show only what the user typed.
+    // A target harness's transcript keeps the whole prompt, so the leading Berth blocks are split off again to show only what the user typed.
     public static func message(in prompt: String) -> String {
-        guard prompt.hasPrefix(openTag), let close = prompt.range(of: closeTag) else { return prompt }
-
-        return String(prompt[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let blocks = [(openTag, closeTag), (DelegatePolicy.openTag, DelegatePolicy.closeTag)]
+        var rest = prompt
+        while let block = blocks.first(where: { rest.hasPrefix($0.0) }), let close = rest.range(of: block.1) {
+            rest = String(rest[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return rest
     }
 
     public static func context(turns: [Turn], source: Agent, sessionID: String, transcript: URL?, hasEarlier: Bool = false, budget: Int = budgetBytes) -> String {
