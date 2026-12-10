@@ -18,6 +18,13 @@ struct ReviewDocument: Hashable {
 
     var showsItemDetails: Bool { issue != nil || agent != nil || pullRequestTab == .details }
     var pullRequestNumber: Int? { pullRequestLink?.number ?? pullRequestOrigin?.link.number }
+
+    var item: ItemReference? {
+        if let issue { return ItemReference(repository: issue.repository, number: issue.number, isPullRequest: false) }
+        guard pullRequestTab == .details, let pullRequestLink else { return nil }
+
+        return ItemReference(repository: pullRequestLink.repository, number: pullRequestLink.number, isPullRequest: true)
+    }
 }
 
 struct ReviewPullRequestOrigin: Hashable {

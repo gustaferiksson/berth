@@ -138,7 +138,7 @@ struct PullRequestPageBody: View {
     private var files: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("\(page.files.count) changed files, +\(page.files.reduce(0) { $0 + $1.additions }) -\(page.files.reduce(0) { $0 + $1.deletions })")
+                Text("^[\(page.files.count) changed file](inflect: true), +\(page.files.reduce(0) { $0 + $1.additions }) -\(page.files.reduce(0) { $0 + $1.deletions })")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -331,11 +331,9 @@ struct ItemTimelineView: View {
 }
 
 struct IssuePageBody: View {
-    let model: ItemPageModel
     let page: ItemPage
     @State private var launch = LaunchChoice()
     @Environment(Store.self) private var store
-    @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         let preview = page.preview

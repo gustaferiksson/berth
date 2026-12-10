@@ -74,7 +74,7 @@ struct PullRequestDiffView: View {
                 .padding(.horizontal)
                 .padding(.bottom)
             }
-            .navigationSubtitle("+\(additions.formatted()) −\(deletions.formatted()) in \(total.formatted()) files")
+            .navigationSubtitle("+\(additions.formatted()) −\(deletions.formatted()) in ^[\(total) file](inflect: true)")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     DiffOptionsMenu(wraps: $wraps, expanded: $expanded, keys: keys)

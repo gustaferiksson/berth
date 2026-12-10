@@ -104,7 +104,7 @@ struct ContentView: View {
                 }
                 .background {
                     if store.sidebarSegment.itemKind != nil {
-                        Color.clear.navigationTitle(store.itemLists.query.scope.title)
+                        Color.clear.navigationTitle(store.itemLists.query.scope.title).navigationSubtitle("")
                     } else if let selected, !store.isHarborShown {
                         TabTitle(tab: selected, terminal: selected.terminal, sessionTitle: store.sessionTitle(of: selected))
                     } else {

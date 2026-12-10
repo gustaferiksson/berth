@@ -38,7 +38,7 @@ struct ItemPageView: View {
                             if reference.isPullRequest {
                                 PullRequestPageBody(model: model, page: page)
                             } else {
-                                IssuePageBody(model: model, page: page)
+                                IssuePageBody(page: page)
                             }
                         }
                         .padding(16)
@@ -49,7 +49,10 @@ struct ItemPageView: View {
                 }
             }
         }
-        .task(id: reference) { await model.load() }
+        .task(id: reference) {
+            await model.load()
+            if let title = model.page?.preview.title { store.itemTitles[reference] = title }
+        }
     }
 }
 

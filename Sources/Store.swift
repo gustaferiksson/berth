@@ -391,6 +391,8 @@ final class Store {
         }
     }
 
+    var itemTitles: [ItemReference: String] = [:]
+
     var linkedPullRequests = Snapshot.fixtureLinkedPullRequests {
         didSet {
             guard oldValue != linkedPullRequests else { return }
