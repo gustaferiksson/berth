@@ -13,13 +13,14 @@ public enum CodexLaunch {
     }
 
     public static func claim(for opened: Date, cwd: String, in sessions: [SessionSummary], excluding claimed: Set<String>) -> SessionSummary? {
+        let path = URL(filePath: cwd).resolvingSymlinksInPath().path
         let candidates = sessions
             .filter { session in
                 session.agent == .codex && !claimed.contains(session.id)
                     && session.startedAt.map { $0 >= opened } == true
             }
             .sorted { ($0.startedAt ?? .distantFuture) < ($1.startedAt ?? .distantFuture) }
-        if let exact = candidates.first(where: { $0.cwd == cwd }) { return exact }
+        if let exact = candidates.first(where: { URL(filePath: $0.cwd).resolvingSymlinksInPath().path == path }) { return exact }
         guard !candidates.isEmpty else { return nil }
 
         let repository = RepositoryRoot.resolve(cwd)

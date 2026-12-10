@@ -35,6 +35,12 @@ struct CodexLaunchTests {
         #expect(CodexLaunch.claim(for: opened, cwd: "/a", in: sessions, excluding: ["first"])?.id == "late")
     }
 
+    @Test func claimsAThroughASymlinkedFolderWhenTheRolloutRecordsTheResolvedPath() {
+        let opened = Date(timeIntervalSince1970: 1000)
+        let session = SessionSummary(id: "resolved", cwd: "/private/tmp", title: "t", lastActivity: opened, agent: .codex, startedAt: Date(timeIntervalSince1970: 1010))
+        #expect(CodexLaunch.claim(for: opened, cwd: "/tmp", in: [session], excluding: [])?.id == "resolved")
+    }
+
     @Test func prefersExactThenClaimsALinkedWorktreeOfTheSameRepository() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "codex-claim-\(UUID().uuidString)").resolvingSymlinksInPath()
         defer { try? FileManager.default.removeItem(at: root) }
