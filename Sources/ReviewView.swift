@@ -1650,6 +1650,18 @@ struct ReviewDiffColumn: View {
                     ItemPageView(reference: ItemReference(repository: link.repository, number: link.number, isPullRequest: true))
                         .id(link)
                 }
+            } else if let model = store.reviewModel, let tab = shownTab(of: model), let agent = tab.document.agent {
+                VStack(spacing: 0) {
+                    strip(model, tab: tab, style: style)
+                    Divider()
+                    ChildAgentTabView(sessionID: agent)
+                        .id(agent)
+                        .task(id: store.tab(forSession: agent)?.id) {
+                            guard let tab = store.tab(forSession: agent), store.isConversationEnabled, tab.agent.harness.supports(.conversation) else { return }
+
+                            store.startSideConversation(for: tab)
+                        }
+                }
             } else if let model = store.reviewModel, let tab = shownTab(of: model), let issue = tab.document.issue {
                 VStack(spacing: 0) {
                     strip(model, tab: tab, style: style)
@@ -1921,7 +1933,9 @@ struct ReviewDiffColumn: View {
         case .range: document.pullRequestNumber.map { " (PR #\($0))" } ?? ""
         case nil: ""
         }
-        let title = if let issue = document.issue {
+        let title = if let agent = document.agent {
+            store.sessionsByID[agent]?.title ?? "Agent"
+        } else if let issue = document.issue {
             "Issue #\(issue.number)"
         } else if let number = document.pullRequestNumber {
             switch document.pullRequestTab {
@@ -1939,8 +1953,17 @@ struct ReviewDiffColumn: View {
             id: tab.id,
             title: parents.isEmpty ? title : "\(title) · \(parents.joined(separator: "/"))",
             help: "\(document.path.isEmpty ? title : document.path + compare)\(previewHint)",
+            dot: document.agent.flatMap(agentDot),
             isPreview: tab.isPreview
         )
+    }
+
+    private func agentDot(_ sessionID: String) -> Color? {
+        switch store.rowState(of: store.liveBySession[sessionID]) {
+        case .needsYou: store.theme.needsYou
+        case .working, .compacting: .accentColor
+        default: nil
+        }
     }
 
     private func tabActions(for id: UUID, in model: ReviewModel) -> [DocumentTabAction] {
@@ -1970,6 +1993,7 @@ struct ReviewDiffColumn: View {
         actions.append(DocumentTabAction(title: "Close Others", isEnabled: model.tabs.count > 1) {
             model.selectedTabID = id
             for other in model.tabs where other.id != id { model.close(other.id) }
+            store.pruneSideConversations()
         })
         return actions
     }
