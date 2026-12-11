@@ -1,3 +1,4 @@
+import BerthCore
 import SwiftUI
 
 struct SidebarSettings: View {
@@ -15,60 +16,74 @@ struct SidebarSettings: View {
     @AppStorage(Self.showsHeadlessKey) private var showsHeadless = false
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Position", selection: $sidebarPosition) {
+        @Bindable var store = store
+        SettingsForm(page: .sidebar) { id in
+            switch id {
+            case .sidebarPosition:
+                Picker(selection: $sidebarPosition) {
                     Text("Left").tag(SidebarPosition.left)
                     Text("Right").tag(SidebarPosition.right)
+                } label: {
+                    SettingLabel(id)
                 }
                 .pickerStyle(.segmented)
-            } header: {
-                Text("Layout")
-            }
-            Section {
-                Picker("Finished members", selection: $finishedMembers) {
-                    ForEach(FinishedMembers.allCases, id: \.self) { Text($0.title).tag($0) }
+                .settingRow(id, key: "sidebarPosition")
+
+            case .groupingMode:
+                Picker(selection: $store.groupingMode) {
+                    ForEach(GroupingMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(id)
                 }
-            } header: {
-                Text("Tasks")
-            } footer: {
-                Text("A task lists the sessions that are working, need you, are unread or open. The others are idle or finished.")
-            }
-            Section {
-                Toggle("Show plan usage", isOn: $showsPlanUsage)
-                Toggle("Divide session bar into hours", isOn: $showsSessionUsageDivisions)
+                .settingRow(id, key: "groupingMode")
+
+            case .finishedMembers:
+                Picker(selection: $finishedMembers) {
+                    ForEach(FinishedMembers.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(id)
+                }
+                .settingRow(id, key: FinishedMembers.key)
+
+            case .showsPlanUsage:
+                Toggle(isOn: $showsPlanUsage) { SettingLabel(id) }
+                    .settingRow(id, key: PlanUsageFetch.enabledKey)
+
+            case .sessionUsageDivisions:
+                Toggle(isOn: $showsSessionUsageDivisions) { SettingLabel(id) }
                     .disabled(!showsPlanUsage)
-                Toggle("Divide weekly bar into days", isOn: $showsWeeklyUsageDivisions)
+                    .settingRow(id, key: "showsSessionUsageDivisions")
+
+            case .weeklyUsageDivisions:
+                Toggle(isOn: $showsWeeklyUsageDivisions) { SettingLabel(id) }
                     .disabled(!showsPlanUsage)
-            } header: {
-                Text("Usage")
-            } footer: {
-                Text("Shows the 5-hour and weekly limits with a pace marker. Berth reads Claude Code’s sign-in from the Keychain (macOS may ask once), asks Anthropic for your usage at most once a minute and never stores the token. With Codex on, it adds Codex’s limits from your latest session, which only update while Codex runs.")
-            }
-            Section {
-                Picker("Style", selection: $usageMeterStyle) {
+                    .settingRow(id, key: "showsWeeklyUsageDivisions")
+
+            case .usageMeterStyle:
+                Picker(selection: $usageMeterStyle) {
                     Text("Grid").tag(UsageMeterStyle.barGrid)
                     Text("Rings").tag(UsageMeterStyle.doubleRings)
+                } label: {
+                    SettingLabel(id)
                 }
-                Toggle("Show percentages", isOn: $showsUsagePercentages)
-            }
-            Section {
-                Toggle("Show Headless Sessions", isOn: $showsHeadless)
-            } header: {
-                Text("Sessions")
-            } footer: {
-                Text("Sessions started by scripts and agents with claude -p have no terminal. Berth hides them from the sidebar, tasks, Harbor and Remote, and search and the palette still find them.")
-            }
-            Section {
-                Toggle("Rich previews", isOn: $richPreviews)
-            } header: {
-                Text("Previews")
-            } footer: {
-                Text("Hover a pull request in the sidebar or a row in the launcher, or press Space on a launcher row, for a preview with checks, reviews and the description. Berth asks GitHub through the gh CLI.")
+                .settingRow(id, key: UsageMeterStyle.key)
+
+            case .showsUsagePercentages:
+                Toggle(isOn: $showsUsagePercentages) { SettingLabel(id) }
+                    .settingRow(id, key: UsageMeterStyle.showsPercentagesKey)
+
+            case .showsHeadlessSessions:
+                Toggle(isOn: $showsHeadless) { SettingLabel(id) }
+                    .settingRow(id, key: Self.showsHeadlessKey)
+
+            case .richPreviews:
+                Toggle(isOn: $richPreviews) { SettingLabel(id) }
+                    .settingRow(id, key: ItemPreviewSetting.key)
+
+            default:
+                EmptyView()
             }
         }
-        .formStyle(.grouped)
-        .frame(height: 600)
         .onChange(of: showsHeadless) { store.formTasks() }
         .onChange(of: showsPlanUsage) {
             Task {

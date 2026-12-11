@@ -1,3 +1,4 @@
+import BerthCore
 import SwiftUI
 
 struct SimulatorSettings: View {
@@ -18,27 +19,35 @@ struct SimulatorSettings: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Show Simulator in the pane switcher", isOn: $isEnabled)
-                Picker("Agent simulator control", selection: $agentControl) {
+        SettingsForm(page: .simulator) { id in
+            switch id {
+            case .simulatorEnabled:
+                Toggle(isOn: $isEnabled) { SettingLabel(id) }
+                    .settingRow(id, key: Self.enabledKey)
+
+            case .agentSimulatorControl:
+                Picker(selection: $agentControl) {
                     ForEach(AgentBrowserPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(id)
                 }
-            } footer: {
-                Text("The Simulator pane needs Xcode. Its bundled helper provides a live view and handles input. Install AXe with brew install axe for agent input and as a fallback for the pane. Ask shows a prompt the first time each session’s agent uses the berth sim commands, and the answer lasts until Berth quits.")
-            }
-            Section {
-                LabeledContent("Maximum running simulators") {
+                .settingRow(id, key: BrowserAccess.Subject.simulator.policyKey)
+
+            case .simulatorMaxRunning:
+                LabeledContent {
                     let value = Binding(
                         get: { min(max(maxRunning, Self.maxRunningRange.lowerBound), Self.maxRunningRange.upperBound) },
                         set: { maxRunning = $0 }
                     )
                     Stepper("\(value.wrappedValue)", value: value, in: Self.maxRunningRange)
+                } label: {
+                    SettingLabel(id)
                 }
-            } footer: {
-                Text("This caps how many simulators can be booted at once, counting every booted device on the Mac, because each booted iPhone simulator holds memory.")
+                .settingRow(id, key: Self.maxRunningKey)
+
+            default:
+                EmptyView()
             }
         }
-        .formStyle(.grouped)
     }
 }

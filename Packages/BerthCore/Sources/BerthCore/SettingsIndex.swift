@@ -83,6 +83,10 @@ public enum SettingsIndex {
         byID[id]!
     }
 
+    public static func entry(_ id: SettingID) -> SettingEntry {
+        byID[id]!.entry
+    }
+
     public static func page(_ id: SettingsPageID) -> SettingsPage {
         pages.first { $0.id == id }!
     }

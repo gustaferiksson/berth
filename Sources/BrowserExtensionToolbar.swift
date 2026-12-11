@@ -1,4 +1,5 @@
 import AppKit
+import BerthCore
 import SwiftUI
 import WebKit
 

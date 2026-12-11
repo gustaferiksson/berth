@@ -46,7 +46,7 @@ extension SettingsIndex {
             .row(.appearanceMode, "Appearance", "Light, dark or follow the system", keywords: ["dark mode", "light mode", "theme", "system"], key: "appearanceMode"),
         ]),
         SettingSection("Window", [
-            .captioned(.windowBackground, "Window Background", "Theme uses the theme’s window colour. Glass adds Liquid Glass. Darker matches the cards.", keywords: ["glass", "liquid glass", "colour", "color", "darker"], key: "windowBackground"),
+            .captioned(.windowBackground, "Window Background", "Theme uses the theme’s window colour. Glass adds Liquid Glass. Darker matches the cards.", keywords: ["glass", "liquid glass", "transparent", "colour", "color", "darker"], key: "windowBackground"),
             .captioned(.matchesSidebarBackground, "Match Sidebar and Window", "Fills the sidebar and Review panel with the terminal theme’s background. Glass keeps both glass.", keywords: ["sidebar", "background", "colour", "color"], key: "matchesSidebarBackground"),
             .captioned(.windowTransparency, "Window Transparency", "Lets the desktop show through behind the sidebar and Review panel, and through the gaps around the cards with Theme or Darker.", keywords: ["opacity", "translucent", "see through", "blur"], key: "windowTransparency"),
         ]),
@@ -93,7 +93,7 @@ extension SettingsIndex {
             .row(.conversationDefaultView, "New tabs open in", "Open new agent tabs in the terminal or the conversation", keywords: ["default", "terminal", "tab"], key: "conversationDefaultView", gate: .conversationEnabled),
         ]),
         SettingSection(nil, [
-            .row(.conversationShellCompletions, "Shell completions (tine)", "Suggests commands, flags and paths while you type after ! in the composer", keywords: ["tine", "autocomplete", "bash", "shell", "completion"], key: "conversationShellCompletions", gate: .conversationEnabled),
+            .captioned(.conversationShellCompletions, "Shell completions (tine)", "Suggests commands, flags and paths while you type after ! in the composer", keywords: ["tine", "autocomplete", "bash", "shell", "completion"], key: "conversationShellCompletions", gate: .conversationEnabled),
         ]),
         SettingSection("Text", footer: "Code blocks, inline code and shell lines use Review's font, size and colours (Settings > Review).", [
             .row(.conversationStyle, "Style", "Presets that set the font, size, spacing and width together", keywords: ["preset", "clean", "spacious", "reading", "terminal"], gate: .conversationEnabled),

@@ -1,38 +1,119 @@
+import BerthCore
 import SwiftUI
-
-enum SettingsTab: String, CaseIterable {
-    case general, appearance, sidebar, terminal, conversation, review, github, browser, simulator, remote, about
-}
 
 struct SettingsView: View {
     @AppStorage("settingsTab") private var storedTab = SettingsTab.general.rawValue
+    @State private var navigation = SettingsNavigation(page: SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settingsTab") ?? "") ?? .general)
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
-        TabView(selection: tab) {
-            SwiftUI.Tab("General", systemImage: "gearshape", value: .general) { GeneralSettings() }
-            SwiftUI.Tab("Appearance", systemImage: "paintbrush", value: .appearance) { AppearanceSettings() }
-            SwiftUI.Tab("Sidebar", systemImage: "sidebar.left", value: .sidebar) { SidebarSettings() }
-            SwiftUI.Tab("Terminal", systemImage: "terminal", value: .terminal) { TerminalSettings() }
-            SwiftUI.Tab("Conversation", systemImage: "bubble.left.and.text.bubble.right", value: .conversation) { ConversationSettings() }
-            SwiftUI.Tab("Review", systemImage: "plusminus.circle", value: .review) { ReviewSettings() }
-            SwiftUI.Tab("GitHub", systemImage: "checklist", value: .github) { GitHubSettings() }
-            integrationTabs
+        @Bindable var navigation = navigation
+        let groups = SettingsSearch.groups(for: navigation.query)
+        let hits = groups.flatMap(\.hits)
+        NavigationSplitView {
+            sidebar(groups)
+                .searchable(text: $navigation.query, placement: .sidebar, prompt: "Search")
+                .searchFocused($isSearchFocused)
+                .navigationSplitViewColumnWidth(215)
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detail
+                .navigationTitle(SettingsIndex.page(navigation.page).title)
         }
-        .frame(width: 720)
+        .environment(navigation)
+        .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: hits) }
+        .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, in: hits) }
+        .onKeyPress(.return, phases: .down) { _ in
+            guard isSearchFocused, let id = navigation.highlightedResult else { return .ignored }
+
+            navigation.open(id)
+            return .handled
+        }
+        .onKeyPress(.escape, phases: .down) { _ in
+            guard isSearchFocused, !navigation.query.isEmpty else { return .ignored }
+
+            navigation.query = ""
+            return .handled
+        }
+        .onChange(of: navigation.query) { navigation.highlightedResult = hits.first?.id }
+        .onChange(of: storedTab) {
+            if let page = SettingsTab(rawValue: storedTab) { navigation.page = page }
+        }
+        .onChange(of: navigation.page) {
+            if !SettingsNavigation.isSnapshot { storedTab = navigation.page.rawValue }
+        }
+        .frame(width: 780)
+        .frame(minHeight: 568)
+        #if DEBUG
+        .onAppear { SettingsNavigation.shown = navigation }
+        #endif
     }
 
-    @TabContentBuilder<SettingsTab> private var integrationTabs: some TabContent<SettingsTab> {
-        SwiftUI.Tab("Browser", systemImage: "globe", value: .browser) { BrowserSettings() }
-        SwiftUI.Tab("Simulator", systemImage: "iphone", value: .simulator) { SimulatorSettings() }
-        SwiftUI.Tab("Remote", systemImage: "iphone.gen3.radiowaves.left.and.right", value: .remote) { RemoteSettings() }
-        SwiftUI.Tab("About", systemImage: "info.circle", value: .about) { AboutSettings() }
+    @ViewBuilder
+    private func sidebar(_ groups: [SettingsSearch.PageHits]) -> some View {
+        if navigation.query.trimmingCharacters(in: .whitespaces).isEmpty {
+            List(SettingsIndex.pages, selection: pageSelection) { page in
+                Label(page.title, systemImage: page.symbol)
+            }
+        } else if groups.isEmpty {
+            ContentUnavailableView.search(text: navigation.query)
+        } else {
+            List(selection: resultSelection) {
+                ForEach(groups) { group in
+                    Section(group.page.title) {
+                        ForEach(group.hits) { hit in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(hit.entry.title)
+                                Text(hit.section.title ?? hit.entry.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    private var tab: Binding<SettingsTab> {
+    @ViewBuilder private var detail: some View {
+        switch navigation.page {
+        case .general: GeneralSettings()
+        case .appearance: AppearanceSettings()
+        case .sidebar: SidebarSettings()
+        case .terminal: TerminalSettings()
+        case .conversation: ConversationSettings()
+        case .review: ReviewSettings()
+        case .github: GitHubSettings()
+        case .browser: BrowserSettings()
+        case .simulator: SimulatorSettings()
+        case .remote: RemoteSettings()
+        case .about: AboutSettings()
+        }
+    }
+
+    private var pageSelection: Binding<SettingsTab?> {
         Binding {
-            SettingsTab(rawValue: storedTab) ?? .general
-        } set: { newTab in
-            storedTab = newTab.rawValue
+            navigation.page
+        } set: { page in
+            if let page { navigation.page = page }
         }
+    }
+
+    private var resultSelection: Binding<SettingID?> {
+        Binding {
+            navigation.highlightedResult
+        } set: { id in
+            navigation.highlightedResult = id
+            if let id { navigation.open(id) }
+        }
+    }
+
+    private func move(by offset: Int, in hits: [SettingsSearch.Hit]) -> KeyPress.Result {
+        guard isSearchFocused, !hits.isEmpty else { return .ignored }
+
+        let current = hits.firstIndex { $0.id == navigation.highlightedResult } ?? -offset
+        navigation.highlightedResult = hits[min(max(current + offset, 0), hits.count - 1)].id
+        return .handled
     }
 }

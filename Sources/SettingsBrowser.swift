@@ -1,32 +1,102 @@
+import AppKit
+import BerthCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BrowserSettings: View {
+    @Environment(Store.self) private var store
     @AppStorage(BrowserModel.searchKey) private var search = BrowserSearch.duckDuckGo
     @AppStorage(BrowserModel.persistentDataKey) private var keepsWebsiteData = false
     @AppStorage(BrowserModel.appearanceKey) private var browserAppearance = BrowserAppearance.auto
     @AppStorage(BrowserModel.developerToolsKey) private var developerTools = true
     @AppStorage(BrowserAccess.Subject.browser.policyKey) private var agentControl = AgentBrowserPolicy.ask
+    @AppStorage(BrowserExtensions.enabledKey) private var areExtensionsEnabled = false
+    @State private var safari: [BrowserExtensionSource] = []
+    @State private var removing: BrowserExtensionEntry?
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Search with", selection: $search) {
+        let extensions = store.browser.extensions
+        SettingsForm(page: .browser, hidden: extensions.entries.isEmpty ? [.browserExtensionList] : []) { id in
+            switch id {
+            case .browserSearchEngine:
+                Picker(selection: $search) {
                     ForEach(BrowserSearch.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(id)
                 }
-                Picker("Web page appearance", selection: $browserAppearance) {
-                    ForEach(BrowserAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                Toggle("Keep website data between launches", isOn: $keepsWebsiteData)
-                Toggle("Developer tools", isOn: $developerTools)
-                Picker("Agent browser control", selection: $agentControl) {
-                    ForEach(AgentBrowserPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-            } footer: {
-                Text("Auto page appearance follows macOS, not Berth’s theme. The Browser pane (⇧⌘B) forgets cookies and logins when Berth quits. Keep website data so logins stick for tabs opened after you change it. Pull request and issue links to GitHub open inside Berth, other GitHub links in the Browser pane. Ask shows a prompt the first time each session’s agent uses the berth browser commands, and the answer lasts until Berth quits. Developer tools let you open Web Inspector from Page Actions or with ⌥⌘I.")
-            }
+                .settingRow(id, key: BrowserModel.searchKey)
 
-            BrowserExtensionSettings()
+            case .browserAppearance:
+                Picker(selection: $browserAppearance) {
+                    ForEach(BrowserAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(id)
+                }
+                .settingRow(id, key: BrowserModel.appearanceKey)
+
+            case .browserKeepsWebsiteData:
+                Toggle(isOn: $keepsWebsiteData) { SettingLabel(id) }
+                    .settingRow(id, key: BrowserModel.persistentDataKey)
+
+            case .browserDeveloperTools:
+                Toggle(isOn: $developerTools) { SettingLabel(id) }
+                    .settingRow(id, key: BrowserModel.developerToolsKey)
+
+            case .agentBrowserControl:
+                Picker(selection: $agentControl) {
+                    ForEach(AgentBrowserPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(id)
+                }
+                .settingRow(id, key: BrowserAccess.Subject.browser.policyKey)
+
+            case .browserExtensionsEnabled:
+                Toggle(isOn: $areExtensionsEnabled) { SettingLabel(id) }
+                    .onChange(of: areExtensionsEnabled) { extensions.setEnabled(areExtensionsEnabled) }
+                    .settingRow(id, key: BrowserExtensions.enabledKey)
+
+            case .browserExtensionList:
+                ForEach(extensions.entries) { entry in
+                    BrowserExtensionRow(entry: entry, extensions: extensions, removing: $removing)
+                        .settingRow(entry.id == extensions.entries.first?.id ? id : nil)
+                }
+                .disabled(!areExtensionsEnabled)
+
+            case .addBrowserExtension:
+                Button(SettingsIndex.entry(id).title + "…") { addExtension() }
+                    .disabled(!areExtensionsEnabled)
+                    .settingRow(id)
+                ForEach(safari.filter { source in !extensions.entries.contains { $0.source == source } }, id: \.path) { source in
+                    HStack {
+                        Text(source.url.deletingPathExtension().lastPathComponent)
+                        Spacer()
+                        Button("Enable") { extensions.add(source) }
+                    }
+                }
+                .disabled(!areExtensionsEnabled)
+
+            default:
+                EmptyView()
+            }
         }
-        .formStyle(.grouped)
+        .task { safari = BrowserExtensionSource.safariExtensions() }
+        .confirmationDialog("Remove “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { entry in
+            Button("Remove", role: .destructive) { extensions.remove(entry.id) }
+        } message: { _ in
+            Text("It stops running and its permissions are forgotten.")
+        }
+    }
+
+    private func addExtension() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.allowedContentTypes = [.zip, .folder] + [UTType(filenameExtension: "crx")].compactMap(\.self)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            try store.browser.extensions.add(contentsOf: url)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 }
