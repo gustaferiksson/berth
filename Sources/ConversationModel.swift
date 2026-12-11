@@ -103,6 +103,7 @@ final class ConversationModel {
     private(set) var advisorModel: String?
     var openSubagent: ConversationSubagentModel?
     var notice: String?
+    var handoffWarning: String?
 
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var entries: [RemoteEntry] = []
@@ -273,6 +274,25 @@ final class ConversationModel {
         return tab.sessionID == nil && tab.agent.harness.claimsNewSession
     }
 
+    func handOffAnyway() async {
+        handoffWarning = nil
+        guard !draft.isEmpty, !isSending, store.pendingHandoffs[tabID] != nil else { return }
+
+        await handOff(draft.text)
+    }
+
+    private func handOff(_ text: String) async {
+        isSending = true
+        notice = nil
+        defer { isSending = false }
+
+        if let refusal = await store.sendHandoff(from: tabID, message: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            notice = refusal
+            return
+        }
+        draft = ConversationDraft()
+    }
+
     func send() async {
         let sent = draft
         guard !sent.isEmpty, !isSending, allowsSendingCommand(sent.text) else { return }
@@ -287,16 +307,12 @@ final class ConversationModel {
         }
 
         if store.pendingHandoffs[tabID] != nil, !sent.text.hasPrefix("/"), !sent.text.hasPrefix("!") {
-            isSending = true
-            notice = nil
-            defer { isSending = false }
-
-            if let refusal = await store.sendHandoff(from: tabID, message: sent.text.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                notice = refusal
+            if let warning = store.handoffWarning(from: tabID) {
+                handoffWarning = warning
                 return
             }
-            draft = ConversationDraft()
-            return
+
+            return await handOff(sent.text)
         }
 
         isSending = true

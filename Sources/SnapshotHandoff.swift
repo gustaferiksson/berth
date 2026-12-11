@@ -27,6 +27,16 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
             print("handoff link \(store.handoffLinks[sessionID].map { "\($0.source.name) \($0.sessionID)" } ?? "none")")
             save(".handoff-divider.png")
+        } else if parts[0] == "warn", parts.count == 2 {
+            store.beginHandoff(from: tab.id, to: target)
+            try? await Task.sleep(for: .seconds(2))
+            let now = Date.now.timeIntervalSince1970 * 1000
+            store.fakeLiveSessions = [LiveSession(pid: 0, sessionId: tab.sessionID ?? "", cwd: tab.cwd, kind: "tab", status: "idle", statusUpdatedAt: now, startedAt: now, observesWaiting: true)]
+            model.setText(parts[1])
+            await model.send()
+            try? await Task.sleep(for: .seconds(1))
+            print("handoff warning \(model.handoffWarning ?? "none"), tabs \(store.tabs.count)")
+            save(".handoff-warning.png")
         } else if parts[0] == "send" || parts[0] == "sendWithoutPending", parts.count == 2 {
             await sendHandoff(parts[1], pending: parts[0] == "send", target: target, store: store, tab: tab, model: model, save: save)
         }

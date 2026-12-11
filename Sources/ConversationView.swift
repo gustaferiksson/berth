@@ -1079,8 +1079,11 @@ private struct ConversationBottomBar: View {
                 }
             }
             if let target = store.pendingHandoffs[tab.id] {
-                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store) { store.pendingHandoffs[tab.id] = nil }
-                    .transition(.blurReplace)
+                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store, warning: model.handoffWarning, handOffAnyway: { Task { await model.handOffAnyway() } }, cancel: {
+                    model.handoffWarning = nil
+                    store.pendingHandoffs[tab.id] = nil
+                })
+                .transition(.blurReplace)
             }
             VStack(spacing: 2) {
                 ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, waiting: denial, focusRequest: composerFocus)
