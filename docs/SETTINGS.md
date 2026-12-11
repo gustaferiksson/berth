@@ -22,7 +22,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `startsInWorktree` | `-bool` | `false` | Start new sessions in a git repo with `claude -w`. |
 | `sidebarPosition` | `-string` | `left` | `left` or `right`. |
 | `sidebarFinishedMembers` | `-string` | `show` | What a sidebar task does with idle or finished members: `show`, `dim` or `hide` (an old `count` falls back to `show`). |
-| `groupingMode` | `-string` | `flat` | `flat` (Activity), `tasks`, or `repository`. Older `project` reads as `repository` and `recent` as `flat`. Read at launch. |
+| `groupingMode` | `-string` | `flat` | `flat` (Activity), `tasks`, or `repository`. Older `project` reads as `repository` and `recent` as `flat`. Read at launch; Settings > Sidebar and View ▸ Group By change it live. |
 | `reviewEnabled` | `-bool` | `false` | Turn on Review (⇧⌘R). |
 | `languageServersEnabled` | `-bool` | `false` | Run language servers in Review. Needs `reviewEnabled`. |
 | `languageServers` | `-string` | unset | JSON array of server entries, see below. Unset means the built-ins. |
@@ -33,16 +33,16 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `reviewLineHeight` | `-float` | `1.3` | Line height multiple, 1.0 to 2.0. |
 | `reviewShowsMinimap` | `-bool` | `true` | Show the diff minimap. |
 | `reviewShowsBlame` | `-bool` | `true` | Show inline Git blame on the caret line in the working-tree editor. |
-| `reviewWrapsLines` | `-bool` | `false` | Soft-wrap long lines in the diff and file viewer instead of scrolling horizontally (strip button, View ▸ Wrap Lines, ⌥⌘Z). |
-| `reviewDiffLayout` | `-string` | `auto` | `auto` (side by side from 760 pt of diff column), `sideBySide` or `inline`. |
-| `reviewTerminalBelow` | `-bool` | `false` | Put the Claude terminal under the diff instead of beside it. |
+| `reviewWrapsLines` | `-bool` | `false` | Soft-wrap long lines in the diff and file viewer instead of scrolling horizontally (strip button, View ▸ Wrap Lines, ⌥⌘Z, Settings > Review). |
+| `reviewDiffLayout` | `-string` | `auto` | `auto` (side by side from 760 pt of diff column), `sideBySide` or `inline`. Settings > Review. |
+| `reviewTerminalBelow` | `-bool` | `false` | Put the Claude terminal under the diff instead of beside it. Settings > Review. |
 | `conversationBodyFont` | `-string` | `system` | Conversation text: `system`, `monospaced` (the terminal font) or `custom`. Settings > Conversation (Style presets Clean, Spacious, Reading and Terminal write these keys together). |
 | `conversationBodyFamily` | `-string` | empty | Font family used when `conversationBodyFont` is `custom`. |
 | `conversationBodySize` | `-float` | `14` | Points; `0` uses the terminal font size. Settings offers 11 to 20. |
 | `conversationLineSpacing` | `-string` | `relaxed` | `compact`, `normal`, `comfortable`, `relaxed` or `spacious` (line height multiples 0.9, 1, 1.15, 1.3, 1.45). |
 | `conversationMessageWidth` | `-string` | `narrow` | `narrow` (680 pt), `normal` (860 pt) or `full`. |
 | `reviewTerminalBelowRatio` | `-float` | `0.6` | The diff's share of the height in that layout, written by dragging the divider. |
-| `reviewChangesAsTree` | `-bool` | `false` | Show Uncommitted and Committed as a folder tree instead of a list. |
+| `reviewChangesAsTree` | `-bool` | `false` | Show Uncommitted and Committed as a folder tree instead of a list. Settings > Review. |
 | `reviewBaseBranches` | `-dict` | unset | The base picked in Review's header, per repository root: `{"<root>" = {"<branch>" = "<ref>";};}`. Unset branches use the PR's base, else `gh-merge-base` or an upstream on another branch, else the nearest branch towards the default branch. |
 | `windowTransparency` | `-float` | `0` | How much of the desktop shows through behind the sidebars and through the gaps around cards with Theme or Darker. The range is 0 to 0.8, with `0` opaque. Settings > Appearance. |
 | `windowBackground` | `-string` | `theme` | Background behind the cards. Use `theme` for the window's chrome colour, `glass` for Liquid Glass or `darker` for the cards' theme background colour. Unknown values use `theme`. Settings > Appearance. |
@@ -62,6 +62,32 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `simulatorMaxRunning` | `-int` | `2` | Maximum running simulators in Settings > Simulator. Berth counts every booted device on the Mac before starting another. Values are clamped to 1 through 6. Stored in UserDefaults independently of `persistsTabs`. |
 | `agentSimulatorControl` | `-string` | `ask` | Whether agents may boot and control a simulator: `ask` prompts once per Claude session (kept until Berth quits), `allow` skips the prompt and `off` refuses. Separate from `agentBrowserControl`, so allowing one never allows the other. Settings > Simulator. |
 | `remoteEnabled` | `-bool` | `false` | Berth Remote. Turn it on in Settings, which creates the token; a `defaults write` alone does nothing. |
+| `remoteToken` | `-string` | unset | The token Berth Remote authenticates with (an HMAC of a nonce, never sent). Created when you turn on Remote; Regenerate Token in Settings > Remote replaces it and disconnects every phone. |
+| `remotePushKeyPath` | `-string` | empty | Path of the APNs auth key (`.p8`) Remote push notifications are signed with. Only the location is stored. Settings > Remote. |
+| `remotePushKeyID` | `-string` | empty | The APNs auth key's ID, filled from an `AuthKey_<ID>.p8` file name. Settings > Remote. |
+| `remotePushTeamID` | `-string` | empty | The Apple developer team ID for APNs, filled from the app's signing team when empty. Settings > Remote. |
+| `appearanceMode` | `-string` | `system` | Berth's appearance: `system`, `light` or `dark`. Picks the matching half of a `light:Name,dark:Name` Ghostty theme. Settings > Appearance. |
+| `claudeEnabled` | `-bool` | `true` | List and launch Claude Code sessions. Settings > General keeps at least one agent on. |
+| `codexEnabled` | `-bool` | `false` | List and launch Codex sessions from `~/.codex`. Settings > General. |
+| `antigravityEnabled` | `-bool` | `false` | List and launch Antigravity CLI (`agy`) sessions. Settings > General. |
+| `launchModel.claude` | `-string` | empty | Model slug or alias for new Claude sessions; empty leaves it to the CLI. Settings > General. |
+| `launchEffort.claude` | `-string` | empty | Reasoning effort for new Claude sessions; empty leaves it to the CLI. Settings > General. |
+| `launchModel.codex` | `-string` | empty | Model slug for new Codex sessions; empty leaves it to the CLI. Settings > General. |
+| `launchEffort.codex` | `-string` | empty | Reasoning effort for new Codex sessions; empty leaves it to the CLI. Settings > General. |
+| `launchModel.antigravity` | `-string` | empty | A slug from `agy models` (effort included) for new Antigravity sessions. Settings > General. |
+| `newSessionAgent` | `-string` | `claude` | The agent ⌘N and the launcher start: `claude`, `codex` or `antigravity`. A disabled agent falls back to the first enabled one. Settings > General. |
+| `keepsSessionsRunning` | `-bool` | `false` | Run new tabs behind the session host so they survive quitting and updating Berth. Applies to tabs opened afterwards. Settings > General. |
+| `conversationEnabled` | `-bool` | `false` | Turn on the Conversation view (⌥⌘J). Settings > Conversation. |
+| `conversationDefaultView` | `-string` | `terminal` | Where new agent tabs open: `terminal` or `conversation`. Needs `conversationEnabled`. Settings > Conversation. |
+| `conversationShellCompletions` | `-bool` | `false` | Suggest commands, flags and paths after `!` in the composer through tine (needs tine 0.1.48 running). Settings > Conversation. |
+| `projectsEnabled` | `-bool` | `false` | GitHub Projects: a Project scope in the launcher, read through `gh` (`read:project`). Settings > GitHub. |
+| `projectsAllowsEditing` | `-bool` | `false` | Allow Move To Status on project items (needs the `project` scope). Settings > GitHub. |
+| `showsPlanUsage` | `-bool` | `false` | Show the 5-hour and weekly plan limits in the sidebar (Claude from Anthropic, Codex from its latest session). Settings > Sidebar. |
+| `showsSessionUsageDivisions` | `-bool` | `false` | Divide the 5-hour bar into hours. Settings > Sidebar. |
+| `showsWeeklyUsageDivisions` | `-bool` | `false` | Divide the weekly bar into days. Settings > Sidebar. |
+| `usageMeterStyle` | `-string` | `rings` | The usage meter: `rings` or `grid`. Settings > Sidebar. |
+| `showsUsagePercentages` | `-bool` | `true` | Show usage percentages beside the meter; `false` shows them on hover only. Settings > Sidebar. |
+| `richPreviews` | `-bool` | `false` | Hover cards for pull requests and issues (checks, reviews, description) from one `gh` GraphQL call. Settings > Sidebar. |
 
 ## Terminal overrides
 
