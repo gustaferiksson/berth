@@ -271,6 +271,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             store.lastKeyInput = .now
             let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
+            // Keys queued behind ⌘N arrive before SwiftUI renders the launcher, so they would reach the session view.
+            if store.launcherMode != nil, (event.window?.firstResponder as? NSTextView)?.isFieldEditor != true, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
+                store.launcherQuery += characters
+                return nil
+            }
             if (event.keyCode == 53 && flags.isEmpty) || (flags == .control && event.charactersIgnoringModifiers == "c") { store.recordTerminalInterrupt() }
             let isTab = event.keyCode == 48
             let isTabCycle = isTab && (flags == .control || flags == [.control, .shift])

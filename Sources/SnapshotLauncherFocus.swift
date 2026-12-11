@@ -54,6 +54,64 @@ extension Snapshot {
         }
         print("launcher focus probe \(failures == 0 ? "PASS" : "FAIL"): \(failures) of \(entries.count) opens failed")
         await probeLauncherReclaim(store: store, window: window)
+        await probeLauncherTyping(store: store, window: window)
+    }
+
+    private static func probeLauncherTyping(store: Store, window: NSWindow) async {
+        let name = { (responder: NSResponder?) in responder.map { "\(type(of: $0))" } ?? "nil" }
+        let hiddenSessionResponders = ["ComposerTextView", "VisibleDropTerminalView", "ConversationTextView"]
+        let typed = "ctx"
+        let codes: [Character: UInt16] = ["c": 8, "t": 17, "x": 7]
+        var failures = 0
+        var cases = 0
+
+        for tab in store.tabs where tab.parentTabID == nil {
+            for delay in [nil, 1, 16, 50, 100] as [Int?] {
+                cases += 1
+                store.launcherMode = nil
+                store.selectedTabID = tab.id
+                store.conversationModels[tab.id]?.setText("")
+                try? await Task.sleep(for: .milliseconds(500))
+                if store.showsConversation(tab) {
+                    store.conversationFocusRequests += 1
+                    try? await Task.sleep(for: .milliseconds(300))
+                } else if let surface = tab.terminal.attachedPlatformView {
+                    window.makeFirstResponder(surface)
+                }
+                let previous = name(window.firstResponder)
+                guard let open = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "n", charactersIgnoringModifiers: "n", isARepeat: false, keyCode: 45) else { continue }
+
+                NSApp.sendEvent(open)
+                if let delay { try? await Task.sleep(for: .milliseconds(delay)) }
+                let typingInto = name(window.firstResponder)
+                // Offscreen, NSApp.sendEvent runs the key monitor but never delivers plain keys, so the probe delivers each key the monitor left alone.
+                for character in typed {
+                    guard let code = codes[character], let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: String(character), charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: code) else { continue }
+
+                    let pending = store.launcherQuery
+                    NSApp.sendEvent(event)
+                    if store.launcherQuery == pending { window.sendEvent(event) }
+                }
+                try? await Task.sleep(for: .seconds(2))
+                let isField = (window.firstResponder as? NSTextView)?.isFieldEditor == true
+                let draft = store.conversationModels[tab.id]?.draft.text ?? ""
+                let holdsFocus = isField && store.launcherMode == .newSession
+                let passed = holdsFocus && store.probeLauncherQuery == typed
+                failures += passed ? 0 : 1
+                let verdict = passed ? "PASS" : holdsFocus ? "FAIL late focus" : "FAIL focus stolen"
+                print("launcher typing \(verdict) \(tab.kind) tab, focused first \(previous), typed \(delay.map { "\($0) ms" } ?? "in the same turn") after open into \(typingInto): first responder after 2 s \(name(window.firstResponder)), pending \(store.launcherQuery.debugDescription), query \(store.probeLauncherQuery.debugDescription), composer draft \(draft.debugDescription)")
+            }
+        }
+        store.launcherMode = nil
+        try? await Task.sleep(for: .milliseconds(500))
+        print("launcher typing probe \(failures == 0 ? "PASS" : "FAIL"): \(failures) failures in \(cases) opens")
+        guard store.sidebarSegment.itemKind != nil else { return }
+
+        store.conversationFocusRequests += 1
+        store.focusSelected()
+        try? await Task.sleep(for: .milliseconds(500))
+        let responder = name(window.firstResponder)
+        print("launcher hidden session focus \(hiddenSessionResponders.contains(responder) ? "FAIL" : "PASS"): first responder \(responder) while \(store.sidebarSegment) shows")
     }
 
     private static func probeLauncherReclaim(store: Store, window: NSWindow) async {

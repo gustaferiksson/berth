@@ -96,6 +96,8 @@ private struct ItemListColumn: View {
         .onChange(of: model.query.scope) { search = "" }
         .task {
             try? await Task.sleep(for: .milliseconds(50))
+            guard store.launcherMode == nil else { return }
+
             isFocused = true
         }
     }

@@ -180,7 +180,11 @@ struct ConversationComposerField: NSViewRepresentable {
         guard focusRequest != context.coordinator.focusRequest else { return }
 
         context.coordinator.focusRequest = focusRequest
-        DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
+        DispatchQueue.main.async {
+            guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else { return }
+
+            textView.window?.makeFirstResponder(textView)
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
@@ -306,6 +310,15 @@ final class ComposerTextView: NSTextView {
     private var measured: (size: CGSize?, font: NSFont, used: CGFloat, height: CGFloat)?
     private var cachedCompletions: [Character: (location: Int, completion: (query: String, replacementRange: NSRange)?)] = [:]
     private var isHandlingKey = false
+
+    override func becomeFirstResponder() -> Bool {
+        guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else {
+            Store.shared.launcherFocusRequests += 1
+            return false
+        }
+
+        return super.becomeFirstResponder()
+    }
 
     @objc func storageDidEdit(_ notification: Notification) {
         measured = nil
