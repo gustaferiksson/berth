@@ -143,7 +143,7 @@ extension SettingsIndex {
             .row(.projectsEnabled, "Show GitHub Projects", "Adds a Project scope to the launcher, grouped by Status", keywords: ["gh", "token", "auth", "permission", "scope", "read:project", "board", "kanban", "status"], key: "projectsEnabled"),
         ]),
         SettingSection("Projects", [
-            .row(.projectList, "Projects", "Choose the projects the launcher shows", keywords: ["gh", "token", "auth", "permission", "scope", "read:project", "board"], gate: .projectsEnabled),
+            .row(.projectList, "Projects", "Choose the projects the launcher shows", keywords: ["gh", "token", "auth", "permission", "scope", "read:project", "board"], key: "projectsSelected", gate: .projectsEnabled),
         ]),
         SettingSection("Changes", footer: "Adds Move To Status to project items in the launcher. This needs the broader project permission.", [
             .row(.projectsAllowsEditing, "Allow changing an item’s status", "Adds Move To Status to project items in the launcher", keywords: ["gh", "token", "auth", "permission", "scope", "project", "write", "edit", "move"], key: "projectsAllowsEditing", gate: .projectsEnabled),
@@ -160,7 +160,7 @@ extension SettingsIndex {
         ]),
         SettingSection("Extensions", footer: "Load an unpacked extension folder, a zip, a Chrome .crx file, or a Safari web extension from Applications. Each extension asks before it gets permissions.", [
             .row(.browserExtensionsEnabled, "Extensions", "Loads web extensions into the Browser pane", keywords: ["chrome", "safari", "crx", "add-on", "plugin"], key: "browserExtensionsEnabled"),
-            .row(.browserExtensionList, "Installed extensions", "Turn installed extensions on or off and pin them to the toolbar", keywords: ["pin", "toolbar", "remove"], gate: .addBrowserExtension),
+            .row(.browserExtensionList, "Installed extensions", "Turn installed extensions on or off and pin them to the toolbar", keywords: ["pin", "toolbar", "remove"], key: "browserExtensions", gate: .addBrowserExtension),
             .row(.addBrowserExtension, "Add Extension", "Loads an extension folder, zip, .crx file or Safari web extension", keywords: ["install", "crx", "zip", "unpacked"], gate: .browserExtensionsEnabled),
         ]),
     ])

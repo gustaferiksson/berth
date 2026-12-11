@@ -18,7 +18,7 @@ struct GitHubSettings: View {
                     .settingRow(id, key: ProjectsModel.enabledKey)
             } else if id == .projectList {
                 projectNotice
-                    .settingRow(id)
+                    .settingRow(id, key: ProjectsModel.selectedKey)
                 projectRows
             } else if id == .projectsAllowsEditing {
                 Toggle(isOn: $allowsEditing) { SettingLabel(id) }

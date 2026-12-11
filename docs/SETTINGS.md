@@ -57,6 +57,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `browserAppearance` | `-string` | `auto` | Appearance of web pages in the Browser pane (their `prefers-color-scheme`): `auto` follows the macOS system appearance (not Berth's own), `light` or `dark` overrides it. Browser chrome always follows the app. Settings > Browser. |
 | `browserDeveloperTools` | `-bool` | `true` | Enables Show Web Inspector in Page Actions and ⌥⌘I while the Browser pane has focus. WebKit applies the Inspect Element preference when a tab’s web view is created. Settings > Browser. |
 | `browserExtensionsEnabled` | `-bool` | `false` | Loads the browser extensions listed in `browserExtensions` into the Browser pane (WebKit's web extension support). Off loads nothing. Settings > Browser > Extensions. design/browser-extensions.md. |
+| `browserExtensions` | data | unset | JSON array of installed extensions with their on and pinned state. Settings > Browser > Extensions adds, removes, toggles and pins them. |
 | `agentBrowserControl` | `-string` | `ask` | Whether agents may run `berth browser` and `berth open-url`: `ask` prompts once per Claude session (Allow for This Session or Deny, kept until Berth quits), `allow` skips the prompt and `off` refuses every command. A command waits up to 2 minutes for the answer. A tab an agent drives shows an Agent badge whose menu stops access. Settings > Browser. |
 | `simulatorEnabled` | `-bool` | `false` | Shows Simulator in the pane switcher (⇧⌘I) when Xcode's `simctl` exists. The sidebar lists the Mac's simulators. AXe (`brew install axe`) adds live view and input for iOS simulators. Settings > Simulator. See design/simulator-pane.md. |
 | `simulatorMaxRunning` | `-int` | `2` | Maximum running simulators in Settings > Simulator. Berth counts every booted device on the Mac before starting another. Values are clamped to 1 through 6. Stored in UserDefaults independently of `persistsTabs`. |
@@ -82,6 +83,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `conversationShellCompletions` | `-bool` | `false` | Suggest commands, flags and paths after `!` in the composer through tine (needs tine 0.1.48 running). Settings > Conversation. |
 | `projectsEnabled` | `-bool` | `false` | GitHub Projects: a Project scope in the launcher, read through `gh` (`read:project`). Settings > GitHub. |
 | `projectsAllowsEditing` | `-bool` | `false` | Allow Move To Status on project items (needs the `project` scope). Settings > GitHub. |
+| `projectsSelected` | `-string` | `[]` | JSON array of the project node ids the launcher shows, in selection order. Written only while `persistsTabs` is on. Settings > GitHub. |
 | `showsPlanUsage` | `-bool` | `false` | Show the 5-hour and weekly plan limits in the sidebar (Claude from Anthropic, Codex from its latest session). Settings > Sidebar. |
 | `showsSessionUsageDivisions` | `-bool` | `false` | Divide the 5-hour bar into hours. Settings > Sidebar. |
 | `showsWeeklyUsageDivisions` | `-bool` | `false` | Divide the weekly bar into days. Settings > Sidebar. |

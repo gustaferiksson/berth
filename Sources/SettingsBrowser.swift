@@ -51,7 +51,7 @@ struct BrowserSettings: View {
             } else if id == .browserExtensionList {
                 ForEach(extensions.entries) { entry in
                     BrowserExtensionRow(entry: entry, extensions: extensions, removing: $removing)
-                        .settingRow(entry.id == extensions.entries.first?.id ? id : nil)
+                        .settingRow(entry.id == extensions.entries.first?.id ? id : nil, key: BrowserExtensions.entriesKey)
                 }
                 .disabled(!areExtensionsEnabled)
             } else if id == .addBrowserExtension {
