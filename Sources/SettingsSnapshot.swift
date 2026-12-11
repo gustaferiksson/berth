@@ -79,8 +79,9 @@ enum SettingsSnapshot {
             exit(1)
         }
 
-        let first = navigation.page
-        var failures = await clickToolbar("Back", in: window) && navigation.page == first ? [] : ["Back with no history left \(first) for \(navigation.page)"]
+        let first = SettingsIndex.page(navigation.page)
+        let expected = first.parent ?? first.id
+        var failures = await clickToolbar("Back", in: window) && navigation.page == expected ? [] : ["Back on opening \(first.id) went to \(navigation.page), expected \(expected)"]
         for location in SettingsIndex.locations {
             let id = location.entry.id
             navigation.litRows = []
@@ -166,25 +167,41 @@ enum SettingsSnapshot {
 
         let afterBack = navigation.page
         _ = await clickToolbar("Forward", in: window)
+        let afterForward = navigation.page
+        let drill = await drillProblems(in: window, navigation: navigation)
         return [
             afterBack == start ? nil : "Back went to \(afterBack), expected \(start)",
-            navigation.page == end ? nil : "Forward went to \(navigation.page), expected \(end)",
-        ].compactMap(\.self)
+            afterForward == end ? nil : "Forward went to \(afterForward), expected \(end)",
+        ].compactMap(\.self) + drill
+    }
+
+    private static func drillProblems(in window: NSWindow, navigation: SettingsNavigation) async -> [String] {
+        await press(["esc"], in: window)
+        navigation.go(to: .agents)
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let link = navigation.linkFrames[.claude], let content = window.contentView else { return ["Agents shows no Claude row"] }
+
+        await click(content.convert(link, to: nil), in: window)
+        return navigation.page == .claude ? [] : ["clicking the Claude row on Agents left \(navigation.page)"]
     }
 
     private static func clickToolbar(_ label: String, in window: NSWindow) async -> Bool {
         let items = (window.toolbar?.items ?? []).flatMap { ($0 as? NSToolbarItemGroup)?.subitems ?? [$0] }
         guard let view = items.first(where: { $0.label == label })?.view else { return false }
 
-        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
-
-            window.sendEvent(event)
-            try? await Task.sleep(for: .milliseconds(80))
-        }
-        try? await Task.sleep(for: .milliseconds(600))
+        await click(view.convert(view.bounds, to: nil), in: window)
         return true
+    }
+
+    private static func click(_ rect: NSRect, in window: NSWindow) async {
+        let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap { type in
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: rect.midX, y: rect.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        guard events.count == 2 else { return }
+
+        NSApp.postEvent(events[1], atStart: false)
+        window.sendEvent(events[0])
+        try? await Task.sleep(for: .milliseconds(700))
     }
 
     private static func addExtensionFixtures() {

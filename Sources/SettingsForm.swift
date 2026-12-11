@@ -26,12 +26,14 @@ final class SettingsNavigation {
     private(set) var reveal: Reveal?
     @ObservationIgnored var visibleFrame = CGRect.zero
     @ObservationIgnored var rowFrames: [SettingID: CGRect] = [:]
+    @ObservationIgnored var linkFrames: [SettingsTab: CGRect] = [:]
     @ObservationIgnored var boundKeys: [SettingID: String] = [:]
     @ObservationIgnored var litRows: Set<SettingID> = []
     @ObservationIgnored var handledReveal = 0
 
     init(page: SettingsTab) {
         self.page = page
+        back = SettingsIndex.page(page).parent.map { [$0] } ?? []
     }
 
     func go(to page: SettingsTab) {
@@ -179,6 +181,7 @@ private struct SettingsLink: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { navigation.linkFrames[page.id] = $0 }
     }
 }
 
