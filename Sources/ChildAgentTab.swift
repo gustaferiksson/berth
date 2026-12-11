@@ -28,6 +28,8 @@ struct SubagentTabView: View {
             } else if tab == nil || didLoad {
                 ContentUnavailableView(subagent.title, systemImage: "moon.zzz", description: Text(tab == nil ? "This agent’s session isn’t open in a tab." : "This agent’s transcript isn’t available."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Color.clear
             }
         }
         .task(id: tab?.id) {
