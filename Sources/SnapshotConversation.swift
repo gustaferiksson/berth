@@ -1161,13 +1161,21 @@ extension Snapshot {
 
             case "focusterminal": if let view = tab.terminal.attachedPlatformView { view.window?.makeFirstResponder(view) }
 
+            case "toggleview":
+                AppAction.showTerminal.perform(on: store)
+                await settle { tab.terminal.isFocused }
+                AppAction.showConversation.perform(on: store)
+
+            case "createpr": store.createPullRequest(sessionID: conversationSession, model: ReviewModel(folder: tab.folder))
+
             case "focusprobe":
                 guard let window = tab.terminal.attachedPlatformView?.window else { break }
 
-                let responder = window.firstResponder
-                let isInTerminal = (responder as? NSView).map { view in tab.terminal.attachedPlatformView.map(view.isDescendant(of:)) ?? false } ?? false
-                let isInConversation = responder is ComposerTextView || responder is ConversationNSTextView || store.isConversationTranscriptFocused
-                print("focusprobe \(argument) \(isInConversation && !isInTerminal ? "PASS" : "FAIL"): responder \(LayoutAudit.responderName(in: window)), transcript focused \(store.isConversationTranscriptFocused), in terminal \(isInTerminal)")
+                let isInTerminal = { (window.firstResponder as? NSView).map { view in tab.terminal.attachedPlatformView.map(view.isDescendant(of:)) ?? false } ?? false }
+                let isInConversation = { window.firstResponder is ComposerTextView || window.firstResponder is ConversationNSTextView || store.isConversationTranscriptFocused }
+                await settle { isInConversation() && !isInTerminal() }
+                let passed = isInConversation() && !isInTerminal()
+                print("focusprobe \(argument) \(passed ? "PASS" : "FAIL"): responder \(LayoutAudit.responderName(in: window)), transcript focused \(store.isConversationTranscriptFocused), in terminal \(isInTerminal())")
 
             case "status" where tab.agent != .claude:
                 let now = Date.now.timeIntervalSince1970 * 1000
@@ -1636,6 +1644,7 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotConversationSubagentTab") { await probeSubagentTab(store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotAgentChrome") { await driveAgentChrome(mode, store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }
+        await settleExpectedResponder(in: window)
         save(".conversation.png")
         if showsAntigravityTasks {
             print("antigravity background tasks \(store.backgroundTasks.map(\.title))")

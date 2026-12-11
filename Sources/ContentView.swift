@@ -10,6 +10,20 @@ enum SidebarPosition: String {
 
 struct ContentView: View {
     @Environment(Store.self) private var store
+
+    var body: some View {
+        let _ = PerfCounters.body(Self.self)
+        let shownPane = store.shownPane
+        WindowLayout(shownPane: shownPane, showsItems: store.sidebarSegment.itemKind != nil, browserURL: shownPane == .browser ? store.browser.shownTab?.url : nil)
+            .equatable()
+    }
+}
+
+private struct WindowLayout: View, Equatable {
+    let shownPane: SessionPane?
+    let showsItems: Bool
+    let browserURL: URL?
+    @Environment(Store.self) private var store
     @AppStorage("sidebarPosition") private var sidebarPosition = SidebarPosition.left
     @AppStorage("trailingSidebarWidth") private var trailingSidebarWidth = 300.0
     @AppStorage("leadingSidebarWidth") private var leadingSidebarWidth = Snapshot.sidebarWidth
@@ -28,28 +42,21 @@ struct ContentView: View {
     @State private var keepsSidebarForDiff = false
     @State private var paneSidebarWidth = SessionPanel.idealWidth
     @State private var previousLauncherScope: LauncherMode?
+    @State private var hasShownItems = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
-    private func advertiseHandoff(_ activity: NSUserActivity, sessionID: String?) {
-        activity.isEligibleForHandoff = true
-        activity.userInfo = [SessionHandoff.sessionIDKey: sessionID ?? ""]
-        activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.shownPane == rhs.shownPane && lhs.showsItems == rhs.showsItems && lhs.browserURL == rhs.browserURL
     }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         @Bindable var store = store
-        let selected = store.tabs.first { $0.id == store.selectedTabID }
-        let taskSource = store.backgroundTaskSource
         let isTrailing = sidebarPosition == .right
-        let showsItems = store.sidebarSegment.itemKind != nil
         let matchesTheme = matchesSidebarBackground && windowBackground != .glass
         let sidebarFill = matchesTheme ? store.theme.background?.opacity(1 - min(windowTransparency, WindowBackdrop.maxTransparency)) : nil
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
-        let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
-        let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
-        let handoffSessionID = store.selectedSessionID
         let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
         let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
         // The measured toolbar adds 12 pt to the switcher and 8 pt per inset or item boundary.
@@ -64,6 +71,7 @@ struct ContentView: View {
                     .navigationSplitViewColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
             } else {
                 Sidebar()
+                    .hotReloadable()
                     .glassSidebarTint(fill: sidebarFill)
                     .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
                         guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - leadingSidebarWidth) >= 0.5 else { return }
@@ -73,13 +81,23 @@ struct ContentView: View {
                     .navigationSplitViewColumnWidth(min: 220, ideal: leadingSidebarWidth, max: 440)
             }
         } detail: {
-            PanedSplit(store: store, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth)
+            PanedSplit(store: store, browserURL: browserURL, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth, isShown: !showsItems)
                 .background { SplitWidthSettled(isActive: showsColumn, isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) }
                 .opacity(showsItems ? 0 : 1)
                 .allowsHitTesting(!showsItems)
                 .accessibilityHidden(showsItems)
                 .overlay {
-                    if showsItems { ItemsCentre() }
+                    if showsItems || hasShownItems {
+                        ItemsCentre()
+                            .hotReloadable()
+                            .opacity(showsItems ? 1 : 0)
+                            .allowsHitTesting(showsItems)
+                            .accessibilityHidden(!showsItems)
+                            .disabled(!showsItems)
+                    }
+                }
+                .onChange(of: showsItems, initial: true) {
+                    if showsItems { hasShownItems = true }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
                 .overlay(alignment: .top) {
@@ -110,15 +128,8 @@ struct ContentView: View {
                             .ignoresSafeArea()
                     }
                 }
-                .background {
-                    if showsItems {
-                        Color.clear.navigationTitle(store.itemLists.query.scope.title).navigationSubtitle("")
-                    } else if let selected, !store.isHarborShown {
-                        TabTitle(tab: selected, terminal: selected.terminal, sessionTitle: store.sessionTitle(of: selected))
-                    } else {
-                        Color.clear.navigationTitle(store.isHarborShown ? "Harbor" : "Berth")
-                    }
-                }
+                .background { WindowTitle(showsItems: showsItems) }
+                .background { SelectedSessionWatchers(showsPanel: showsPanel) }
                 .toolbar {
                     if reviewRequests > 0 {
                         ToolbarItem(placement: .primaryAction) {
@@ -136,22 +147,16 @@ struct ContentView: View {
                     if reviewRequests > 0 {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
-                    if !showsItems { SessionToolbar(store: store, isTrailing: isTrailing) }
-                    if isReviewEnabled, !isTrailing, !showsItems, !store.showsSessionToolbar, !showsPanelSidebar {
-                        ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") }
-                    }
-                    if store.showsSessionToolbar, !showsItems {
-                        ChangesToolbar(switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing)
-                    }
-                    if isTrailing {
-                        if store.showsSessionToolbar, !showsItems { ToolbarSpacer(.fixed, placement: .primaryAction) }
-                        if !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
-                    }
+                    SessionToolbar(store: store, isTrailing: isTrailing, showsItems: showsItems)
+                    if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems) }
+                    ChangesToolbar(store: store, switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing, showsItems: showsItems)
+                    if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                 }
         }
         .inspector(isPresented: Binding(get: { isTrailing ? showsSessions : showsPanelSidebar }, set: setInspector)) {
             if isTrailing {
                 Sidebar()
+                    .hotReloadable()
                     .listStyle(.sidebar)
                     .glassSidebarTint(fill: sidebarFill)
                     .background(ScrollPocketSeparatorRemover())
@@ -169,9 +174,6 @@ struct ContentView: View {
                     .glassSidebarTint(fill: sidebarFill)
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
-                    .toolbar {
-                        if isReviewEnabled, !store.showsSessionToolbar, showsPanelSidebar { ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") } }
-                    }
             }
         }
         .overlay { LauncherOverlay(previousScope: $previousLauncherScope) }
@@ -194,19 +196,7 @@ struct ContentView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in store.isAppActive = false }
-        .task(id: reviewRoots) { await store.watchReview(reviewRoots) }
         .task { for agent in Store.enabledAgents { await store.loadLaunchModels(agent) } }
-        .task(id: folderWithoutRepository) { store.watchForRepository(in: folderWithoutRepository) }
-        .onChange(of: showsPanel) {
-            guard showsPanel else { return }
-
-            Task { for model in store.sessionReviewModels { await model.load() } }
-        }
-        .task(id: taskSource) {
-            if let taskSource, taskSource.agent.harness.usesTranscriptActivity {
-                await store.backgroundTaskModel.observe(taskSource, store: store)
-            }
-        }
         .onChange(of: showsColumn) {
             guard !showsColumn else { return }
 
@@ -240,7 +230,6 @@ struct ContentView: View {
             store.isSettingsRequested = false
             openSettings()
         }
-        .userActivity(SessionHandoff.activityType, isActive: handoffSessionID != nil) { advertiseHandoff($0, sessionID: handoffSessionID) }
         .overlay { AgentBrowserPrompt(access: store.browser.access) }
         .overlay { AgentBrowserPrompt(access: store.simulator.access) }
         .sheet(item: $store.editingGroup) { GroupEditor(group: $0) }
@@ -280,21 +269,22 @@ struct ContentView: View {
     }
 }
 
-extension ContentView {
+extension WindowLayout {
     private var showsPanel: Bool {
         isReviewEnabled && store.showsReviewPanel && !store.isHarborShown
     }
 
     private var showsColumn: Bool {
-        store.shownPane != nil
+        shownPane != nil
     }
 
     private var showsPanelSidebar: Bool {
-        showsColumn && store.shownPane != .browser && store.sidebarSegment.itemKind == nil
+        showsColumn && shownPane != .browser && !showsItems
     }
 
     private var measuredSessionPanel: some View {
         SessionPanel()
+            .hotReloadable()
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 guard showsPanelSidebar, width >= 220 else { return }
 
@@ -310,7 +300,7 @@ extension ContentView {
     }
 
     private var browserSidebarWidth: CGFloat {
-        store.shownPane == .browser ? paneSidebarWidth : 0
+        shownPane == .browser ? paneSidebarWidth : 0
     }
 
     // The column and inspector echo programmatic changes and keep calling setters built for the other sidebar position, so these read live state and drop no-ops.
@@ -360,15 +350,53 @@ extension ContentView {
         }
         .help(showsSessions ? "Hide Sidebar" : "Show Sidebar")
     }
+}
 
-    private func panelToggle(symbol: String) -> some View {
-        let action = AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges
-        return Button(action.title, systemImage: symbol) { action.perform(on: store) }
-            .help("\(action.title) (⇧⌘R)")
+private struct WindowTitle: View {
+    let showsItems: Bool
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if showsItems {
+            Color.clear.navigationTitle(store.itemLists.query.scope.title).navigationSubtitle("")
+        } else if let selected = store.tabs.first(where: { $0.id == store.selectedTabID }), !store.isHarborShown {
+            TabTitle(tab: selected, terminal: selected.terminal, sessionTitle: store.sessionTitle(of: selected))
+        } else {
+            Color.clear.navigationTitle(store.isHarborShown ? "Harbor" : "Berth")
+        }
     }
 }
 
-// Reads the split's width in its own view so a live resize doesn't re-evaluate ContentView on every frame.
+private struct SelectedSessionWatchers: View {
+    let showsPanel: Bool
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
+        let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
+        let taskSource = store.backgroundTaskSource
+        let handoffSessionID = store.selectedSessionID
+        Color.clear
+            .task(id: reviewRoots) { await store.watchReview(reviewRoots) }
+            .task(id: folderWithoutRepository) { store.watchForRepository(in: folderWithoutRepository) }
+            .onChange(of: showsPanel) {
+                guard showsPanel else { return }
+
+                Task { for model in store.sessionReviewModels { await model.load() } }
+            }
+            .task(id: taskSource) {
+                if let taskSource, taskSource.agent.harness.usesTranscriptActivity {
+                    await store.backgroundTaskModel.observe(taskSource, store: store)
+                }
+            }
+            .userActivity(SessionHandoff.activityType, isActive: handoffSessionID != nil) { activity in
+                activity.isEligibleForHandoff = true
+                activity.userInfo = [SessionHandoff.sessionIDKey: handoffSessionID ?? ""]
+                activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
+            }
+    }
+}
+
 private struct LauncherOverlay: View {
     @Binding var previousScope: LauncherMode?
     @Environment(Store.self) private var store
@@ -396,6 +424,7 @@ private struct LauncherOverlay: View {
     }
 }
 
+// Reads the split's width in its own view so a live resize doesn't re-evaluate WindowLayout on every frame.
 private struct SplitWidthSettled: View {
     let isActive: Bool
     let isTerminalBelow: Bool
@@ -415,25 +444,22 @@ private struct SplitWidthSettled: View {
 
 private struct PanedSplit: View {
     let store: Store
+    let browserURL: URL?
     let isDiffLeading: Bool
     let isDiffCollapsed: Bool
     let isTerminalBelow: Bool
     let browserSidebarWidth: CGFloat
+    let isShown: Bool
     @State private var columnFrame = CGRect.zero
-
-    private func advertiseHandoff(_ activity: NSUserActivity, sessionID: String?) {
-        activity.isEligibleForHandoff = true
-        activity.userInfo = [SessionHandoff.sessionIDKey: sessionID ?? ""]
-        activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
-    }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let browserURL = store.shownPane == .browser ? store.browser.shownTab?.url : nil
-        TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth) { frame in
-            if columnFrame != frame { columnFrame = frame }
+        FrozenWhenHidden(isShown: isShown) {
+            TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth) { frame in
+                if columnFrame != frame { columnFrame = frame }
+            }
+            .overlay(alignment: .topLeading) { PaneTerminals(store: store, column: columnFrame) }
         }
-        .overlay(alignment: .topLeading) { PaneTerminals(store: store, column: columnFrame) }
     }
 }
 
@@ -652,34 +678,12 @@ final class TerminalSplitController: NSSplitViewController {
 
 private struct TerminalArea: View {
     let store: Store
-    @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
-
-    private func advertiseHandoff(_ activity: NSUserActivity, sessionID: String?) {
-        activity.isEligibleForHandoff = true
-        activity.userInfo = [SessionHandoff.sessionIDKey: sessionID ?? ""]
-        activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
-    }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         ZStack {
             ForEach(store.tabs.filter { $0.parentTabID == nil }) { tab in
-                let isSelected = tab.id == store.mainTabID && !store.isHarborShown
-                let model = isSelected && isConversationEnabled ? store.conversationModels[tab.id] : nil
-                let showsSurface = isSelected && model == nil
-                FrozenWhenHidden(isShown: showsSurface) {
-                    TerminalSurfaceView(context: tab.terminal)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                }
-                .opacity(showsSurface ? 1 : 0)
-                .allowsHitTesting(showsSurface)
-                .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
-                .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
-                if let model {
-                    ConversationView(model: model, tab: tab)
-                        .conversationTypography()
-                }
+                TerminalAreaTab(store: store, tab: tab, presentation: store.presentation(of: tab.id))
             }
             if store.isHarborShown {
                 Harbor()
@@ -702,6 +706,31 @@ private struct TerminalArea: View {
     }
 }
 
+private struct TerminalAreaTab: View {
+    let store: Store
+    let tab: Tab
+    let presentation: TabPresentation
+
+    var body: some View {
+        let _ = PerfCounters.body(Self.self)
+        let showsSurface = presentation.showsSurface
+        FrozenWhenHidden(isShown: showsSurface) {
+            TerminalSurfaceView(context: tab.terminal)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+        }
+        .opacity(showsSurface ? 1 : 0)
+        .allowsHitTesting(showsSurface)
+        .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
+        .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
+        if let model = presentation.conversation {
+            ConversationView(model: model, tab: tab)
+                .hotReloadable()
+                .conversationTypography()
+        }
+    }
+}
+
 private final class LatestSize {
     var value = CGSize.zero
 }
@@ -713,15 +742,28 @@ private struct FrozenWhenHidden<Content: View>: View {
     @State private var frozen: CGSize?
 
     var body: some View {
-        Color.clear
+        FrozenLayout(frozen: isShown ? nil : frozen) { content }
             .onGeometryChange(for: CGSize.self, of: \.size) { size in
                 latest.value = size
                 if !isShown, frozen == nil { frozen = size }
             }
             .onChange(of: isShown) { frozen = isShown ? nil : latest.value }
-            .overlay(alignment: .topLeading) {
-                content.frame(width: isShown ? nil : frozen?.width, height: isShown ? nil : frozen?.height)
-            }
+    }
+}
+
+private struct FrozenLayout: Layout {
+    let frozen: CGSize?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard frozen == nil else { return proposal.replacingUnspecifiedDimensions() }
+
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(frozen ?? bounds.size))
+        }
     }
 }
 

@@ -7,35 +7,20 @@ struct SidebarSegmentPicker: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        ViewThatFits(in: .horizontal) {
-            picker { PillSegmentLabel(title: $0.title, isSelected: $1) }
-            picker { PillSegmentLabel(symbol: $0.symbol, isSelected: $1) }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func picker(_ label: @escaping (SidebarSegment, Bool) -> PillSegmentLabel) -> some View {
-        PillPicker(title: "Sidebar", values: SidebarSegment.allCases, selection: Binding(get: { store.sidebarSegment }, set: { store.sidebarSegment = $0 }), pressEffect: .glassLens) { segment, isSelected in
-            label(segment, isSelected)
-                .overlay(alignment: .topTrailing) {
-                    if segment == .sessions, store.sidebarSegment != .sessions, store.needsAttention {
-                        Circle()
-                            .fill(theme.needsYou)
-                            .frame(width: 6, height: 6)
-                            .offset(x: 7, y: -1)
-                            .help("A session needs you")
-                            .accessibilityLabel("A session needs you")
-                    }
-                }
-                .help(segment.title)
-                .accessibilityLabel(segment.title)
-        }
+        let needsYou = store.sidebarSegment != .sessions && store.needsAttention
+        SegmentedTabs(title: "Sidebar", tabs: SidebarSegment.allCases.map { segment in
+            let badged = segment == .sessions && needsYou
+            return SegmentedTab(value: segment, title: segment.title, symbol: segment.symbol, help: badged ? "A session needs you" : nil, badge: badged ? theme.needsYou : nil)
+        }, selection: Binding(get: { store.sidebarSegment }, set: { store.sidebarSegment = $0 }))
+            .frame(maxWidth: .infinity)
     }
 }
 
-struct ItemScopeList: View {
+struct ItemScopeList: View, Equatable {
     let kind: ItemKind
     @Environment(Store.self) private var store
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.kind == rhs.kind }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)

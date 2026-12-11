@@ -41,7 +41,7 @@ struct SessionRow: View {
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
     var waitingChildren = 0
-    @Binding var showsLockedNotice: Bool
+    let showsLockedNotice: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.showsRowActions) private var showsActions
@@ -51,7 +51,7 @@ struct SessionRow: View {
         let _ = PerfCounters.body(Self.self)
         taskContent(taskPresentation ?? loosePresentation)
             .frame(height: SidebarRowLayout.twoLineHeight)
-            .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
+            .popover(isPresented: Binding(get: { showsLockedNotice }, set: { if !$0 { store.lockedSessionID = nil } }), arrowEdge: .trailing) {
                 Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
                     .font(.callout)
                     .frame(width: 280)

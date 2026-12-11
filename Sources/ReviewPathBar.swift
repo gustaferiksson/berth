@@ -90,13 +90,10 @@ struct ReviewPathBar: View {
     }
 
     private var svgSwitch: some View {
-        PillPicker(title: "SVG", values: [true, false], selection: Binding(get: { !model.svgSourceDocuments.contains(document) }, set: { showsPreview in
+        SegmentedTabs(title: "SVG", tabs: [SegmentedTab(value: true, title: "Preview"), SegmentedTab(value: false, title: "Source")], selection: Binding(get: { !model.svgSourceDocuments.contains(document) }, set: { showsPreview in
             if showsPreview { model.svgSourceDocuments.remove(document) } else { model.svgSourceDocuments.insert(document) }
-        })) { showsPreview, isSelected in
-            PillSegmentLabel(title: showsPreview ? "Preview" : "Source", isSelected: isSelected)
-        }
+        }))
         .controlSize(.mini)
-        .font(.caption)
         .fixedSize()
     }
 

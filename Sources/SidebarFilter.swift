@@ -98,7 +98,6 @@ extension Store {
         let source = (sources.active.map { [$0] } ?? []) + sources.groups
         let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
         let attention = Set(sources.attention.map(\.id))
-        let selected = selectedSessionID
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
             let tabs = tabs.filter(matchesTab)
             let entries = entries.compactMap { entry -> SidebarLayout.Entry? in
@@ -119,7 +118,7 @@ extension Store {
                     let activeIDs = members.filter { memberID in
                         guard let session = sessionsByID[memberID] else { return false }
 
-                        return memberID == selected || tab(forSession: memberID) != nil || isUnread(session) || RowState(live: liveBySession[memberID]) != nil
+                        return tab(forSession: memberID) != nil || hasUnseenActivity(session) || RowState(live: liveBySession[memberID]) != nil
                     }
                     return .task(id: id, memberIDs: members, activeIDs: activeIDs)
                 }
@@ -129,7 +128,7 @@ extension Store {
             let lastInUse = entries.lastIndex { entry in
                 guard case let .session(id) = entry else { return false }
 
-                return selected == id || (liveBySession[id]?.activity ?? .idle) != .idle
+                return tab(forSession: id) != nil || (liveBySession[id]?.activity ?? .idle) != .idle
             }
             let visibleLimit = switch group.kind {
             case .tasks: 40

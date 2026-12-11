@@ -14,7 +14,6 @@ struct PullRequestPageBody: View {
     @State private var tab = Tab.summary
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
-    @Environment(\.itemPageIsNarrow) private var isNarrow
 
     init(model: ItemPageModel, page: ItemPage) {
         self.model = model
@@ -26,16 +25,8 @@ struct PullRequestPageBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PillPicker(title: "Section", values: Tab.allCases, selection: $tab) { tab, isSelected in
-                if isNarrow {
-                    PillSegmentLabel(symbol: symbol(of: tab), isSelected: isSelected)
-                        .help(tab.rawValue)
-                        .accessibilityLabel(tab.rawValue)
-                } else {
-                    PillSegmentLabel(title: tab.rawValue, count: count(of: tab), isSelected: isSelected)
-                }
-            }
-            .controlSize(.small)
+            SegmentedTabs(title: "Section", tabs: Tab.allCases.map { SegmentedTab(value: $0, title: $0.rawValue, symbol: symbol(of: $0), count: count(of: $0)) }, selection: $tab)
+                .controlSize(.small)
             switch tab {
             case .summary:
                 ItemDescriptionBox(page: page)

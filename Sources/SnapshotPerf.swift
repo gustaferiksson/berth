@@ -126,10 +126,11 @@ extension Snapshot {
 
     static func waitForProfiler() async {
         let attachDelay = UserDefaults.standard.double(forKey: "snapshotPerfAttachDelay")
-        guard attachDelay > 0 else { return }
-
-        print("perf waiting \(attachDelay) s for a profiler to attach to pid \(ProcessInfo.processInfo.processIdentifier)")
-        try? await Task.sleep(for: .seconds(attachDelay))
+        if attachDelay > 0 {
+            print("perf waiting \(attachDelay) s for a profiler to attach to pid \(ProcessInfo.processInfo.processIdentifier)")
+            try? await Task.sleep(for: .seconds(attachDelay))
+        }
+        if UserDefaults.standard.string(forKey: "snapshotPerfSample") != nil { berth_sampler_begin() }
     }
 
     private static func scrollPerformance(window: NSWindow, conversation: Bool = false, step name: String? = nil) async {
@@ -190,6 +191,7 @@ extension Snapshot {
         let startWidth = Double(window.contentLayoutRect.width)
         let steps = requestedSteps ?? (UserDefaults.standard.string(forKey: "snapshotPerfSteps") ?? "resize,sidebar,panel").split(separator: ",")
         let sidebarSplit = window.contentView.flatMap(sidebarSplitController)
+        let conversationTabID = store.selectedTabID
 
         func timed(_ action: () -> Void) -> Double {
             let start = ContinuousClock.now
@@ -208,13 +210,15 @@ extension Snapshot {
             try? await Task.sleep(for: .milliseconds(150))
             reportPerformance(label, times, cpuMilliseconds() - cpuStart)
         }
-        func toggle(_ label: String, _ count: Int, _ action: (Int) -> Void) async {
+        func toggle(_ label: String, _ count: Int, prepare: (Int) async -> Void = { _ in }, check: (() -> String?)? = nil, _ action: (Int) -> Void) async {
             let cpuStart = cpuMilliseconds()
             var times: [Double] = []
             var mainTimes: [Double] = []
             var stalls: [Double] = []
             var hitches = 0
             var counts: [(bodies: [String: Int], notifications: [String: Int])] = []
+            var toolbarChanges = 0
+            var failures = 0
             let frameChanges = SurfaceFrameChanges()
             let observers = store.tabs.compactMap { tab in
                 tab.terminal.attachedPlatformView.map { view in
@@ -224,7 +228,10 @@ extension Snapshot {
                 }
             }
             defer { observers.forEach(NotificationCenter.default.removeObserver) }
+            if UserDefaults.standard.string(forKey: "snapshotPerfSample") != nil { berth_sampler_begin() }
             for index in 0..<count {
+                await prepare(index)
+                let toolbarBefore = window.toolbar?.items.map(\.itemIdentifier)
                 _ = PerfCounters.drain()
                 let mainStart = mainThreadMilliseconds()
                 let time = timed { action(index) }
@@ -238,7 +245,13 @@ extension Snapshot {
                 mainTimes.append(mainTime)
                 stalls.append(sample.longest)
                 hitches += sample.hitches
+                if window.toolbar?.items.map(\.itemIdentifier) != toolbarBefore { toolbarChanges += 1 }
+                if let problem = check?() {
+                    failures += 1
+                    print("perf FAIL \(label) step \(index): \(problem)")
+                }
             }
+            print("perf \(label) toolbar item set changed on \(toolbarChanges) of \(count) steps\(check == nil ? "" : ", shown tab check failed on \(failures)")")
             reportPerformance(label, times, cpuMilliseconds() - cpuStart)
             reportPerfRow(label.components(separatedBy: " (")[0], wall: times, main: mainTimes, stall: stalls, counts: counts)
             let selectedFrame = store.tabs.first(where: \.terminal.isSurfaceVisible)?.terminal.attachedPlatformView?.frame
@@ -385,9 +398,35 @@ extension Snapshot {
                 ("select session row", store.tabs.compactMap(\.sessionID).map(SidebarItem.session)),
             ]
             for (label, items) in selections where !items.isEmpty {
-                await toggle(label, rounds * 12) { store.activate(items[$0 % items.count]) }
+                await toggle(label, rounds * 12, check: { shownTabProblem(store: store, window: window) }, { store.activate(items[$0 % items.count]) })
+            }
+            if !store.tabs.contains(where: { $0.kind == .shell && $0.parentTabID == nil }) { store.openShell(cwd: FileManager.default.homeDirectoryForCurrentUser.path) }
+            if let shell = store.tabs.first(where: { $0.kind == .shell && $0.parentTabID == nil }), let conversationTabID {
+                let showShell = { (_: Int) async in
+                    store.activate(.tab(shell.id))
+                    flushDisplay(window)
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
+                await toggle("toggle conversation", rounds * 4, check: { shownTabProblem(store: store, window: window) }, { _ in
+                    guard let main = store.mainTabID else { return }
+
+                    if store.conversationTabIDs.contains(main) { store.conversationTabIDs.remove(main) } else { store.conversationTabIDs.insert(main) }
+                })
+                await toggle("switch shell to Claude tab", rounds * 12, prepare: showShell, check: { shownTabProblem(store: store, window: window) }, { _ in store.activate(.tab(conversationTabID)) })
             }
         }
+    }
+
+    // The main tab shows exactly one of its terminal surface or its conversation, and no other tab shows its surface (#898).
+    static func shownTabProblem(store: Store, window: NSWindow) -> String? {
+        let views = sequence(first: [window.contentView].compactMap(\.self)) { level in
+            let next = level.flatMap(\.subviews)
+            return next.isEmpty ? nil : next
+        }.joined()
+        let composers = views.count { $0 is ComposerTextView }
+        let surfaces = store.tabs.filter { $0.parentTabID == nil && $0.terminal.isSurfaceVisible }.map(\.id)
+        let showsOne = (composers == 1 && surfaces.isEmpty) || (composers == 0 && surfaces == [store.mainTabID])
+        return showsOne ? nil : "main tab \(store.mainTabID?.uuidString ?? "none") has \(composers) composers, visible surfaces \(surfaces.map { $0 == store.mainTabID ? "main" : "other" })"
     }
 
     static func runPerfSetup(store: Store, window: NSWindow) async {
