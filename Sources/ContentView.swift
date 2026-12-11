@@ -71,6 +71,7 @@ private struct WindowLayout: View, Equatable {
                     .navigationSplitViewColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
             } else {
                 Sidebar()
+                    .hotReloadable()
                     .glassSidebarTint(fill: sidebarFill)
                     .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
                         guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - leadingSidebarWidth) >= 0.5 else { return }
@@ -88,6 +89,7 @@ private struct WindowLayout: View, Equatable {
                 .overlay {
                     if showsItems || hasShownItems {
                         ItemsCentre()
+                            .hotReloadable()
                             .opacity(showsItems ? 1 : 0)
                             .allowsHitTesting(showsItems)
                             .accessibilityHidden(!showsItems)
@@ -154,6 +156,7 @@ private struct WindowLayout: View, Equatable {
         .inspector(isPresented: Binding(get: { isTrailing ? showsSessions : showsPanelSidebar }, set: setInspector)) {
             if isTrailing {
                 Sidebar()
+                    .hotReloadable()
                     .listStyle(.sidebar)
                     .glassSidebarTint(fill: sidebarFill)
                     .background(ScrollPocketSeparatorRemover())
@@ -281,6 +284,7 @@ extension WindowLayout {
 
     private var measuredSessionPanel: some View {
         SessionPanel()
+            .hotReloadable()
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 guard showsPanelSidebar, width >= 220 else { return }
 
@@ -721,6 +725,7 @@ private struct TerminalAreaTab: View {
         .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
         if let model = presentation.conversation {
             ConversationView(model: model, tab: tab)
+                .hotReloadable()
                 .conversationTypography()
         }
     }
