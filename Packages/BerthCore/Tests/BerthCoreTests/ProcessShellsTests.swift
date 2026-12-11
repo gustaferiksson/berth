@@ -32,6 +32,8 @@ struct ProcessShellsTests {
 
         let watcher = try spawn(["-c", "sleep 5; true"], writingTo: tasks.appending(path: "bwatch1.output"))
         let elsewhere = try spawn(["-c", "sleep 5; true"], writingTo: root.appending(path: "other.output"))
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        watcher.terminationHandler = { _ in exited.finish() }
         defer {
             watcher.terminate()
             elsewhere.terminate()
@@ -42,7 +44,7 @@ struct ProcessShellsTests {
         #expect(ProcessShells.running(under: getpid(), session: "session-2").isEmpty)
 
         watcher.terminate()
-        watcher.waitUntilExit()
+        for await _ in exits {}
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").isEmpty })
     }
 
@@ -53,6 +55,8 @@ struct ProcessShellsTests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let watcher = try spawn(["-c", "sleep 30; true"], writingTo: tasks.appending(path: "bwatch1.output"))
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        watcher.terminationHandler = { _ in exited.finish() }
         defer { watcher.terminate() }
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-stop").map(\.id) == ["bwatch1"] })
         #expect(await !ProcessShells.stop(id: "missing", under: getpid(), session: "session-stop"))
@@ -62,7 +66,7 @@ struct ProcessShellsTests {
             stopped = await ProcessShells.stop(id: "bwatch1", under: getpid(), session: "session-stop")
         }
         #expect(stopped)
-        watcher.waitUntilExit()
+        for await _ in exits {}
         #expect(watcher.terminationReason == .uncaughtSignal)
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-stop").isEmpty })
     }

@@ -195,7 +195,7 @@ struct AntigravityTests {
         }
     }
 
-    @Test func passesTheOpeningPromptAsOneArgumentOnlyWhenPresent() throws {
+    @Test func passesTheOpeningPromptAsOneArgumentOnlyWhenPresent() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let agy = fixture.root.appending(path: "agy")
@@ -219,9 +219,11 @@ struct AntigravityTests {
             process.environment = environment
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = output
+            let (exits, exited) = AsyncStream<Void>.makeStream()
+            process.terminationHandler = { _ in exited.finish() }
             try process.run()
-            let args = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
+            let args = await onBlockingThread { output.fileHandleForReading.readDataToEndOfFile() }
+            for await _ in exits {}
             #expect(process.terminationStatus == 0)
             let expected = openingPrompt.map { "2\0-i\0\($0)\0" } ?? "0\0"
             #expect(args == Data(expected.utf8))

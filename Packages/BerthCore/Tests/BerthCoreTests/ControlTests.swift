@@ -14,7 +14,7 @@ struct ControlTests {
         }
     }
 
-    @Test func requestsReachTheHandlerAndRepliesComeBack() throws {
+    @Test func requestsReachTheHandlerAndRepliesComeBack() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
@@ -28,7 +28,7 @@ struct ControlTests {
         defer { server.stop() }
 
         let request = ControlRequest(token: "secret", caller: "caller-tab", operation: .open, cwd: "/tmp", command: "npm run dev", background: true)
-        let response = try ControlClient.send(request, socketPath: path)
+        let response = try await onBlockingThread { try ControlClient.send(request, socketPath: path) }
 
         #expect(response == ControlResponse(tab: "abcd1234", text: "npm run dev", exit: 3))
         #expect(seen.all == [request])
@@ -49,7 +49,7 @@ struct ControlTests {
         #expect(folderMode == 0o700)
     }
 
-    @Test func theControlTokenSurvivesRelaunch() throws {
+    @Test func theControlTokenSurvivesRelaunch() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
@@ -69,7 +69,7 @@ struct ControlTests {
         try relaunched.start()
         defer { relaunched.stop() }
 
-        let response = try ControlClient.send(ControlRequest(token: token, caller: "caller-tab", operation: .list), socketPath: path)
+        let response = try await onBlockingThread { try ControlClient.send(ControlRequest(token: token, caller: "caller-tab", operation: .list), socketPath: path) }
         #expect(response.succeeded)
     }
 
@@ -86,7 +86,7 @@ struct ControlTests {
         #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
     }
 
-    @Test func aWrongTokenNeverReachesTheHandler() throws {
+    @Test func aWrongTokenNeverReachesTheHandler() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
@@ -99,7 +99,7 @@ struct ControlTests {
         try server.start()
         defer { server.stop() }
 
-        let response = try ControlClient.send(ControlRequest(token: "guess", caller: "x", operation: .list), socketPath: path)
+        let response = try await onBlockingThread { try ControlClient.send(ControlRequest(token: "guess", caller: "x", operation: .list), socketPath: path) }
 
         #expect(!response.succeeded)
         #expect(response.error == "Wrong token: this tab holds an out-of-date Berth token (control was switched off and on, or the tab predates saved tokens). Open a new tab to use berth here.")
@@ -311,7 +311,7 @@ struct ControlTests {
         #expect(try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request)) == request)
     }
 
-    @Test func browserRequestsAndRepliesRoundTripThroughControlServer() throws {
+    @Test func browserRequestsAndRepliesRoundTripThroughControlServer() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
@@ -338,7 +338,8 @@ struct ControlTests {
             ControlRequest(token: "secret", caller: "me", operation: .browserScreenshot, tab: "abcd", path: "/tmp/berth.png", fullPage: true),
         ]
         for (request, response) in zip(requests, [tabs, console, screenshot]) {
-            #expect(try ControlClient.send(request, socketPath: path) == response)
+            let reply = try await onBlockingThread { try ControlClient.send(request, socketPath: path) }
+            #expect(reply == response)
         }
         #expect(seen.all == requests)
     }
@@ -504,7 +505,7 @@ struct ControlTests {
         #expect(ControlInstall.skill.contains(#"berth open-session --cwd <worktree> --background -- "<prompt>""#))
     }
 
-    @Test func openPathRequestReachesTheHandler() throws {
+    @Test func openPathRequestReachesTheHandler() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
@@ -515,7 +516,7 @@ struct ControlTests {
         try server.start()
         defer { server.stop() }
 
-        let response = try ControlClient.send(ControlRequest(token: "secret", caller: "me", operation: .openPath, path: "/work/app"), socketPath: path)
+        let response = try await onBlockingThread { try ControlClient.send(ControlRequest(token: "secret", caller: "me", operation: .openPath, path: "/work/app"), socketPath: path) }
 
         #expect(response == ControlResponse(tab: "abcd1234", text: "/work/app"))
         #expect(ControlCommand.usage.contains("berth open <path> [--background] [--json]"))
@@ -567,7 +568,7 @@ struct ControlTests {
         #expect(!FileManager.default.fileExists(atPath: settingsFile.appendingPathExtension("berth-backup").path))
     }
 
-    @Test func exitStatusIsRecordedBeforeTheTabEnds() throws {
+    @Test func exitStatusIsRecordedBeforeTheTabEnds() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
@@ -576,8 +577,10 @@ struct ControlTests {
         process.executableURL = URL(filePath: "/bin/sh")
         process.arguments = ["-c", ControlExitStatus.wrapping("echo 'quoted' && exit 3", recordingIn: file)]
         process.standardOutput = FileHandle.nullDevice
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exited.finish() }
         try process.run()
-        process.waitUntilExit()
+        for await _ in exits {}
 
         #expect(process.terminationStatus == 3)
         #expect(try String(contentsOfFile: file, encoding: .utf8) == "3")

@@ -15,7 +15,7 @@ struct ControlInstallAgentsTests {
         #expect(try ControlInstall.settings(adding: fresh, agent: .codex) == fresh)
     }
 
-    @Test func antigravityGetsANamedHookThatPrintsInjectedSteps() throws {
+    @Test func antigravityGetsANamedHookThatPrintsInjectedSteps() async throws {
         let existing = Data(#"{"other":{"Stop":[{"command":"true"}]}}"#.utf8)
         let merged = try ControlInstall.settings(adding: existing, agent: .antigravity)
         let root = try #require(JSONSerialization.jsonObject(with: merged) as? [String: Any])
@@ -24,13 +24,13 @@ struct ControlInstallAgentsTests {
         #expect(ControlInstall.hasHook(in: merged, agent: .antigravity))
         #expect(try ControlInstall.settings(adding: merged, agent: .antigravity) == merged)
 
-        let printed = try Self.run(ControlInstall.antigravityHookCommand, tab: "tab-1")
+        let printed = try await Self.run(ControlInstall.antigravityHookCommand, tab: "tab-1")
         let output = try #require(JSONSerialization.jsonObject(with: Data(printed.utf8)) as? [String: Any])
         let steps = try #require(output["injectSteps"] as? [[String: Any]])
         let message = try #require((steps.first?["systemMessage"] as? [String: Any])?["systemMessage"] as? String)
 
         #expect(message.contains("tab tab-1"))
-        #expect(try Self.run(ControlInstall.antigravityHookCommand, tab: nil) == "{}")
+        #expect(try await Self.run(ControlInstall.antigravityHookCommand, tab: nil) == "{}")
     }
 
     @Test func antigravityRejectsANonObjectHooksFile() {
@@ -51,15 +51,17 @@ struct ControlInstallAgentsTests {
         #expect(try ControlInstall.hasHook(in: Data(contentsOf: hooksFile), agent: .antigravity))
     }
 
-    private static func run(_ command: String, tab: String?) throws -> String {
+    private static func run(_ command: String, tab: String?) async throws -> String {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(filePath: "/bin/sh")
         process.arguments = ["-c", command]
         process.environment = tab.map { ["BERTH_TAB_ID": $0] } ?? [:]
         process.standardOutput = pipe
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exited.finish() }
         try process.run()
-        process.waitUntilExit()
+        for await _ in exits {}
         return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     }
 }

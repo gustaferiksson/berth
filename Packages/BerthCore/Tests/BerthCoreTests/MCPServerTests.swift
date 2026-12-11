@@ -26,7 +26,7 @@ struct MCPServerTests {
         #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"\#(name)","arguments":\#(arguments)}}"#
     }
 
-    @Test func delegateCallsReachTheControlSocketAsDelegateRequests() throws {
+    @Test func delegateCallsReachTheControlSocketAsDelegateRequests() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "mcp-\(UUID().uuidString.prefix(8))").path
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
@@ -40,7 +40,8 @@ struct MCPServerTests {
         defer { server.stop() }
 
         let mcp = MCPServer(environment: [ControlEnvironment.socket: path, ControlEnvironment.token: "secret", ControlEnvironment.tab: "parent-tab"])
-        let reply = try text(of: mcp.respond(to: call("delegate_task", #"{"prompt":"Fix it","harness":"codex","title":"Fix","isolation":"worktree","mode":"wait","timeoutSec":300}"#)))
+        let request = call("delegate_task", #"{"prompt":"Fix it","harness":"codex","title":"Fix","isolation":"worktree","mode":"wait","timeoutSec":300}"#)
+        let reply = try await text(of: onBlockingThread { mcp.respond(to: request) })
 
         #expect(!reply.isError)
         #expect(reply.text == #"{"delegateId":"abcd1234","harness":"codex","status":"working","title":"Fix"}"#)
@@ -151,7 +152,7 @@ struct DelegatePolicyTests {
 }
 
 struct BerthMCPLaunchTests {
-    @Test func claudeGetsTheConfigFromTheEnvironmentAndTheGlobStaysLiteral() throws {
+    @Test func claudeGetsTheConfigFromTheEnvironmentAndTheGlobStaysLiteral() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "berth-mcp-launch-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -164,8 +165,10 @@ struct BerthMCPLaunchTests {
         process.arguments = ["-c", ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true)).replacing("/bin/zsh -ilc", with: "/bin/zsh -fc")]
         process.currentDirectoryURL = directory
         process.environment = ["PATH": directory.path + ":/usr/bin:/bin", ClaudeLaunch.sessionVariable: "session", ClaudeLaunch.mcpConfigVariable: config]
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exited.finish() }
         try process.run()
-        process.waitUntilExit()
+        for await _ in exits {}
         let args = try String(contentsOf: directory.appending(path: "claude.args"), encoding: .utf8).split(separator: "\0", omittingEmptySubsequences: false).dropLast()
 
         #expect(args == ["--session-id", "session", "--mcp-config", config[...], "--allowedTools", "mcp__berth__*"])

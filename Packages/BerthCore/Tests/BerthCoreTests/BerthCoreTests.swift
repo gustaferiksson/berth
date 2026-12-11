@@ -764,7 +764,7 @@ struct FuzzyMatchTests {
 }
 
 struct ClaudeLaunchTests {
-    @Test(arguments: ["it's \"quoted\"", "$(touch /tmp/berth-pwned) `id` $HOME", "back\\slash\nnew line", "-p print mode", "'; exit 0; '"]) func sessionIDReachesClaudeVerbatim(id: String) throws {
+    @Test(arguments: ["it's \"quoted\"", "$(touch /tmp/berth-pwned) `id` $HOME", "back\\slash\nnew line", "-p print mode", "'; exit 0; '"]) func sessionIDReachesClaudeVerbatim(id: String) async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "berth-launch-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -775,8 +775,10 @@ struct ClaudeLaunchTests {
         process.executableURL = URL(filePath: "/bin/sh")
         process.arguments = ["-c", ClaudeLaunch.command(.new).replacing("/bin/zsh -ilc", with: "/bin/zsh -fc")]
         process.environment = ["PATH": directory.path + ":/usr/bin:/bin", ClaudeLaunch.sessionVariable: id]
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exited.finish() }
         try process.run()
-        process.waitUntilExit()
+        for await _ in exits {}
         let args = try String(contentsOf: directory.appending(path: "claude.args"), encoding: .utf8).split(separator: "\0", omittingEmptySubsequences: false).dropLast()
         #expect(args == ["--session-id", id[...]])
         #expect(!FileManager.default.fileExists(atPath: "/tmp/berth-pwned"))
