@@ -40,6 +40,7 @@ public enum CodexRollout {
         let branch = meta.git?.branch.flatMap { $0.isEmpty || $0 == "HEAD" ? nil : $0 }
         let lastTyped = tailRecords.last { $0.prompt != nil }?.timestamp.flatMap(date)
         let lastConversation = tailRecords.last { $0.isConversation }?.timestamp.flatMap(date)
+        let lastOutput = (tailRecords.last(where: \.isOutput) ?? headRecords.last(where: \.isOutput))?.timestamp.flatMap(date)
         let tokens = tailRecords.lastIndex { $0.payload?.info?.lastInput != nil }
         let compaction = tailRecords.lastIndex { $0.type == "compacted" }
         let context: SessionContext? = if let tokens, let model, tokens > compaction ?? -1, let input = tailRecords[tokens].payload?.info?.lastInput {
@@ -54,6 +55,7 @@ public enum CodexRollout {
             lastActivity: lastConversation ?? headRecords.last { $0.isConversation }?.timestamp.flatMap(date) ?? modified,
             lastPrompt: lastTyped ?? headRecords.last { $0.prompt != nil }?.timestamp.flatMap(date) ?? started ?? modified,
             lastTypedPrompt: lastTyped,
+            lastOutput: lastOutput ?? lastTyped ?? started,
             branch: branch,
             pullRequests: pullRequests ?? Self.pullRequests(in: url, from: 0).links,
             issueRefs: (headRecords + tailRecords).compactMap(\.prompt).flatMap(IssueRef.typed).reduce(into: []) { refs, ref in
@@ -332,6 +334,10 @@ public enum CodexRollout {
 
         var isConversation: Bool {
             type == "event_msg" && (payload?.type == "user_message" || payload?.type == "agent_message" || payload?.type == "item_completed" && ["UserMessage", "AgentMessage"].contains(payload?.item?.type ?? ""))
+        }
+
+        var isOutput: Bool {
+            type == "event_msg" && (payload?.type == "agent_message" || payload?.type == "item_completed" && payload?.item?.type == "AgentMessage")
         }
     }
 }
