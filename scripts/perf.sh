@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 
 RUNS="${RUNS:-3}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/berth-perf.XXXXXX")}"
-APP="$PWD/.build-perf/Build/Products/Release/Berth.app/Contents/MacOS/Berth"
+APP="${APP:-$PWD/.build-perf/Build/Products/Release/Berth.app/Contents/MacOS/Berth}"
+ONLY="${ONLY:-}"
 
 report() {
   jq -s -r '
@@ -59,6 +60,7 @@ TABS="-snapshotReview $TABS_REPO -reviewEnabled YES -languageServersEnabled NO -
 for run in $(seq "$RUNS"); do
   for scenario in "${SCENARIOS[@]}"; do
     IFS='|' read -r name flags steps <<< "$scenario"
+    [[ -z "$ONLY" || ",$ONLY," == *",$name,"* ]] || continue
     home="$(mktemp -d "$OUT/home.XXXXXX")"
     mkdir -p "$home/.claude"
     log="$OUT/$name-$run.log"
@@ -67,6 +69,7 @@ for run in $(seq "$RUNS"); do
     grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
   done
 
+  [[ -z "$ONLY" || ",$ONLY," == *",document-tabs,"* ]] || continue
   home="$(mktemp -d "$OUT/home.XXXXXX")"
   mkdir -p "$home/.claude"
   log="$OUT/document-tabs-$run.log"
