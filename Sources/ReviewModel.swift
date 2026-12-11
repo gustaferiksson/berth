@@ -2,6 +2,21 @@ import BerthCore
 import GhosttyTerminal
 import SwiftUI
 
+struct ReviewSubagent: Hashable {
+    let sessionID: String
+    let id: String
+    let title: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.sessionID == rhs.sessionID && lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(sessionID)
+        hasher.combine(id)
+    }
+}
+
 struct ReviewDocument: Hashable {
     enum PullRequestTab {
         case diff, details
@@ -15,8 +30,9 @@ struct ReviewDocument: Hashable {
     var pullRequestOrigin: ReviewPullRequestOrigin?
     var issue: IssueRef?
     var agent: String?
+    var subagent: ReviewSubagent?
 
-    var showsItemDetails: Bool { issue != nil || agent != nil || pullRequestTab == .details }
+    var showsItemDetails: Bool { issue != nil || agent != nil || subagent != nil || pullRequestTab == .details }
     var pullRequestNumber: Int? { pullRequestLink?.number ?? pullRequestOrigin?.link.number }
 
     var item: ItemReference? {

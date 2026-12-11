@@ -87,7 +87,7 @@ final class ConversationSubagentModel {
 
 struct ConversationSubagentView: View {
     let model: ConversationSubagentModel
-    let back: () -> Void
+    let back: (() -> Void)?
 
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.conversationBackgroundTasks) private var backgroundTasks
@@ -98,11 +98,13 @@ struct ConversationSubagentView: View {
 
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
-                Button(action: back) {
-                    Label("Back", systemImage: "chevron.left")
+                if let back {
+                    Button(action: back) {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .help("Back to conversation")
                 }
-                .keyboardShortcut(.escape, modifiers: [])
-                .help("Back to conversation")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: model.subagent.description)
                         .font(.headline)

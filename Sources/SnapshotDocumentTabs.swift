@@ -14,7 +14,15 @@ extension Snapshot {
     }()
 
     static func tabSummary(of model: ReviewModel) -> String {
-        let names = model.tabs.map { tab in tab.document.agent.map { "agent \($0)" } ?? tab.document.issue.map { "issue #\($0.number)" } ?? (tab.document.pullRequestTab == .details ? "PR #\(tab.document.pullRequestNumber ?? 0)" : "\(tab.document.path) \(String(describing: tab.document.compare))") }
+        let names = model.tabs.map { tab -> String in
+            let document = tab.document
+            if let agent = document.agent { return "agent \(agent)" }
+            if let subagent = document.subagent { return "subagent \(subagent.id)" }
+            if let issue = document.issue { return "issue #\(issue.number)" }
+            if document.pullRequestTab == .details { return "PR #\(document.pullRequestNumber ?? 0)" }
+
+            return "\(document.path) \(String(describing: document.compare))"
+        }
         return "\(names.joined(separator: " | ")), selected \(model.tabs.firstIndex { $0.id == model.selectedTabID }.map(String.init) ?? "none")"
     }
 

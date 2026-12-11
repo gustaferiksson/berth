@@ -10,6 +10,7 @@ extension Snapshot {
         guard conversation.tasks.contains(where: { $0.kind == RemoteTask.agent && $0.id == agentID }) else {
             return setup("no agent row \(agentID) among \(conversation.tasks.map { "\($0.kind) \($0.id)" })")
         }
+
         store.showsReviewPanel = true
         store.prepareReviewModel()
         guard let review = store.reviewModel else { return setup("no review model, pass -reviewEnabled YES") }

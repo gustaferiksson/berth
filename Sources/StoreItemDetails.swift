@@ -62,6 +62,32 @@ extension Store {
         return true
     }
 
+    @discardableResult
+    func showSubagentTab(_ subagent: Subagent, ofSession sessionID: String) -> Bool {
+        guard openDocumentTab(ReviewDocument(path: "", compare: nil, subagent: ReviewSubagent(sessionID: sessionID, id: subagent.id, title: subagent.description))),
+              let model = reviewModel, let id = model.selectedTabID else { return false }
+
+        model.keep(id)
+        return true
+    }
+
+    var selectedSubagentTab: ReviewTab? {
+        guard let model = reviewModel, !model.isPreviewSelected, let tab = model.selectedTab, tab.document.subagent != nil else { return nil }
+
+        return tab
+    }
+
+    func subagentModel(agentID: String?, toolUseID: String?, inSession sessionID: String) -> ConversationSubagentModel? {
+        guard let tab = tab(forSession: sessionID) else { return nil }
+
+        let index = sessionIndex(for: tab.agent)
+        guard let session = index.url(ofSession: sessionID),
+              let subagent = tab.agent.harness.locateSubagent(index.root, session, agentID, toolUseID)
+        else { return nil }
+
+        return ConversationSubagentModel(subagent: subagent, root: index.root, session: session, harness: tab.agent.harness)
+    }
+
     private func showItemDetails(_ document: ReviewDocument) -> Bool {
         guard openDocumentTab(document), let sessionID = selectedSessionID else { return false }
 

@@ -592,14 +592,13 @@ final class ConversationModel {
     }
 
     func openAgent(agentID: String?, toolUseID: String?) {
-        guard let tab = store.tabs.first(where: { $0.id == tabID }), let sessionID = tab.sessionID else { return }
-
-        let index = store.sessionIndex(for: tab.agent)
-        guard let session = index.url(ofSession: sessionID),
-              let subagent = tab.agent.harness.locateSubagent(index.root, session, agentID, toolUseID)
+        guard let sessionID = store.tabs.first(where: { $0.id == tabID })?.sessionID,
+              let subagent = store.subagentModel(agentID: agentID, toolUseID: toolUseID, inSession: sessionID)
         else { return }
 
-        openSubagent = ConversationSubagentModel(subagent: subagent, root: index.root, session: session, harness: tab.agent.harness)
+        if store.showSubagentTab(subagent.subagent, ofSession: sessionID) { return }
+
+        openSubagent = subagent
     }
 
     func start() {

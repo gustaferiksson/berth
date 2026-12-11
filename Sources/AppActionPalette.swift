@@ -58,7 +58,8 @@ extension AppAction {
                 model.isDraftEmpty && model.isWorking(with: store.selectedSessionID.flatMap { store.liveBySession[$0] })
             } == true
 
-        case .closeSubagentConversation: store.selectedConversationIsVisible && store.mainTabID.flatMap { store.conversationModels[$0]?.openSubagent } != nil
+        case .closeSubagentConversation:
+            store.selectedConversationIsVisible && store.mainTabID.flatMap { store.conversationModels[$0]?.openSubagent } != nil || store.selectedSubagentTab != nil
 
         case .stopBrowserLoading: store.shownPane == .browser && store.browser.shownTab?.isLoading == true && store.browser.shownTab?.loadedWebView != nil
 
@@ -175,7 +176,12 @@ extension AppAction {
 
         case .stopConversation: if let id = store.mainTabID { store.conversationModels[id]?.interrupt() }
 
-        case .closeSubagentConversation: if let id = store.mainTabID { store.conversationModels[id]?.openSubagent = nil }
+        case .closeSubagentConversation:
+            if let model = store.mainTabID.flatMap({ store.conversationModels[$0] }), model.openSubagent != nil {
+                model.openSubagent = nil
+            } else if let tab = store.selectedSubagentTab {
+                store.closeDiff(tab: tab.id)
+            }
 
         case .findInReview, .refreshReview, .toggleReviewTree, .toggleReviewComments, .collapseAllComments, .expandAllComments, .clearReviewMarks, .sendReviewComments, .closeReviewTab, .closeOtherReviewTabs,
              .closeReviewPreview, .revealReviewFile, .copyReviewPath, .copyReviewRelativePath, .openReviewFile,
