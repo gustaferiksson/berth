@@ -12,6 +12,7 @@ extension Snapshot {
         let found = LayoutAudit.violations(in: window, image: image)
         let elapsed = start.duration(to: .now).components.attoseconds / 1_000_000_000_000_000
         for violation in found { print("audit FAIL \(violation.line)") }
+        if let image { print("capture scale \(String(format: "%.3f", Double(image.width) / window.frame.width))") }
         let rows = image.map { image in (window.contentView.map(tableViews) ?? []).map { "\(LayoutAudit.highlightedRows(in: $0, root: window.contentView ?? NSView(), image: image).count)" } } ?? []
         print("audit \(found.isEmpty ? "PASS" : "FAIL") \(window.title.debugDescription) responder \(LayoutAudit.responderName(in: window)) highlighted rows per list [\(rows.joined(separator: " "))] in \(elapsed) ms")
         guard let expected = expectedResponder else { return }

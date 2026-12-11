@@ -111,7 +111,8 @@ for i in "${!NAMES[@]}"; do
   if [[ -f "$tile" ]]; then
     cp "$tile" "$OUT/$name.png"
     shown="$(sips -g pixelWidth "$tile" | awk '/pixelWidth/ { print $2 }')"
-    [[ "$name" == settings-* || "$shown" == "${WIDTHS[$i]}" || "$shown" == $((WIDTHS[i] * 2)) ]] || reasons+=$'\n'"tile is $shown px wide, expected ${WIDTHS[$i]} pt"
+    scale="$(grep -m1 -oE 'capture scale [0-9.]+' "$log" | awk '{ print $3 }' || true)"
+    [[ "$name" == settings-* ]] || awk -v px="$shown" -v scale="${scale:-0}" -v pt="${WIDTHS[$i]}" 'BEGIN { exit !(scale > 0 && px / scale > pt - 1 && px / scale < pt + 1) }' || reasons+=$'\n'"tile is $shown px at capture scale ${scale:-unknown}, expected ${WIDTHS[$i]} pt"
   else
     magick -size 2400x1500 xc:'#3a1c1c' "$OUT/$name.png"
     reasons+=$'\n'"no tile at $tile"
