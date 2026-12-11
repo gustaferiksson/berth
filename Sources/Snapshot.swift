@@ -1928,9 +1928,9 @@ enum Snapshot {
         }
         if showsStats {
             let start = ContinuousClock.now
-            let before = footprint()
+            let before = memory().footprint
             while store.searchIndexVersion == 0 || store.searchIndexing != nil { try? await Task.sleep(for: .milliseconds(50)) }
-            print("search index: \(store.searchIndex.count) files in \(ContinuousClock.now - start), text \(store.searchIndex.textBytes / 1024) KB, footprint \(before / 1_048_576) → \(footprint() / 1_048_576) MB")
+            print("search index: \(store.searchIndex.count) files in \(ContinuousClock.now - start), text \(store.searchIndex.textBytes / 1024) KB, footprint \(before / 1_048_576) → \(memory().footprint / 1_048_576) MB")
             let activities = store.searchIndex.activities
             let stats = UsageStats(sessions: (store.activeSessions + store.archivedSessions).compactMap { summary in activities[summary.id].map { (summary: summary, activity: $0) } })
             print("stats: projects \(stats.projects), totals \(stats.totals), replies \(activities.values.reduce(0) { $0 + $1.replies.count }), sessions this week \(stats.sessionsThisWeek), prompts this week \(stats.promptsThisWeek), longest \(stats.longestSession.map { "\($0.title) \(Int($0.active / 60)) min" } ?? "-"), most active \(stats.mostActiveProject.map { "\($0.project) \($0.count)" } ?? "-")")
@@ -1939,9 +1939,9 @@ enum Snapshot {
         if let query = UserDefaults.standard.string(forKey: "snapshotSearch") {
             Task {
                 let start = ContinuousClock.now
-                let before = footprint()
+                let before = memory().footprint
                 while store.searchIndexVersion == 0 || store.searchIndexing != nil { try? await Task.sleep(for: .milliseconds(50)) }
-                print("search index: \(store.searchIndex.count) files in \(ContinuousClock.now - start), text \(store.searchIndex.textBytes / 1024) KB, footprint \(before / 1_048_576) → \(footprint() / 1_048_576) MB")
+                print("search index: \(store.searchIndex.count) files in \(ContinuousClock.now - start), text \(store.searchIndex.textBytes / 1024) KB, footprint \(before / 1_048_576) → \(memory().footprint / 1_048_576) MB")
                 let clock = ContinuousClock.now
                 let hits = store.searchIndex.search(query, in: store.activeSessions + store.archivedSessions)
                 print("search \(query.count) chars: \(hits.count) hits, snippets \(hits.map(\.snippets.count)), \(ContinuousClock.now - clock)")
@@ -2436,11 +2436,11 @@ enum Snapshot {
         }.joined(separator: ", ")
     }
 
-    private static func footprint() -> Int {
+    static func memory() -> (footprint: Int, resident: Int) {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
-        return Int(info.phys_footprint)
+        return (Int(info.phys_footprint), Int(info.resident_size))
     }
 
     private static func ptys() -> Int {

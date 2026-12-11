@@ -416,6 +416,17 @@ extension Snapshot {
                 await toggle("switch shell to Claude tab", rounds * 12, prepare: showShell, check: { shownTabProblem(store: store, window: window) }, { _ in store.activate(.tab(conversationTabID)) })
             }
         }
+        if steps.contains("recent"), let conversationTabID {
+            let ids = await [conversationTabID] + openPerfConversationTabs(store: store, count: 3)
+            for id in ids {
+                store.activate(.tab(id))
+                try? await Task.sleep(for: .seconds(1))
+            }
+            await toggle("select recent conversation tab", rounds * 12, check: { shownTabProblem(store: store, window: window) }, { store.activate(.tab(ids[$0 % ids.count])) })
+            let memory = memory()
+            print("perf memory with \(ids.count) conversation tabs visited: footprint \(memory.footprint / 1_048_576) MB, resident \(memory.resident / 1_048_576) MB")
+            await measureIdle(window: window, label: "idle after visiting \(ids.count) conversation tabs", seconds: 20)
+        }
     }
 
     // The main tab shows exactly one of its terminal surface or its conversation, and no other tab shows its surface (#898).
