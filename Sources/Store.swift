@@ -1269,7 +1269,8 @@ final class Store {
             guard let session = (activeSessions + archivedSessions).first(where: { $0.id == id }) else { return false }
 
             if archivedAt[id] != nil { unarchive(id) }
-            refreshLive()
+            // The projects watcher keeps a live session's entry current; only a missing one needs a fresh read before the checks below.
+            if tab(forSession: id) == nil || liveBySession[id] == nil { refreshLive() }
             if let tab = tab(forSession: id), session.agent.harness.liveSource == .sessionFiles, liveBySession[id] == nil, tab.opened.timeIntervalSinceNow < -10 {
                 close(tab.id)
             }
