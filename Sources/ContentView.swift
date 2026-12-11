@@ -31,6 +31,12 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
+    private func advertiseHandoff(_ activity: NSUserActivity, sessionID: String?) {
+        activity.isEligibleForHandoff = true
+        activity.userInfo = [SessionHandoff.sessionIDKey: sessionID ?? ""]
+        activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
+    }
+
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         @Bindable var store = store
@@ -234,11 +240,7 @@ struct ContentView: View {
             store.isSettingsRequested = false
             openSettings()
         }
-        .userActivity(SessionHandoff.activityType, isActive: handoffSessionID != nil) { activity in
-            activity.isEligibleForHandoff = true
-            activity.userInfo = [SessionHandoff.sessionIDKey: handoffSessionID ?? ""]
-            activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
-        }
+        .userActivity(SessionHandoff.activityType, isActive: handoffSessionID != nil) { advertiseHandoff($0, sessionID: handoffSessionID) }
         .overlay { AgentBrowserPrompt(access: store.browser.access) }
         .overlay { AgentBrowserPrompt(access: store.simulator.access) }
         .sheet(item: $store.editingGroup) { GroupEditor(group: $0) }
@@ -418,6 +420,12 @@ private struct PanedSplit: View {
     let isTerminalBelow: Bool
     let browserSidebarWidth: CGFloat
     @State private var columnFrame = CGRect.zero
+
+    private func advertiseHandoff(_ activity: NSUserActivity, sessionID: String?) {
+        activity.isEligibleForHandoff = true
+        activity.userInfo = [SessionHandoff.sessionIDKey: sessionID ?? ""]
+        activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
+    }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
@@ -645,6 +653,12 @@ final class TerminalSplitController: NSSplitViewController {
 private struct TerminalArea: View {
     let store: Store
     @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
+
+    private func advertiseHandoff(_ activity: NSUserActivity, sessionID: String?) {
+        activity.isEligibleForHandoff = true
+        activity.userInfo = [SessionHandoff.sessionIDKey: sessionID ?? ""]
+        activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
+    }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
