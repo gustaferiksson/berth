@@ -947,7 +947,7 @@ private struct ConversationTaskList: View {
         var body: some View {
             Button(title, systemImage: "stop.circle", action: action)
                 .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .foregroundStyle(isHovering ? .red : theme.secondary)
                 .frame(width: 20, height: 20)
                 .onHover { isHovering = $0 }
