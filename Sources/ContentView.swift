@@ -644,21 +644,8 @@ private struct TerminalArea: View {
         ZStack {
             ForEach(store.tabs.filter { $0.parentTabID == nil }) { tab in
                 let isSelected = tab.id == store.mainTabID && !store.isHarborShown
-                let model = isSelected && isConversationEnabled ? store.conversationModels[tab.id] : nil
-                let showsSurface = isSelected && model == nil
-                FrozenWhenHidden(isShown: showsSurface) {
-                    TerminalSurfaceView(context: tab.terminal)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                }
-                .opacity(showsSurface ? 1 : 0)
-                .allowsHitTesting(showsSurface)
-                .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
-                .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
-                if let model {
-                    ConversationView(model: model, tab: tab)
-                        .conversationTypography()
-                }
+                TerminalAreaTab(store: store, tab: tab, model: isSelected && isConversationEnabled ? store.conversationModels[tab.id] : nil, isSelected: isSelected)
+                    .equatable()
             }
             if store.isHarborShown {
                 Harbor()
@@ -683,6 +670,35 @@ private struct TerminalArea: View {
 
 private final class LatestSize {
     var value = CGSize.zero
+}
+
+private struct TerminalAreaTab: View, Equatable {
+    let store: Store
+    let tab: Tab
+    let model: ConversationModel?
+    let isSelected: Bool
+
+    // A hidden tab shows only its terminal surface, which is fixed per tab id; the selected tab renders whenever its parent does.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        !lhs.isSelected && !rhs.isSelected && lhs.tab.id == rhs.tab.id && lhs.model === rhs.model
+    }
+
+    var body: some View {
+        let showsSurface = isSelected && model == nil
+        FrozenWhenHidden(isShown: showsSurface) {
+            TerminalSurfaceView(context: tab.terminal)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+        }
+        .opacity(showsSurface ? 1 : 0)
+        .allowsHitTesting(showsSurface)
+        .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
+        .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
+        if let model {
+            ConversationView(model: model, tab: tab)
+                .conversationTypography()
+        }
+    }
 }
 
 private struct FrozenWhenHidden<Content: View>: View {
