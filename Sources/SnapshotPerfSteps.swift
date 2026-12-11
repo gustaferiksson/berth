@@ -60,6 +60,7 @@ extension Snapshot {
         if let seconds { row["windowSeconds"] = seconds }
         let json = (try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         print("perf row \(json)")
+        if let path = UserDefaults.standard.string(forKey: "snapshotPerfSample") { berth_sampler_dump("\(path)-\(step.filter { $0.isLetter || $0.isNumber })-\(Int(Date.now.timeIntervalSince1970)).txt") }
     }
 
     @MainActor
@@ -67,6 +68,7 @@ extension Snapshot {
         var wall: [Double] = []
         var main: [Double] = []
         var counts: [(bodies: [String: Int], notifications: [String: Int])] = []
+        if UserDefaults.standard.string(forKey: "snapshotPerfSample") != nil { berth_sampler_begin() }
         for index in 0..<repeats {
             await prepare(index)
             _ = PerfCounters.drain()
@@ -175,6 +177,7 @@ extension Snapshot {
     @MainActor
     static func measureIdle(window _: NSWindow, label: String, seconds: Int) async {
         try? await Task.sleep(for: .seconds(2))
+        await waitForProfiler()
         _ = PerfCounters.drain()
         let mainStart = mainThreadMilliseconds()
         let start = ContinuousClock.now
