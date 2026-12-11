@@ -754,10 +754,10 @@ struct Launcher: View {
 
     private func rankedFolders() -> [Folder] {
         let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
-        let ranked = folders.enumerated()
-            .compactMap { index, folder in FuzzyMatch.score(typed, name: URL(filePath: folder.path).lastPathComponent, path: folder.path).map { (index, $0, folder) } }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
-            .map(\.2)
+        let scored: [(index: Int, score: Int, folder: Folder)] = folders.enumerated().compactMap { index, folder in
+            FuzzyMatch.score(typed, name: URL(filePath: folder.path).lastPathComponent, path: folder.path).map { (index, $0, folder) }
+        }
+        let ranked: [Folder] = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }.map(\.folder)
         var isDirectory: ObjCBool = false
         let isNewPath = typed.hasPrefix("/") && FileManager.default.fileExists(atPath: typed, isDirectory: &isDirectory) && isDirectory.boolValue
         let path = URL(filePath: typed).standardizedFileURL.path

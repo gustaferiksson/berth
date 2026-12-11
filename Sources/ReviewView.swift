@@ -707,11 +707,7 @@ struct ReviewFileList: View {
 
     private func changesList(_ changes: ReviewChanges?) -> some View {
         let pullRequests = expandedSessionPullRequests(in: changes)
-        let changeFolders = changesAsTree ? ((changes.map { [$0] } ?? []) + extras.compactMap(\.model.changes)).flatMap { changes in
-            [changes.uncommitted, changes.committed].map { ReviewFileTree.compactNodes($0.map(\.path)).flatMap(\.folderPaths) }
-        } + pullRequests.map { ReviewFileTree.compactNodes($0.loaded.files.map(\.path)).flatMap(\.folderPaths) }
-            + [ReviewFileTree.compactNodes(sessionFiles).flatMap(\.folderPaths)]
-            + (shownStackedPullRequest.flatMap { shownModel.pullRequestFiles[$0.location] }.map { [ReviewFileTree.compactNodes($0.files.map(\.path)).flatMap(\.folderPaths)] } ?? []) : nil
+        let changeFolders: [[String]]? = changesAsTree ? changeTreeFolders(changes, pullRequestFiles: pullRequests.map(\.loaded)) : nil
         let order = changeOrder(changes, pullRequests: pullRequests)
         #if DEBUG
         Snapshot.shownChangeOrder = order.map(\.path)
@@ -728,6 +724,14 @@ struct ReviewFileList: View {
 
             active.collapsedChangeFolders = active.collapsedChangeFolders.filter { $0.compare != compare || !document.path.hasPrefix($0.path + "/") }
         }
+    }
+
+    private func changeTreeFolders(_ changes: ReviewChanges?, pullRequestFiles: [ReviewPullRequestFiles]) -> [[String]] {
+        let folders: ([String]) -> [String] = { ReviewFileTree.compactNodes($0).flatMap(\.folderPaths) }
+        let changeSets: [ReviewChanges] = (changes.map { [$0] } ?? []) + extras.compactMap(\.model.changes)
+        let local: [[String]] = changeSets.flatMap { [folders($0.uncommitted.map(\.path)), folders($0.committed.map(\.path))] }
+        let stacked: [[String]] = shownStackedPullRequest.flatMap { shownModel.pullRequestFiles[$0.location] }.map { [folders($0.files.map(\.path))] } ?? []
+        return local + pullRequestFiles.map { folders($0.files.map(\.path)) } + [folders(sessionFiles)] + stacked
     }
 
     @ViewBuilder

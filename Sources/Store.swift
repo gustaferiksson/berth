@@ -88,14 +88,14 @@ typealias StatusCache = RepoStatusCache<PullRequest>
 @Observable
 final class Store {
     static let shared = Store()
-    static let claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
+    static let claudeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
     nonisolated static let itemListFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "item-lists.json")
     nonisolated static let repoStatusFile = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "repo-status.json")
-    static let codexDirectory = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
-    static let antigravityDirectory = AntigravityIndex.home(user: FileManager.default.homeDirectoryForCurrentUser)
+    static let codexDirectory: URL = CodexIndex.home(environment: ProcessInfo.processInfo.environment, user: FileManager.default.homeDirectoryForCurrentUser)
+    static let antigravityDirectory: URL = AntigravityIndex.home(user: FileManager.default.homeDirectoryForCurrentUser)
 
     let updater = AppUpdater()
-    @ObservationIgnored var permissionModeCycle = {
+    @ObservationIgnored var permissionModeCycle: PermissionModeCycle = {
         let settings = try? Data(contentsOf: Store.claudeDirectory.appending(path: "settings.json"))
         return PermissionModeCycle(available: settings.map(PermissionModeCycle.available(settings:)) ?? [])
     }()
@@ -216,13 +216,13 @@ final class Store {
         }
     }
 
-    var showsDeviceFrame = UserDefaults.standard.object(forKey: SimulatorSettings.deviceFrameKey) as? Bool ?? true {
+    var showsDeviceFrame: Bool = UserDefaults.standard.object(forKey: SimulatorSettings.deviceFrameKey) as? Bool ?? true {
         didSet {
             if persistsTabs { UserDefaults.standard.set(showsDeviceFrame, forKey: SimulatorSettings.deviceFrameKey) }
         }
     }
 
-    var simulatorScale = UserDefaults.standard.string(forKey: "simulatorScale").flatMap(SimulatorScale.init(rawValue:)) ?? .fit {
+    var simulatorScale: SimulatorScale = UserDefaults.standard.string(forKey: "simulatorScale").flatMap(SimulatorScale.init(rawValue:)) ?? .fit {
         didSet {
             if persistsTabs { UserDefaults.standard.set(simulatorScale.rawValue, forKey: "simulatorScale") }
         }
@@ -253,20 +253,20 @@ final class Store {
     var editedRepositories: [String: [String: String]] = [:]
     var editedFiles: [String: [String]] = [:]
     static let sessionFilesRoot = "session-files"
-    static let resolvedHome = URL(filePath: NSHomeDirectory()).resolvingSymlinksInPath().path
+    static let resolvedHome: String = URL(filePath: NSHomeDirectory()).resolvingSymlinksInPath().path
     private(set) var reviewRepositories: [String: [ReviewRepository]] = [:]
     var shownReviewPullRequests: [String: [PullRequestLink: ReviewPullRequest]] = [:]
     var activeReviewRoots: [String: String] = [:]
     var reviewMarks: [String: [ControlReviewMark]] = [:]
     private var openedWorktrees: [String: [String]] = [:]
     var reviewWorktrees: [String: [WorktreeEntry]] = [:]
-    @ObservationIgnored var hiddenReviewRepositories = UserDefaults.standard.dictionary(forKey: Store.hiddenReviewRepositoriesKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(hiddenReviewRepositories, forKey: Self.hiddenReviewRepositoriesKey) } } }
-    @ObservationIgnored var addedReviewFolders = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
+    @ObservationIgnored var hiddenReviewRepositories: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.hiddenReviewRepositoriesKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(hiddenReviewRepositories, forKey: Self.hiddenReviewRepositoriesKey) } } }
+    @ObservationIgnored var addedReviewFolders: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
 
-    var reviewRepositoryExpansion = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
+    var reviewRepositoryExpansion: [String: Bool] = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
     var expandedReviewTasks: Set<String> = []
     var reviewRepoTabs: [String: String] = [:]
-    var reviewScopes = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewScopes, forKey: "reviewScopes") } } }
+    var reviewScopes: [String: String] = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewScopes, forKey: "reviewScopes") } } }
     var reviewModels: [String: ReviewModel] = [:] {
         didSet {
             for (id, model) in oldValue where reviewModels[id] !== model { model.stopLanguages() }
@@ -274,7 +274,7 @@ final class Store {
         }
     }
 
-    @ObservationIgnored var documentTabs = (UserDefaults.standard.string(forKey: "documentTabs")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: StoredDocumentTabs].self, from: $0) } ?? [:] {
+    @ObservationIgnored var documentTabs: [String: StoredDocumentTabs] = (UserDefaults.standard.string(forKey: "documentTabs")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: StoredDocumentTabs].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(documentTabs) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "documentTabs") } }
     }
 
@@ -313,9 +313,9 @@ final class Store {
     var isSidebarFilterFocused = false
     var isReviewPanelFocused = false
     var isFilesPanelFocused = false
-    var launcherQuery = Snapshot.launcherQuery
+    var launcherQuery: String = Snapshot.launcherQuery
     var launcherRole: InboxPullRequest.Role?
-    var groupingMode = SidebarLayoutMigration.groupingMode(stored: UserDefaults.standard.string(forKey: "groupingMode")) {
+    var groupingMode: GroupingMode = SidebarLayoutMigration.groupingMode(stored: UserDefaults.standard.string(forKey: "groupingMode")) {
         didSet {
             if persistsTabs { UserDefaults.standard.set(groupingMode.rawValue, forKey: "groupingMode") }
             applyGroups()
@@ -324,14 +324,14 @@ final class Store {
 
     var usesTaskRows: Bool { groupingMode != .repository }
 
-    var customGroups = (UserDefaults.standard.string(forKey: "customGroups")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([CustomGroup].self, from: $0) } ?? [] {
+    var customGroups: [CustomGroup] = (UserDefaults.standard.string(forKey: "customGroups")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([CustomGroup].self, from: $0) } ?? [] {
         didSet {
             if persistsTabs, let data = try? JSONEncoder().encode(customGroups) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "customGroups") }
             applyGroups()
         }
     }
 
-    var tasks = Snapshot.fixtureTasks ?? TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).state {
+    var tasks: TaskState = Snapshot.fixtureTasks ?? TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).state {
         didSet {
             if persistsTabs { UserDefaults.standard.set(tasks.storage(keeping: unreadableTasks), forKey: "tasks") }
         }
@@ -364,7 +364,7 @@ final class Store {
 
     private(set) var turnStarts = TurnStarts()
     @ObservationIgnored var compactions = CompactionTracker()
-    private(set) var seenAt = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
+    private(set) var seenAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
         didSet {
             requestSeenSave()
             syncSidebarRows()
@@ -375,7 +375,7 @@ final class Store {
         didSet { if persistsTabs, pullRequestMemory != oldValue { UserDefaults.standard.set(pullRequestMemory.storage, forKey: "sessionPullRequests") } }
     }
 
-    @ObservationIgnored private(set) var listedIDs = Dictionary(uniqueKeysWithValues: Agent.allCases.map { ($0, Set(UserDefaults.standard.stringArray(forKey: "\($0.rawValue)SessionIDs") ?? [])) }) {
+    @ObservationIgnored private(set) var listedIDs: [Agent: Set<String>] = Dictionary(uniqueKeysWithValues: Agent.allCases.map { ($0, Set(UserDefaults.standard.stringArray(forKey: "\($0.rawValue)SessionIDs") ?? [])) }) {
         didSet {
             guard persistsTabs else { return }
 
@@ -383,7 +383,7 @@ final class Store {
         }
     }
 
-    var flaggedIDs = Set(UserDefaults.standard.stringArray(forKey: "flaggedSessions") ?? []) {
+    var flaggedIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "flaggedSessions") ?? []) {
         didSet { if persistsTabs { UserDefaults.standard.set(flaggedIDs.sorted(), forKey: "flaggedSessions") } }
     }
 
@@ -398,7 +398,7 @@ final class Store {
 
     private(set) var hasScanned = false { didSet { if hasScanned { LaunchTiming.mark("scanDone") } } }
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
-    var pullRequests = Snapshot.fixturePullRequests {
+    var pullRequests: [PullRequestBranch: PullRequest?] = Snapshot.fixturePullRequests {
         didSet {
             guard oldValue != pullRequests else { return }
 
@@ -410,7 +410,7 @@ final class Store {
 
     var itemTitles: [ItemReference: String] = [:]
 
-    var linkedPullRequests = Snapshot.fixtureLinkedPullRequests {
+    var linkedPullRequests: [PullRequestLink: PullRequest] = Snapshot.fixtureLinkedPullRequests {
         didSet {
             guard oldValue != linkedPullRequests else { return }
 
@@ -420,7 +420,7 @@ final class Store {
         }
     }
 
-    var issueLinks = Snapshot.fixtureIssueLinks ?? IssueLinkMemory(storage: UserDefaults.standard.string(forKey: "issueLinks")) {
+    var issueLinks: IssueLinkMemory = Snapshot.fixtureIssueLinks ?? IssueLinkMemory(storage: UserDefaults.standard.string(forKey: "issueLinks")) {
         didSet {
             guard oldValue != issueLinks else { return }
 
@@ -432,10 +432,10 @@ final class Store {
 
     @ObservationIgnored var issueLookedUpAt: [IssueRef: Date] = [:]
     @ObservationIgnored var issueLookup: Task<Void, Never>?
-    private(set) var inbox = Snapshot.fixtureInbox
-    private(set) var isInboxLoading = Snapshot.launcherLoading
-    private(set) var issueInbox = Snapshot.fixtureIssueInbox
-    private(set) var isIssueInboxLoading = Snapshot.launcherLoading
+    private(set) var inbox: [InboxPullRequest]? = Snapshot.fixtureInbox
+    private(set) var isInboxLoading: Bool = Snapshot.launcherLoading
+    private(set) var issueInbox: [InboxIssue]? = Snapshot.fixtureIssueInbox
+    private(set) var isIssueInboxLoading: Bool = Snapshot.launcherLoading
     let projects = ProjectsModel()
     private var pullRequestTabs: [PullRequestLink: Tab.ID] = [:]
     private(set) var searchIndexVersion = 0
@@ -444,7 +444,7 @@ final class Store {
 
     @ObservationIgnored var persistsTabs = true
     @ObservationIgnored let itemLists = ItemListsModel(file: Snapshot.output == nil ? Store.itemListFile : nil)
-    var sidebarSegment = UserDefaults.standard.string(forKey: "sidebarSegment").flatMap(SidebarSegment.init(rawValue:)) ?? .sessions {
+    var sidebarSegment: SidebarSegment = UserDefaults.standard.string(forKey: "sidebarSegment").flatMap(SidebarSegment.init(rawValue:)) ?? .sessions {
         didSet { sidebarSegmentDidChange(from: oldValue) }
     }
 
@@ -487,7 +487,7 @@ final class Store {
 
     private var tasksBySessionID: [String: StoredTask] = [:]
     @ObservationIgnored private var formation = TaskFormationMemo()
-    @ObservationIgnored private var unreadableTasks = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
+    @ObservationIgnored private var unreadableTasks: [String] = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
     @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:] {
         didSet {
@@ -500,7 +500,7 @@ final class Store {
 
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
-    private(set) var repositories = Snapshot.fixtureRepositories {
+    private(set) var repositories: [String: String?] = Snapshot.fixtureRepositories {
         didSet {
             guard oldValue != repositories else { return }
 
@@ -520,11 +520,11 @@ final class Store {
     @ObservationIgnored private var scannedCloneRoots: Set<String> = []
     @ObservationIgnored private var clonesScannedAt = Date.distantPast
     @ObservationIgnored private var cloneScan: Task<Void, Never>?
-    @ObservationIgnored private var archivedAt = UserDefaults.standard.dictionary(forKey: "archivedSessions") as? [String: Date] ?? [:] {
+    @ObservationIgnored private var archivedAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "archivedSessions") as? [String: Date] ?? [:] {
         didSet { if persistsTabs { UserDefaults.standard.set(archivedAt, forKey: "archivedSessions") } }
     }
 
-    @ObservationIgnored private var snoozes = (UserDefaults.standard.dictionary(forKey: "snoozedSessions") ?? [:]).compactMapValues(SessionSnooze.init(stored:)) {
+    @ObservationIgnored private var snoozes: [String: SessionSnooze] = (UserDefaults.standard.dictionary(forKey: "snoozedSessions") ?? [:]).compactMapValues(SessionSnooze.init(stored:)) {
         didSet {
             if persistsTabs { UserDefaults.standard.set(snoozes.mapValues(\.stored), forKey: "snoozedSessions") }
             scheduleSnoozeWake()
@@ -532,7 +532,7 @@ final class Store {
     }
 
     @ObservationIgnored private var snoozeWake: Task<Void, Never>?
-    @ObservationIgnored var pinnedIDs = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
+    @ObservationIgnored var pinnedIDs: [String] = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
         didSet { if persistsTabs { UserDefaults.standard.set(pinnedIDs, forKey: "pinnedSessions") } }
     }
 
@@ -542,13 +542,13 @@ final class Store {
     var handoffLaunch: [Tab.ID: LaunchChoice] = [:]
     var launcherLaunch = LaunchChoice()
     var trackedModes: [Tab.ID: String] = [:]
-    var handoffLinks = (UserDefaults.standard.string(forKey: "handoffLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: HandoffLink].self, from: $0) } ?? [:] {
+    var handoffLinks: [String: HandoffLink] = (UserDefaults.standard.string(forKey: "handoffLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: HandoffLink].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(handoffLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "handoffLinks") } }
     }
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
-    var parentLinks = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
+    var parentLinks: [String: String] = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") } }
     }
 

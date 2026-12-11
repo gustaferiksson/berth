@@ -8,11 +8,9 @@ TIMEOUT="${TIMEOUT:-120}"
 WIDTH=1200
 NARROW=900
 HEIGHT=750
-APP="$PWD/.build-perf/Build/Products/Release/Berth.app/Contents/MacOS/Berth"
+APP="$PWD/.build/Build/Products/Debug/Berth.app/Contents/MacOS/Berth"
 
-if [[ -z "${SKIP_BUILD:-}" ]] && { [[ ! -x "$APP" ]] || [[ -n "$(find Sources Shared Packages/BerthCore/Sources Packages/BerthUI/Sources project.yml -newer "$APP" -print -quit)" ]]; }; then
-  PERF=1 ./build.sh
-fi
+[[ -n "${SKIP_BUILD:-}" ]] || CONFIGURATION=Debug ./build.sh
 
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
