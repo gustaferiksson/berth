@@ -106,7 +106,7 @@ struct CompactionTrackerTests {
         #expect(ControlInstall.compactHookCommand.hasSuffix("; true"))
     }
 
-    private func runCompactHook(payload: String, tab: String?) throws -> Bool {
+    private func runCompactHook(payload: String, tab: String?) async throws -> Bool {
         let directory = FileManager.default.temporaryDirectory.appending(path: "compact-hook-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -122,24 +122,26 @@ struct CompactionTrackerTests {
         process.environment = ["PATH": "\(directory.path):/usr/bin:/bin"].merging(tab.map { ["BERTH_TAB_ID": $0] } ?? [:]) { $1 }
         let input = Pipe()
         process.standardInput = input
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exited.finish() }
         try process.run()
         input.fileHandleForWriting.write(Data(payload.utf8))
         try input.fileHandleForWriting.close()
-        process.waitUntilExit()
+        for await _ in exits {}
 
         #expect(process.terminationStatus == 0)
         return FileManager.default.fileExists(atPath: marker.path)
     }
 
-    @Test func compactHookMarksAMainCompactionButNotASubagentsOrAnUntrackedShells() throws {
+    @Test func compactHookMarksAMainCompactionButNotASubagentsOrAnUntrackedShells() async throws {
         let main = #"{"session_id":"s1","transcript_path":"/p/s1.jsonl","cwd":"/work","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""}"#
         let subagent = #"{"session_id":"s1","transcript_path":"/p/s1.jsonl","cwd":"/work","hook_event_name":"PreCompact","trigger":"auto","agent_id":"a1b2c3","agent_type":"general-purpose"}"#
         let mainWithAgentFlag = #"{"session_id":"s1","hook_event_name":"PreCompact","trigger":"manual","agent_type":"reviewer"}"#
 
-        #expect(try runCompactHook(payload: main, tab: "me"))
-        #expect(try runCompactHook(payload: mainWithAgentFlag, tab: "me"))
-        #expect(try !runCompactHook(payload: subagent, tab: "me"))
-        #expect(try !runCompactHook(payload: main, tab: nil))
+        #expect(try await runCompactHook(payload: main, tab: "me"))
+        #expect(try await runCompactHook(payload: mainWithAgentFlag, tab: "me"))
+        #expect(try await !runCompactHook(payload: subagent, tab: "me"))
+        #expect(try await !runCompactHook(payload: main, tab: nil))
     }
 
     @Test func installAddsBothHooksAndRefreshAddsPreCompactBesideAnInstalledSessionStart() throws {

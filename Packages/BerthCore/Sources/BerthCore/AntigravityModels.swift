@@ -27,7 +27,7 @@ public enum AntigravityModels {
     }
 
     public static func catalog() async -> [HarnessModel] {
-        await Task.detached {
+        await onBlockingThread {
             let process = Process()
             let pipe = Pipe()
             process.executableURL = URL(filePath: "/bin/zsh")
@@ -42,7 +42,7 @@ public enum AntigravityModels {
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             watchdog.cancel()
             return parseCatalog(String(decoding: data, as: UTF8.self))
-        }.value
+        }
     }
 
     static func context(for summary: SessionSummary) -> RemoteContext? {

@@ -561,11 +561,7 @@ public enum ReviewGit {
     }
 
     static func git(_ arguments: [String], in root: String, timeout: TimeInterval? = nil, input: FileHandle = .nullDevice, executable: String = "/usr/bin/git", environment: [String: String] = [:]) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try runBlocking(arguments, in: root, timeout: timeout, input: input, executable: executable, environment: environment) })
-            }
-        }
+        try await onBlockingThread { try runBlocking(arguments, in: root, timeout: timeout, input: input, executable: executable, environment: environment) }
     }
 
     private static func runBlocking(_ arguments: [String], in root: String, timeout: TimeInterval?, input: FileHandle, executable: String, environment: [String: String]) throws -> Data {

@@ -21,7 +21,7 @@ struct ProcessShellsTests {
 
             try await Task.sleep(for: .milliseconds(50))
         }
-        return false
+        return condition()
     }
 
     @Test func listsChildrenWritingToTheSessionTasksFolderUntilTheyExit() async throws {
@@ -30,19 +30,21 @@ struct ProcessShellsTests {
         try FileManager.default.createDirectory(at: tasks, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let watcher = try spawn(["-c", "sleep 5; true"], writingTo: tasks.appending(path: "bwatch1.output"))
-        let elsewhere = try spawn(["-c", "sleep 5; true"], writingTo: root.appending(path: "other.output"))
+        let watcher = try spawn(["-c", "sleep 30; true"], writingTo: tasks.appending(path: "bwatch1.output"))
+        let elsewhere = try spawn(["-c", "sleep 30; true"], writingTo: root.appending(path: "other.output"))
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        watcher.terminationHandler = { _ in exited.finish() }
         defer {
             watcher.terminate()
             elsewhere.terminate()
         }
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").map(\.id) == ["bwatch1"] })
-        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").map(\.title) == ["sleep 5"] })
+        #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").map(\.title) == ["sleep 30"] })
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").first?.kind == RemoteTask.shell })
         #expect(ProcessShells.running(under: getpid(), session: "session-2").isEmpty)
 
         watcher.terminate()
-        watcher.waitUntilExit()
+        for await _ in exits {}
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-1").isEmpty })
     }
 
@@ -53,6 +55,8 @@ struct ProcessShellsTests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let watcher = try spawn(["-c", "sleep 30; true"], writingTo: tasks.appending(path: "bwatch1.output"))
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        watcher.terminationHandler = { _ in exited.finish() }
         defer { watcher.terminate() }
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-stop").map(\.id) == ["bwatch1"] })
         #expect(await !ProcessShells.stop(id: "missing", under: getpid(), session: "session-stop"))
@@ -62,7 +66,7 @@ struct ProcessShellsTests {
             stopped = await ProcessShells.stop(id: "bwatch1", under: getpid(), session: "session-stop")
         }
         #expect(stopped)
-        watcher.waitUntilExit()
+        for await _ in exits {}
         #expect(watcher.terminationReason == .uncaughtSignal)
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-stop").isEmpty })
     }
@@ -75,8 +79,8 @@ struct ProcessShellsTests {
         try FileManager.default.createDirectory(at: subagents, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: project.deletingLastPathComponent()) }
 
-        let foreground = try spawn(["-c", "sleep 5; true"], writingTo: tasks.appending(path: "bforeground1.output"))
-        let background = try spawn(["-c", "sleep 6; true"], writingTo: tasks.appending(path: "bbackground1.output"))
+        let foreground = try spawn(["-c", "sleep 30; true"], writingTo: tasks.appending(path: "bforeground1.output"))
+        let background = try spawn(["-c", "sleep 31; true"], writingTo: tasks.appending(path: "bbackground1.output"))
         defer {
             foreground.terminate()
             background.terminate()
@@ -99,7 +103,7 @@ struct ProcessShellsTests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let script = root.appending(path: "relC.sh")
-        try "sleep 5\n".write(to: script, atomically: true, encoding: .utf8)
+        try "sleep 30\n".write(to: script, atomically: true, encoding: .utf8)
         let shell = try spawn(["-c", "bash \(script.path); true"], writingTo: tasks.appending(path: "bgnli8pjp.output"))
         defer { shell.terminate() }
         #expect(try await eventually { ProcessShells.running(under: getpid(), session: "session-repl").map { [$0.id, $0.title] } == [["bgnli8pjp", "bash relC.sh"]] })

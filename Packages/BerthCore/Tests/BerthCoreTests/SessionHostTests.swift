@@ -55,12 +55,12 @@ struct SessionHostTests {
         #expect(throws: SessionHostError.pathTooLong) { try SessionHost.socketPath(directory: "/tmp/" + String(repeating: "x", count: 120), id: id) }
     }
 
-    @Test func hostOutlivesItsClientReplaysScrollbackAndEndsOnHangUp() throws {
+    @Test func hostOutlivesItsClientReplaysScrollbackAndEndsOnHangUp() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
         let id = UUID().uuidString
-        try Self.start(directory: directory, id: id, command: "echo first-marker; exec cat")
+        try await Self.start(directory: directory, id: id, command: "echo first-marker; exec cat")
         let path = try SessionHost.socketPath(directory: directory, id: id)
         let identity = try #require(SessionHost.probe(socketPath: path))
 
@@ -85,12 +85,12 @@ struct SessionHostTests {
         #expect(!FileManager.default.fileExists(atPath: path))
     }
 
-    @Test func dumpReadsScrollbackWithoutReplacingTheAttachedClient() throws {
+    @Test func dumpReadsScrollbackWithoutReplacingTheAttachedClient() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
         let id = UUID().uuidString
-        try Self.start(directory: directory, id: id, command: "echo dump-marker; exec cat")
+        try await Self.start(directory: directory, id: id, command: "echo dump-marker; exec cat")
         let path = try SessionHost.socketPath(directory: directory, id: id)
         let attached = try HostConnection(socketPath: path)
         attached.send(.attach(cols: 80, rows: 24))
@@ -103,14 +103,15 @@ struct SessionHostTests {
         SessionHost.hangUp(socketPath: path)
     }
 
-    @Test func clientsReceiveTheChildsExitStatus() throws {
+    @Test func clientsReceiveTheChildsExitStatus() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
         let id = UUID().uuidString
-        try Self.start(directory: directory, id: id, command: "sleep 1; exit 3")
+        try await Self.start(directory: directory, id: id, command: "read line; exit 3")
         let connection = try HostConnection(socketPath: SessionHost.socketPath(directory: directory, id: id))
         connection.send(.attach(cols: 80, rows: 24))
+        connection.send(.input(Array("\n".utf8)))
 
         var status: Int32?
         let deadline = Date.now.addingTimeInterval(10)
@@ -133,14 +134,16 @@ struct SessionHostTests {
         return directory
     }
 
-    private static func start(directory: String, id: String, command: String) throws {
+    private static func start(directory: String, id: String, command: String) async throws {
         let package = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let tool = try #require(["out/Products/Debug", "debug"].map { package.appending(path: ".build/\($0)/berth-host") }.first { FileManager.default.isExecutableFile(atPath: $0.path) })
         let process = Process()
         process.executableURL = tool
         process.arguments = ["start", directory, id, command]
+        let (exits, exited) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exited.finish() }
         try process.run()
-        process.waitUntilExit()
+        for await _ in exits {}
         try #require(process.terminationStatus == 0)
     }
 

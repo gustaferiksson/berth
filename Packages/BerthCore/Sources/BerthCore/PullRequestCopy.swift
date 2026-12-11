@@ -18,7 +18,7 @@ public enum PullRequestCopy {
     }
 
     public static func build(link: PullRequestLink, head: String, repositoryRoot: String, in cache: URL) async throws -> URL {
-        try await Task.detached { try buildBlocking(link: link, head: head, repositoryRoot: repositoryRoot, cache: cache) }.value
+        try await onBlockingThread { try buildBlocking(link: link, head: head, repositoryRoot: repositoryRoot, cache: cache) }
     }
 
     public static func prune(in cache: URL, keeping kept: Set<URL> = [], finished: Set<PullRequestLink> = [], now: Date = .now) {
