@@ -1,10 +1,10 @@
 import SwiftUI
 
-enum PillKind {
+public enum PillKind {
     case pullRequest
     case issue
 
-    var shape: AnyShape {
+    public var shape: AnyShape {
         self == .pullRequest ? AnyShape(.rect(cornerRadius: 4)) : AnyShape(.capsule)
     }
 }

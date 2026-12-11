@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -222,36 +223,6 @@ private struct SidebarFilterField: View {
         .onChange(of: isFocused) { store.isSidebarFilterFocused = isFocused }
         .onDisappear { store.isSidebarFilterFocused = false }
         .onChange(of: store.sidebarFilterFocusRequests) { isFocused = true }
-    }
-}
-
-struct FilterCapsule<Options: View>: View {
-    let text: Binding<String>
-    let isFocused: FocusState<Bool>.Binding
-    let onKeyPress: (KeyPress) -> KeyPress.Result
-    @ViewBuilder let options: Options
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("Filter", text: text)
-                .textFieldStyle(.plain)
-                .focused(isFocused)
-                .onKeyPress(keys: [.escape, .downArrow], action: onKeyPress)
-            if !text.wrappedValue.isEmpty {
-                Button("Clear Filter", systemImage: "xmark.circle.fill") { text.wrappedValue = "" }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-            }
-            options
-        }
-        .font(.body)
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .glassEffect(.regular, in: .capsule)
     }
 }
 
@@ -1147,27 +1118,6 @@ private struct GroupDropTarget<Drag: Transferable & Identifiable<String>>: ViewM
     }
 }
 
-private struct HeaderButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HeaderButton(configuration: configuration)
-    }
-
-    private struct HeaderButton: View {
-        let configuration: ButtonStyleConfiguration
-        @State private var isHovering = false
-
-        var body: some View {
-            configuration.label
-                .font(.body.weight(.medium))
-                .foregroundStyle(Color.secondary)
-                .frame(width: 20, height: 20)
-                .background(Color.primary.opacity(configuration.isPressed ? 0.12 : isHovering ? 0.06 : 0), in: .rect(cornerRadius: 6))
-                .contentShape(.rect)
-                .onHover { isHovering = $0 }
-        }
-    }
-}
-
 private struct RowChrome: ViewModifier {
     private static let fillInset = 1.0
 
@@ -1263,40 +1213,6 @@ private final class RowHover {
     private func release() {
         isHovering = false
         Self.holder = nil
-    }
-}
-
-struct RowFill: View {
-    let opacity: Double
-    var color = Color.primary
-    var cornerRadius = 10.0
-    var verticalInset = 2.0
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(color.opacity(opacity))
-            .padding(.leading, 8)
-            .padding(.trailing, 8)
-            .padding(.vertical, verticalInset)
-    }
-}
-
-enum RowState: Equatable {
-    case working
-    case compacting
-    case waitingOnTasks
-    case runningShell
-    case needsYou(String?)
-
-    init?(live: LiveSession?, isWaitingOnTasks: Bool = false) {
-        guard let live else { return nil }
-
-        switch live.activity {
-        case .working: self = live.isCompacting ? .compacting : isWaitingOnTasks ? .waitingOnTasks : .working
-        case let .needsInput(reason): self = .needsYou(reason)
-        case .shell: self = .runningShell
-        case .idle: return nil
-        }
     }
 }
 
@@ -1400,97 +1316,6 @@ extension IssueState? {
     }
 }
 
-struct StatusSlot: View {
-    static let width = 14.0
-
-    let state: RowState?
-    let isUnread: Bool
-    var isOpen = false
-    var isTerminal = false
-    var isControlled = false
-    @Environment(\.ghosttyTheme) private var theme
-
-    var body: some View {
-        ZStack {
-            if isTerminal {
-                Image(systemName: "apple.terminal")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary)
-                    .accessibilityHidden(true)
-            } else if case let .needsYou(reason) = state {
-                Circle()
-                    .fill(theme.needsYou)
-                    .frame(width: 6, height: 6)
-                    .help("Needs you\(reason.map { " · \($0)" } ?? "")")
-                    .accessibilityLabel("Needs you")
-            } else if state == .working {
-                if isControlled {
-                    Image(systemName: "link")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Controlled by another session")
-                        .help("Controlled by another session")
-                } else {
-                    WorkingDots(label: "Working")
-                        .scaleEffect(0.875)
-                }
-            } else if state == .compacting {
-                WorkingDots(label: "Compacting", tint: .blue)
-                    .scaleEffect(0.875)
-            } else if state == .waitingOnTasks {
-                WaitingDot()
-            } else if state == .runningShell, !isUnread {
-                Circle()
-                    .fill(theme.shellAttached)
-                    .frame(width: 6, height: 6)
-                    .help("Background shell running")
-                    .accessibilityLabel("Background shell running")
-            } else if isUnread {
-                Circle()
-                    .fill(theme.unread)
-                    .frame(width: 6, height: 6)
-                    .help("Unread")
-                    .accessibilityLabel("Unread")
-            } else if isOpen {
-                Circle()
-                    .strokeBorder(Color.secondary.opacity(0.5), lineWidth: 1)
-                    .frame(width: 5, height: 5)
-                    .help("Open in a tab")
-                    .accessibilityLabel("Open in a tab")
-            }
-        }
-        .frame(width: Self.width, height: 16)
-    }
-}
-
-struct ContextRing: View {
-    let context: SessionContext
-    let window: Int
-    @Environment(\.ghosttyTheme) private var theme
-
-    var body: some View {
-        let fill = Double(context.tokens) / Double(window)
-        ZStack {
-            Circle()
-                .strokeBorder(Color.primary.opacity(0.2), lineWidth: 2)
-            Circle()
-                .inset(by: 1)
-                .trim(from: 0, to: fill)
-                .stroke(fill >= 0.9 ? theme.closed : fill >= 0.7 ? theme.needsYou : Color.secondary, lineWidth: 2)
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: 13, height: 13)
-        .help("\(tokenCount(context.tokens)) of \(tokenCount(window)) context")
-        .accessibilityLabel("Context \(fill.formatted(.wholePercent)) full")
-    }
-}
-
-func tokenCount(_ tokens: Int) -> String {
-    if tokens < 1000 { return "\(tokens)" }
-    if tokens < 1_000_000 { return "\((tokens + 500) / 1000)k" }
-    return "\((Double(tokens) / 1_000_000).formatted(.number.precision(.fractionLength(0...1))))M"
-}
-
 struct PullRequestTag: View {
     let pullRequest: PullRequest
     var more = 0
@@ -1546,31 +1371,4 @@ struct PullRequestTag: View {
         .frame(height: 16)
         .background(color.opacity(isHovering ? 0.28 : 0.16), in: PillKind.pullRequest.shape)
     }
-}
-
-extension PullRequestState {
-    func color(in theme: GhosttyTheme) -> Color {
-        if self == .open { return theme.working }
-        if self == .merged { return theme.merged }
-        if self == .closed { return theme.closed }
-        return Color.secondary
-    }
-}
-
-struct CompactLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon.imageScale(.small)
-            configuration.title
-        }
-    }
-}
-
-func age(since date: Date) -> String {
-    let seconds = max(0, Int(Date.now.timeIntervalSince(date)))
-    if seconds < 60 { return "now" }
-    if seconds < 3600 { return "\(seconds / 60)m" }
-    if seconds < 86_400 { return "\(seconds / 3600)h" }
-    if seconds < 7 * 86_400 { return "\(seconds / 86_400)d" }
-    return "\(seconds / (7 * 86_400))w"
 }

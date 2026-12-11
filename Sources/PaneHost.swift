@@ -1,3 +1,4 @@
+import BerthUI
 import GhosttyTerminal
 import SwiftUI
 

@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import SwiftUI
 
 struct ReviewGraphRows: View {

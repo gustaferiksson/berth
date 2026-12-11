@@ -4,7 +4,7 @@ import BerthCore
 import OSLog
 import SwiftUI
 
-struct TranscriptBlankRecovery: ViewModifier {
+public struct TranscriptBlankRecovery: ViewModifier {
     let logger: Logger
     let sessionID: String?
     let turnCount: Int
@@ -18,10 +18,22 @@ struct TranscriptBlankRecovery: ViewModifier {
     @State private var phase = ScrollPhase.idle
     @State private var rebuilds = 0
 
+    public init(logger: Logger, sessionID: String?, turnCount: Int, lastTurnID: String?, queuedCount: Int, pendingCount: Int, visibleRows: Binding<Set<String>>, epoch: Binding<Int>, position: Binding<ScrollPosition>) {
+        self.logger = logger
+        self.sessionID = sessionID
+        self.turnCount = turnCount
+        self.lastTurnID = lastTurnID
+        self.queuedCount = queuedCount
+        self.pendingCount = pendingCount
+        _visibleRows = visibleRows
+        _epoch = epoch
+        _position = position
+    }
+
     private var hasNoVisibleRows: Bool { TranscriptScroll.hasNoVisibleRows(turns: turnCount, visibleRows: visibleRows.count) }
     private var isBlank: Bool { hasNoVisibleRows && phase == .idle }
 
-    func body(content: Content) -> some View {
+    public func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, value in geometry = value }
             .onScrollPhaseChange { _, value in phase = value }
@@ -48,12 +60,18 @@ struct TranscriptBlankRecovery: ViewModifier {
     }
 }
 
-struct TranscriptRowVisibility: ViewModifier {
+public struct TranscriptRowVisibility: ViewModifier {
     let id: String
     @Binding var visibleRows: Set<String>
     @Binding var epoch: Int
 
-    func body(content: Content) -> some View {
+    public init(id: String, visibleRows: Binding<Set<String>>, epoch: Binding<Int>) {
+        self.id = id
+        _visibleRows = visibleRows
+        _epoch = epoch
+    }
+
+    public func body(content: Content) -> some View {
         let rowEpoch = epoch
         content
             .onScrollVisibilityChange(threshold: 0.001) { isVisible in

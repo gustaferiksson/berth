@@ -3,6 +3,9 @@ included:
   - Packages/BerthCore/Package.swift
   - Packages/BerthCore/Sources
   - Packages/BerthCore/Tests
+  - Packages/BerthUI/Package.swift
+  - Packages/BerthUI/Sources
+  - Packages/BerthUI/Tests
   - BerthRemote
   - Shared
 
@@ -55,6 +58,8 @@ disabled_rules:
   - redundant_self
   # Shadowing (let x = x, if let x) is idiomatic Swift.
   - variable_shadowing
+  # BerthUI's only clients are the Swift 6 app and its tests, never Swift 5 code.
+  - incompatible_concurrency_annotation
   # Packed argument and literal lists (theme tables, JSON-RPC payloads) and SwiftUI modifier chains are deliberate.
   - multiline_arguments
   - multiline_call_arguments
@@ -321,7 +326,7 @@ custom_rules:
     regex: '\.(borderedProminent|glassProminent)\b|\.pickerStyle\(\.segmented\)'
     message: 'Solid accent-blue controls clash with the app. Use .buttonStyle(.berthPrimary) or .berth, and SegmentedTabs for segments. Only the Settings window keeps native Form controls.'
     included: 'Sources/'
-    excluded: 'Sources/(Settings\w*|SegmentedTabs)\.swift'
+    excluded: 'Sources/(Settings\w*|BerthUI/SegmentedTabs)\.swift'
   hand_rolled_material:
     name: Hand-Rolled Material
     regex: '\.background\(\s*\.?(ultraThin|thin|regular|thick|ultraThick)Material\b|\.background\(\.bar\)|\b(NSVisualEffectView|UIVisualEffectView|UIBlurEffect)\b'
@@ -334,7 +339,7 @@ custom_rules:
     name: Colour Component Literal
     regex: '\b(Color|NSColor|UIColor)\((red|srgbRed|calibratedRed|deviceRed|displayP3Red|white|hue):'
     message: 'Colours come from the theme (GhosttyTheme, ReviewStyle) or semantic system colours, so Dark Mode and Increase Contrast work.'
-    excluded: 'Sources/(GhosttyConfig|ReviewStyle|VSCodeTheme)\.swift|BerthRemote/SyntaxPalette\.swift'
+    excluded: 'Sources/BerthUI/(GhosttyTheme|ReviewStyle|VSCodeTheme)\.swift|BerthRemote/SyntaxPalette\.swift'
 
   # Accessibility (BerthRemote only: macOS has no Dynamic Type, and its tap-gesture rows are deliberate)
   fixed_font_size_in_remote:

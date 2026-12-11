@@ -1,12 +1,12 @@
 import AppKit
 
-enum SyntaxColorSource: String, CaseIterable {
+public enum SyntaxColorSource: String, CaseIterable {
     case terminal, vscode
 
-    var title: String { self == .vscode ? "VS Code theme" : "Terminal theme" }
+    public var title: String { self == .vscode ? "VS Code theme" : "Terminal theme" }
 }
 
-final class VSCodeTheme: Equatable {
+public final class VSCodeTheme: Equatable {
     private struct Rule {
         let scope: String
         let foreground: NSColor?
@@ -19,7 +19,7 @@ final class VSCodeTheme: Equatable {
         let type: String?
     }
 
-    static let active = load()
+    public static let active = load()
 
     private static let shorthands = [
         "comments": ["comment"], "strings": ["string"], "keywords": ["keyword"], "numbers": ["constant.numeric"],
@@ -47,7 +47,7 @@ final class VSCodeTheme: Equatable {
         "import": "keyword.control", "charset": "keyword.control", "keyframes": "keyword.control", "media": "keyword.control", "supports": "keyword.control",
     ]
 
-    let isDark: Bool
+    public let isDark: Bool
     private let rules: [Rule]
     private let foreground: NSColor
     private let brackets: [NSColor]
@@ -60,15 +60,15 @@ final class VSCodeTheme: Equatable {
         self.brackets = brackets
     }
 
-    static func == (lhs: VSCodeTheme, rhs: VSCodeTheme) -> Bool { lhs === rhs }
+    public static func == (lhs: VSCodeTheme, rhs: VSCodeTheme) -> Bool { lhs === rhs }
 
-    func color(forCapture capture: String) -> NSColor {
+    public func color(forCapture capture: String) -> NSColor {
         if capture.hasPrefix("punctuation.bracket."), let depth = Int(capture.suffix(1)) { return brackets[depth] }
 
         return resolve(capture).color
     }
 
-    func isItalic(forCapture capture: String) -> Bool {
+    public func isItalic(forCapture capture: String) -> Bool {
         resolve(capture).italic
     }
 

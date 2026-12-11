@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum Octicon: String {
+public enum Octicon: String {
     case pullRequest = "git-pull-request"
     case pullRequestDraft = "git-pull-request-draft"
     case pullRequestClosed = "git-pull-request-closed"
@@ -15,21 +15,21 @@ enum Octicon: String {
     case comment
     case branch = "git-branch"
 
-    func assetName(size: CGFloat = 16) -> String {
+    public func assetName(size: CGFloat = 16) -> String {
         "octicon-\(rawValue)-\(size > 16 ? 24 : 16)"
     }
 }
 
-struct OcticonImage: View {
+public struct OcticonImage: View {
     let octicon: Octicon
     let size: CGFloat
 
-    init(_ octicon: Octicon, size: CGFloat = 12) {
+    public init(_ octicon: Octicon, size: CGFloat = 12) {
         self.octicon = octicon
         self.size = size
     }
 
-    var body: some View {
+    public var body: some View {
         Image(octicon.assetName(size: size))
             .renderingMode(.template)
             .resizable()

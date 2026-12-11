@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 
 extension Octicon {
     init(_ state: PullRequestState) {

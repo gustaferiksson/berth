@@ -1,19 +1,7 @@
 import BerthCore
+import BerthUI
 import GhosttyTerminal
 import SwiftUI
-
-extension EnvironmentValues {
-    @Entry var showsRowActions = false
-}
-
-enum SidebarRowLayout {
-    static let horizontalInset = 16.0
-    static let titleLineHeight = 16.0
-    static let extraLineHeight = 14.0
-    static let verticalPadding = 8.0
-    static let lineGap = 1.0
-    static let twoLineHeight = titleLineHeight + lineGap + extraLineHeight + verticalPadding * 2
-}
 
 struct SessionRow: View {
     struct TaskPresentation {
@@ -191,20 +179,6 @@ struct SessionRow: View {
     }
 }
 
-struct HarnessGlyph: View {
-    let harness: Harness
-
-    var body: some View {
-        Image(harness.asset)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 12, height: 12)
-            .foregroundStyle(.secondary)
-            .help(harness.name)
-            .accessibilityLabel(harness.name)
-    }
-}
-
 struct RepoAndBranch: View {
     let checkout: String
     let branch: String?
@@ -344,23 +318,6 @@ struct TabRow: View {
     }
 }
 
-struct ShowMoreRow: View {
-    let isExpanded: Bool
-    let hiddenCount: Int
-    let toggle: () -> Void
-
-    var body: some View {
-        Button(isExpanded ? "Show less" : "\(hiddenCount) more", action: toggle)
-            .buttonStyle(.plain)
-            .font(.callout)
-            .foregroundStyle(.tertiary)
-            .lineLimit(1)
-            .padding(.leading, 20)
-            .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
-            .listRowSeparator(.hidden)
-    }
-}
-
 private struct RowTitle: View {
     let title: String
     var isUnread = false
@@ -378,61 +335,5 @@ private struct RowTitle: View {
         } else {
             text
         }
-    }
-}
-
-private struct WaitingChildrenBadge: View {
-    let count: Int
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "bubble.left.and.exclamationmark.bubble.right.fill")
-                .font(.system(size: 9))
-            Text(count, format: .number)
-                .font(.caption2.monospacedDigit())
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1)
-        .background(color.opacity(0.15), in: .capsule)
-        .fixedSize()
-        .help("\(count) of its agents waiting for you")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) of its agents waiting for you")
-    }
-}
-
-private struct RowGlyph: View {
-    let symbol: String
-    let title: String
-    var color = Color.secondary
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 9))
-            .foregroundStyle(color)
-            .fixedSize()
-            .help(title)
-            .accessibilityLabel(title)
-    }
-}
-
-private struct RowActionButton: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .labelStyle(.iconOnly)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 14, height: 16)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        .help(title)
     }
 }

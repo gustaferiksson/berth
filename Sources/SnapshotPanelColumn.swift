@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import BerthUI
 import SwiftUI
 
 @MainActor

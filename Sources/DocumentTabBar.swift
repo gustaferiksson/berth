@@ -1,4 +1,5 @@
 import AppKit
+import BerthUI
 import SwiftUI
 
 struct DocumentTabItem: Identifiable, Equatable {

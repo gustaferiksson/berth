@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import BerthCore
+import BerthUI
 import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
