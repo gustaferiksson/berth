@@ -106,8 +106,8 @@ final class Store {
     var tabs = UniqueList<Tab>() {
         didSet {
             tabsBySessionID = Dictionary(tabs.compactMap { tab in tab.sessionID.map { ($0, tab) } }) { first, _ in first }
-            saveOpenTabs()
-            prepareReviewModel()
+            requestTabSave()
+            requestReviewModelPreparation()
             syncConversations()
             syncSidebarRows()
         }
@@ -115,6 +115,8 @@ final class Store {
 
     private var tabsBySessionID: [String: Tab] = [:]
     @ObservationIgnored private var isReviewPreparationPending = false
+    @ObservationIgnored var isTabSavePending = false
+    @ObservationIgnored var isSeenSavePending = false
     @ObservationIgnored var sidebarRows: [SidebarItem: SidebarRowState] = [:]
     @ObservationIgnored var selectedSidebarItems: Set<SidebarItem> = []
     @ObservationIgnored var unreadSessionIDs: Set<String> = []
@@ -129,8 +131,8 @@ final class Store {
                 refreshEditedRepositories()
                 if browser.extensions.isEnabled { browser.extensions.updateWindows(in: browser) }
             }
-            saveOpenTabs()
-            prepareReviewModel()
+            requestTabSave()
+            requestReviewModelPreparation()
             syncConversations()
             syncSidebarRows()
         }
@@ -152,7 +154,7 @@ final class Store {
 
     var conversationTabIDs: Set<Tab.ID> = [] {
         didSet {
-            saveOpenTabs()
+            requestTabSave()
             syncConversations()
         }
     }
@@ -358,7 +360,7 @@ final class Store {
     @ObservationIgnored var compactions = CompactionTracker()
     private(set) var seenAt = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
         didSet {
-            if persistsTabs { UserDefaults.standard.set(seenAt, forKey: "seenSessions") }
+            requestSeenSave()
             syncSidebarRows()
         }
     }
@@ -2360,13 +2362,6 @@ final class Store {
         guard !isHarborShown else { return }
 
         focusSelected()
-    }
-
-    func saveOpenTabs() {
-        guard persistsTabs else { return }
-
-        let saved = tabs.map { SavedTab(id: $0.id, kind: $0.kind, cwd: $0.folder, sessionID: $0.sessionID, isSelected: $0.id == selectedTabID, agent: $0.agent, parentID: $0.parentTabID, isTaskTerminal: $0.taskTitle == nil ? nil : true, showsConversation: isConversationEnabled && $0.kind == .claude ? conversationTabIDs.contains($0.id) : nil) }
-        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "openTabs")
     }
 
     func reattach(id: UUID, kind: Tab.Kind, cwd: String, sessionID: String?, agent: Agent = .claude, parent: Tab.ID? = nil, taskTitle: String? = nil, showsConversation: Bool? = nil) {
