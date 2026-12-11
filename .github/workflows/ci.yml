@@ -149,12 +149,15 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
           set -euo pipefail
+          sysctl -n machdep.cpu.brand_string hw.ncpu
           brew install xcodegen
           xcodegen generate --quiet
+          # The compilation cache stays out of .build: a restored build hit 3 of 31 tasks in it, and it was a third of the download.
           xcodebuild -project Berth.xcodeproj -scheme Berth -configuration ${{ matrix.configuration }} -derivedDataPath .build -showBuildTimingSummary \
             -clonedSourcePackagesDirPath .build/SourcePackages -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
             ${{ matrix.configuration == 'Debug' && 'CODE_SIGN_IDENTITY=-' || 'CODE_SIGNING_ALLOWED=NO CODE_SIGN_STYLE=Manual' }} ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
-            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$PWD/.build/CAS" COMPILATION_CACHE_LIMIT_SIZE=8589934592 build 2>&1 | tail -80
+            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/CAS" build 2>&1 \
+            | grep --line-buffered -E 'error:|warning:|^(Resolve|Fetching|Cloning|SwiftDriver |SwiftEmitModule |SwiftCompile normal arm64 Compiling|Ld |note: |\*\* |The following|[A-Za-z ]+ \([0-9]+ tasks?\) \|)|^	'
 
       - name: Verify the bundle
         run: |
