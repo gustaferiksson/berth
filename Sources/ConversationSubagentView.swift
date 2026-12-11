@@ -128,6 +128,7 @@ struct ConversationSubagentView: View {
                 }
                 .font(.caption)
                 .foregroundStyle(theme.secondary)
+                .fixedSize()
             }
             .padding(18)
             Divider()
