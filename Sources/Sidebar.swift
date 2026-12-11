@@ -788,7 +788,7 @@ private struct SessionItem: View {
                         isOpen: tab != nil,
                         isControlled: tab.map { store.controlledTabs.contains($0.id) } ?? false,
                         isLocked: isLocked,
-                        isUnread: store.isUnread(session),
+                        isUnread: store.rowState(of: .session(id)).isUnread,
                         isFlagged: store.flaggedIDs.contains(id),
                         context: tab != nil || live != nil ? session.context : nil,
                         pullRequest: pullRequests.first?.pullRequest,
@@ -1108,15 +1108,8 @@ private struct RowChrome: ViewModifier {
     @State private var hover = RowHover()
     @Environment(Store.self) private var store
 
-    private var isSelected: Bool {
-        if !store.multiSelection.isEmpty { return store.multiSelection.contains(item) }
-        if let cursor = store.sidebarCursor { return cursor == item }
-        if case let .session(id) = item { return store.tabs.first { $0.id == store.mainTabID }?.sessionID == id }
-        return item == store.mainTabID.map(SidebarItem.tab)
-    }
-
     func body(content: Content) -> some View {
-        let isSelected = isSelected
+        let isSelected = store.rowState(of: item).isSelected
         let isHighlighted = hover.isHovering || Snapshot.forcedHover.contains(hoverID)
         #if DEBUG
         // swiftlint:disable:next redundant_discardable_let - counts RowChrome evaluations for -snapshotTaskExpandHover
