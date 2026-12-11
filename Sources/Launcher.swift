@@ -211,6 +211,12 @@ struct Launcher: View {
                     isQueryFocused = false
                     Task { isQueryFocused = true }
                 }
+                .onChange(of: store.launcherQuery) {
+                    guard store.launcherMode == mode, !store.launcherQuery.isEmpty else { return }
+
+                    query += store.launcherQuery
+                    store.launcherQuery = ""
+                }
                 .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: count) }
                 .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, in: count) }
                 .modifier(LauncherItemPreview(url: pullRequest?.url ?? issueRow?.url, highlighted: highlighted, query: query, store: store))

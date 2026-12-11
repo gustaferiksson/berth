@@ -116,6 +116,12 @@ struct CommandPaletteView: View {
             isQueryFocused = false
             Task { isQueryFocused = true }
         }
+        .onChange(of: store.launcherQuery) {
+            guard store.launcherMode == .palette, !store.launcherQuery.isEmpty else { return }
+
+            query += store.launcherQuery
+            store.launcherQuery = ""
+        }
         .onAppear {
             store.launcherQuery = ""
             if Snapshot.output == nil || Snapshot.launcherKeys != nil { isQueryFocused = true }
