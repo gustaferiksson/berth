@@ -142,9 +142,14 @@ struct SettingsView: View {
 
 // Settings scenes get the preference toolbar style, which centres the toolbar under the title.
 private struct UnifiedToolbar: NSViewRepresentable {
-    func makeNSView(context _: Context) -> NSView { NSView() }
-
-    func updateNSView(_ view: NSView, context _: Context) {
-        DispatchQueue.main.async { view.window?.toolbarStyle = .unified }
+    final class WindowStyler: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.toolbarStyle = .unified
+        }
     }
+
+    func makeNSView(context _: Context) -> NSView { WindowStyler() }
+
+    func updateNSView(_: NSView, context _: Context) {}
 }
