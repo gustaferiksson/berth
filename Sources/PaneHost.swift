@@ -44,6 +44,7 @@ struct PaneHost: View {
             if store.shownPane == .tasks { BackgroundTaskPane(store: store) }
             if store.shownPane == .simulator { SimulatorPane(store: store) }
         }
+        .hotReloadable()
         .environment(store)
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)

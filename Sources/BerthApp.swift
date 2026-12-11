@@ -22,6 +22,12 @@ struct BerthApp: App {
     init() {
         guard simulatorHardwareProbe == nil else { return }
 
+        #if DEBUG
+        if let path = ProcessInfo.processInfo.environment["BERTH_HOT_RELOAD"], dlopen(path, RTLD_NOW) == nil {
+            print("hot reload unavailable: \(String(cString: dlerror()))")
+        }
+        #endif
+
         GhosttyConfig.registerBundledFonts()
         NSApplication.shared.appearance = AppearanceMode.stored.appearance
         // The AutoFill heuristic controller loops in SwiftUI's key-view search and hangs the main thread; macOS 26 reads the first key, macOS 27 the second.

@@ -11,7 +11,7 @@ if [[ -f .env ]]; then
 fi
 
 CONFIGURATION="${CONFIGURATION:-Release}"
-DERIVED_DATA=.build
+DERIVED_DATA="${DERIVED_DATA:-.build}"
 PERF_ARGS=()
 if [[ -n "${PERF:-}" ]]; then
   CONFIGURATION=Release
@@ -66,6 +66,7 @@ xcodebuild \
   COMPILATION_CACHE_ENABLE_CACHING=YES \
   COMPILATION_CACHE_CAS_PATH="$CACHE_ROOT/CAS" \
   COMPILATION_CACHE_LIMIT_SIZE=8589934592 \
+  "$@" \
   build
 
 [[ "$CONFIGURATION" != "Release" || -n "${PERF:-}" ]] && exit 0
