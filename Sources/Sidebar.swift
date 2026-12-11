@@ -1104,12 +1104,13 @@ private struct RowChrome: ViewModifier {
     let item: SidebarItem
     let hoverID: String
     var close: (() -> Void)?
+    var hiddenMembers: [SidebarItem] = []
     let select: () -> Void
     @State private var hover = RowHover()
     @Environment(Store.self) private var store
 
     func body(content: Content) -> some View {
-        let isSelected = store.rowState(of: item).isSelected
+        let isSelected = ([item] + hiddenMembers).contains { store.rowState(of: $0).isSelected }
         let isHighlighted = hover.isHovering || Snapshot.forcedHover.contains(hoverID)
         #if DEBUG
         // swiftlint:disable:next redundant_discardable_let - counts RowChrome evaluations for -snapshotTaskExpandHover
@@ -1151,6 +1152,7 @@ private struct RowChrome: ViewModifier {
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
             .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID))
             .modifier(SnapshotRowHighlightProbe(hoverID: hoverID, isHighlighted: isHighlighted))
+            .modifier(SnapshotRowSelectionProbe(item: item, isSelected: isSelected))
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
@@ -1261,7 +1263,7 @@ private struct TaskItem: View {
             }
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))
-        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id) {
+        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id, hiddenMembers: isExpanded ? [] : memberIDs.map(SidebarItem.session)) {
             isExpanded.toggle()
         })
         .contextMenu {
