@@ -1149,6 +1149,16 @@ extension Snapshot {
 
             case "slash": appendSlashRecords(argument)
 
+            case "clearwrite": writeClear(prompt: argument, store: store)
+
+            case "cleared":
+                let model = store.conversationModels[tab.id]
+                let prompts = model?.turns.compactMap(\.prompt?.text) ?? []
+                let expected = argument.isEmpty ? [] : argument.split(separator: ";").map(String.init)
+                let isCleared = model?.turns.count == expected.count && prompts == expected && model?.queued.isEmpty == true && model?.pending.isEmpty == true
+                print("cleared \(isCleared ? "PASS" : "FAIL") session \(store.tabs.first { $0.id == tab.id }?.sessionID ?? "none") turns \(model?.turns.count ?? -1) prompts \(prompts) queued \(model?.queued ?? []) pending \(model?.pending.map(\.text) ?? [])")
+                if !isCleared { passed = false }
+
             case "queuedchunk":
                 if await !appendQueuedChunk(argument) { passed = false }
 
@@ -1276,6 +1286,59 @@ extension Snapshot {
         }
         log()
         return passed
+    }
+
+    private static func writeClear(prompt: String, store: Store) {
+        let stamp = Date.now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        let millis = Int(Date.now.timeIntervalSince1970 * 1000)
+        if usesCodexConversation {
+            guard !prompt.isEmpty else { return }
+
+            let id = "6c45d371-1d47-4832-ad10-e67d89bf0db2"
+            let lines = [
+                #"{"timestamp":"\#(stamp)","type":"session_meta","payload":{"id":"\#(id)","cwd":"\#(conversationFolder)","timestamp":"\#(stamp)","originator":"codex-tui","thread_source":"user"}}"#,
+                #"{"timestamp":"\#(stamp)","type":"event_msg","payload":{"type":"user_message","message":"\#(prompt)"}}"#,
+            ]
+            try? (lines.joined(separator: "\n") + "\n").write(to: Store.codexDirectory.appending(path: "sessions/2026/01/02/rollout-2026-01-02T11-00-00-\(id).jsonl"), atomically: true, encoding: .utf8)
+        } else if usesAntigravityConversation {
+            let id = "95f6b724-5931-4c3e-8f1a-eddc9b9e5d82"
+            let directory = Store.antigravityDirectory
+            let logs = directory.appending(path: "brain/\(id)/.system_generated/logs")
+            let history = prompt.isEmpty
+                ? #"{"display":"/clear","timestamp":\#(millis),"workspace":"\#(conversationFolder)","conversationId":"\#(antigravityConversationSession)","type":"slash_command"}"#
+                : #"{"display":"\#(prompt)","timestamp":\#(millis),"workspace":"\#(conversationFolder)","conversationId":"\#(id)"}"#
+            try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: directory.appending(path: "conversations/\(id).db").path, contents: Data())
+            if let handle = try? FileHandle(forWritingTo: directory.appending(path: "history.jsonl")) {
+                handle.seekToEndOfFile()
+                handle.write(Data((history + "\n").utf8))
+                try? handle.close()
+            }
+            if !prompt.isEmpty {
+                try? (#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"\#(stamp)","content":"<USER_REQUEST>\n\#(prompt)\n</USER_REQUEST>"}"# + "\n").write(to: logs.appending(path: "transcript_full.jsonl"), atomically: true, encoding: .utf8)
+            }
+        } else {
+            let id = "conversation-cleared"
+            let common = #""sessionId":"\#(id)","cwd":"\#(conversationFolder)","timestamp":"\#(stamp)""#
+            let marker = [
+                #"{"type":"user","uuid":"clear-1",\#(common),"message":{"role":"user","content":"<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"}}"#,
+                #"{"type":"system","subtype":"local_command","uuid":"clear-2","parentUuid":"clear-1",\#(common),"content":"<local-command-stdout></local-command-stdout>"}"#,
+            ]
+            let next = prompt.isEmpty ? [] : [
+                #"{"type":"user","uuid":"clear-3","parentUuid":"clear-2",\#(common),"message":{"role":"user","content":"\#(prompt)"}}"#,
+                #"{"type":"assistant","uuid":"clear-4","parentUuid":"clear-3",\#(common),"message":{"role":"assistant","content":[{"type":"text","text":"On it."}]}}"#,
+            ]
+            try? ((marker + next).joined(separator: "\n") + "\n").write(to: conversationTranscript.deletingLastPathComponent().appending(path: "\(id).jsonl"), atomically: true, encoding: .utf8)
+            if prompt.isEmpty {
+                let claude = Process()
+                claude.executableURL = URL(filePath: "/bin/sleep")
+                claude.arguments = ["30"]
+                try? claude.run()
+                store.fakeLiveSessions = [LiveSession(pid: claude.processIdentifier, sessionId: id, cwd: conversationFolder, status: "idle", statusUpdatedAt: Double(millis), startedAt: Double(millis), version: "2.1.332")]
+                store.refreshLive()
+            }
+        }
+        store.refresh()
     }
 
     private static func driveEarlier(_ argument: String, store: Store, tab: Tab, save: (String) -> Void) async {
