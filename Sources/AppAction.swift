@@ -468,9 +468,9 @@ enum AppAction: Hashable {
 
         case let .continueIn(agent): store.sessionTab.map { store.handoffTargets(from: $0).contains(agent) && store.pendingHandoffs[$0.id] != agent } == true
 
-        case .showChanges: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && (!store.showsReviewPanel || store.isHarborShown)
+        case .showChanges: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && store.sidebarSegment.itemKind == nil && (!store.showsReviewPanel || store.isHarborShown)
 
-        case .hideChanges: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && store.showsReviewPanel && !store.isHarborShown
+        case .hideChanges: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && store.sidebarSegment.itemKind == nil && store.showsReviewPanel && !store.isHarborShown
 
         case .showChangesPane, .showFilesPane: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && store.sessionTab != nil
 

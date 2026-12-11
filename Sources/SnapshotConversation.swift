@@ -1065,8 +1065,6 @@ extension Snapshot {
 
             case "attach": store.conversationModels[tab.id]?.append([URL(fileURLWithPath: argument)])
 
-            case "segment": store.sidebarSegment = argument == "prs" ? .pullRequests : SidebarSegment(rawValue: argument) ?? .sessions
-
             case "remove": store.conversationModels[tab.id]?.remove(URL(fileURLWithPath: argument))
 
             case "send":
@@ -1104,6 +1102,8 @@ extension Snapshot {
             case "decline": if let model = store.conversationModels[tab.id] { Task { await model.decline(waitingFor: shown?.waitingFor, since: shown?.since) } }
 
             case "stop": store.conversationModels[tab.id]?.interrupt()
+
+            case "segment": store.sidebarSegment = argument == "prs" ? .pullRequests : SidebarSegment(rawValue: argument) ?? .sessions
 
             case "allow": store.conversationModels[tab.id]?.answer(.digit1, waitingFor: shown?.waitingFor, since: shown?.since)
 
