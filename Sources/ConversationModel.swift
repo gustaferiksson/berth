@@ -51,6 +51,25 @@ struct ConversationDraft {
 }
 
 @Observable
+final class ComposerDraft {
+    private(set) var value = ConversationDraft()
+    private(set) var isEmpty = true
+    private(set) var startsWithBang = false
+    private(set) var externalWrites = 0
+
+    func edit(_ draft: ConversationDraft) {
+        value = draft
+        if draft.isEmpty != isEmpty { isEmpty = draft.isEmpty }
+        if draft.text.hasPrefix("!") != startsWithBang { startsWithBang = draft.text.hasPrefix("!") }
+    }
+
+    func replace(with draft: ConversationDraft) {
+        externalWrites += 1
+        edit(draft)
+    }
+}
+
+@Observable
 final class ConversationModel {
     let tabID: Tab.ID
     private(set) var turns: [Turn] = []
@@ -188,11 +207,17 @@ final class ConversationModel {
         return isTurnOpen && !(live?.reportsWaiting ?? false)
     }
 
-    private(set) var externalWrites = 0
+    private var composerDraft: ComposerDraft { store.composerDraft(for: tabID) }
+
+    var externalWrites: Int { composerDraft.externalWrites }
+
+    var isDraftEmpty: Bool { composerDraft.isEmpty }
+
+    var draftStartsWithBang: Bool { composerDraft.startsWithBang }
 
     var draft: ConversationDraft {
-        get { store.conversationDrafts[tabID] ?? ConversationDraft() }
-        set { store.conversationDrafts[tabID] = newValue.text.isEmpty && newValue.files.isEmpty ? nil : newValue }
+        get { composerDraft.value }
+        set { composerDraft.replace(with: newValue) }
     }
 
     func attach(_ urls: [URL]) -> String {
@@ -217,15 +242,25 @@ final class ConversationModel {
     }
 
     func clearDraft() {
-        externalWrites += 1
         draft = ConversationDraft()
     }
 
     func setText(_ text: String) {
+        draft = edited(text)
+    }
+
+    func typeText(_ text: String) {
+        let edited = edited(text)
+        guard edited.text == text else { return draft = edited }
+
+        composerDraft.edit(edited)
+    }
+
+    private func edited(_ text: String) -> ConversationDraft {
         var draft = draft
         draft.text = text.hasPrefix("!") && store.tabs.first(where: { $0.id == tabID })?.agent.harness.supports(.bashMode) == true ? "!" + text.dropFirst().drop(while: \.isWhitespace) : text
         draft.prune()
-        self.draft = draft
+        return draft
     }
 
     private var startsOnFirstMessage: Bool {
@@ -256,14 +291,12 @@ final class ConversationModel {
                 notice = refusal
                 return
             }
-            externalWrites += 1
             draft = ConversationDraft()
             return
         }
 
         isSending = true
         notice = nil
-        externalWrites += 1
         draft = ConversationDraft()
         defer { isSending = false }
 
@@ -283,7 +316,6 @@ final class ConversationModel {
         pending.removeAll { $0.sentAt == sentAt }
         notice = message
         if draft.isEmpty {
-            externalWrites += 1
             draft = sent
         }
     }
@@ -334,7 +366,6 @@ final class ConversationModel {
         }
 
         pending = recalled.pending
-        externalWrites += 1
         setText(draft.text.isEmpty ? recalled.text : recalled.text + "\n" + draft.text)
     }
 
@@ -395,12 +426,10 @@ final class ConversationModel {
             store.refreshLive()
             guard store.liveBySession[sessionID]?.status != "waiting" else { continue }
 
-            externalWrites += 1
             draft = ConversationDraft()
             if case let .refused(message) = await store.submit(sent.text, files: sent.orderedFiles, to: sessionID) {
                 notice = message
                 if draft.isEmpty {
-                    externalWrites += 1
                     draft = sent
                 }
             }

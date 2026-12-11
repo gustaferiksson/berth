@@ -11,10 +11,19 @@ enum InputOutcome: Equatable {
 @MainActor private var seededModes: [Tab.ID: String] = [:]
 
 extension Store {
+    func composerDraft(for id: Tab.ID) -> ComposerDraft {
+        if let draft = composerDrafts[id] { return draft }
+
+        let draft = ComposerDraft()
+        composerDrafts[id] = draft
+        return draft
+    }
+
     func draftPrompt(_ prompt: String, in id: Tab.ID) {
-        var draft = conversationDrafts[id] ?? ConversationDraft()
+        let composer = composerDraft(for: id)
+        var draft = composer.value
         draft.text = draft.text.isEmpty ? prompt : draft.text + "\n" + prompt
-        conversationDrafts[id] = draft
+        composer.replace(with: draft)
         if selectedTabID == id, launcherMode == nil { conversationFocusRequests += 1 }
     }
 

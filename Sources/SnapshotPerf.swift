@@ -590,10 +590,10 @@ extension Snapshot {
             try? await Task.sleep(for: .milliseconds(20))
         }
         mainTimes.append(mainThreadMilliseconds() - (previousStart ?? 0))
-        let storedBeforeSettle = store.conversationDrafts[tab.id]?.text.count ?? 0
+        let storedBeforeSettle = store.composerDraft(for: tab.id).value.text.count
         try? await Task.sleep(for: .milliseconds(500))
         let counts = PerfCounters.drain()
-        print("perf typing result: composer view replaced \(replaced) times and refocused \(refocused) times, composer \((current() ?? target).string.count) characters, Store draft \(storedBeforeSettle) characters after typing and \(store.conversationDrafts[tab.id]?.text.count ?? 0) after 500 ms")
+        print("perf typing result: composer view replaced \(replaced) times and refocused \(refocused) times, composer \((current() ?? target).string.count) characters, Store draft \(storedBeforeSettle) characters after typing and \(store.composerDraft(for: tab.id).value.text.count) after 500 ms")
         let typed = (current() ?? target).string.count
         guard typed >= times.count else { conversationPerfFailure("the composer took \(typed) of \(times.count) characters") }
 

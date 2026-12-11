@@ -55,7 +55,7 @@ extension AppAction {
 
         case .stopConversation:
             store.selectedStatusBarIsReachable && store.mainTabID.flatMap { store.conversationModels[$0] }.map { model in
-                model.draft.isEmpty && model.isWorking(with: store.selectedSessionID.flatMap { store.liveBySession[$0] })
+                model.isDraftEmpty && model.isWorking(with: store.selectedSessionID.flatMap { store.liveBySession[$0] })
             } == true
 
         case .closeSubagentConversation: store.selectedConversationIsVisible && store.mainTabID.flatMap { store.conversationModels[$0]?.openSubagent } != nil

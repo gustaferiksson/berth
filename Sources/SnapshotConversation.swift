@@ -1091,7 +1091,7 @@ extension Snapshot {
                     if tick == 15 {
                         store.fakeLiveSessions = [LiveSession(pid: getpid(), sessionId: session, cwd: conversationFolder, status: "idle", statusUpdatedAt: Date.now.timeIntervalSince1970 * 1000, startedAt: Date.now.timeIntervalSince1970 * 1000, version: "2.1.332")]
                     }
-                    if store.conversationDrafts[id]?.text == argument {
+                    if store.composerDraft(for: id).value.text == argument {
                         landed = ContinuousClock.now - started
                         break
                     }
