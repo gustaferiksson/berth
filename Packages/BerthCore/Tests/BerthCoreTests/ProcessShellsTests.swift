@@ -21,7 +21,7 @@ struct ProcessShellsTests {
 
             try await Task.sleep(for: .milliseconds(50))
         }
-        return false
+        return condition()
     }
 
     @Test func listsChildrenWritingToTheSessionTasksFolderUntilTheyExit() async throws {
