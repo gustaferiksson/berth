@@ -19,30 +19,33 @@ struct ConversationComposer: View {
     @Environment(Store.self) private var store
     @State private var isImporting = false
     @State private var width: CGFloat = 0
-    @State private var composerHeight: CGFloat = 0
     @State private var settledHeight: CGFloat = 0
     @State private var measurement = ConversationComposerField.Measurement()
     @State private var slashPicker = ConversationSlashPicker()
     @State private var filePicker = ConversationFilePicker()
     @State private var shellCompleter = ConversationShellCompleter()
+    @State private var typing = ComposerTyping()
     @AppStorage(ConversationShellCompleter.enabledKey) private var completesShell = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
+        let _ = typing.reshapes
         let draft = model.draft
-        let hidesBang = isShell && draft.text.hasPrefix("!")
+        let files = model.draftFiles
+        let isDraftEmpty = model.isDraftEmpty
+        let hidesBang = isShell && model.draftStartsWithBang
         let shownText = hidesBang ? String(draft.text.dropFirst()) : draft.text
-        let stops = isWorking && draft.isEmpty
-        let canSend = stops || !(draft.isEmpty || model.isSending)
+        let stops = isWorking && isDraftEmpty
+        let canSend = stops || !(isDraftEmpty || model.isSending)
         let font = isShell ? theme.codeFont : theme.composerFont
-        let singleRowWidth = ConversationComposerLayout.fieldBounds(in: width, isExpanded: false, canAttach: canAttach).width
-        let isExpanded = !draft.files.isEmpty || shownText.contains(where: \.isNewline) || width > 0 && (shownText as NSString).size(withAttributes: [.font: font]).width > singleRowWidth
+        let field = shape(of: shownText, files: files)
+        let isExpanded = field.isExpanded
         let animation = reduceMotion ? nil : Animation.smooth(duration: 0.25)
         let inset = ConversationComposerLayout.inset
         let controlSize = ConversationComposerLayout.controlSize
-        let fieldWidth = ConversationComposerLayout.fieldBounds(in: width, isExpanded: isExpanded, canAttach: canAttach).width
-        let fieldHeight = measurement.height(of: shownText, font: font, width: fieldWidth, rendersImageTags: !isShell)
+        let fieldWidth = field.fieldWidth
+        let fieldHeight = field.fieldHeight
         let animatesHeight = abs(fieldHeight - settledHeight) > controlSize * 1.5
         let shape = RoundedRectangle(cornerRadius: controlSize / 2 + inset)
         let placeholder = hidesBang ? "Run a shell command" : model.blocksSending ? "Wait for \(harness.name) to finish, or stop it" : waiting != nil ? "Decline with a message…" : isWorking ? "Queue for after this turn…" : "Message \(harness.name)"
@@ -66,9 +69,9 @@ struct ConversationComposer: View {
                         }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    if !draft.files.isEmpty {
+                    if !files.isEmpty {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.tileSize, maximum: Self.tileSize), spacing: inset)], alignment: .leading, spacing: inset) {
-                            ForEach(draft.files, id: \.self) { file in
+                            ForEach(files, id: \.self) { file in
                                 ConversationAttachmentTile(file: file, number: draft.numbers[file], size: Self.tileSize, radius: controlSize / 2) { model.remove(file) }
                             }
                         }
@@ -93,7 +96,7 @@ struct ConversationComposer: View {
                                 .accessibilityHidden(true)
                         }
                         ConversationComposerField(
-                            text: Binding { shownText } set: { setDraftText(hidesBang ? "!" + $0 : $0) },
+                            text: Binding { hidesBang ? String(model.draft.text.dropFirst()) : model.draft.text } set: { setDraftText(hidesBang ? "!" + $0 : $0, shown: $0, files: files) },
                             placeholder: placeholder,
                             font: font,
                             color: NSColor(theme.foreground),
@@ -134,17 +137,17 @@ struct ConversationComposer: View {
                 .overlay { shape.strokeBorder(theme.shellAttached.opacity(0.6), lineWidth: 1).opacity(isShell ? 1 : 0).allowsHitTesting(false) }
                 .glassEffect(.regular, in: shape)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .animation(draft.isEmpty ? nil : animation, value: [isExpanded ? 1 : 0, animatesHeight ? fieldHeight : 0])
+                .animation(isDraftEmpty ? nil : animation, value: [isExpanded ? 1 : 0, animatesHeight ? fieldHeight : 0])
                 .onChange(of: fieldHeight) { settledHeight = fieldHeight }
+                .onChange(of: field, initial: true) { typing.rendered = field }
                 .animation(.smooth(duration: 0.2), value: isShell)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: .topLeading) {
             pickerMenu(slashScope: slashScope)
                 .frame(maxWidth: 480)
                 .fixedSize(horizontal: false, vertical: true)
-                .offset(y: -composerHeight - 6)
+                .alignmentGuide(.top) { $0[.bottom] + 6 }
         }
         .task(id: slashScope) {
             guard let slashScope else { return }
@@ -245,7 +248,16 @@ struct ConversationComposer: View {
         }
     }
 
-    private func setDraftText(_ text: String) {
+    private func shape(of text: String, files: [URL]) -> ComposerShape {
+        let font = isShell ? theme.codeFont : theme.composerFont
+        let singleRowWidth = ConversationComposerLayout.fieldBounds(in: width, isExpanded: false, canAttach: canAttach).width
+        let isExpanded = !files.isEmpty || text.contains(where: \.isNewline) || width > 0 && (text as NSString).size(withAttributes: [.font: font]).width > singleRowWidth
+        let fieldWidth = ConversationComposerLayout.fieldBounds(in: width, isExpanded: isExpanded, canAttach: canAttach).width
+        return ComposerShape(isExpanded: isExpanded, fieldWidth: fieldWidth, fieldHeight: measurement.height(of: text, font: font, width: fieldWidth, rendersImageTags: !isShell))
+    }
+
+    private func setDraftText(_ text: String, shown: String, files: [URL]) {
+        typing.typed(shape(of: shown, files: files))
         #if DEBUG
         if let delay = UserDefaults.standard.string(forKey: "snapshotComposerEchoDelay").flatMap(Int.init) {
             let writes = model.externalWrites
@@ -253,12 +265,12 @@ struct ConversationComposer: View {
                 try? await Task.sleep(for: .milliseconds(delay))
                 guard model.externalWrites == writes else { return }
 
-                model.setText(text)
+                model.typeText(text)
             }
             return
         }
         #endif
-        model.setText(text)
+        model.typeText(text)
     }
 
     private func recallQueued() -> Bool {
@@ -279,6 +291,25 @@ struct ConversationComposer: View {
         Task {
             if let waiting { await model.decline(waitingFor: waiting.waitingFor, since: waiting.since) } else { await model.send() }
         }
+    }
+}
+
+private struct ComposerShape: Equatable {
+    let isExpanded: Bool
+    let fieldWidth: CGFloat
+    let fieldHeight: CGFloat
+}
+
+@Observable
+private final class ComposerTyping {
+    @ObservationIgnored var rendered: ComposerShape?
+    private(set) var reshapes = 0
+
+    func typed(_ shape: ComposerShape) {
+        guard shape != rendered else { return }
+
+        rendered = shape
+        reshapes += 1
     }
 }
 

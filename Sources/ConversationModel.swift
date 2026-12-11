@@ -52,15 +52,17 @@ struct ConversationDraft {
 
 @Observable
 final class ComposerDraft {
-    private(set) var value = ConversationDraft()
+    @ObservationIgnored private(set) var value = ConversationDraft()
     private(set) var isEmpty = true
     private(set) var startsWithBang = false
+    private(set) var files: [URL] = []
     private(set) var externalWrites = 0
 
     func edit(_ draft: ConversationDraft) {
         value = draft
         if draft.isEmpty != isEmpty { isEmpty = draft.isEmpty }
         if draft.text.hasPrefix("!") != startsWithBang { startsWithBang = draft.text.hasPrefix("!") }
+        if draft.files != files { files = draft.files }
     }
 
     func replace(with draft: ConversationDraft) {
@@ -214,6 +216,8 @@ final class ConversationModel {
     var isDraftEmpty: Bool { composerDraft.isEmpty }
 
     var draftStartsWithBang: Bool { composerDraft.startsWithBang }
+
+    var draftFiles: [URL] { composerDraft.files }
 
     var draft: ConversationDraft {
         get { composerDraft.value }
