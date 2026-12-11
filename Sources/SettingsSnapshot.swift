@@ -23,9 +23,20 @@ enum SettingsSnapshot {
         }
 
         try? await Task.sleep(for: .seconds(1.5))
-        if let offset = UserDefaults.standard.object(forKey: "settingsScroll") as? String, let y = Double(offset) {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "settingsCheckIndex") { await checkIndex(in: window) }
+        if let query = defaults.string(forKey: "settingsSearch") {
+            await press(query.map(String.init), in: window)
+            await press((defaults.string(forKey: "settingsSearchKeys") ?? "").split(separator: " ").map(String.init), in: window)
+            try? await Task.sleep(for: .seconds(0.5))
+        }
+        if let id = defaults.string(forKey: "settingsReveal").flatMap(SettingID.init(rawValue:)) {
+            SettingsNavigation.shown?.open(id)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        if let offset = defaults.object(forKey: "settingsScroll") as? String, let y = Double(offset) {
             func scrollViews(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews) }
-            for scrollView in scrollViews(window.contentView ?? NSView()) {
+            for scrollView in scrollViews(window.contentView ?? NSView()) where !(scrollView.documentView is NSTableView) {
                 scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
                 scrollView.reflectScrolledClipView(scrollView.contentView)
             }
@@ -40,6 +51,85 @@ enum SettingsSnapshot {
 
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: output)
         exit(0)
+    }
+
+    private static func press(_ keys: [String], in window: NSWindow) async {
+        guard !keys.isEmpty else { return }
+
+        func searchField(_ view: NSView) -> NSSearchField? { view as? NSSearchField ?? view.subviews.lazy.compactMap(searchField).first }
+        if let field = searchField(window.contentView?.superview ?? NSView()), !(window.firstResponder is NSTextView) { window.makeFirstResponder(field) }
+        let special: [String: (characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags)] = [
+            "down": (String(UnicodeScalar(NSDownArrowFunctionKey)!), 125, [.numericPad, .function]),
+            "up": (String(UnicodeScalar(NSUpArrowFunctionKey)!), 126, [.numericPad, .function]),
+            "return": ("\r", 36, []),
+            "esc": ("\u{1B}", 53, []),
+        ]
+        for key in keys {
+            let stroke = special[key] ?? (key, 0, [])
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: stroke.flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: stroke.characters, charactersIgnoringModifiers: stroke.characters, isARepeat: false, keyCode: stroke.keyCode) else { continue }
+
+            window.sendEvent(event)
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    private static func checkIndex(in window: NSWindow) async -> Never {
+        guard let navigation = SettingsNavigation.shown else {
+            print("FAIL settings navigation never appeared")
+            exit(1)
+        }
+
+        var failures: [String] = []
+        for location in SettingsIndex.locations {
+            let id = location.entry.id
+            navigation.litRows = []
+            navigation.open(id)
+            try? await Task.sleep(for: .milliseconds(900))
+            failures += problems(revealing: id, in: navigation)
+        }
+        failures += await keyboardProblems(in: window, navigation: navigation)
+        for failure in failures {
+            print("FAIL \(failure)")
+        }
+        print("settings index: \(SettingsIndex.locations.count) entries, \(failures.count) failed")
+        exit(failures.isEmpty ? 0 : 1)
+    }
+
+    private static func problems(revealing id: SettingID, in navigation: SettingsNavigation) -> [String] {
+        guard let target = navigation.highlighted else { return ["\(id) highlighted nothing"] }
+        guard sequence(first: id, next: { SettingsIndex.entry($0).gate }).contains(target) else { return ["\(id) highlighted \(target), which is neither the row nor its gate"] }
+        guard let frame = navigation.rowFrames[target] else { return ["\(id) landed on \(target), which did not render"] }
+
+        let bound = navigation.boundKeys[target] ?? "nothing"
+        let declared = SettingsIndex.entry(target).key ?? ""
+        return [
+            navigation.visibleFrame.insetBy(dx: -1, dy: -1).contains(frame) ? nil : "\(id) landed on \(target) at \(frame), outside the visible \(navigation.visibleFrame)",
+            navigation.litRows.contains(target) ? nil : "\(id) landed on \(target), which never drew its highlight",
+            bound == declared ? nil : "\(target) binds \"\(bound)\" but the index declares \"\(declared)\"",
+        ].compactMap(\.self)
+    }
+
+    private static func keyboardProblems(in window: NSWindow, navigation: SettingsNavigation) async -> [String] {
+        let hits = SettingsSearch.results(for: "transp").map(\.id)
+        guard hits.count >= 2 else { return ["transp finds \(hits), the keyboard check needs two results"] }
+
+        navigation.query = ""
+        await press(["t", "r", "a", "n", "s", "p"], in: window)
+        let typed = navigation.query
+        let first = navigation.highlightedResult
+        await press(["down"], in: window)
+        let second = navigation.highlightedResult
+        await press(["up", "return"], in: window)
+        try? await Task.sleep(for: .milliseconds(900))
+        let opened = navigation.highlighted
+        await press(["esc"], in: window)
+        return [
+            typed == "transp" ? nil : "typing transp left the query \"\(typed)\"",
+            first == hits[0] ? nil : "transp highlighted \(first.map(\.rawValue) ?? "nothing") first, expected \(hits[0])",
+            second == hits[1] ? nil : "down highlighted \(second.map(\.rawValue) ?? "nothing"), expected \(hits[1])",
+            opened == hits[0] && navigation.page == .appearance ? nil : "up and return opened \(opened.map(\.rawValue) ?? "nothing") on \(navigation.page), expected \(hits[0])",
+            navigation.query.isEmpty ? nil : "esc left the query \"\(navigation.query)\"",
+        ].compactMap(\.self)
     }
 
     private static func addExtensionFixtures() {
