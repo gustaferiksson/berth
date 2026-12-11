@@ -682,30 +682,26 @@ struct ReviewFileList: View {
                 stackedCards(task)
             }
             ReviewScopeBar(scopes: availableScopes.map { (scope: $0, count: count(of: $0), isCapped: $0 == .pullRequests && store.pullRequestMemory.isFull(sessionID)) }, selection: scope, select: select)
-            filterField
             changesList(changes)
+            filterField
         }
     }
 
     private var filterField: some View {
-        TextField(scope.filterPrompt, text: Binding(get: { model.fileFilter }, set: { model.fileFilter = $0 }))
-            .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
-            .focused($filterIsFocused)
-            .onKeyPress(.downArrow) {
+        FilterCapsule(text: Binding(get: { model.fileFilter }, set: { model.fileFilter = $0 }), isFocused: $filterIsFocused) { press in
+            if press.key == .downArrow {
                 focusedList = "review"
                 return .handled
             }
-            .onKeyPress(.escape) {
-                guard isFiltering else { return .ignored }
+            guard isFiltering else { return .ignored }
 
-                model.fileFilter = ""
-                filterIsFocused = false
-                return .handled
-            }
+            model.fileFilter = ""
+            filterIsFocused = false
+            return .handled
+        } options: {}
             .onChange(of: model.filterRequests) { filterIsFocused = true }
             .padding(.horizontal, ReviewInset.fill)
-            .padding(.bottom, 6)
+            .padding(.vertical, 10)
     }
 
     private func changesList(_ changes: ReviewChanges?) -> some View {
