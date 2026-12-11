@@ -143,17 +143,10 @@ struct ContentView: View {
                     if reviewRequests > 0 {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
-                    if !showsItems { SessionToolbar(store: store, isTrailing: isTrailing) }
-                    if isReviewEnabled, !isTrailing, !showsItems, !store.showsSessionToolbar, !showsPanelSidebar {
-                        ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") }
-                    }
-                    if store.showsSessionToolbar, !showsItems {
-                        ChangesToolbar(switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing)
-                    }
-                    if isTrailing {
-                        if store.showsSessionToolbar, !showsItems { ToolbarSpacer(.fixed, placement: .primaryAction) }
-                        if !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
-                    }
+                    SessionToolbar(store: store, isTrailing: isTrailing, showsItems: showsItems)
+                    if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems || showsPanelSidebar) }
+                    ChangesToolbar(store: store, switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing, showsItems: showsItems)
+                    if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                 }
         }
         .inspector(isPresented: Binding(get: { isTrailing ? showsSessions : showsPanelSidebar }, set: setInspector)) {
@@ -177,7 +170,7 @@ struct ContentView: View {
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
                     .toolbar {
-                        if isReviewEnabled, !store.showsSessionToolbar, showsPanelSidebar { ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") } }
+                        if isReviewEnabled, showsPanelSidebar { PanelToggleItem(store: store, isHidden: false) }
                     }
             }
         }
@@ -387,12 +380,6 @@ extension ContentView {
             setSessions(showsSessions ? .detailOnly : .all)
         }
         .help(showsSessions ? "Hide Sidebar" : "Show Sidebar")
-    }
-
-    private func panelToggle(symbol: String) -> some View {
-        let action = AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges
-        return Button(action.title, systemImage: symbol) { action.perform(on: store) }
-            .help("\(action.title) (⇧⌘R)")
     }
 }
 
