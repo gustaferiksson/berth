@@ -1295,6 +1295,10 @@ extension Store {
     func createPullRequest(sessionID: String, model: ReviewModel) {
         let base = model.changes.flatMap { $0.base == $0.defaultBase ? nil : $0.base }.map { $0.hasPrefix("origin/") ? String($0.dropFirst("origin/".count)) : $0 }
         let prompt = base.map { "Push this branch and open a pull request for it against \($0) with gh (--base \($0))." } ?? "Push this branch and open a pull request for it with gh."
+        if let tab = tab(forSession: sessionID), showsConversation(tab) {
+            draftPrompt(prompt, in: tab.id)
+            return
+        }
         guard liveBySession[sessionID] != nil, let terminal = tab(forSession: sessionID)?.terminal, terminal.paste(text: prompt) else {
             model.notice = "The agent isn’t running in this tab"
             return
