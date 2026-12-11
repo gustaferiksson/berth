@@ -7,23 +7,28 @@ struct SidebarSegmentPicker: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        @Bindable var store = store
-        Picker("Sidebar", selection: $store.sidebarSegment) {
-            ForEach(SidebarSegment.allCases) { segment in
-                Text(segment.title).tag(segment)
-            }
+        ViewThatFits(in: .horizontal) {
+            picker { PillSegmentLabel(title: $0.title, isSelected: $1) }
+            picker { PillSegmentLabel(symbol: $0.symbol, isSelected: $1) }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .overlay(alignment: .leading) {
-            if store.sidebarSegment != .sessions, store.needsAttention {
-                Circle()
-                    .fill(theme.needsYou)
-                    .frame(width: 6, height: 6)
-                    .offset(x: 78)
-                    .help("A session needs you")
-                    .accessibilityLabel("A session needs you")
-            }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func picker(_ label: @escaping (SidebarSegment, Bool) -> PillSegmentLabel) -> some View {
+        PillPicker(title: "Sidebar", values: SidebarSegment.allCases, selection: Binding(get: { store.sidebarSegment }, set: { store.sidebarSegment = $0 }), pressEffect: .glassLens) { segment, isSelected in
+            label(segment, isSelected)
+                .overlay(alignment: .topTrailing) {
+                    if segment == .sessions, store.sidebarSegment != .sessions, store.needsAttention {
+                        Circle()
+                            .fill(theme.needsYou)
+                            .frame(width: 6, height: 6)
+                            .offset(x: 7, y: -1)
+                            .help("A session needs you")
+                            .accessibilityLabel("A session needs you")
+                    }
+                }
+                .help(segment.title)
+                .accessibilityLabel(segment.title)
         }
     }
 }
