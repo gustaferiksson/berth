@@ -24,6 +24,7 @@ struct PaneHost: View {
     let store: Store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let isTerminal = store.sessionPane == .terminal
         ZStack {
             ReviewDiffColumn(store: store, isFiles: store.sessionPane == .files)

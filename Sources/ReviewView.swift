@@ -27,6 +27,7 @@ struct ReviewPanel: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         if let model = store.primaryReviewModel, let sessionID = store.selectedSessionID {
             ReviewFileList(sessionID: sessionID, model: model)
                 .id(ObjectIdentifier(model))
@@ -50,6 +51,7 @@ struct ReviewFileList: View {
     @State private var folderError: String?
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let shown = model.changes.flatMap { shownPullRequest(root: nil, branch: $0.branch) }
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -1634,6 +1636,7 @@ struct ReviewDiffColumn: View {
     private var isUnified: Bool { diffLayout == .inline || diffLayout == .auto && isNarrow }
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let style = ReviewStyle.matching(scheme: colorScheme, fontFamily: fontFamily, fontSize: fontSize, lineHeightMultiple: lineHeight, ghostty: store.theme).withSyntaxColors(syntaxColors)
         VStack(spacing: 0) {
             if !isFiles {

@@ -17,18 +17,18 @@ extension Snapshot {
         exit(1)
     }
 
-    private static func milliseconds(_ duration: Duration) -> Double {
+    static func milliseconds(_ duration: Duration) -> Double {
         let elapsed = duration.components
         return Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
     }
 
-    private static func flushDisplay(_ window: NSWindow) {
+    static func flushDisplay(_ window: NSWindow) {
         window.contentView?.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         CATransaction.flush()
     }
 
-    private static func mainThreadMilliseconds() -> Double {
+    static func mainThreadMilliseconds() -> Double {
         Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000
     }
 
@@ -124,7 +124,7 @@ extension Snapshot {
         return (milliseconds(longest), hitches)
     }
 
-    private static func waitForProfiler() async {
+    static func waitForProfiler() async {
         let attachDelay = UserDefaults.standard.double(forKey: "snapshotPerfAttachDelay")
         guard attachDelay > 0 else { return }
 
@@ -132,7 +132,7 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(attachDelay))
     }
 
-    private static func scrollPerformance(window: NSWindow, conversation: Bool = false) async {
+    private static func scrollPerformance(window: NSWindow, conversation: Bool = false, step name: String? = nil) async {
         flushDisplay(window)
         await waitForProfiler()
         guard let scroll = tallestScrollView(in: window) else {
@@ -145,15 +145,19 @@ extension Snapshot {
         let mainStart = mainThreadMilliseconds()
         let wallStart = ContinuousClock.now
         var times: [Double] = []
+        var mainTimes: [Double] = []
+        _ = PerfCounters.drain()
         for step in 0...80 {
             guard let ends = scrollEndpoints(scroll) else { break }
 
             let fraction = Double(abs(40 - step)) / 40
             let start = ContinuousClock.now
+            let stepMainStart = mainThreadMilliseconds()
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: ends.top + (ends.bottom - ends.top) * fraction))
             scroll.reflectScrolledClipView(clip)
             flushDisplay(window)
             times.append(milliseconds(ContinuousClock.now - start))
+            mainTimes.append(mainThreadMilliseconds() - stepMainStart)
             if conversation { try? await Task.sleep(for: .milliseconds(5)) } else { await Task.yield() }
             if conversation, step == 40 || step == 80 {
                 _ = await waitForConversationDisplay(window: window, label: "scroll endpoint \(step)") {
@@ -172,6 +176,7 @@ extension Snapshot {
 
         let label = "\(conversation ? "conversation " : "")scroll bottom to top and back"
         reportPerformance(label, times, cpuMilliseconds() - cpuStart)
+        reportPerfRow(name ?? (conversation ? "conversation scroll" : "sidebar scroll"), wall: times, main: mainTimes, counts: [PerfCounters.drain()], actions: times.count)
         if let slowest = times.max(), let step = times.firstIndex(of: slowest) { print("perf \(label): slowest step \(step) of \(times.count)") }
         if conversation {
             print("perf conversation scroll sweep: wall \(String(format: "%.1f", milliseconds(ContinuousClock.now - wallStart))) ms, main thread CPU \(String(format: "%.1f", mainThreadMilliseconds() - mainStart)) ms (includes work between steps)")
@@ -209,6 +214,7 @@ extension Snapshot {
             var mainTimes: [Double] = []
             var stalls: [Double] = []
             var hitches = 0
+            var counts: [(bodies: [String: Int], notifications: [String: Int])] = []
             let frameChanges = SurfaceFrameChanges()
             let observers = store.tabs.compactMap { tab in
                 tab.terminal.attachedPlatformView.map { view in
@@ -219,12 +225,14 @@ extension Snapshot {
             }
             defer { observers.forEach(NotificationCenter.default.removeObserver) }
             for index in 0..<count {
+                _ = PerfCounters.drain()
                 let mainStart = mainThreadMilliseconds()
                 let time = timed { action(index) }
                 let sampleStart = ContinuousClock.now
                 let sampler = Task { await sampleHitches(from: sampleStart) }
                 try? await Task.sleep(for: .milliseconds(600))
                 let mainTime = mainThreadMilliseconds() - mainStart
+                counts.append(PerfCounters.drain())
                 let sample = await sampler.value
                 times.append(time)
                 mainTimes.append(mainTime)
@@ -232,6 +240,7 @@ extension Snapshot {
                 hitches += sample.hitches
             }
             reportPerformance(label, times, cpuMilliseconds() - cpuStart)
+            reportPerfRow(label.components(separatedBy: " (")[0], wall: times, main: mainTimes, stall: stalls, counts: counts)
             let selectedFrame = store.tabs.first(where: \.terminal.isSurfaceVisible)?.terminal.attachedPlatformView?.frame
             let selectedSurface = selectedFrame.map { "\(Int($0.width))x\(Int($0.height))" } ?? "none"
             print("perf \(label) per toggle: main thread CPU \(mainTimes.map { String(format: "%.0f", $0) }.joined(separator: " ")) ms, longest stall \(stalls.map { String(format: "%.0f", $0) }.joined(separator: " ")) ms")
@@ -239,32 +248,7 @@ extension Snapshot {
             stalls.sort()
             print("perf \(label) settled: main thread CPU median \(String(format: "%.1f", mainTimes[count / 2])) ms, longest stall median \(String(format: "%.1f", stalls[count / 2])) ms, hitches >12 ms total \(hitches), surface frame changes hidden \(frameChanges.hidden) shown \(frameChanges.shown), selected surface \(selectedSurface)")
         }
-        func openTabs(count: Int) {
-            let sessions = store.groups.flatMap(\.sessions).filter { store.tab(forSession: $0.id) == nil }.prefix(max(count, 0))
-            for session in sessions {
-                let id = UUID()
-                store.openShell(cwd: session.cwd, id: id)
-                store.tabs.replaceAll(store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, terminal: $0.terminal) : $0 })
-                if store.liveBySession[session.id] == nil {
-                    store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: "idle"))
-                }
-            }
-            store.refreshLive()
-        }
-
-        print("perf setup: sidebar split controller \(sidebarSplit == nil ? "not found" : "found")")
-        defer { print("perf setup: \(store.tabs.count) tabs open") }
-        for step in (UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").split(separator: ",") {
-            if step == "closeDiff" { store.closeDiff() }
-            if step == "hidePanel" { AppAction.hideChanges.perform(on: store) }
-            if step == "hideSessions" { sidebarSplit?.toggleSidebar(nil) }
-            if step == "openTabs" {
-                let defaults = UserDefaults.standard
-                let count = defaults.object(forKey: "snapshotPerfTabs") == nil ? 6 : defaults.integer(forKey: "snapshotPerfTabs")
-                openTabs(count: count)
-            }
-            try? await Task.sleep(for: .seconds(1))
-        }
+        if requestedSteps == nil { await runPerfSetup(store: store, window: window) }
 
         if !steps.contains("scroll") { await waitForProfiler() }
         if steps.contains("resize") {
@@ -317,6 +301,9 @@ extension Snapshot {
         if steps.contains("idle") {
             await toggle("idle (no action)", rounds * 2) { _ in }
         }
+        if steps.contains("launcher") { await measureLauncher(store: store, window: window, rounds: rounds) }
+        if steps.contains("panes") { await measurePaneModes(store: store, window: window, rounds: rounds) }
+        if steps.contains("flip") { await measureStatusFlip(store: store, window: window, rounds: rounds) }
         if steps.contains("sidebar") {
             try? await Task.sleep(for: .milliseconds(150))
             await toggle("toggle session sidebar (\(rounds * 2) toggles)", rounds * 2) { _ in sidebarSplit?.toggleSidebar(nil) }
@@ -343,18 +330,25 @@ extension Snapshot {
                 let document = tab.document
                 let label = document.agent.map { _ in "agent" } ?? (document.issue != nil ? "issue" : document.pullRequestTab == .details ? "pull request" : document.compare?.isHistorical == true ? "commit" : "file")
                 var times: [Double] = []
+                var mainTimes: [Double] = []
+                var counts: [(bodies: [String: Int], notifications: [String: Int])] = []
                 let cpuStart = cpuMilliseconds()
                 for _ in 0..<rounds * 8 {
                     model.showTab(home.id)
                     flushDisplay(window)
                     await Task.yield()
+                    _ = PerfCounters.drain()
+                    let mainStart = mainThreadMilliseconds()
                     times.append(timed { model.showTab(tab.id) })
+                    mainTimes.append(mainThreadMilliseconds() - mainStart)
+                    counts.append(PerfCounters.drain())
                 }
                 reportPerformance("switch document tab to \(label) (\(NativeTabBarSupport.isSupported ? "native bar" : "fallback strip"))", times, cpuMilliseconds() - cpuStart)
+                reportPerfRow("switch document tab to \(label)", wall: times, main: mainTimes, counts: counts)
             }
         }
         if steps.contains("select") {
-            if !(UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").contains("openTabs") { openTabs(count: 6) }
+            if !(UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").contains("openTabs") { openPerfTabs(store: store, count: 6) }
             try? await Task.sleep(for: .seconds(1))
             let selections = [
                 ("select tab", store.tabs.map { SidebarItem.tab($0.id) }),
@@ -364,6 +358,36 @@ extension Snapshot {
                 await toggle(label, rounds * 12) { store.activate(items[$0 % items.count]) }
             }
         }
+    }
+
+    static func runPerfSetup(store: Store, window: NSWindow) async {
+        if !UserDefaults.standard.bool(forKey: "snapshotPerfNoTrace") { PerfCounters.observe(store, properties: storeProperties) }
+        let sidebarSplit = window.contentView.flatMap(sidebarSplitController)
+        print("perf setup: sidebar split controller \(sidebarSplit == nil ? "not found" : "found")")
+        for step in (UserDefaults.standard.string(forKey: "snapshotPerfSetup") ?? "").split(separator: ",") {
+            if step == "closeDiff" { store.closeDiff() }
+            if step == "hidePanel" { AppAction.hideChanges.perform(on: store) }
+            if step == "hideSessions" { sidebarSplit?.toggleSidebar(nil) }
+            if step == "openTabs" {
+                let defaults = UserDefaults.standard
+                openPerfTabs(store: store, count: defaults.object(forKey: "snapshotPerfTabs") == nil ? 6 : defaults.integer(forKey: "snapshotPerfTabs"))
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        print("perf setup: \(store.tabs.count) tabs open")
+    }
+
+    static func openPerfTabs(store: Store, count: Int) {
+        let sessions = store.groups.flatMap(\.sessions).filter { store.tab(forSession: $0.id) == nil }.prefix(max(count, 0))
+        for session in sessions {
+            let id = UUID()
+            store.openShell(cwd: session.cwd, id: id)
+            store.tabs.replaceAll(store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: session.cwd, sessionID: session.id, agent: session.agent, terminal: $0.terminal) : $0 })
+            if store.liveBySession[session.id] == nil {
+                store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: "idle"))
+            }
+        }
+        store.refreshLive()
     }
 
     private static func rowStoreWork(store: Store, session: SessionSummary) -> Int {
@@ -426,6 +450,8 @@ extension Snapshot {
         let defaultSteps = heavyConversationTurns > 0 ? "switch,stream,scroll" : "resize,sidebar,panel"
         let steps = (defaults.string(forKey: "snapshotPerfSteps") ?? defaultSteps).split(separator: ",")
         let rounds = steps.contains("switch") ? max(defaults.integer(forKey: "snapshotPerfRounds"), 1) : 0
+        await runPerfSetup(store: store, window: window)
+        _ = store.activate(.tab(tab.id))
         for index in 0...rounds {
             if index > 0 {
                 AppAction.showTerminal.perform(on: store)
@@ -458,6 +484,9 @@ extension Snapshot {
 
         let images = model.turns.reduce(0) { $0 + ($1.prompt?.images?.count ?? 0) }
         print("perf conversation loaded: \(model.turns.count) turns, \(model.entryCount) entries, \(images) prompt images")
+        let streamCount = defaults.integer(forKey: "snapshotPerfStreaming")
+        let streams = streamCount > 0 ? startPerfStreams(store: store, model: canStream ? model : nil, count: streamCount) : []
+        defer { streams.forEach { $0.cancel() } }
         if steps.contains("stream") {
             guard canStream else { conversationPerfFailure("stream requires the Claude conversation fixture") }
 
@@ -468,35 +497,82 @@ extension Snapshot {
 
             do { try await measureModeChip(store: store, sessionID: sessionID, model: model) } catch { conversationPerfFailure("mode fixture: \(error)") }
         }
-        if steps.contains("typing") { await measureComposerTyping(window: window) }
         if steps.contains("scroll") { await scrollPerformance(window: window, conversation: true) }
-        let otherSteps = steps.filter { ["resize", "sidebar", "panel"].contains($0) }
+        if steps.contains("livescroll") {
+            guard canStream, let live = try? startTranscriptStreaming(model: model, interval: .milliseconds(250)) else { conversationPerfFailure("livescroll requires the Claude conversation fixture") }
+
+            await scrollPerformance(window: window, step: "live conversation scroll while streaming")
+            live.cancel()
+        }
+        if steps.contains("idle60") { await measureIdle(window: window, label: "idle with streaming sessions", seconds: max(defaults.integer(forKey: "snapshotPerfIdleSeconds"), 1)) }
+        let conversationSteps: Set<Substring> = ["switch", "stream", "mode", "typing", "scroll", "livescroll", "idle60"]
+        let otherSteps = steps.filter { !conversationSteps.contains($0) }
         if !otherSteps.isEmpty { await measurePerformance(window: window, store: store, requestedSteps: otherSteps) }
+        if steps.contains("typing") {
+            _ = store.activate(.tab(tab.id))
+            if !store.selectedShowsConversation { AppAction.showConversation.perform(on: store) }
+            try? await Task.sleep(for: .seconds(1))
+            await measureComposerTyping(window: window, store: store, tab: tab)
+        }
     }
 
-    private static func measureComposerTyping(window: NSWindow) async {
+    private static func measureComposerTyping(window: NSWindow, store: Store, tab: Tab) async {
         func composer(in view: NSView) -> ComposerTextView? {
-            (view as? ComposerTextView) ?? view.subviews.lazy.compactMap(composer).first
+            if let found = view as? ComposerTextView { return found }
+
+            for subview in view.subviews {
+                if let found = composer(in: subview) { return found }
+            }
+            return nil
         }
 
         guard let content = window.contentView, let textView = composer(in: content) else { conversationPerfFailure("could not find the composer") }
 
         window.makeFirstResponder(textView)
         flushDisplay(window)
+        await waitForProfiler()
+        print("perf typing target: composer \(textView.frame.size), hidden \(textView.isHiddenOrHasHiddenAncestor), first responder \(window.firstResponder === textView), delegate \(textView.delegate.map { String(describing: type(of: $0)) } ?? "none")")
+        _ = PerfCounters.drain()
         var times: [Double] = []
         var mainTimes: [Double] = []
-        for character in String(repeating: "Check the ledger export. ", count: 3).map(String.init) {
+        var previousStart: Double?
+        forceKeyWindow(window)
+        var target = textView
+        var replaced = 0
+        var refocused = 0
+        let codes: [Character: UInt16] = ["c": 8, "h": 4, "e": 14, "k": 40, "t": 17, "l": 37, "d": 2, "g": 5, "r": 15, "x": 7, "p": 35, "o": 31, ".": 47, " ": 49]
+        for character in String(repeating: "check the ledger export. ", count: 3) {
+            guard let code = codes[character],
+                  let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: String(character), charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: code)
+            else { conversationPerfFailure("no key event for \(character)") }
+
+            if let current = composer(in: content), current !== target {
+                target = current
+                replaced += 1
+            }
+            if window.firstResponder !== target {
+                window.makeFirstResponder(target)
+                refocused += 1
+            }
             let mainStart = mainThreadMilliseconds()
+            if let previousStart { mainTimes.append(mainStart - previousStart) }
+            previousStart = mainStart
             let start = ContinuousClock.now
-            textView.insertText(character, replacementRange: textView.selectedRange())
+            window.sendEvent(event)
             flushDisplay(window)
             times.append(milliseconds(ContinuousClock.now - start))
-            mainTimes.append(mainThreadMilliseconds() - mainStart)
             try? await Task.sleep(for: .milliseconds(20))
         }
-        let sorted = times.sorted()
-        let mainSorted = mainTimes.sorted()
-        print("perf conversation typing: \(times.count) characters, wall median \(String(format: "%.1f", sorted[sorted.count / 2])) ms, max \(String(format: "%.1f", sorted[sorted.count - 1])) ms, main thread CPU median \(String(format: "%.1f", mainSorted[mainSorted.count / 2])) ms, max \(String(format: "%.1f", mainSorted[mainSorted.count - 1])) ms")
+        mainTimes.append(mainThreadMilliseconds() - (previousStart ?? 0))
+        let storedBeforeSettle = store.conversationDrafts[tab.id]?.text.count ?? 0
+        try? await Task.sleep(for: .milliseconds(500))
+        let counts = PerfCounters.drain()
+        print("perf typing result: composer view replaced \(replaced) times and refocused \(refocused) times, composer \((composer(in: content) ?? target).string.count) characters, Store draft \(storedBeforeSettle) characters after typing and \(store.conversationDrafts[tab.id]?.text.count ?? 0) after 500 ms")
+        let typed = (composer(in: content) ?? target).string.count
+        guard typed >= times.count else { conversationPerfFailure("the composer took \(typed) of \(times.count) characters") }
+
+        let delay = UserDefaults.standard.string(forKey: "snapshotComposerEchoDelay")
+        reportPerfRow(delay.map { "typing with the Store echo delayed \($0) ms" } ?? "typing", wall: times, main: mainTimes, counts: [counts], actions: times.count)
     }
 
     private static func measureModeChip(store _: Store, sessionID _: String, model: ConversationModel) async throws {

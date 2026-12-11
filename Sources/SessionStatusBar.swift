@@ -14,6 +14,7 @@ struct SessionStatusBar: View {
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let context = model.context
         let live = tab.sessionID.flatMap { store.liveBySession[$0] }
 

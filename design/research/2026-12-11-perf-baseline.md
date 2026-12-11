@@ -1,0 +1,104 @@
+# Performance baseline, 2026-12-11
+
+The measuring harness and the numbers it gives on current main (d10be6d9 plus the harness). No fixes are in this change. Every later performance PR cites a row of the table below before and after.
+
+## How it is measured
+
+`scripts/perf.sh` builds `PERF=1 ./build.sh` (Release `-O`, DEBUG snapshot hooks, no debug dylib, ad-hoc signed, output in `.build-perf`) and runs each scenario 3 times in a fresh process under `env -i` with a fresh empty home. The table gives the median over those launches and the range in brackets. Flags and row format: docs/SNAPSHOTS.md (Performance).
+
+Why an optimised build: Debug is `-Onone` and wraps every view in AnyView, which inflates body time several times and distorts which views are expensive. The snapshot hooks only exist under DEBUG, so the perf build is Release flags with the DEBUG condition switched on. Timing in this build is the shipping code path; the counters are no-ops in a normal Release.
+
+Fixture (one process): 20 repositories, 1000 sessions over Claude, Codex and Antigravity, a 400-turn Claude transcript (5.7 MB, the Conversation view windows it to the last 18 turns), 10 extra terminal tabs (13 tabs in all with the setup ones) and, in the `working` scenarios, 8 sessions streaming: 7 open tabs get a fresh `lastActivity`, context size and busy status every second through `Store.refresh()`, and the open Conversation gets a transcript record every second. The `quiet` scenarios use the same data with nothing changing.
+
+Columns: wall ms is the action until the display flush; main thread ms is thread CPU time until the action settled (400 to 600 ms after it, so animations are included for toggles); longest stall is the longest single main-thread run seen; body evals are instrumented view bodies per action (`PerfCounters.body`, one line in each hot view); Store notifications are `@Observable` change callbacks per action by stored property, coalesced per main-actor turn.
+
+Host: Apple M3 Pro, 12 cores, 36 GB, macOS 27.2.1, Xcode 27.2.
+
+## Baseline
+
+| scenario | step | wall ms | main thread ms | longest stall ms | body evals | Store notifications | top views | top properties |
+|---|---|---|---|---|---|---|---|---|
+| document-tabs | switch document tab to agent | 37 (34.8 to 42.4) | 37 (34.7 to 42.4) |  | 11 (11 to 11) | 0 (0 to 0) | ConversationBottomBar 2, ConversationComposer 2, ConversationStatusBar 2, ConversationView 2 |  |
+| document-tabs | switch document tab to commit | 22.5 (22.1 to 23.2) | 22.4 (22 to 23) |  | 2 (2 to 2) | 0 (0 to 0) | ReviewDiffColumn 1, ReviewFileList 1 |  |
+| document-tabs | switch document tab to issue | 38.3 (37.9 to 39.5) | 38.2 (37.8 to 39.5) |  | 3 (3 to 3) | 1 (0 to 1) | ReviewDiffColumn 2, ReviewFileList 1 |  |
+| document-tabs | switch document tab to pull request | 23.2 (22.9 to 24.3) | 23.2 (22.9 to 24.3) |  | 2 (2 to 2) | 0 (0 to 0) | ReviewDiffColumn 1, ReviewFileList 1 |  |
+| panes | right sidebar switch mode | 47 (45.3 to 49) | 55.4 (55.1 to 58.1) |  | 12.4 (12.2 to 12.5) | 4 (4 to 4) | ContentView 1.5, PanedSplit 1, PaneHost 1, ReviewDiffColumn 1 | sessionPanes 1, reviewModels 0.8, selectedTabID 0.5, terminalSearch 0.5 |
+| quiet | conversation scroll | 15 (14.5 to 16.1) | 14.6 (14.2 to 15.8) |  | 7.1 (7 to 7.1) | 0 (0 to 0) | ConversationTurnView 3.1, ConversationBottomBar 0.9, ConversationComposer 0.9, ConversationStatusBar 0.9 |  |
+| quiet | launcher open to focused field | 58.1 (56.6 to 59.6) | 61.3 (59.9 to 64.3) |  | 3.6 (3 to 4.1) | 1 (1 to 1) | Launcher 2, ContentView 1, ConversationTurnView 0.2, ConversationBottomBar 0.1 | launcherMode 1 |
+| quiet | select session row | 44.8 (43.9 to 45.3) | 59.3 (58.2 to 59.7) | 8.5 (8.2 to 8.6) | 26.2 (26 to 26.2) | 3.6 (3.6 to 3.6) | SessionItem 14, ReviewFileList 3.6, ContentView 1.8, ConversationButton 0.9 | reviewModels 0.9, seenAt 0.9, selectedTabID 0.9, terminalSearch 0.9 |
+| quiet | select tab | 44.4 (43.3 to 44.4) | 60 (59 to 61.9) | 8.8 (8.5 to 8.8) | 30 (29.9 to 30) | 4.2 (4.2 to 4.2) | SessionItem 13.6, ReviewFileList 3, ContentView 1.8, PanedSplit 1 | selectedTabID 1, terminalSearch 1, reviewModels 0.8, seenAt 0.8 |
+| quiet | toggle Review panel | 154.1 (133.3 to 159.2) | 467.1 (455.3 to 493.3) | 77.9 (75.3 to 79.5) | 137.4 (133.1 to 140.3) | 1.5 (1.5 to 1.5) | ConversationTurnView 42.5, ConversationBottomBar 18.5, ConversationComposer 18.5, ConversationStatusBar 18.5 | showsReviewPanel 1, reviewModels 0.5 |
+| quiet | toggle session sidebar | 5.7 (4.7 to 6.2) | 439.7 (430.6 to 493.5) | 206.6 (205.4 to 215.5) | 102.7 (98.7 to 114.2) | 0 (0 to 0) | ConversationTurnView 39.8, ConversationComposer 12.2, ConversationBottomBar 11.7, ConversationStatusBar 11.7 |  |
+| quiet | unrelated session status flip | 67.4 (63.1 to 68.7) | 69.3 (68.7 to 78.9) |  | 46.9 (46.5 to 46.9) | 2 (2 to 2) | SessionItem 19, SessionRow 18.9, ConversationBottomBar 1, ConversationComposer 1 | liveBySession 1, turnStarts 1, liveSessions 0 |
+| quiet-idle | idle | 0.2 (0.2 to 0.2) | 3.8 (3.6 to 4.2) | 5.1 (5.1 to 5.2) | 0 (0 to 0) | 0 (0 to 0) |  |  |
+| segments | open pull request list | 31.8 (30.3 to 32.3) | 35.7 (34 to 35.8) | 5.1 (5.1 to 5.1) | 5.7 (5.7 to 5.7) | 0 (0 to 0) | ItemScopeRow 2.6, ContentView 1, ItemScopeList 1, SessionRow 0.6 |  |
+| segments | switch sidebar segment | 90.1 (89.7 to 92.1) | 102.9 (94.9 to 104.5) | 7.2 (7 to 7.5) | 28.3 (28.3 to 28.4) | 1 (1 to 1) | ItemScopeRow 7.8, SessionRow 6.6, SessionItem 6.3, TabItem 1.5 | sidebarSegment 1 |
+| typing | typing | 11.7 (10.2 to 12.3) | 13.4 (13 to 13.7) |  | 11.4 (11.3 to 11.8) | 1 (1 to 1) | ConversationBottomBar 2.4, ConversationComposer 2.4, ConversationStatusBar 2.4, ConversationView 2.4 | conversationDrafts 1 |
+| typing-store-echo-delayed | typing with the Store echo delayed 5000 ms | 9.3 (9.3 to 9.3) | 10.3 (10.1 to 10.3) |  | 0 (0 to 0) | 0 (0 to 0) |  |  |
+| working | live conversation scroll while streaming | 15.8 (15.4 to 16.5) | 15.3 (15.2 to 16) |  | 6.9 (6.9 to 7) | 0 (0 to 0) | ConversationTurnView 2.5, ConversationBottomBar 0.8, ConversationComposer 0.8, ConversationStatusBar 0.8 | activeSessions 0, groups 0, liveBySession 0, liveSessions 0 |
+| working | select session row | 30.9 (29.9 to 39.1) | 111.8 (101.4 to 112.9) | 11.2 (11.1 to 11.5) | 66.7 (64.8 to 70.5) | 8.5 (8.4 to 9.1) | SessionItem 25.2, SessionRow 22.3, ReviewFileList 4.3, ContentView 3.1 | reviewModels 1.5, seenAt 0.9, selectedTabID 0.9, terminalSearch 0.9 |
+| working | select tab | 39.2 (27.4 to 41.1) | 115.1 (112 to 116.2) | 13.7 (13.4 to 14.6) | 75.5 (75.1 to 81.8) | 9.8 (9.7 to 9.8) | SessionItem 23, SessionRow 22, ReviewFileList 3.5, ConversationPartView 2.9 | reviewModels 1.4, selectedTabID 1, terminalSearch 1, seenAt 0.9 |
+| working | unrelated session status flip | 41.8 (40.5 to 47.6) | 117.7 (113.8 to 120.5) |  | 70.9 (69.9 to 71.1) | 5.5 (5.5 to 5.5) | SessionItem 27.7, SessionRow 26, ConversationTurnView 2, ConversationBottomBar 1.6 | liveBySession 1, turnStarts 1, activeSessions 0.5, groups 0.5 |
+| working-idle | idle with streaming sessions | 60143.8 (60006 to 60882.1) | 16488.7 (14962.9 to 16547.3) |  | 4625 (4558 to 4836) | 464 (464 to 472) | SessionRow 922, SessionItem 885, ConversationPartView 544, ConversationTurnView 345 | activeSessions 58, groups 58, liveBySession 58, liveSessions 58 |
+| working-typing | typing | 5.9 (5.3 to 6) | 8.7 (7.8 to 8.9) |  | 15.4 (15.2 to 16.3) | 1 (1 to 1) | ConversationBottomBar 2.8, ConversationComposer 2.8, ConversationStatusBar 2.8, ConversationView 2.8 | conversationDrafts 1, activeSessions 0, groups 0, liveBySession 0 |
+
+`typing` is per keystroke over 75 key events sent through `NSWindow.sendEvent`, each followed by a display flush, so the numbers include the flush the harness forces. `typing-store-echo-delayed` delays the Store write of each keystroke by 5 s (`-snapshotComposerEchoDelay 5000`): with it the Store, and everything that reads it, stays out of the loop.
+
+## Reading the table
+
+- Typing costs 13.4 ms a keystroke and the Store echo is not the main cost: with the echo delayed it is still 10.3 ms and 0 body evaluations, so about 10 ms is AppKit text layout plus the forced display flush. The echo adds about 3 ms and 11 body evaluations (ConversationView, ConversationComposer, ConversationBottomBar and ConversationStatusBar about 2.4 each).
+- Session switch is 60 ms of main thread with nothing streaming and 112 to 115 ms with streaming, with 26 to 75 body evaluations; SessionItem and SessionRow account for most of them, so the sidebar re-evaluates rows on a selection change.
+- An unrelated session's status flip costs 69 ms (quiet) to 118 ms (streaming) and about 47 to 71 body evaluations, 19 to 28 of them SessionItem.
+- The left sidebar toggle is 5.7 ms to the first flush but 440 ms of main thread over the settle window and one 207 ms stall; the Review panel toggle is 467 ms with a 78 ms stall and 137 body evaluations (ConversationTurnView 42, the bottom bar views 18 each). Both re-evaluate the whole Conversation for a layout change.
+- Idle with nothing streaming is clean (0 body evaluations). With 8 streaming sessions the main thread is busy 27 percent of the time (16.5 s of 60 s), 4625 body evaluations and 464 Store notifications, 58 each for activeSessions, groups, liveBySession and liveSessions: one refresh a second invalidates the sidebar every time.
+- The sidebar segment switch (#873) is 103 ms. The document tab switches (#874, measured in a separate Review fixture) are 22 to 38 ms.
+
+## Targets
+
+| step | baseline main thread | target |
+|---|---|---|
+| typing, per keystroke | 13.4 ms quiet, 8.7 ms with 8 streaming sessions | 1.5 ms or less |
+| session switch (select tab, select session row) | 60 ms quiet, 112 to 115 ms streaming | 8 ms or less |
+| launcher, Cmd-N to focused field | 61 ms | 16 ms or less |
+| left sidebar toggle | 440 ms over the settle window, longest stall 207 ms | one frame (8.3 ms at 120 Hz) of main-thread work per frame |
+| right sidebar toggle (Review panel) | 467 ms over the settle window, longest stall 78 ms | one frame of main-thread work per frame |
+| right sidebar mode switch | 55 ms | one frame of main-thread work per frame |
+| idle, 60 s with 8 streaming sessions | 16.5 s main thread, 4625 body evaluations | near zero body evaluations when nothing visible changes |
+| idle, 60 s with nothing streaming | 3.8 ms main thread, 0 body evaluations | stays at zero |
+
+## Recipe, xctrace
+
+The SwiftUI template does not record here. It attaches and runs, but the saved trace has no SwiftUI data ("Trace file had no SwiftUI data"), so use Time Profiler plus Hangs.
+
+1. `PERF=1 ./build.sh`.
+2. Start the fixture with a profiler delay, under `env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME=<fresh home with .claude>`: the flags of the perf fixture (docs/SNAPSHOTS.md) plus `-snapshotPerfSteps typing -snapshotPerfAttachDelay 25`. The app prints `perf waiting 25.0 s for a profiler to attach to pid <pid>` and pauses before the step.
+3. In another shell: `xcrun xctrace record --template 'Time Profiler' --instrument 'Hangs' --attach <pid> --time-limit 45s --output typing.trace --no-prompt`. The recording ends when the app exits.
+4. `xcrun xctrace export --input typing.trace --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' --output tp.xml`, then aggregate main-thread samples by frame (each row is a 1 ms sample; later rows reference the thread and frames by id).
+
+`-snapshotPerfAttachDelay` and the `ps` lookup need the app's own pid: find it with `ps -axww -o pid,args | grep Berth`, since `pgrep -f` does not see the long command line.
+
+## One trace, typing
+
+A Time Profiler recording of the typing step (quiet fixture, 75 keystrokes). 1196 main-thread samples (about 1.2 s, 16 ms a keystroke, a little above the 13.4 ms of the table because sampling and the forced flush add overhead) fall in the step. By inclusive samples:
+
+| share | what |
+|---|---|
+| 751 of 1196 | the harness's own forced display flush (`Snapshot.flushDisplay`), which runs the real layout and render a frame would |
+| 779 | `ViewGraphRootValueUpdater.render`, the SwiftUI update pass that pass triggers |
+| 681 | AttributeGraph updates (`AG::Graph::UpdateStack::update`) |
+| 393 | Core Animation commit |
+| 168 | NSTextView work, 103 of it text layout |
+| 154 | Conversation views (`ConversationView.body` 62, `ConversationComposer.body` 23, turn rows and bottom bars the rest) |
+| 90 | `ComposerTextView.keyDown`, 85 of it `insertText` |
+| 45 | Observation (`Store.conversationDrafts.modify` and the registrar) |
+
+So a keystroke re-runs the SwiftUI update for the whole Conversation (ConversationView alone evaluates 2.4 times), not only the composer. That is where the 1.5 ms target has to come from.
+
+## Unverified or soft
+
+- One host, one run of 3 launches per scenario. The ranges are small, but there is no run on another machine.
+- The `working` typing is lower than the `quiet` typing (8.7 against 13.4 ms). I did not find why; the two scenarios differ in the fixture's streaming and conversation status, so compare typing only within one scenario.
+- Main-thread time for toggles includes the 400 to 600 ms settle window, so it is an upper bound on the work of the transition, not a frame budget. Hitch counts per frame come from the Animation Hitches template, which is not run here.
+- Document tab rows come from a separate fixture (a small repo with Review documents), not from the 1000-session fixture.
+- The idle scenario's 60 s run is one per launch; streaming sessions are simulated by rewriting live status and transcript, not by real agents.
+- The SwiftUI instrument gave no data, so the per-view update causes in this document come from the body counters and Time Profiler.

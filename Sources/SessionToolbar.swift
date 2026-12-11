@@ -44,6 +44,7 @@ private struct ConversationButton: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let action = store.selectedConversationIsVisible ? AppAction.showTerminal : .showConversation
 
         Button { action.perform(on: store) } label: {
@@ -61,6 +62,7 @@ struct ContextButton: View {
     @State private var isShown = false
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let fill = context.flatMap { context in context.window.map { Double(context.tokens) / Double($0) } }
         let percent = fill?.formatted(.wholePercent)
         Button { isShown.toggle() } label: {

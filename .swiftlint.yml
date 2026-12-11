@@ -105,6 +105,9 @@ disabled_rules:
 # No analyzer rules: one run needs a full build log, and unused_import fights MemberImportVisibility (CoreGraphics in Store),
 # capture_variable flags deliberate [previous = task] snapshots, unused_declaration flags the @objc TextKit flush override.
 
+redundant_discardable_let:
+  ignore_swiftui_view_bodies: true
+
 attributes:
   attributes_with_arguments_always_on_line_above: false
   always_on_same_line: ["@IBAction", "@NSManaged", "@Test", "@objc", "@concurrent"]

@@ -3,7 +3,6 @@ import AppKit
 import BerthCore
 import Foundation
 import GhosttyTerminal
-import ObjectiveC
 
 extension Snapshot {
     static func probeLauncherFocus(store: Store, window: NSWindow) async {
@@ -19,10 +18,7 @@ extension Snapshot {
             ("Palette then New Session", { store.launcherMode = .palette; AppAction.newSession.perform(on: store) }),
         ]
         var failures = 0
-        let keyWindow: @convention(block) (NSApplication) -> NSWindow? = { _ in window }
-        let isKey: @convention(block) (NSWindow) -> Bool = { $0 === window }
-        method_setImplementation(class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow))!, imp_implementationWithBlock(keyWindow))
-        method_setImplementation(class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow))!, imp_implementationWithBlock(isKey))
+        forceKeyWindow(window)
 
         try? await Task.sleep(for: .seconds(1))
         if !store.canShowConversation, let view = store.tabs.first(where: { $0.id == store.selectedTabID })?.terminal.attachedPlatformView { window.makeFirstResponder(view) }

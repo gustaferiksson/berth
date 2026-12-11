@@ -6,6 +6,7 @@ struct SidebarSegmentPicker: View {
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         @Bindable var store = store
         Picker("Sidebar", selection: $store.sidebarSegment) {
             ForEach(SidebarSegment.allCases) { segment in
@@ -32,6 +33,7 @@ struct ItemScopeList: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let model = store.itemLists
         let selected = model.query.scope
         let repositories = store.knownRepositories.sorted().prefix(12).map { ItemListScope(kind: kind, filter: .repository($0)) }
@@ -80,6 +82,7 @@ private struct ItemScopeRow: View {
     @State private var isHovering = false
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         HStack(spacing: 8) {
             Image(systemName: scope.symbol)
                 .frame(width: 16)
