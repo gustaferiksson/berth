@@ -47,11 +47,9 @@ public struct CompactionTracker: Sendable {
     }
 
     private static func isTypedCompactRunning(in url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url), let end = try? handle.seekToEnd(), (try? handle.seek(toOffset: end > UInt64(tailBytes) ? end - UInt64(tailBytes) : 0)) != nil, let tail = try? handle.readToEnd() else { return false }
+        guard let handle = try? FileHandle(forReadingFrom: url), let end = try? handle.seekToEnd(), (try? handle.seek(toOffset: end > UInt64(tailBytes) ? end - UInt64(tailBytes) : 0)) != nil, let tail = try? handle.readToEnd(), let command = tail.range(of: commandMarker, options: .backwards) else { return false }
 
-        let lines = tail.split(separator: UInt8(ascii: "\n"))
-        guard let command = lines.lastIndex(where: { $0.range(of: commandMarker) != nil }) else { return false }
-
-        return !lines[command...].contains { $0.range(of: TranscriptActivity.compactionMarker) != nil || $0.range(of: replyMarker) != nil }
+        let since = tail[(tail[..<command.lowerBound].lastIndex(of: UInt8(ascii: "\n")) ?? tail.startIndex)...]
+        return since.range(of: TranscriptActivity.compactionMarker) == nil && since.range(of: replyMarker) == nil
     }
 }
