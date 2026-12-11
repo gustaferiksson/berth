@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import Foundation
 
 typealias WaitActivities = [String: (url: URL, activity: TranscriptActivity)]

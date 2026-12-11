@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import BerthCore
+import BerthUI
 
 extension Snapshot {
     static let persistsDocumentTabs: Bool = {

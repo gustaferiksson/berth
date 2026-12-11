@@ -1,5 +1,6 @@
 import AppKit
 import BerthCore
+import BerthUI
 import CryptoKit
 import Foundation
 import Network

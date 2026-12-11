@@ -1,5 +1,6 @@
 import AppKit
 import BerthCore
+import BerthUI
 
 // TextKit 2's viewport layout flushes fragments outside the viewport: they come back at estimated positions (rows off `top(ofRow:)`), and NSTextView's `textContainerOrigin` lays out the whole document again on the next pass.
 final nonisolated class ReviewTextLayoutManager: NSTextLayoutManager {

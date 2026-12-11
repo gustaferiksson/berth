@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import Foundation
 import os
 import WebKit

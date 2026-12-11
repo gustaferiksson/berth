@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import Foundation
 import GhosttyTerminal
 import WebKit

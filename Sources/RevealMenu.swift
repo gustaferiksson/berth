@@ -1,3 +1,4 @@
+import BerthUI
 import SwiftUI
 
 struct RevealMenu<Extra: View>: View {

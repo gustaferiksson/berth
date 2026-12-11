@@ -1,10 +1,15 @@
 import SwiftUI
 
-struct PullRequestPreparingBanner: View {
+public struct PullRequestPreparingBanner: View {
     let count: Int
     let number: Int?
 
-    var body: some View {
+    public init(count: Int, number: Int?) {
+        self.count = count
+        self.number = number
+    }
+
+    public var body: some View {
         HStack(spacing: 10) {
             ProgressView()
                 .controlSize(.small)

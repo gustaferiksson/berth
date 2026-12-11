@@ -1,5 +1,6 @@
 import AppKit
 import BerthCore
+import BerthUI
 import Observation
 import WebKit
 

@@ -1,4 +1,5 @@
 import AppKit
+import BerthUI
 
 final class ReviewPopupList: NSView {
     struct Row {

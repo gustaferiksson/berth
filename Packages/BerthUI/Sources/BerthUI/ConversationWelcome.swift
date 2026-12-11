@@ -1,14 +1,20 @@
 import BerthCore
 import SwiftUI
 
-struct ConversationWelcome: View {
+public struct ConversationWelcome: View {
     let folderName: String
     let harness: Harness
     let fillDraft: (String) -> Void
 
     @Environment(\.ghosttyTheme) private var theme
 
-    var body: some View {
+    public init(folderName: String, harness: Harness, fillDraft: @escaping (String) -> Void) {
+        self.folderName = folderName
+        self.harness = harness
+        self.fillDraft = fillDraft
+    }
+
+    public var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 5) {
                 Image(harness.asset)

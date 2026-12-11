@@ -2,7 +2,7 @@
 
 ## Hot reload
 
-`scripts/dev.sh` builds Debug incrementally into `.build-dev` and launches it with hot reload. Save a Swift file under `Sources`, `Shared` or `Packages/BerthCore/Sources` and the running app recompiles that one file, swaps it in and redraws. On an idle machine a typical app view file takes 3 to 4 s and the largest (`ContentView`, `Sidebar`) 7 s or more; almost all of it is compiling one file against the 600-file app module, so parallel builds stretch it. BerthCore files reload in under a second. Saves made during a reload queue up and reload right after it.
+`scripts/dev.sh` builds Debug incrementally into `.build-dev` and launches it with hot reload. Save a Swift file under `Sources`, `Packages/BerthUI/Sources` or `Packages/BerthCore/Sources` and the running app recompiles that one file, swaps it in and redraws. On an idle machine a typical app view file takes 3 to 4 s and the largest (`ContentView`, `Sidebar`) 7 s or more; almost all of it is compiling one file against the 600-file app module, so parallel builds stretch it. BerthUI and BerthCore files reload in about a second, so leaf views that take plain values belong in BerthUI. Saves made during a reload queue up and reload right after it.
 
 Nothing to install. It uses [InjectionLite](https://github.com/johnno1962/InjectionLite) 3.0.4 (no InjectionIII or InjectionNext app), built by `swift build` from `scripts/hot-reload` and pinned there in `Package.resolved`.
 
@@ -29,3 +29,7 @@ What resets or lags after a reload:
 
 - `@State` and scroll positions inside a reloaded subtree start over.
 - Toolbars, menus, the terminal area and Settings pick up new code on their next update or when reopened.
+
+## Rendering views
+
+`scripts/render-views.sh [folder]` renders BerthUI views from invented fixtures to PNG in dark and light with `ImageRenderer`, in about 2 s and without launching the app (`Packages/BerthUI/Tests/BerthUITests/RenderTests.swift`). `ImageRenderer` draws only SwiftUI: AppKit-backed views (`TextField`, `ProgressView`, `NSViewRepresentable`) come out blank, and asset catalog images are missing because they live in the app bundle.

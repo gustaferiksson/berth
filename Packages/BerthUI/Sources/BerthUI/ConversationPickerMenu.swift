@@ -1,16 +1,26 @@
 import AppKit
 import SwiftUI
 
-struct ConversationPickerRow {
-    let name: String
-    let detail: String
-    let symbol: String
-    var source: String?
-    let help: String
-    var matches: [Int] = []
-    var isDangerous = false
+public struct ConversationPickerRow {
+    public let name: String
+    public let detail: String
+    public let symbol: String
+    public var source: String?
+    public let help: String
+    public var matches: [Int] = []
+    public var isDangerous = false
 
-    var highlightedName: AttributedString {
+    public init(name: String, detail: String, symbol: String, source: String? = nil, help: String, matches: [Int] = [], isDangerous: Bool = false) {
+        self.name = name
+        self.detail = detail
+        self.symbol = symbol
+        self.source = source
+        self.help = help
+        self.matches = matches
+        self.isDangerous = isDangerous
+    }
+
+    public var highlightedName: AttributedString {
         var title = AttributedString(name)
         for offset in matches {
             guard let range = Range(NSRange(location: offset, length: 1), in: title) else { continue }
@@ -21,7 +31,7 @@ struct ConversationPickerRow {
     }
 }
 
-struct ConversationPickerMenu<Element, ID: Hashable>: View {
+public struct ConversationPickerMenu<Element, ID: Hashable>: View {
     let items: [Element]
     let id: KeyPath<Element, ID>
     let selected: ID?
@@ -29,7 +39,16 @@ struct ConversationPickerMenu<Element, ID: Hashable>: View {
     let choose: (Element) -> Void
     let row: (Element) -> ConversationPickerRow
 
-    var body: some View {
+    public init(items: [Element], id: KeyPath<Element, ID>, selected: ID?, label: String, choose: @escaping (Element) -> Void, row: @escaping (Element) -> ConversationPickerRow) {
+        self.items = items
+        self.id = id
+        self.selected = selected
+        self.label = label
+        self.choose = choose
+        self.row = row
+    }
+
+    public var body: some View {
         let rowHeight = 24.0
         let inset = 6.0
         let panelRadius = 16.0

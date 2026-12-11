@@ -1,5 +1,6 @@
 import AppKit
 import BerthCore
+import BerthUI
 
 final class ReviewMinimap: NSView {
     weak var original: ReviewTextView?

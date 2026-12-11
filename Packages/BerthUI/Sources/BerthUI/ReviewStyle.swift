@@ -2,10 +2,10 @@ import AppKit
 import BerthCore
 import SwiftUI
 
-enum ReviewColorScheme: String, CaseIterable {
+public enum ReviewColorScheme: String, CaseIterable {
     case oneDark, oneLight, gitHubDark, gitHubLight, terminal
 
-    var title: String {
+    public var title: String {
         if self == .oneDark { return "One Dark" }
         if self == .oneLight { return "One Light" }
         if self == .gitHubDark { return "GitHub Dark" }
@@ -14,16 +14,16 @@ enum ReviewColorScheme: String, CaseIterable {
     }
 }
 
-struct ReviewStyle: Equatable {
-    static let colorSchemeKey = "reviewColorScheme"
-    static let syntaxColorsKey = "reviewSyntaxColors"
-    static let fontFamilyKey = "reviewFontFamily"
-    static let fontSizeKey = "reviewFontSize"
-    static let lineHeightKey = "reviewLineHeight"
-    static let showsMinimapKey = "reviewShowsMinimap"
-    static let showsBlameKey = "reviewShowsBlame"
-    static let wrapsLinesKey = "reviewWrapsLines"
-    static let monospacedFamilies = Set((NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []).compactMap { NSFont(name: $0, size: 12)?.familyName }).sorted()
+public struct ReviewStyle: Equatable {
+    public static let colorSchemeKey = "reviewColorScheme"
+    public static let syntaxColorsKey = "reviewSyntaxColors"
+    public static let fontFamilyKey = "reviewFontFamily"
+    public static let fontSizeKey = "reviewFontSize"
+    public static let lineHeightKey = "reviewLineHeight"
+    public static let showsMinimapKey = "reviewShowsMinimap"
+    public static let showsBlameKey = "reviewShowsBlame"
+    public static let wrapsLinesKey = "reviewWrapsLines"
+    public static let monospacedFamilies = Set((NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []).compactMap { NSFont(name: $0, size: 12)?.familyName }).sorted()
 
     private struct Syntax: Equatable {
         let keyword: NSColor
@@ -41,32 +41,32 @@ struct ReviewStyle: Equatable {
         let brackets: [NSColor]
     }
 
-    let isDark: Bool
-    let font: NSFont
-    let lineHeight: CGFloat
-    let background: NSColor
-    let foreground: NSColor
-    let secondary: NSColor
-    let gutterForeground: NSColor
-    let currentLineNumber: NSColor
-    let selection: NSColor
-    let removedLine: NSColor
-    let addedLine: NSColor
-    let removedWord: NSColor
-    let addedWord: NSColor
-    let filler: NSColor
-    let commentBackground: NSColor
-    let commentBorder: NSColor
-    let error: NSColor
-    let warning: NSColor
-    let link: NSColor
-    let indentGuide: NSColor
+    public let isDark: Bool
+    public let font: NSFont
+    public let lineHeight: CGFloat
+    public let background: NSColor
+    public let foreground: NSColor
+    public let secondary: NSColor
+    public let gutterForeground: NSColor
+    public let currentLineNumber: NSColor
+    public let selection: NSColor
+    public let removedLine: NSColor
+    public let addedLine: NSColor
+    public let removedWord: NSColor
+    public let addedWord: NSColor
+    public let filler: NSColor
+    public let commentBackground: NSColor
+    public let commentBorder: NSColor
+    public let error: NSColor
+    public let warning: NSColor
+    public let link: NSColor
+    public let indentGuide: NSColor
     private let commentFont: NSFont
     private let italicFont: NSFont
     private let syntax: Syntax
     private(set) var vscode: VSCodeTheme?
 
-    init(scheme: ReviewColorScheme, fontFamily: String, fontSize: Double, lineHeightMultiple: Double, ghostty: GhosttyTheme) {
+    public init(scheme: ReviewColorScheme, fontFamily: String, fontSize: Double, lineHeightMultiple: Double, ghostty: GhosttyTheme) {
         let size = fontSize > 0 ? fontSize : ghostty.font.pointSize
         let font = (fontFamily.isEmpty ? nil : NSFontManager.shared.font(withFamily: fontFamily, traits: [], weight: 5, size: size)) ?? ghostty.font.withSize(size)
         let lineHeight = ((font.ascender - font.descender + font.leading) * lineHeightMultiple).rounded(.up)
@@ -142,18 +142,18 @@ struct ReviewStyle: Equatable {
         self.syntax = syntax
     }
 
-    static func stored(ghostty: GhosttyTheme) -> Self {
+    public static func stored(ghostty: GhosttyTheme) -> Self {
         let scheme = ReviewColorScheme(rawValue: UserDefaults.standard.string(forKey: colorSchemeKey) ?? "") ?? .terminal
         let source = SyntaxColorSource(rawValue: UserDefaults.standard.string(forKey: syntaxColorsKey) ?? "") ?? .terminal
         return matching(scheme: scheme, fontFamily: "", fontSize: 0, lineHeightMultiple: 1, ghostty: ghostty).withSyntaxColors(source)
     }
 
-    static func matching(scheme: ReviewColorScheme, fontFamily: String, fontSize: Double, lineHeightMultiple: Double, ghostty: GhosttyTheme) -> Self {
+    public static func matching(scheme: ReviewColorScheme, fontFamily: String, fontSize: Double, lineHeightMultiple: Double, ghostty: GhosttyTheme) -> Self {
         let style = Self(scheme: scheme, fontFamily: fontFamily, fontSize: fontSize, lineHeightMultiple: lineHeightMultiple, ghostty: ghostty)
         return style.isDark == ghostty.isDark ? style : Self(scheme: .terminal, fontFamily: fontFamily, fontSize: fontSize, lineHeightMultiple: lineHeightMultiple, ghostty: ghostty)
     }
 
-    func withSyntaxColors(_ source: SyntaxColorSource) -> Self {
+    public func withSyntaxColors(_ source: SyntaxColorSource) -> Self {
         guard source == .vscode, let theme = VSCodeTheme.active, theme.isDark == isDark else { return self }
 
         var style = self
@@ -161,7 +161,7 @@ struct ReviewStyle: Equatable {
         return style
     }
 
-    func color(forCapture capture: String) -> NSColor {
+    public func color(forCapture capture: String) -> NSColor {
         if let vscode { return vscode.color(forCapture: capture) }
 
         let kind = String(capture.prefix { $0 != "." })
@@ -181,20 +181,20 @@ struct ReviewStyle: Equatable {
         return foreground
     }
 
-    func color(for severity: LanguageServerDiagnostic.Severity?) -> NSColor {
+    public func color(for severity: LanguageServerDiagnostic.Severity?) -> NSColor {
         if severity == .error { return error }
         if severity == .warning { return warning }
         return secondary
     }
 
-    func font(forCapture capture: String) -> NSFont {
+    public func font(forCapture capture: String) -> NSFont {
         if let vscode { return vscode.isItalic(forCapture: capture) ? italicFont : font }
 
         return capture.hasPrefix("comment") ? commentFont : font
     }
 }
 
-extension ReviewStyle {
+public extension ReviewStyle {
     var inlineCode: NSColor {
         isDark ? NSColor(srgbRed: 177 / 255, green: 185 / 255, blue: 249 / 255, alpha: 1) : NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
     }

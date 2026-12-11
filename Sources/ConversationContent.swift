@@ -1,11 +1,10 @@
 import AppKit
 import BerthCore
+import BerthUI
 import ImageIO
 import QuickLookUI
 import SwiftUI
 import UniformTypeIdentifiers
-
-let elapsedFormat = Duration.UnitsFormatStyle.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)
 
 #if DEBUG
 let conversationExpandsAll = UserDefaults.standard.bool(forKey: "snapshotConversationExpanded")
@@ -46,31 +45,6 @@ extension GhosttyTheme {
         case let .exit(code): code == 0 ? secondary : closed
         default: secondary
         }
-    }
-}
-
-func copyToPasteboard(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-}
-
-struct ConversationElapsed: View {
-    let since: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text(Duration.seconds(max(0, context.date.timeIntervalSince(since)).rounded(.down)).formatted(elapsedFormat))
-                .monospacedDigit()
-        }
-    }
-}
-
-struct PromptImageLoader {
-    let load: @MainActor (String, Int) async -> Data?
-
-    @MainActor
-    func callAsFunction(_ entryID: String, _ index: Int) async -> Data? {
-        await load(entryID, index)
     }
 }
 
@@ -630,18 +604,6 @@ struct ConversationCodeBlock: View {
     }
 }
 
-struct ConversationToolOutput {
-    let load: @MainActor (String) async -> RemoteToolOutput?
-
-    func callAsFunction(_ toolID: String) async -> RemoteToolOutput? {
-        await load(toolID)
-    }
-}
-
-enum ConversationToolState {
-    case finished, running, waiting
-}
-
 struct ConversationToolRow: View {
     let call: ToolCall
     let details: ToolCallDetails
@@ -1009,59 +971,6 @@ struct ConversationTaskRow: View {
             }
         }
     }
-}
-
-struct ConversationSpinner: View {
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            Circle()
-                .trim(from: 0, to: 0.75)
-                .stroke(.foreground, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .rotationEffect(.degrees(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
-        }
-        .frame(width: 14, height: 14)
-        .accessibilityLabel("Loading")
-    }
-}
-
-struct ConversationImageTag: View {
-    let number: Int
-    var scale: CGFloat = 1
-
-    private var font: NSFont {
-        let size = NSFont.preferredFont(forTextStyle: .caption2, options: [:]).pointSize
-        return .systemFont(ofSize: size * scale, weight: .bold)
-    }
-
-    var body: some View {
-        Text(verbatim: "#\(number)")
-            .font(scale == 1 ? .caption2.weight(.bold) : Font(font))
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 6 * scale)
-            .padding(.vertical, 2 * scale)
-            .background(.black.opacity(0.6), in: .capsule)
-    }
-
-    var baselineOffset: CGFloat {
-        font.descender - 2 * scale
-    }
-
-    @MainActor
-    func image(displayScale: CGFloat) -> NSImage? {
-        let key = "\(number)@\(scale)@\(displayScale)" as NSString
-        if let cached = Self.images.object(forKey: key) { return cached }
-
-        let renderer = ImageRenderer(content: self)
-        renderer.scale = displayScale
-        guard let image = renderer.nsImage else { return nil }
-
-        Self.images.setObject(image, forKey: key)
-        return image
-    }
-
-    @MainActor private static let images = NSCache<NSString, NSImage>()
 }
 
 private struct ConversationPromptImage: View {
