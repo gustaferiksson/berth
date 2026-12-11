@@ -6,6 +6,6 @@ public struct WholePercent: FormatStyle {
     }
 }
 
-extension FormatStyle where Self == WholePercent {
-    public static var wholePercent: WholePercent { WholePercent() }
+public extension FormatStyle where Self == WholePercent {
+    static var wholePercent: WholePercent { WholePercent() }
 }

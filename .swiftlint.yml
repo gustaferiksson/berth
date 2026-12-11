@@ -58,6 +58,8 @@ disabled_rules:
   - redundant_self
   # Shadowing (let x = x, if let x) is idiomatic Swift.
   - variable_shadowing
+  # BerthUI's only clients are the Swift 6 app and its tests, never Swift 5 code.
+  - incompatible_concurrency_annotation
   # Packed argument and literal lists (theme tables, JSON-RPC payloads) and SwiftUI modifier chains are deliberate.
   - multiline_arguments
   - multiline_call_arguments

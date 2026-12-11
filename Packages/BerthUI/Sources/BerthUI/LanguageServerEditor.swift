@@ -1,7 +1,7 @@
 import BerthCore
 import SwiftUI
 
-struct LanguageServerEditor: View {
+public struct LanguageServerEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var servers: [LanguageServerEntry]
     @State private var server: LanguageServerEntry
@@ -10,7 +10,7 @@ struct LanguageServerEditor: View {
     @State private var rootMarkers: String
     @State private var settings: String
 
-    init(server: LanguageServerEntry, servers: Binding<[LanguageServerEntry]>) {
+    public init(server: LanguageServerEntry, servers: Binding<[LanguageServerEntry]>) {
         _servers = servers
         _server = State(initialValue: server)
         _arguments = State(initialValue: server.arguments.joined(separator: " "))
@@ -19,7 +19,7 @@ struct LanguageServerEditor: View {
         _settings = State(initialValue: server.settings ?? "")
     }
 
-    var body: some View {
+    public var body: some View {
         let isNew = !servers.contains { $0.id == server.id }
         let name = server.name.trimmingCharacters(in: .whitespaces)
         let command = server.command.trimmingCharacters(in: .whitespaces)

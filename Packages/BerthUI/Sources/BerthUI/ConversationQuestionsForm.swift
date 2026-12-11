@@ -1,15 +1,14 @@
 import BerthCore
-import BerthUI
 import SwiftUI
 
-struct ConversationQuestionsForm: View {
+public struct ConversationQuestionsForm: View {
     let questions: [RemoteQuestion]
     let send: ([RemoteQuestion.Step]) -> Void
 
     @State private var answers: [RemoteQuestion.Answer]
     @State private var isSending = false
 
-    init(questions: [RemoteQuestion], send: @escaping ([RemoteQuestion.Step]) -> Void) {
+    public init(questions: [RemoteQuestion], send: @escaping ([RemoteQuestion.Step]) -> Void) {
         self.questions = questions
         self.send = send
         #if DEBUG
@@ -20,7 +19,7 @@ struct ConversationQuestionsForm: View {
         #endif
     }
 
-    var body: some View {
+    public var body: some View {
         let steps = answers.contains(where: \.isEmpty) ? nil : RemoteQuestion.steps(answering: questions, with: answers)
 
         VStack(alignment: .leading, spacing: 12) {
