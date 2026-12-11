@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 RUNS="${RUNS:-3}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/berth-perf.XXXXXX")}"
-APP="$PWD/.build-perf/Build/Products/Release/Berth.app/Contents/MacOS/Berth"
+APP="${APP:-$PWD/.build-perf/Build/Products/Release/Berth.app/Contents/MacOS/Berth}"
 
 report() {
   jq -s -r '
@@ -13,8 +13,8 @@ report() {
     def span(f): map(f) as $v | "\($v | median | round1) (\($v | min | round1) to \($v | max | round1))";
     def top(f): (.[0] | f // {}) | to_entries | sort_by(-.value) | .[0:4] | map("\(.key) \(.value | round1)") | join(", ");
     group_by([.scenario, .step]) | map(
-      "| \(.[0].scenario) | \(.[0].step) | \(span(.wallMedianMs)) | \(if .[0].wallP95Ms then "\(map(.wallP95Ms) | median | round1) / \(map(.wallMaxMs) | median | round1)" else "" end) | \(span(.mainMedianMs)) | \(if .[0].stallMedianMs then span(.stallMedianMs) else "" end) | \(span(.bodiesPerAction)) | \(span(.notificationsPerAction)) | \(top(.bodies)) | \(top(.notifications)) |"
-    ) | ["| scenario | step | wall ms | wall p95 / max ms | main thread ms | longest stall ms | body evals | Store notifications | top views | top properties |", "|---|---|---|---|---|---|---|---|---|---|"] + . | .[]
+      "| \(.[0].scenario) | \(.[0].step) | \(span(.wallMedianMs)) | \(if .[0].wallP95Ms then "\(map(.wallP95Ms) | median | round1) / \(map(.wallMaxMs) | median | round1)" else "" end) | \(span(.mainMedianMs)) | \(if .[0].stallMedianMs then span(.stallMedianMs) else "" end) | \(if .[0].processMs then span(.processMs) else "" end) | \(span(.bodiesPerAction)) | \(span(.notificationsPerAction)) | \(top(.bodies)) | \(top(.notifications)) |"
+    ) | ["| scenario | step | wall ms | wall p95 / max ms | main thread ms | longest stall ms | process CPU ms | body evals | Store notifications | top views | top properties |", "|---|---|---|---|---|---|---|---|---|---|---|"] + . | .[]
   ' "$1"
 }
 
@@ -59,6 +59,7 @@ TABS="-snapshotReview $TABS_REPO -reviewEnabled YES -languageServersEnabled NO -
 for run in $(seq "$RUNS"); do
   for scenario in "${SCENARIOS[@]}"; do
     IFS='|' read -r name flags steps <<< "$scenario"
+    [[ -z "${ONLY:-}" || "$name" == "$ONLY" ]] || continue
     home="$(mktemp -d "$OUT/home.XXXXXX")"
     mkdir -p "$home/.claude"
     log="$OUT/$name-$run.log"
@@ -67,6 +68,7 @@ for run in $(seq "$RUNS"); do
     grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
   done
 
+  [[ -z "${ONLY:-}" || "$ONLY" == document-tabs ]] || continue
   home="$(mktemp -d "$OUT/home.XXXXXX")"
   mkdir -p "$home/.claude"
   log="$OUT/document-tabs-$run.log"

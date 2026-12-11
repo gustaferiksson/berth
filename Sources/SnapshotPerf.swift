@@ -32,7 +32,7 @@ extension Snapshot {
         Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000
     }
 
-    private static func cpuMilliseconds() -> Double {
+    static func cpuMilliseconds() -> Double {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         let seconds = { (time: timeval) in Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
