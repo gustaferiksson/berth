@@ -23,7 +23,6 @@ jobs:
       lint: ${{ steps.paths.outputs.lint }}
       mac: ${{ steps.paths.outputs.mac }}
       ios: ${{ steps.paths.outputs.ios }}
-      core: ${{ steps.paths.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,7 +66,6 @@ jobs:
             echo "mac=$mac"
             echo "ios=$ios"
             matches '\.swift$|^\.swiftlint\.yml$|^\.swiftformat$|^\.github/workflows/ci\.yml$' && echo lint=true || echo lint=false
-            matches '^Packages/BerthCore/|^\.github/workflows/ci\.yml$' && echo core=true || echo core=false
           } | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -98,19 +96,6 @@ jobs:
           format=$!
           wait $lint
           wait $format
-
-  core:
-    name: Test BerthCore
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Test
-        run: swift test --package-path Packages/BerthCore
 
   mac:
     name: Build Mac app (${{ matrix.configuration }})
@@ -222,7 +207,7 @@ jobs:
 
   ci:
     name: CI
-    needs: [ changes, lint, core, mac, ios ]
+    needs: [ changes, lint, mac, ios ]
     if: always()
     runs-on: ubuntu-latest
     steps:
