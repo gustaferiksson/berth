@@ -37,7 +37,7 @@ enum LayoutAudit {
         return owner.map { String(describing: type(of: $0)) } ?? "none"
     }
 
-    static func highlightedRows(in table: NSTableView, root: NSView, image: CGImage) -> [Int] {
+    static func highlightedRows(in table: NSTableView, root: NSView, image: CGImage) -> [(row: Int, color: [Int])] {
         guard let window = root.window else { return [] }
 
         let scale = CGFloat(image.width) / window.frame.width
@@ -52,7 +52,7 @@ enum LayoutAudit {
         let counts = Dictionary(grouping: samples.map { $0.color.map { $0 / 4 } }, by: \.self).mapValues(\.count)
         guard samples.count >= 3, let baseline = counts.max(by: { $0.value < $1.value })?.key else { return [] }
 
-        return samples.filter { sample in zip(sample.color, baseline).reduce(0) { $0 + abs($1.0 - $1.1 * 4) } > 16 }.map(\.row)
+        return samples.filter { sample in zip(sample.color, baseline).reduce(0) { $0 + abs($1.0 - $1.1 * 4) } > 16 }
     }
 
     private static func pixel(of image: CGImage, at point: CGPoint) -> [Int] {
@@ -193,10 +193,10 @@ enum LayoutAudit {
 
     private static func extraHighlights(_ views: [NSView], root: NSView, image: CGImage) -> [Violation] {
         views.compactMap { $0 as? NSTableView }.filter { opacity(of: $0) >= 0.01 }.compactMap { table in
-            let rows = highlightedRows(in: table, root: root, image: image)
-            guard rows.count > max(1, table.selectedRowIndexes.count) else { return nil }
+            let fills = Dictionary(grouping: highlightedRows(in: table, root: root, image: image)) { $0.color.map { $0 / 8 } }
+            guard table.selectedRowIndexes.count <= 1, let rows = fills.values.first(where: { $0.count > 1 }) else { return nil }
 
-            return Violation(rule: "highlight", path: path(of: table), detail: "rows \(rows.map(String.init).joined(separator: ",")) highlighted, \(table.selectedRowIndexes.count) selected")
+            return Violation(rule: "highlight", path: path(of: table), detail: "rows \(rows.map { String($0.row) }.joined(separator: ",")) share one highlight fill")
         }
     }
 
