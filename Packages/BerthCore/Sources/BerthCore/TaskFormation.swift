@@ -390,16 +390,16 @@ public struct SessionTask: Identifiable, Equatable, Sendable {
 public struct TaskFormationMemo {
     public typealias Result = (state: TaskState, shown: [StoredTask], suggestions: [TaskSuggestion])
 
-    private var last: (tasks: TaskState, sessions: [TaskSession], result: Result)?
+    private var last: (tasks: TaskState, version: Int, result: Result)?
 
     public init() {}
 
-    public mutating func form(_ tasks: TaskState, sessions: [TaskSession]) -> Result {
-        if let last, last.tasks == tasks, last.sessions == sessions { return last.result }
+    public mutating func form(_ tasks: TaskState, sessions: [TaskSession], version: Int) -> Result {
+        if let last, last.version == version, last.tasks == tasks { return last.result }
 
         let result = TaskFormation.form(tasks, sessions: sessions)
         last = nil
-        if result.state == tasks { last = (tasks, sessions, result) }
+        if result.state == tasks { last = (tasks, version, result) }
         return result
     }
 }
