@@ -34,6 +34,7 @@ struct Launcher: View {
     @State private var actionsAnchor = NSView()
     @State private var folders: [Folder] = []
     @State private var matches: [Folder] = []
+    @State private var hasKnownFolders = false
     @State private var hits: [SearchHit] = []
     @State private var searchedQuery = ""
     @State private var resultsHeight = 0.0
@@ -354,9 +355,10 @@ struct Launcher: View {
             if showsPullRequests || mode == .issues || mode == .projects { store.refreshLocalClones() }
         }
         .onChange(of: store.launcherFolders, initial: true) {
-            guard mode == .newSession else { return }
+            guard mode == .newSession, !hasKnownFolders else { return }
 
             let known = store.launcherFolders
+            hasKnownFolders = !known.isEmpty
             let current = store.checkout(of: store.currentCwd)
             let isPromoted = current != FileManager.default.homeDirectoryForCurrentUser.path && FileManager.default.fileExists(atPath: current)
             let promoted = isPromoted ? [known.first { $0.path == current } ?? Folder(path: current, sessions: 0, lastActivity: nil)] : []
