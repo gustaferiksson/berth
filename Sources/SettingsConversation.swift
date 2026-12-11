@@ -18,7 +18,7 @@ struct ConversationSettings: View {
 
     var body: some View {
         let tineStatus = Text(tine.isUnsupported ? "Needs tine 0.1.48" : tine.isAvailable ? "Tab accepts and Esc hides the list." : "Install and open tine to turn this on.")
-        SettingsForm(page: page, hidden: bodyFont == .custom ? [] : [.conversationBodyFamily], footers: [.conversationShellCompletions: tineStatus]) { id in
+        SettingsForm(page: page, hidden: bodyFont == .custom ? [] : [.conversationBodyFamily], footers: [.conversationShellCompletions: tineStatus], values: [.conversationText: style.wrappedValue?.title ?? "Custom"]) { id in
             row(id)
                 .disabled(id != .conversationEnabled && !isConversationEnabled)
         }

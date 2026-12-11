@@ -25,7 +25,7 @@ struct ReviewSettings: View {
         let style = ReviewStyle(scheme: reviewColorScheme, fontFamily: reviewFontFamily, fontSize: reviewFontSize, lineHeightMultiple: reviewLineHeight, ghostty: store.theme).withSyntaxColors(syntaxColors)
         let unreadable = LanguageServerEntry.stored(configuredServers).unreadable.count
         let warning = Text("^[\(unreadable) entry](inflect: true) in languageServers couldn’t be read and won’t run.").foregroundStyle(.orange)
-        SettingsForm(page: page, hidden: servers.wrappedValue.isEmpty ? [.languageServerList] : [], footers: unreadable > 0 ? [.languageServerList: warning] : [:]) { id in
+        SettingsForm(page: page, hidden: servers.wrappedValue.isEmpty ? [.languageServerList] : [], footers: unreadable > 0 ? [.languageServerList: warning] : [:], values: [.diffStyle: reviewColorScheme.title, .languageServers: areLanguageServersEnabled ? "On" : "Off"]) { id in
             row(id, style: style)
                 .disabled(id != .reviewEnabled && !isReviewEnabled)
         }

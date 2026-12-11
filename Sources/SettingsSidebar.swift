@@ -19,7 +19,7 @@ struct SidebarSettings: View {
 
     var body: some View {
         @Bindable var store = store
-        SettingsForm(page: page) { id in
+        SettingsForm(page: page, values: [.usage: showsPlanUsage ? "On" : "Off"]) { id in
             if id == .sidebarPosition {
                 Picker(selection: $sidebarPosition) {
                     Text("Left").tag(SidebarPosition.left)

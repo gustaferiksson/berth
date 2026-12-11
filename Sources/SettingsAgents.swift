@@ -28,7 +28,7 @@ struct AgentsSettings: View {
         let codexModels = codexModels
         let antigravityModels = store.launchModels[.antigravity] ?? []
         let hidden: Set<SettingID> = Set(codexModels.isEmpty ? [.codexModel, .codexEffort] : []).union(antigravityModels.isEmpty ? [.antigravityModel] : [])
-        SettingsForm(page: page, hidden: hidden) { id in
+        SettingsForm(page: page, hidden: hidden, values: [.claude: isClaudeEnabled ? "On" : "Off", .codex: isCodexEnabled ? "On" : "Off", .antigravity: isAntigravityEnabled ? "On" : "Off"]) { id in
             row(id, codexModels: codexModels, antigravityModels: antigravityModels)
         }
         .task(id: isAntigravityEnabled) {

@@ -21,7 +21,7 @@ struct RemoteSettings: View {
             SettingID.remoteEnabled: Text("Listens on 127.0.0.1:\(String(RemoteServer.port)) only. To reach it from your phone, run `tailscale serve --bg \(String(RemoteServer.port))` and connect Berth Remote to wss://<this Mac>.<tailnet>.ts.net with the token."),
             .remotePushKeyFile: Text("\(phones) registered \(phones == 1 ? "phone" : "phones")."),
         ]
-        SettingsForm(page: page, footers: footers) { id in
+        SettingsForm(page: page, footers: footers, values: [.pushNotifications: pushKeyPath.isEmpty ? "Off" : "On"]) { id in
             row(id)
                 .disabled(id != .remoteEnabled && !isRemoteEnabled)
         }

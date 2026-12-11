@@ -38,7 +38,7 @@ struct SettingsView: View {
         }
         .onChange(of: navigation.query) { navigation.highlightedResult = hits.first?.id }
         .onChange(of: storedTab) {
-            if let page = SettingsTab(rawValue: storedTab) { navigation.page = page }
+            if let page = SettingsTab(rawValue: storedTab) { navigation.go(to: page) }
         }
         .onChange(of: navigation.page) {
             if !SettingsNavigation.isSnapshot { storedTab = navigation.page.rawValue }
@@ -57,7 +57,7 @@ struct SettingsView: View {
                 ForEach(SettingsIndex.sidebarGroups.indices, id: \.self) { index in
                     Section {
                         ForEach(SettingsIndex.sidebarGroups[index]) { page in
-                            Label(page.title, systemImage: page.symbol)
+                            Label { Text(page.title) } icon: { SettingsIcon(page: page, size: 20) }
                         }
                     }
                 }
@@ -107,7 +107,7 @@ struct SettingsView: View {
         Binding {
             SettingsIndex.page(navigation.page).parent ?? navigation.page
         } set: { page in
-            if let page { navigation.page = page }
+            if let page { navigation.go(to: page) }
         }
     }
 
