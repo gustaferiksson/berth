@@ -23,12 +23,9 @@ private struct TabDrag: Equatable {
     var target: Int
 }
 
-private struct TabReveal: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content
-            .scaleEffect(x: phase.isIdentity ? 1 : 0.01, anchor: .leading)
-            .opacity(phase.isIdentity ? 1 : 0)
-    }
+private struct SelectionSlot: Equatable {
+    let id: UUID?
+    let index: Int?
 }
 
 struct DocumentTabBar: View {
@@ -73,14 +70,14 @@ struct DocumentTabBar: View {
                             )
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[item.id] = $0 }
                             .offset(x: shift(at: index))
-                            .transition(TabReveal())
+                            .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
                         }
                     }
                     .padding(PillStyle.compactInset)
                 }
                 .scrollIndicators(.never)
-                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x > 1 } action: { _, fades in fadesLeading = fades }
-                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 1 } action: { _, fades in fadesTrailing = fades }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x > PillStyle.compactInset + 1 } action: { _, fades in fadesLeading = fades }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - PillStyle.compactInset - 1 } action: { _, fades in fadesTrailing = fades }
                 .mask {
                     HStack(spacing: 0) {
                         LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
@@ -97,14 +94,16 @@ struct DocumentTabBar: View {
             .animation(spring, value: items)
             .animation(spring, value: selection)
             .onChange(of: items.map(\.id)) { pendingOrder = nil }
-            .task(id: selection) {
+            .task(id: SelectionSlot(id: selection, index: shown.firstIndex { $0.id == selection })) {
                 guard let selection else { return }
 
                 await Task.yield()
+                guard drag == nil else { return }
+
                 withAnimation(spring) { proxy.scrollTo(selection) }
                 // scrollTo is ignored while the hugging frame is still springing open after a batch of tabs.
                 try? await Task.sleep(for: .milliseconds(450))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, drag == nil else { return }
 
                 withAnimation(spring) { proxy.scrollTo(selection) }
             }

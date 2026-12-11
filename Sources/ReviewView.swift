@@ -1844,6 +1844,7 @@ private struct ReviewDocumentStrip: View {
     let isUnified: Bool
     @AppStorage(ReviewDiffLayout.key) private var diffLayout = ReviewDiffLayout.auto
     @AppStorage(ReviewStyle.wrapsLinesKey) private var wrapsLines = false
+    @State private var isNarrow = false
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
@@ -1861,43 +1862,60 @@ private struct ReviewDocumentStrip: View {
                 .id(ObjectIdentifier(model))
                 .layoutPriority(1)
             Spacer(minLength: 0)
-            if tab?.document.compare != nil {
+            if isNarrow, let tab, tab.document.compare != nil || !tab.document.path.isEmpty {
                 PillButtonGroup {
-                    Button("Previous Change", systemImage: "chevron.up") { model.changeStep = -1 }
-                        .help("Previous Change (⌃⌥↑)")
-                    Button("Next Change", systemImage: "chevron.down") { model.changeStep = 1 }
-                        .help("Next Change (⌃⌥↓)")
+                    Menu("More", systemImage: "ellipsis") {
+                        if tab.document.compare != nil { changeButtons }
+                        if !tab.document.path.isEmpty { documentButtons(for: tab) }
+                    }
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
                 }
-            }
-            if let tab, !tab.document.path.isEmpty {
-                PillButtonGroup {
-                    if tab.document.isMarkdown {
-                        let action = store.rendersMarkdown ? AppAction.showMarkdownSource : .showRenderedMarkdown
-                        Button(action.title, systemImage: action.symbol) { action.perform(on: store) }
-                            .foregroundStyle(store.rendersMarkdown ? Color.accentColor : Color(nsColor: style.secondary))
-                            .help("\(action.title) (⇧⌘M)")
-                    }
-                    if !tab.document.isMarkdown || !store.rendersMarkdown {
-                        Button("Wrap Lines", systemImage: "arrow.turn.down.left") { wrapsLines.toggle() }
-                            .foregroundStyle(wrapsLines ? Color.accentColor : Color(nsColor: style.secondary))
-                            .help("Wrap Lines")
-                    }
-                    if model.selectedDocumentHasBothSides {
-                        Button(isUnified ? "Show Side by Side" : "Show Inline", systemImage: isUnified ? "rectangle.split.2x1" : "rectangle") {
-                            diffLayout = isUnified ? .sideBySide : .inline
-                        }
-                        .help(isUnified ? "Show Side by Side" : "Show Inline")
-                    }
-                    if AppAction.save.isAvailable(in: store) {
-                        Button(AppAction.save.title, systemImage: AppAction.save.symbol) { AppAction.save.perform(on: store) }
-                            .help("\(AppAction.save.title) (⌘S)")
-                    }
+            } else if let tab {
+                if tab.document.compare != nil {
+                    PillButtonGroup { changeButtons }
+                }
+                if !tab.document.path.isEmpty {
+                    PillButtonGroup { documentButtons(for: tab) }
                 }
             }
         }
         .foregroundStyle(Color(nsColor: style.secondary))
         .padding(.horizontal, 10)
         .frame(height: Self.height)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 360 } action: { isNarrow = $0 }
+    }
+
+    @ViewBuilder private var changeButtons: some View {
+        Button("Previous Change", systemImage: "chevron.up") { model.changeStep = -1 }
+            .help("Previous Change (⌃⌥↑)")
+        Button("Next Change", systemImage: "chevron.down") { model.changeStep = 1 }
+            .help("Next Change (⌃⌥↓)")
+    }
+
+    @ViewBuilder
+    private func documentButtons(for tab: ReviewTab) -> some View {
+        if tab.document.isMarkdown {
+            let action = store.rendersMarkdown ? AppAction.showMarkdownSource : .showRenderedMarkdown
+            Button(action.title, systemImage: action.symbol) { action.perform(on: store) }
+                .foregroundStyle(store.rendersMarkdown ? Color.accentColor : Color(nsColor: style.secondary))
+                .help("\(action.title) (⇧⌘M)")
+        }
+        if !tab.document.isMarkdown || !store.rendersMarkdown {
+            Button("Wrap Lines", systemImage: "arrow.turn.down.left") { wrapsLines.toggle() }
+                .foregroundStyle(wrapsLines ? Color.accentColor : Color(nsColor: style.secondary))
+                .help("Wrap Lines")
+        }
+        if model.selectedDocumentHasBothSides {
+            Button(isUnified ? "Show Side by Side" : "Show Inline", systemImage: isUnified ? "rectangle.split.2x1" : "rectangle") {
+                diffLayout = isUnified ? .sideBySide : .inline
+            }
+            .help(isUnified ? "Show Side by Side" : "Show Inline")
+        }
+        if AppAction.save.isAvailable(in: store) {
+            Button(AppAction.save.title, systemImage: AppAction.save.symbol) { AppAction.save.perform(on: store) }
+                .help("\(AppAction.save.title) (⌘S)")
+        }
     }
 
     private var tabBar: some View {
