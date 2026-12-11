@@ -92,6 +92,24 @@ extension Snapshot {
         method_setImplementation(class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow))!, imp_implementationWithBlock(isKey))
         window.becomeKey()
 
+        if let expected = UserDefaults.standard.string(forKey: "snapshotTabStripFit") {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let strip = tabFrames["document tab strip"] else { return report("fit", false, "no strip frame") }
+
+            let frames = model.tabs.map { tabFrames[title($0)] ?? .zero }
+            let inside = { (frame: CGRect) in frame.minX >= strip.minX - 1 && frame.maxX <= strip.maxX + 1 }
+            let detail = "\(model.tabs.count) tabs, strip \(Int(strip.minX))-\(Int(strip.maxX)), tabs \(zip(model.tabs, frames).map { "\(title($0.0)) \(Int($0.1.minX))-\(Int($0.1.maxX))" })"
+            if expected == "fits" {
+                let atStart = frames.first.map { abs($0.minX - strip.minX - PillStyle.compactInset) < 1.5 } ?? false
+                report("fit shows every tab at offset 0", frames.allSatisfy(inside) && atStart, detail)
+            } else {
+                let selected = model.selectedTab.flatMap { tabFrames[title($0)] }
+                report("overflow scrolls with the selected tab visible", !frames.allSatisfy(inside) && selected.map(inside) == true, detail)
+            }
+            save(".fit.png")
+            return
+        }
+
         if UserDefaults.standard.bool(forKey: "snapshotTabStripDragUnselected"), model.tabs.count > 2 {
             model.showTab(model.tabs[model.tabs.count - 1].id)
             try? await Task.sleep(for: .milliseconds(1200))

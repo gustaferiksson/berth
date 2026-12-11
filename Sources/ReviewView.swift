@@ -1861,7 +1861,6 @@ private struct ReviewDocumentStrip: View {
             tabBar
                 .id(ObjectIdentifier(model))
                 .layoutPriority(1)
-            Spacer(minLength: 0)
             if isNarrow, let tab, tab.document.compare != nil || !tab.document.path.isEmpty {
                 PillButtonGroup {
                     Menu("More", systemImage: "ellipsis") {

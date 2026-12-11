@@ -43,6 +43,7 @@ struct DocumentTabBar: View {
     @State private var widths: [UUID: CGFloat] = [:]
     @State private var drag: TabDrag?
     @State private var pendingOrder: [UUID]?
+    @State private var available = 0.0
     @State private var fadesLeading = false
     @State private var fadesTrailing = false
 
@@ -53,7 +54,7 @@ struct DocumentTabBar: View {
         ScrollViewReader { proxy in
             HuggingScroll {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
+                    FittingTabs(width: available - 2 * PillStyle.compactInset) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
                             DocumentTab(
                                 item: item,
@@ -89,6 +90,7 @@ struct DocumentTabBar: View {
                     .animation(spring, value: [fadesLeading, fadesTrailing])
                 }
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Snapshot.recordTabFrame($0, for: "document tab strip") }
             .background { PillTrack().opacity(items.isEmpty ? 0 : 1) }
             .clipShape(.capsule)
             .animation(spring, value: items)
@@ -108,6 +110,8 @@ struct DocumentTabBar: View {
                 withAnimation(spring) { proxy.scrollTo(selection) }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
         .frame(height: Self.height)
     }
 
@@ -302,6 +306,44 @@ private struct DocumentTab: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default) { select() }
         .accessibilityAction(named: "Close Tab") { close() }
+    }
+}
+
+private struct FittingTabs: Layout {
+    static let minimumWidth = 80.0
+
+    let width: CGFloat
+
+    func sizeThatFits(proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let sizes = fitted(subviews)
+        return CGSize(width: sizes.reduce(0) { $0 + $1.width }, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        var x = bounds.minX
+        for (subview, size) in zip(subviews, fitted(subviews)) {
+            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(size))
+            x += size.width
+        }
+    }
+
+    private func fitted(_ subviews: Subviews) -> [CGSize] {
+        let ideals = subviews.map { $0.sizeThatFits(.unspecified) }
+        var remaining = width
+        var count = CGFloat(ideals.count)
+        var cap = CGFloat.infinity
+        for ideal in ideals.map(\.width).sorted() where width > 0 {
+            guard ideal * count > remaining else {
+                remaining -= ideal
+                count -= 1
+                continue
+            }
+
+            let share = remaining / count
+            cap = share >= Self.minimumWidth ? share : .infinity
+            break
+        }
+        return ideals.map { CGSize(width: min($0.width, cap), height: $0.height) }
     }
 }
 
