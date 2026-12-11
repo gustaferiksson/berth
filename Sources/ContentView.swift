@@ -634,28 +634,12 @@ final class TerminalSplitController: NSSplitViewController {
 
 private struct TerminalArea: View {
     let store: Store
-    @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         ZStack {
             ForEach(store.tabs.filter { $0.parentTabID == nil }) { tab in
-                let isSelected = tab.id == store.mainTabID && !store.isHarborShown
-                let model = isSelected && isConversationEnabled ? store.conversationModels[tab.id] : nil
-                let showsSurface = isSelected && model == nil
-                FrozenWhenHidden(isShown: showsSurface) {
-                    TerminalSurfaceView(context: tab.terminal)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                }
-                .opacity(showsSurface ? 1 : 0)
-                .allowsHitTesting(showsSurface)
-                .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
-                .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
-                if let model {
-                    ConversationView(model: model, tab: tab)
-                        .conversationTypography()
-                }
+                TerminalAreaTab(store: store, tab: tab, presentation: store.presentation(of: tab.id))
             }
             if store.isHarborShown {
                 Harbor()
@@ -675,6 +659,30 @@ private struct TerminalArea: View {
         .environment(store)
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)
+    }
+}
+
+private struct TerminalAreaTab: View {
+    let store: Store
+    let tab: Tab
+    let presentation: TabPresentation
+
+    var body: some View {
+        let _ = PerfCounters.body(Self.self)
+        let showsSurface = presentation.showsSurface
+        FrozenWhenHidden(isShown: showsSurface) {
+            TerminalSurfaceView(context: tab.terminal)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+        }
+        .opacity(showsSurface ? 1 : 0)
+        .allowsHitTesting(showsSurface)
+        .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
+        .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
+        if let model = presentation.conversation {
+            ConversationView(model: model, tab: tab)
+                .conversationTypography()
+        }
     }
 }
 
