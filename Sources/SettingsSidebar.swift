@@ -4,6 +4,8 @@ import SwiftUI
 struct SidebarSettings: View {
     static let showsHeadlessKey = "showsHeadlessSessions"
 
+    let page: SettingsTab
+
     @Environment(Store.self) private var store
     @AppStorage("sidebarPosition") private var sidebarPosition = SidebarPosition.left
     @AppStorage(PlanUsageFetch.enabledKey) private var showsPlanUsage = false
@@ -17,7 +19,7 @@ struct SidebarSettings: View {
 
     var body: some View {
         @Bindable var store = store
-        SettingsForm(page: .sidebar) { id in
+        SettingsForm(page: page) { id in
             if id == .sidebarPosition {
                 Picker(selection: $sidebarPosition) {
                     Text("Left").tag(SidebarPosition.left)

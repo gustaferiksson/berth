@@ -3,6 +3,7 @@ import BerthCore
 import SwiftUI
 
 struct ConversationSettings: View {
+    let page: SettingsTab
     @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
     @AppStorage(GeneralSettings.conversationViewKey) private var conversationView = "terminal"
     @AppStorage(ConversationTypography.bodyFontKey) private var bodyFont = ConversationTypeset.standard.bodyFont
@@ -17,7 +18,7 @@ struct ConversationSettings: View {
 
     var body: some View {
         let tineStatus = Text(tine.isUnsupported ? "Needs tine 0.1.48" : tine.isAvailable ? "Tab accepts and Esc hides the list." : "Install and open tine to turn this on.")
-        SettingsForm(page: .conversation, hidden: bodyFont == .custom ? [] : [.conversationBodyFamily], footers: [.conversationShellCompletions: tineStatus]) { id in
+        SettingsForm(page: page, hidden: bodyFont == .custom ? [] : [.conversationBodyFamily], footers: [.conversationShellCompletions: tineStatus]) { id in
             row(id)
                 .disabled(id != .conversationEnabled && !isConversationEnabled)
         }

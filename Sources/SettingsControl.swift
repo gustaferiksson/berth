@@ -120,6 +120,41 @@ private extension FileManager {
     }
 }
 
+struct AgentControlSettings: View {
+    @Environment(Store.self) private var store
+    @AppStorage(ControlService.enabledKey) private var isControlEnabled = false
+    @State private var control = ControlInstaller()
+    @State private var showsSkillSheet = false
+
+    var body: some View {
+        SettingsForm(page: .control, footers: control.failure.map { [.controlEnabled: Text($0).foregroundStyle(.red)] } ?? [:]) { id in
+            if id == .controlEnabled {
+                Toggle(isOn: $isControlEnabled) { SettingLabel(id) }
+                    .onChange(of: isControlEnabled) { store.control.update() }
+                    .settingRow(id, key: ControlService.enabledKey)
+            } else if id == .installBerthCommand {
+                LabeledContent {
+                    Button(control.isCLIInstalled ? "Reinstall" : "Install") { control.installCLI() }
+                } label: {
+                    Text(SettingsIndex.entry(id).title)
+                    Text(control.isCLIInstalled ? "Linked at ~/.local/bin/berth." : SettingsIndex.entry(id).detail)
+                }
+                .disabled(!isControlEnabled)
+                .settingRow(id)
+            } else if id == .installAgentSkill {
+                LabeledContent {
+                    Button(control.isSkillInstalled ? "Reinstall…" : "Install…") { showsSkillSheet = true }
+                } label: {
+                    SettingLabel(id)
+                }
+                .disabled(!isControlEnabled)
+                .settingRow(id)
+            }
+        }
+        .sheet(isPresented: $showsSkillSheet) { ControlSkillSheet(installer: control) }
+    }
+}
+
 struct ControlSkillSheet: View {
     let installer: ControlInstaller
     @Environment(\.dismiss) private var dismiss

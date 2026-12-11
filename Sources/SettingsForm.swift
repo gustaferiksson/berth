@@ -53,11 +53,7 @@ struct SettingsForm<Row: View>: View {
                     Section {
                         ForEach(entries) { row($0.id) }
                     } header: {
-                        if let title = section.title, let icon = section.icon {
-                            Label { Text(title) } icon: { Image(icon) }
-                        } else if let title = section.title {
-                            Text(title)
-                        }
+                        if let title = section.title { Text(title) }
                     } footer: {
                         let extra = footers[section.id]
                         if section.footer != nil || extra != nil {
