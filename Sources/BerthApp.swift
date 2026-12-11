@@ -199,6 +199,8 @@ private struct ChangesMenuItem: View {
             action.menuButton(store)
                 .disabled(!action.isAvailable(in: store))
         }
+        AppAction.restartLanguageServers.menuButton(store)
+            .disabled(!AppAction.restartLanguageServers.isAvailable(in: store))
     }
 }
 

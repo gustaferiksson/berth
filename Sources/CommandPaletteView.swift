@@ -48,10 +48,11 @@ struct CommandPaletteView: View {
     }
 
     var body: some View {
-        let actions = AppAction.palette.filter { $0.isAvailable(in: store) }
+        let runningServers = store.reviewModel?.language?.runningServers ?? []
+        let actions = (AppAction.palette + runningServers.map(AppAction.restartLanguageServer)).filter { $0.isAvailable(in: store) }
         let byTitle = Dictionary(actions.map { ($0.title, $0) }, uniquingKeysWith: { first, _ in first })
         let rows = CommandPalette.rank(query, items: actions.map { action in
-            PaletteItem(id: action.title, section: action.contexts.contains(store.paletteContext) ? .context : .general, title: action.title(in: store), detail: action.keywords)
+            PaletteItem(id: action.title, section: action.contexts.contains(store.paletteContext) ? .context : .general, title: action.title(in: store), detail: action == .restartLanguageServers ? "\(action.keywords) \(runningServers.joined(separator: " "))" : action.keywords)
         })
         let isBlank = query.allSatisfy(\.isWhitespace)
         let startsSection = { (index: Int) in isBlank && (index == 0 || rows[index - 1].section != rows[index].section) }
@@ -81,7 +82,7 @@ struct CommandPaletteView: View {
                         }
                         if let action = byTitle[row.id] {
                             Button { run(action) } label: {
-                                LauncherRowFrame(symbol: .symbol(action.symbol), tint: .secondary, title: row.title, isHighlighted: index == selection, minHeight: 36) {
+                                LauncherRowFrame(symbol: .symbol(action.symbol), tint: .secondary, title: row.title, secondary: action == .restartLanguageServers ? runningServers : [], isHighlighted: index == selection, minHeight: 36) {
                                     if let shortcut = action.shortcutLabel {
                                         Text(verbatim: shortcut)
                                             .font(.caption.monospaced())
