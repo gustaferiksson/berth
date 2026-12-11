@@ -1,12 +1,17 @@
 import SwiftUI
 
-struct WorkingDots: View {
+public struct WorkingDots: View {
     let label: String
     var tint: Color?
     @Environment(\.ghosttyTheme) private var theme
     @State private var offset = Double.random(in: 0..<1.2)
 
-    var body: some View {
+    public init(label: String, tint: Color? = nil) {
+        self.label = label
+        self.tint = tint
+    }
+
+    public var body: some View {
         TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: offset), by: 0.4)) { context in
             let phase = Int((context.date.timeIntervalSinceReferenceDate - offset) / 0.4) % 3
             HStack(spacing: 2) {
@@ -22,10 +27,12 @@ struct WorkingDots: View {
     }
 }
 
-struct WaitingDot: View {
+public struct WaitingDot: View {
     @Environment(\.ghosttyTheme) private var theme
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         Circle()
             .strokeBorder(theme.working.opacity(0.7), lineWidth: 1.25)
             .frame(width: 6, height: 6)

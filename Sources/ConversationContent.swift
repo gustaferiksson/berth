@@ -1,5 +1,6 @@
 import AppKit
 import BerthCore
+import BerthUI
 import ImageIO
 import QuickLookUI
 import SwiftUI

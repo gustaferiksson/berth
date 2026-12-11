@@ -1,6 +1,7 @@
 import AppKit
 import BerthCore
 import IOKit.hidsystem
+import BerthUI
 import SwiftUI
 
 struct SimulatorPane: View {

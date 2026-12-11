@@ -1,13 +1,22 @@
 import AppKit
 import SwiftUI
 
-struct SegmentedTab<Value: Hashable> {
-    let value: Value
-    let title: String
-    var symbol: String?
-    var count: String?
-    var help: String?
-    var badge: Color?
+public struct SegmentedTab<Value: Hashable> {
+    public let value: Value
+    public let title: String
+    public var symbol: String?
+    public var count: String?
+    public var help: String?
+    public var badge: Color?
+
+    public init(value: Value, title: String, symbol: String? = nil, count: String? = nil, help: String? = nil, badge: Color? = nil) {
+        self.value = value
+        self.title = title
+        self.symbol = symbol
+        self.count = count
+        self.help = help
+        self.badge = badge
+    }
 
     fileprivate func text(for label: SegmentLabel) -> String {
         if label == .symbol { return "" }
@@ -22,12 +31,18 @@ private enum SegmentLabel {
     case symbol
 }
 
-struct SegmentedTabs<Value: Hashable>: View {
+public struct SegmentedTabs<Value: Hashable>: View {
     let title: String
     let tabs: [SegmentedTab<Value>]
     @Binding var selection: Value
 
-    var body: some View {
+    public init(title: String, tabs: [SegmentedTab<Value>], selection: Binding<Value>) {
+        self.title = title
+        self.tabs = tabs
+        _selection = selection
+    }
+
+    public var body: some View {
         ViewThatFits(in: .horizontal) {
             if tabs.contains(where: { $0.count != nil }) {
                 control(.titleAndCount)

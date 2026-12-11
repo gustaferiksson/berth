@@ -1,4 +1,5 @@
 import AppKit
+import BerthUI
 
 final class ReviewInlineComment: NSView {
     enum Kind {

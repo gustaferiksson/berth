@@ -1,19 +1,19 @@
 import SwiftUI
 
-struct BerthButtonStyle: ButtonStyle {
-    enum Prominence {
+public struct BerthButtonStyle: ButtonStyle {
+    public enum Prominence {
         case standard
         case primary(tint: Color?)
     }
 
     let prominence: Prominence
 
-    func makeBody(configuration: Configuration) -> some View {
+    public func makeBody(configuration: Configuration) -> some View {
         BerthButtonBody(label: configuration.label, isPressed: configuration.isPressed, prominence: prominence)
     }
 }
 
-extension ButtonStyle where Self == BerthButtonStyle {
+public extension ButtonStyle where Self == BerthButtonStyle {
     static var berth: BerthButtonStyle { BerthButtonStyle(prominence: .standard) }
     static var berthPrimary: BerthButtonStyle { BerthButtonStyle(prominence: .primary(tint: nil)) }
 
