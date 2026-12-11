@@ -34,9 +34,10 @@ extension Snapshot {
 
     static func openDocumentTabs(_ paths: [String], store: Store, model: ReviewModel, save: (String) -> Void) async {
         let leavesPreview = UserDefaults.standard.bool(forKey: "snapshotDocumentTabsPreview")
-        if let agent = UserDefaults.standard.string(forKey: "snapshotDocumentTabsAgent") {
+        let agent = UserDefaults.standard.string(forKey: "snapshotDocumentTabsAgent").flatMap { agent in
             store.reveal(.agent(agent))
             for tab in model.tabs { model.keep(tab.id) }
+            return model.selectedTabID
         }
         for (index, path) in paths.enumerated() {
             model.open(model.workingDocument(path))
@@ -44,7 +45,8 @@ extension Snapshot {
 
             for tab in model.tabs { model.keep(tab.id) }
         }
-        try? await Task.sleep(for: .seconds(1))
+        if let agent { model.showTab(agent) }
+        try? await Task.sleep(for: .seconds(1.5))
         print("document tabs open \(model.tabs.count)")
         save(".open.png")
     }
@@ -89,6 +91,27 @@ extension Snapshot {
         method_setImplementation(class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow))!, imp_implementationWithBlock(keyWindow))
         method_setImplementation(class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow))!, imp_implementationWithBlock(isKey))
         window.becomeKey()
+
+        if UserDefaults.standard.bool(forKey: "snapshotTabStripDragUnselected"), model.tabs.count > 2 {
+            model.showTab(model.tabs[model.tabs.count - 1].id)
+            try? await Task.sleep(for: .milliseconds(1200))
+            let dragged = title(model.tabs[model.tabs.count - 2])
+            let neighbour = title(model.tabs[model.tabs.count - 3])
+            guard let start = tabFrames[dragged], let width = tabFrames[neighbour]?.width else { return report("drag unselected", false, "no frames") }
+
+            let distance = -width * 1.2
+            var drift = 0.0
+            _ = await dragDocumentTab(dragged, by: distance, steps: 12, in: window) { _ in
+                guard let frame = tabFrames[dragged] else { return }
+
+                drift = max(drift, abs(frame.midX - start.midX))
+            }
+            try? await Task.sleep(for: .milliseconds(1000))
+            let landed = model.tabs.firstIndex { title($0) == dragged } == model.tabs.count - 3
+            report("drag unselected keeps the pointer offset", drift < 6 && landed, "largest drift \(Int(drift)) pt, \(order())")
+            save(".unselected.png")
+            return
+        }
 
         if let hovered = forcedHover.first, let tab = model.tabs.first(where: { title($0) == hovered }), let frame = tabFrames[hovered],
            let event = CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp, mouseCursorPosition: CGPoint(x: frame.midX, y: frame.midY), mouseButton: .center).flatMap(NSEvent.init(cgEvent:)) {
