@@ -24,6 +24,16 @@ extension Snapshot {
         save(".restored.png")
     }
 
+    static func openDocumentTabs(_ paths: [String], model: ReviewModel, save: (String) -> Void) async {
+        for path in paths {
+            model.open(model.workingDocument(path))
+            for tab in model.tabs { model.keep(tab.id) }
+        }
+        try? await Task.sleep(for: .seconds(1))
+        print("document tabs open \(model.tabs.count)")
+        save(".open.png")
+    }
+
     static func probeDocumentTabs(store: Store, model: ReviewModel, window: NSWindow, save: (String) -> Void) async {
         let settle = { try? await Task.sleep(for: .seconds(1)) }
         let keepAll = { for tab in model.tabs { model.keep(tab.id) } }
