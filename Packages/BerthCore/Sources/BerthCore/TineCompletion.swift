@@ -191,6 +191,7 @@ public struct TineClient: Sendable {
 public final class TineStubServer: @unchecked Sendable {
     private let path: String
     private let handler: @Sendable (String) -> String
+    private let queue = DispatchQueue(label: "TineStubServer", qos: .userInitiated)
     private var listener: Int32 = -1
     private var source: (any DispatchSourceRead)?
 
@@ -216,7 +217,7 @@ public final class TineStubServer: @unchecked Sendable {
         }
 
         listener = descriptor
-        let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: .global())
+        let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
         source.setEventHandler { [weak self] in self?.accept() }
         source.resume()
         self.source = source
@@ -234,8 +235,10 @@ public final class TineStubServer: @unchecked Sendable {
         let connection = Darwin.accept(listener, nil, nil)
         guard connection >= 0 else { return }
 
+        var enabled: Int32 = 1
+        setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
         let handler = handler
-        DispatchQueue.global().async {
+        queue.async {
             defer { close(connection) }
 
             guard let line = try? ControlSocket.readLine(from: connection, timeout: 5) else { return }
