@@ -37,6 +37,25 @@ struct AntigravityTests {
         #expect(index.url(ofSession: "../unexpected") == nil)
     }
 
+    @Test func idleContextTrimKeepsTheLastOutputAtTheTurnsEnd() throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.appendHistory(#"{"display":"Chart the harbour","timestamp":1000,"workspace":"/fixture/a","conversationId":"\#(first)"}"# + "\n")
+        let turn = [
+            #"{"step_index":0,"type":"USER_INPUT","created_at":"2026-01-02T10:00:00Z","content":"<USER_REQUEST>chart the harbour</USER_REQUEST>"}"#,
+            #"{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-01-02T10:00:05Z","model":"m","content":"Charted."}"#,
+        ]
+        let trim = #"{"step_index":2,"type":"SYSTEM_MESSAGE","created_at":"2026-01-02T11:00:00Z","content":"<SYSTEM_MESSAGE>Context was trimmed</SYSTEM_MESSAGE>"}"#
+        let later = try Date("2026-01-02T12:00:00Z", strategy: .iso8601)
+        _ = try fixture.writeTranscript(id: first, lines: turn + [trim], modified: later)
+        var index = AntigravityIndex(root: fixture.root)
+        #expect(try index.refresh().first?.lastOutput == Date("2026-01-02T10:00:05Z", strategy: .iso8601))
+
+        let reply = #"{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2026-01-02T11:30:00Z","model":"m","content":"Added the legend too."}"#
+        _ = try fixture.writeTranscript(id: first, lines: turn + [trim, reply], modified: later.addingTimeInterval(60))
+        #expect(try index.refresh().first?.lastOutput == Date("2026-01-02T11:30:00Z", strategy: .iso8601))
+    }
+
     @Test func listsOnlyConversationsWhoseDatabaseExists() throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

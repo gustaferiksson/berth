@@ -14,8 +14,8 @@ report() {
     def span(f): map(f) as $v | "\($v | median | round1) (\($v | min | round1) to \($v | max | round1))";
     def top(f): (.[0] | f // {}) | to_entries | sort_by(-.value) | .[0:4] | map("\(.key) \(.value | round1)") | join(", ");
     group_by([.scenario, .step]) | map(
-      "| \(.[0].scenario) | \(.[0].step) | \(span(.wallMedianMs)) | \(if .[0].wallP95Ms then "\(map(.wallP95Ms) | median | round1) / \(map(.wallMaxMs) | median | round1)" else "" end) | \(span(.mainMedianMs)) | \(if .[0].stallMedianMs then span(.stallMedianMs) else "" end) | \(span(.bodiesPerAction)) | \(span(.notificationsPerAction)) | \(top(.bodies)) | \(top(.notifications)) |"
-    ) | ["| scenario | step | wall ms | wall p95 / max ms | main thread ms | longest stall ms | body evals | Store notifications | top views | top properties |", "|---|---|---|---|---|---|---|---|---|---|"] + . | .[]
+      "| \(.[0].scenario) | \(.[0].step) | \(span(.wallMedianMs)) | \(if .[0].wallP95Ms then "\(map(.wallP95Ms) | median | round1) / \(map(.wallMaxMs) | median | round1)" else "" end) | \(span(.mainMedianMs)) | \(if .[0].stallMedianMs then span(.stallMedianMs) else "" end) | \(if .[0].processMs then span(.processMs) else "" end) | \(span(.bodiesPerAction)) | \(span(.notificationsPerAction)) | \(top(.bodies)) | \(top(.notifications)) |"
+    ) | ["| scenario | step | wall ms | wall p95 / max ms | main thread ms | longest stall ms | process CPU ms | body evals | Store notifications | top views | top properties |", "|---|---|---|---|---|---|---|---|---|---|---|"] + . | .[]
   ' "$1"
 }
 
@@ -41,6 +41,7 @@ SCENARIOS=(
   "working-keylatency|$WORKING|keylatency"
   "working|$WORKING|select,flip,livescroll"
   "working-idle|$WORKING -snapshotPerfIdleSeconds 60|idle60"
+  "working-idle-tasks|$WORKING -snapshotBusyLinks YES -snapshotPerfIdleSeconds 60|idle60"
 )
 
 TABS_REPO="$OUT/tabs-repo"

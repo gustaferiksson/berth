@@ -339,6 +339,31 @@ struct TranscriptTests {
         #expect(Transcript.summary(of: url, after: known)?.context == nil)
     }
 
+    @Test func idleCompactionKeepsTheLastOutputAtTheTurnsEnd() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "berth-\(UUID().uuidString)/-x/output.jsonl")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent().deletingLastPathComponent()) }
+        let write = { (lines: [String]) in
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date("2026-10-29T12:00:00.000Z", strategy: .iso8601)], ofItemAtPath: url.path)
+        }
+        let turn = [
+            #"{"type":"user","cwd":"/x","timestamp":"2026-10-29T09:00:00.000Z","message":{"content":"tidy the export"}}"#,
+            #"{"type":"assistant","timestamp":"2026-10-29T09:01:00.000Z","message":{"model":"m","content":[{"type":"text","text":"Tidied."}]}}"#,
+        ]
+        let compaction = [
+            #"{"type":"system","subtype":"compact_boundary","timestamp":"2026-10-29T11:00:00.000Z"}"#,
+            #"{"type":"user","timestamp":"2026-10-29T11:00:01.000Z","isCompactSummary":true,"message":{"content":"This session is being continued"}}"#,
+            #"{"type":"ai-title","aiTitle":"Tidy the export"}"#,
+            #"{"type":"file-history-snapshot","messageId":"m1","snapshot":{}}"#,
+        ]
+        try write(turn + compaction)
+        #expect(try Transcript.summary(of: url)?.lastOutput == Date("2026-10-29T09:01:00.000Z", strategy: .iso8601))
+
+        try write(turn + compaction + [#"{"type":"assistant","timestamp":"2026-10-29T11:30:00.000Z","message":{"model":"m","content":[{"type":"text","text":"Renamed the column too."}]}}"#])
+        #expect(try Transcript.summary(of: url)?.lastOutput == Date("2026-10-29T11:30:00.000Z", strategy: .iso8601))
+    }
+
     @Test func queuedHumanPromptCountsAsTheLastPrompt() throws {
         let head = records(#"{"type":"user","cwd":"/x","timestamp":"2026-10-29T09:00:00.000Z","message":{"content":"start"}}"#)
         let tail = records("""

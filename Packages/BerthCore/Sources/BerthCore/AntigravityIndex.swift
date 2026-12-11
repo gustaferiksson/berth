@@ -32,6 +32,7 @@ public struct AntigravityIndex: SessionIndex {
         let annotationModified: Date?
         let title: String?
         let context: SessionContext?
+        let lastOutput: Date?
         let pullRequests: [PullRequestLink]
         let issueRefs: [IssueRef]
         let issueNumbers: [Int]
@@ -84,6 +85,7 @@ public struct AntigravityIndex: SessionIndex {
                     transcript: transcript, annotationModified: annotationModified,
                     title: (recordedTitle ?? transcript?.firstPrompt().map(Handoff.message(in:))).map(Self.displayTitle),
                     context: transcript?.lastContext(),
+                    lastOutput: transcript?.lastOutput() ?? earlier?.lastOutput,
                     pullRequests: knownPullRequests + (found?.pullRequests ?? []).filter { !knownPullRequests.contains($0) },
                     issueRefs: knownIssues + (found?.issueRefs ?? []).filter { !knownIssues.contains($0) },
                     issueNumbers: knownNumbers + (found?.issueNumbers ?? []).filter { !knownNumbers.contains($0) },
@@ -102,6 +104,7 @@ public struct AntigravityIndex: SessionIndex {
                 lastActivity: transcript?.modified ?? lastPrompt ?? started,
                 lastPrompt: lastPrompt ?? started,
                 lastTypedPrompt: lastPrompt,
+                lastOutput: titles[id]?.lastOutput ?? lastPrompt ?? started,
                 pullRequests: titles[id]?.pullRequests ?? [],
                 issueRefs: titles[id]?.issueRefs ?? [],
                 issueNumbers: titles[id]?.issueNumbers ?? [],

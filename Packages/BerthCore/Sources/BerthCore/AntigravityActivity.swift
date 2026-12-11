@@ -4,7 +4,7 @@ extension AntigravityTranscript {
     private static let userInputKey = Data(#""type":"USER_INPUT""#.utf8)
     private static let pullKey = Data("/pull/".utf8)
     private static let commandKey = Data("gh pr".utf8)
-    private static let taskKeys = ["background task with task id", "finished with result"].map { Data($0.utf8) }
+    private static let taskKeys = ["background task with task id", "Task id ", #""schedule""#].map { Data($0.utf8) }
 
     private static func lines(in url: URL, from offset: Int, containingAny keys: [Data]) -> (lines: [Data], end: Int) {
         let newline = UInt8(ascii: "\n")
@@ -48,11 +48,16 @@ extension AntigravityTranscript {
         let decoder = JSONDecoder()
         let dateFormat = Date.ISO8601FormatStyle()
         let steps = lines(in: session, from: 0, containingAny: taskKeys).lines.compactMap { try? decoder.decode(Step.self, from: $0) }
-        let finished = steps.filter { $0.type == "SYSTEM_MESSAGE" }.compactMap(\.content)
+        let timers = Set(steps.flatMap { step -> [Int] in
+            guard step.type == "PLANNER_RESPONSE", let index = step.index, let calls = step.toolCalls, index <= Int.max - calls.count else { return [] }
+
+            return calls.indices.filter { calls[$0].name == "schedule" }.map { index + 1 + $0 }
+        })
+        let ended = steps.filter { $0.type == "SYSTEM_MESSAGE" }.compactMap(\.content)
         return steps.compactMap { step -> RemoteTask? in
-            guard step.type == "GENERIC", step.status == "RUNNING", let index = step.index, let content = step.content,
+            guard step.type == "GENERIC", step.status == "RUNNING", let index = step.index, !timers.contains(index), let content = step.content,
                   let id = content.firstMatch(of: /background task with task id: (\S+)/)?.1,
-                  !finished.contains(where: { $0.contains("Task id \"\(id)\" finished") })
+                  !ended.contains(where: { $0.contains("Task id \"\(id)\" ") })
             else { return nil }
 
             let description = content.firstMatch(of: /Task Description: ([^\n]*)/).map { String($0.1) } ?? "Background command"

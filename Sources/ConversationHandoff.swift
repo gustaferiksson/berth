@@ -35,6 +35,8 @@ struct HandoffPendingRow: View {
     let target: Harness
     @Binding var launch: LaunchChoice
     let store: Store
+    let warning: String?
+    let handOffAnyway: () -> Void
     let cancel: () -> Void
 
     @Environment(\.ghosttyTheme) private var theme
@@ -55,10 +57,19 @@ struct HandoffPendingRow: View {
                     LaunchChip(choice: $launch, agents: [target.agent], store: store)
                         .foregroundStyle(theme.foreground)
                 }
-                Text("Your next message starts \(target.name) here")
-                    .font(.caption)
-                    .foregroundStyle(theme.secondary)
-                    .lineLimit(1)
+                if let warning {
+                    Text(warning)
+                        .font(.caption)
+                        .foregroundStyle(theme.foreground)
+                    Button("Hand Off Anyway", action: handOffAnyway)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                } else {
+                    Text("Your next message starts \(target.name) here")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             Button("Cancel Handoff", systemImage: "xmark", action: cancel)

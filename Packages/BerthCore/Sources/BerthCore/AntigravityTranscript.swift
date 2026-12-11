@@ -29,6 +29,7 @@ struct AntigravityTranscript: Equatable, Sendable {
                 case "write_file": "Write"
                 case "search_web": "WebSearch"
                 case "update_steps": "TodoWrite"
+                case "schedule": "ScheduleWakeup"
                 default: name ?? "Tool call"
                 }
             }
@@ -100,20 +101,25 @@ struct AntigravityTranscript: Equatable, Sendable {
         }
     }
 
+    // A database error after the last transcript step is repeated by every read until agy writes another step, so consumers drop error replies they already hold
     static func read(_ url: URL, after offset: Int?, queue: [String]) -> TranscriptTail.Chunk? {
-        TranscriptTail.readWindow(url, after: offset) { data, dropFirst, start, continuation in
+        let failures = AntigravityErrors.database(forTranscript: url).map(AntigravityErrors.failures) ?? []
+        return TranscriptTail.readWindow(url, after: offset) { data, dropFirst, start, continuation in
             let newline = UInt8(ascii: "\n")
             let consumed = data.lastIndex(of: newline).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
             let lines = data.prefix(consumed).split(separator: newline, omittingEmptySubsequences: false).dropFirst(dropFirst ? 1 : 0)
-            let entries = Self.entries(in: lines)
-            return TranscriptTail.Chunk(entries: entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: nil, start: TranscriptTail.loadedStart(of: data, dropFirst: dropFirst, windowStart: start))
+            let parsed = Self.entries(in: lines, failures: failures)
+            let last = parsed.lastIndex ?? (continuation && !failures.isEmpty ? Self(url)?.lastIndex() : nil)
+            let trailing = failures.filter { $0.index > last ?? -1 }.map(Self.entry)
+            return TranscriptTail.Chunk(entries: parsed.entries + trailing, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: nil, start: TranscriptTail.loadedStart(of: data, dropFirst: dropFirst, windowStart: start))
         }
     }
 
     static func readEarlier(_ url: URL, before: Int, maxBytes: Int) -> TranscriptTail.Chunk? {
-        TranscriptTail.readEarlier(url, before: before, maxBytes: maxBytes, boundary: nil) { data, start in
+        let failures = AntigravityErrors.database(forTranscript: url).map(AntigravityErrors.failures) ?? []
+        return TranscriptTail.readEarlier(url, before: before, maxBytes: maxBytes, boundary: nil) { data, start in
             let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
-            return TranscriptTail.Chunk(entries: Self.entries(in: lines[...]), end: before, isContinuation: false, queue: [], imageLines: [:], isTurnOpen: nil, start: start)
+            return TranscriptTail.Chunk(entries: Self.entries(in: lines[...], failures: failures).entries, end: before, isContinuation: false, queue: [], imageLines: [:], isTurnOpen: nil, start: start)
         }
     }
 
@@ -142,15 +148,24 @@ struct AntigravityTranscript: Equatable, Sendable {
         }
     }
 
-    private static func entries(in lines: ArraySlice<Data>, textLimit: Int = TranscriptTail.maxText) -> [RemoteEntry] {
+    private static func entries(in lines: ArraySlice<Data>, failures: [AntigravityErrors.Failure] = [], textLimit: Int = TranscriptTail.maxText) -> (entries: [RemoteEntry], lastIndex: Int?) {
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let dateFormat = Date.ISO8601FormatStyle()
         var entries: [RemoteEntry] = []
+        var timers = Set<String>()
+        var lastIndex: Int?
+        var failures = failures[...]
         for line in lines where !line.isEmpty {
             guard let step = try? decoder.decode(Step.self, from: line), let index = step.index, index >= 0 else { continue }
 
+            failures = failures.drop { $0.index <= lastIndex ?? index }
+            while let failure = failures.first, failure.index < index {
+                entries.append(entry(failure))
+                failures = failures.dropFirst()
+            }
+            lastIndex = index
             let id = "step-\(index)"
             let date = step.createdAt.flatMap { try? dateFormat.parse($0) }
             switch step.type {
@@ -168,30 +183,50 @@ struct AntigravityTranscript: Equatable, Sendable {
 
                 for (offset, call) in calls.enumerated() {
                     let toolID = "step-\(index + 1 + offset)"
+                    if call.name == "schedule" { timers.insert(toolID) }
                     entries.append(toolUse(call, toolID: toolID, date: date, encoder: encoder, textLimit: textLimit))
                 }
 
             case "GENERIC":
-                let result = step.result
+                let result = timers.contains(id) ? (text: "", isError: false) : step.result
                 var entry = RemoteEntry(id: id, kind: .toolResult, text: String(result.text.prefix(textLimit)), toolID: id, isError: result.isError, date: date)
                 entry.markCut(full: result.text, limit: textLimit)
                 entries.append(entry)
 
             case "SYSTEM_MESSAGE":
-                let text = (step.content ?? "").replacing(/<\/?SYSTEM_MESSAGE>/, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                guard !text.isEmpty, text.count <= maxNoticeLength else { continue }
+                guard let text = notice(in: step.content ?? "") else { continue }
 
                 entries.append(RemoteEntry(id: id, kind: .toolResult, text: text, name: "notice", command: "info", date: date))
+
+            case "ERROR_MESSAGE":
+                let text = (step.error ?? step.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                entries.append(RemoteEntry(id: id, kind: .reply, text: TranscriptTail.cappedProse(text.isEmpty ? AntigravityErrors.fallbackMessage : text), isError: true, date: date))
 
             default:
                 continue
             }
         }
-        return entries
+        return (entries, lastIndex)
+    }
+
+    private static func entry(_ failure: AntigravityErrors.Failure) -> RemoteEntry {
+        RemoteEntry(id: "step-\(failure.index)", kind: .reply, text: failure.message, isError: true)
     }
 
     // Real system messages over this length are injected instructions, not events the user needs to see.
     private static let maxNoticeLength = 300
+
+    // agy wraps what it tells the model as "The following is a <SYSTEM_MESSAGE> …" around "[Message] timestamp=… sender=… priority=… content=<body>"
+    static func notice(in content: String) -> String? {
+        let unwrapped = content.replacing(/<\/?SYSTEM_MESSAGE>/, with: "")
+        let header = unwrapped.firstMatch(of: /\[Message\][^\n]*?\ssender=(\S+)[^\n]*?\scontent=/)
+        let body = header.map { String(unwrapped[$0.range.upperBound...]) } ?? unwrapped
+        let text = body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !text.isEmpty, text.count <= maxNoticeLength else { return nil }
+
+        let isWakeUp = header.map { $0.1.contains("/task-") } == true && !text.hasPrefix("Task id ")
+        return isWakeUp ? "Woke up · \(text)" : text
+    }
 
     private static func toolUse(_ call: Step.ToolCall, toolID: String, date: Date?, encoder: JSONEncoder, textLimit: Int) -> RemoteEntry {
         let id = "\(toolID)-use"
@@ -221,6 +256,10 @@ struct AntigravityTranscript: Equatable, Sendable {
             let raw = String(decoding: (try? encoder.encode(["steps": call.args?.steps ?? []])) ?? Data(), as: UTF8.self)
             return RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: toolID, name: name, date: date)
 
+        case "schedule":
+            let detail = [call.args?.durationSeconds.map { "in \($0)s" }, values["Prompt"]].compactMap(\.self).joined(separator: " ")
+            return RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, date: date, detail: detail.isEmpty ? nil : String(detail.prefix(TranscriptTail.maxDetail)))
+
         default:
             let detail = call.name == "search_web" ? values["query"] : values.sorted { $0.key < $1.key }.first { !$0.value.allSatisfy(\.isWhitespace) }?.value
             return RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, date: date, detail: detail.map { String($0.prefix(TranscriptTail.maxDetail)) })
@@ -231,7 +270,7 @@ struct AntigravityTranscript: Equatable, Sendable {
         guard let data = try? Data(contentsOf: transcript, options: .alwaysMapped) else { return nil }
 
         let lines = data.split(separator: UInt8(ascii: "\n")).map { Data($0) }
-        let parsed = entries(in: lines[...], textLimit: .max)
+        let parsed = entries(in: lines[...], textLimit: .max).entries
         let use = parsed.last { $0.kind == .toolUse && $0.toolID == toolID }
         let result = parsed.last { $0.kind == .toolResult && $0.toolID == toolID }
         guard use != nil || result != nil else { return nil }
@@ -254,6 +293,17 @@ struct AntigravityTranscript: Equatable, Sendable {
     func lastContext() -> SessionContext? {
         let decoder = JSONDecoder()
         return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0).context }.first
+    }
+
+    func lastIndex() -> Int? {
+        let decoder = JSONDecoder()
+        return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0).index }.first
+    }
+
+    func lastOutput() -> Date? {
+        let decoder = JSONDecoder()
+        let step = completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first { $0.type == "PLANNER_RESPONSE" || $0.endsTurn }
+        return step?.createdAt.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
     }
 
     func lastStepEndsTurn() -> Bool {
@@ -296,17 +346,19 @@ struct AntigravityArguments: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case edits = "Edits", steps
+        case edits = "Edits", steps, durationSeconds = "DurationSeconds"
     }
 
     let strings: [String: String]
     let edits: [Edit]
     let steps: [PlanStep]
+    let durationSeconds: Int?
 
     init(from decoder: any Decoder) throws {
         strings = try CodexTranscript.Arguments(from: decoder).strings
         let container = try decoder.container(keyedBy: CodingKeys.self)
         edits = (try? container.decode([Edit].self, forKey: .edits)) ?? []
         steps = (try? container.decode([PlanStep].self, forKey: .steps)) ?? []
+        durationSeconds = try? container.decode(Int.self, forKey: .durationSeconds)
     }
 }

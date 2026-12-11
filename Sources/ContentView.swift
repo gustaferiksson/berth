@@ -98,9 +98,6 @@ private struct WindowLayout: View, Equatable {
                     if showsItems { hasShownItems = true }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
-                .onChange(of: store.launcherMode) {
-                    if store.launcherMode == nil { previousLauncherScope = nil }
-                }
                 .overlay(alignment: .top) {
                     if let restart = store.updater.pendingRestart {
                         RestartBanner(version: restart.version, deadline: restart.deadline)
@@ -176,24 +173,7 @@ private struct WindowLayout: View, Equatable {
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
             }
         }
-        .overlay {
-            if let mode = store.launcherMode {
-                ZStack(alignment: .top) {
-                    Color.clear
-                        .contentShape(.rect)
-                        .onTapGesture { store.launcherMode = nil }
-                    Group {
-                        if mode == .palette {
-                            CommandPaletteView(query: store.launcherQuery)
-                        } else {
-                            Launcher(mode: mode, query: store.launcherQuery, previousScope: $previousLauncherScope)
-                        }
-                    }
-                    .id(mode)
-                    .padding(.top, 120)
-                }
-            }
-        }
+        .overlay { LauncherOverlay(previousScope: $previousLauncherScope) }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)
@@ -410,6 +390,33 @@ private struct SelectedSessionWatchers: View {
                 activity.userInfo = [SessionHandoff.sessionIDKey: handoffSessionID ?? ""]
                 activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
             }
+    }
+}
+
+private struct LauncherOverlay: View {
+    @Binding var previousScope: LauncherMode?
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let mode = store.launcherMode {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture { store.launcherMode = nil }
+                Group {
+                    if mode == .palette {
+                        CommandPaletteView(query: store.launcherQuery)
+                    } else {
+                        Launcher(mode: mode, query: store.launcherQuery, previousScope: $previousScope)
+                    }
+                }
+                .id(mode)
+                .padding(.top, 120)
+            }
+        }
+        .onChange(of: store.launcherMode) {
+            if store.launcherMode == nil { previousScope = nil }
+        }
     }
 }
 

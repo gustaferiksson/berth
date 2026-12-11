@@ -46,6 +46,7 @@ final class RemoteServer {
         var activity = TranscriptActivity(scope: .sinceLastCompaction)
         var agentLogs: [String: AgentLog] = [:]
         var sentActivity: RemoteActivity?
+        var sentErrorIDs: Set<String> = []
         var readingSessionID: String?
         var isReadingEarlier = false
         var needsRead = false
@@ -76,6 +77,7 @@ final class RemoteServer {
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var clients: [ObjectIdentifier: Client] = [:]
     @ObservationIgnored private var lastSessions: Data?
+    @ObservationIgnored private var isObservingSessions = false
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
     @ObservationIgnored private var lastCodexUsage: CodexUsage?
     @ObservationIgnored private var lastAntigravityUsage: AntigravityUsage?
@@ -238,6 +240,10 @@ final class RemoteServer {
             let data = try? JSONEncoder().encode(sessionsMessage)
             remoteLog.info("sessions list for new client built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms, \(data?.count ?? 0) bytes")
             send(data, to: connection, as: "sessions list")
+            if !isObservingSessions {
+                lastSessions = data
+                observeSessions()
+            }
             Task { await loadModelCatalogs(thenSessionsTo: connection) }
             return
         }
@@ -928,8 +934,10 @@ final class RemoteServer {
     #endif
 
     private func observeSessions() {
-        guard listener != nil else { return }
+        isObservingSessions = false
+        guard listener != nil, clients.values.contains(where: \.isAuthenticated) else { return }
 
+        isObservingSessions = true
         let began = ContinuousClock.now
         let data = withObservationTracking {
             try? JSONEncoder().encode(sessionsMessage)
@@ -1109,8 +1117,11 @@ final class RemoteServer {
             if let report {
                 clients[id]?.sentActivity = report
             }
-            if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries.readingDelegateResults(), isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
+            let isError = { (entry: RemoteEntry) in entry.isError && entry.kind == .reply }
+            let entries = chunk.isContinuation ? chunk.entries.filter { !isError($0) || !current.sentErrorIDs.contains($0.id) } : chunk.entries
+            clients[id]?.sentErrorIDs = (chunk.isContinuation ? current.sentErrorIDs : []).union(entries.filter(isError).map(\.id))
+            if !chunk.isContinuation || !entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: entries.readingDelegateResults(), isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }

@@ -17,7 +17,7 @@ extension Store {
     func hasUnseenActivity(_ session: SessionSummary) -> Bool {
         guard let seen = seenAt[session.id] else { return false }
 
-        return session.lastActivity > seen
+        return (session.lastOutput ?? session.lastActivity) > seen
     }
 
     func isUnread(_ session: SessionSummary) -> Bool {

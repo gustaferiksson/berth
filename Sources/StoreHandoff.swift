@@ -26,8 +26,6 @@ extension Store {
         if let status = liveBySession[sessionID]?.status, status == "waiting" || status == "busy" {
             return "\(name) is \(status == "waiting" ? "waiting for an answer" : "working"), so the handoff wasn’t started. Wait for it to finish."
         }
-        if conversationModels[id]?.tasks.isEmpty == false { return "\(name) has background work running, so the handoff wasn’t started. Wait for it to finish." }
-
         guard let url = sessionIndex(for: tab.agent).url(ofSession: sessionID), let read = tab.agent.harness.readTranscript,
               let chunk = await Task.detached(operation: { read(url, nil, []) }).value
         else { return "\(name)’s transcript couldn’t be read, so the handoff wasn’t started" }
@@ -42,6 +40,16 @@ extension Store {
         pendingHandoffs[id] = nil
         if !startsWithPrompt { Task { await deliver(prompt, to: newID) } }
         return nil
+    }
+
+    func handoffWarning(from id: Tab.ID) -> String? {
+        guard let tab = tabs.first(where: { $0.id == id }), let target = pendingHandoffs[id], let sessionID = tab.sessionID, let tasks = conversationModels[id]?.tasks, !tasks.isEmpty else { return nil }
+
+        refreshLive()
+        if let status = liveBySession[sessionID]?.status, status == "waiting" || status == "busy" { return nil }
+
+        let isOne = tasks.count == 1
+        return "\(tab.agent.name) still has \(RemoteTask.summary(of: tasks).replacing(" · ", with: " and ")) running. \(isOne ? "It keeps" : "They keep") running in this session after the handoff, and \(target.name) won’t see \(isOne ? "its" : "their") results."
     }
 
     func reviewOpener(of sessionID: String) -> () -> Void {

@@ -16,6 +16,7 @@ extension Snapshot {
         ("sideConversationModels", { _ = $0.sideConversationModels }),
         ("conversationFocusRequests", { _ = $0.conversationFocusRequests }),
         ("launcherFocusRequests", { _ = $0.launcherFocusRequests }),
+        ("launcherQuery", { _ = $0.launcherQuery }),
         ("isConversationTranscriptFocused", { _ = $0.isConversationTranscriptFocused }),
         ("orphanedSessionIDs", { _ = $0.orphanedSessionIDs }),
         ("hostedSessionIDs", { _ = $0.hostedSessionIDs }),

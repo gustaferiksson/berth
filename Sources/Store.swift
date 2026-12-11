@@ -122,6 +122,9 @@ final class Store {
     @ObservationIgnored var selectedSidebarItems: Set<SidebarItem> = []
     @ObservationIgnored var unreadSessionIDs: Set<String> = []
     @ObservationIgnored var tabPresentations: [Tab.ID: TabPresentation] = [:]
+    var launcherFolders: [Launcher.Folder] = []
+    @ObservationIgnored var launcherFoldersTask: Task<Void, Never>?
+    @ObservationIgnored var checkoutsByFolder: [String: String] = [:]
 
     var selectedTabID: Tab.ID? {
         didSet {
@@ -309,7 +312,7 @@ final class Store {
     var isSidebarFilterFocused = false
     var isReviewPanelFocused = false
     var isFilesPanelFocused = false
-    @ObservationIgnored var launcherQuery = Snapshot.launcherQuery
+    var launcherQuery = Snapshot.launcherQuery
     var launcherRole: InboxPullRequest.Role?
     var groupingMode = SidebarLayoutMigration.groupingMode(stored: UserDefaults.standard.string(forKey: "groupingMode")) {
         didSet {
@@ -561,6 +564,7 @@ final class Store {
     @ObservationIgnored var statusCache = StatusCache()
     @ObservationIgnored var taskSessionInputs = 0
     @ObservationIgnored var taskSessionMemo: [String: (summary: SessionSummary, inputs: Int, value: TaskSession)] = [:]
+    @ObservationIgnored var taskSessionsVersion = 0
     @ObservationIgnored var repoStatusLoad: Task<Void, Never>?
     @ObservationIgnored var repoStatusSave: Task<Void, Never>?
     @ObservationIgnored var isFetchingPullRequests = false
@@ -710,6 +714,7 @@ final class Store {
         if archivedChanged || activeChanged {
             sessionsByID = byID
             syncSidebarRows()
+            refreshLauncherFolders()
         }
         let selected = multiSelection.filter { item in if case let .session(id) = item { byID[id] != nil } else { true } }
         if selected != multiSelection { multiSelection = selected }
@@ -758,9 +763,11 @@ final class Store {
         guard hasScanned else { return }
 
         let visible = grouping.visible(summaries)
-        let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession))
         let ids = Set(visible.map(\.id))
-        taskSessionMemo = taskSessionMemo.filter { ids.contains($0.key) }
+        let departed = taskSessionMemo.keys.filter { !ids.contains($0) }
+        for id in departed { taskSessionMemo[id] = nil }
+        if !departed.isEmpty { taskSessionsVersion += 1 }
+        let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession), version: taskSessionsVersion)
         if result.state != tasks { tasks = result.state }
         if result.shown != shownTasks { shownTasks = result.shown }
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
@@ -833,9 +840,7 @@ final class Store {
     }
 
     var knownFolders: [(path: String, sessions: Int, lastActivity: Date)] {
-        Dictionary(grouping: activeSessions + archivedSessions, by: \.checkout)
-            .map { (path: $0.key, sessions: $0.value.count, lastActivity: $0.value.map(\.lastActivity).max() ?? .distantPast) }
-            .sorted { $0.lastActivity > $1.lastActivity }
+        Self.folders(of: activeSessions + archivedSessions)
     }
 
     func refreshPlanUsage() async {
@@ -1053,7 +1058,9 @@ final class Store {
         refreshTask = Task {
             while isScanQueued {
                 isScanQueued = false
+                let started = ContinuousClock.now
                 await scan()
+                if isScanQueued { try? await Task.sleep(until: started + .seconds(1)) }
             }
             refreshTask = nil
         }

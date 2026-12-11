@@ -25,7 +25,7 @@ nonisolated struct SessionScan: Sendable {
     let fakeContexts: [String: SessionContext]
     let catalogDirectory: URL
 
-    func run() async -> Result {
+    @concurrent func run() async -> Result {
         async let claude = Task.detached { [indexes, enabled] in
             var index = indexes.claude
             let found = enabled.contains(.claude) ? LaunchTiming.measure("claude") { index.refresh() } : []

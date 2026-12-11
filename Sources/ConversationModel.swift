@@ -103,6 +103,7 @@ final class ConversationModel {
     private(set) var advisorModel: String?
     var openSubagent: ConversationSubagentModel?
     var notice: String?
+    var handoffWarning: String?
 
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var entries: [RemoteEntry] = []
@@ -273,6 +274,26 @@ final class ConversationModel {
         return tab.sessionID == nil && tab.agent.harness.claimsNewSession
     }
 
+    func handOffAnyway() async {
+        handoffWarning = nil
+        guard !draft.isEmpty, !isSending, store.pendingHandoffs[tabID] != nil else { return }
+
+        await handOff(draft.text)
+    }
+
+    private func handOff(_ text: String) async {
+        handoffWarning = nil
+        isSending = true
+        notice = nil
+        defer { isSending = false }
+
+        if let refusal = await store.sendHandoff(from: tabID, message: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            notice = refusal
+            return
+        }
+        draft = ConversationDraft()
+    }
+
     func send() async {
         let sent = draft
         guard !sent.isEmpty, !isSending, allowsSendingCommand(sent.text) else { return }
@@ -287,16 +308,12 @@ final class ConversationModel {
         }
 
         if store.pendingHandoffs[tabID] != nil, !sent.text.hasPrefix("/"), !sent.text.hasPrefix("!") {
-            isSending = true
-            notice = nil
-            defer { isSending = false }
-
-            if let refusal = await store.sendHandoff(from: tabID, message: sent.text.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                notice = refusal
+            if let warning = store.handoffWarning(from: tabID) {
+                handoffWarning = warning
                 return
             }
-            draft = ConversationDraft()
-            return
+
+            return await handOff(sent.text)
         }
 
         isSending = true
@@ -833,7 +850,8 @@ final class ConversationModel {
             isTurnOpen = open && (chunk.isContinuation || newest > Date.now.addingTimeInterval(-3600))
         }
         if queued != chunk.queuedPrompts { queued = chunk.queuedPrompts }
-        if !chunk.isContinuation || !chunk.entries.isEmpty {
+        let added = chunk.isContinuation ? chunk.entries.filter { entry in !entry.isError || entry.kind != .reply || !entries.contains { $0.id == entry.id } } : chunk.entries
+        if !chunk.isContinuation || !added.isEmpty {
             if !chunk.isContinuation {
                 entries.removeAll()
                 details.removeAll()
@@ -842,8 +860,8 @@ final class ConversationModel {
                 earlierDetails.removeAll()
                 earlierStart = chunk.start > 0 ? chunk.start : nil
             }
-            entries.append(contentsOf: chunk.entries)
-            if chunk.isContinuation, let continued = Turn.continuing(tailTurns, with: chunk.entries) {
+            entries.append(contentsOf: added)
+            if chunk.isContinuation, let continued = Turn.continuing(tailTurns, with: added) {
                 tailTurns = continued
                 turns = earlierTurns + tailTurns
             } else {

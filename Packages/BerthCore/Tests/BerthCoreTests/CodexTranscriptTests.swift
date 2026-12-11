@@ -16,6 +16,27 @@ struct CodexTranscriptTests {
         return url
     }
 
+    @Test func aTurnEndingInAnErrorClosesWithAnErrorReply() throws {
+        let url = try write([
+            line(#"{"type":"task_started","turn_id":"t1"}"#),
+            line(#"{"type":"user_message","id":"u","message":"Check the lantern"}"#),
+            line(#"{"type":"task_complete","turn_id":"t1","last_agent_message":null,"error":{"message":"You've hit your usage limit. Try again at 3:05 PM.","codex_error_info":"usage_limit_exceeded"}}"#),
+            line(#"{"type":"task_started","turn_id":"t2"}"#),
+            line(#"{"type":"turn_aborted","turn_id":"t2","reason":"budget_limited","error":{"message":"Session budget exceeded","codex_error_info":{"http_connection_failed":{"http_status_code":429}}}}"#),
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let chunk = try #require(CodexTranscript.read(url, after: nil, queue: []))
+        #expect(chunk.isTurnOpen == false)
+        #expect(chunk.entries.filter(\.isError) == [
+            RemoteEntry(id: "\(timestamp)-error", kind: .reply, text: "You've hit your usage limit. Try again at 3:05 PM.", isError: true, date: date),
+            RemoteEntry(id: "\(timestamp)-error", kind: .reply, text: "Session budget exceeded", isError: true, date: date),
+        ])
+        #expect(CodexRollout.turnState(of: url)?.isOpen == false)
+        guard case let .reply(last)? = Turn.turns(from: chunk.entries).last?.parts.last else { Issue.record("no reply part"); return }
+
+        #expect(last.isError)
+    }
+
     @Test func legacyEventsAndTools() throws {
         let url = try write([
             line(#"{"type":"user_message","id":"u","message":"Fix the fixture"}"#),

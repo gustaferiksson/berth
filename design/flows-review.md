@@ -4,7 +4,7 @@ Opt-in mode to review an agent's branch without leaving Berth, and to send line 
 back into the same Claude session. Strictly native (SwiftUI and TextKit, no web view).
 ## Model
 
-- Opt-in: Settings > General toggle, off by default (`@AppStorage` `reviewEnabled`). Off
+- Opt-in: Settings > Review toggle, off by default (`@AppStorage` `reviewEnabled`). Off
   means nothing exists: no menu item, palette action, toolbar control or shortcut, and
   every `ReviewModel` is dropped.
 - Review is a panel at the window edge the sessions sidebar doesn't use, plus a diff column
@@ -161,7 +161,7 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   tall as the diff's tab strip, so the hairline under both crosses the diff | terminal divider,
   as in Xcode's split editor. The divider starts under the toolbar; a full-height one cut
   through the window title.
-- Document tabs (`ReviewModel.tabs`, VS Code preview semantics): one strip row with back and forward, then AppKit's own tab bar (`DocumentTabBar`, docs/adr/0013), then the layout toggle and Save. Tabs exist only for things you open: a file or diff, a commit's diff, a PR page, an issue page and a child agent (a session with a `parentLinks` entry, opened from its sidebar menu "Open in Side Tab" or `Store.reveal(.agent(id))`). The mode switcher (Changes, Files, Browser, Terminal, Tasks, Simulator) is not a tab and stays as it is. The bar stays mounted while the shown document changes kind, so switching never rebuilds it. Tabs whose file names collide show their shortest distinguishing parent folders after the name (the native tab shows one label, so they follow it with " · "); the tooltip is the repo-relative path, plus (Committed) or (Uncommitted) for a compare. A child agent tab shows a dot while the session works (accent) or needs you (the theme's needs-you colour). A tab's context menu has Copy Path, Copy Relative Path, Reveal in Files (selects it, expands Files and its parent folders and scrolls to the row), Keep Tab (preview tabs), Close and Close Others; drag reorders (`ReviewModel.moveTab`) and tearing a tab off into a window is disabled. A click on a row (or a ⌘-clicked definition) opens a preview tab: at most one exists, and the next open replaces its document in place, dropping its forward history. The native bar cannot italicise a title, so a preview tab is marked only in its tooltip (the fallback strip still italicises it) and the Keep Tab menu item replaces double-click. A document already open in a tab selects that tab. Editing the file keeps it; opening from a kept tab then starts a new preview tab after it. Closing a tab selects its neighbour and, when it was the current tab, focuses the neighbour's right side; closing the last leaves "No File Open" and focuses the terminal. Refresh keeps each history entry still listed in its compare, turns one that isn't into the plain file while the file exists, else drops it; a tab whose current entry is dropped closes.
+- Document tabs (`ReviewModel.tabs`, VS Code preview semantics): one strip row with back and forward, then the tab strip (`DocumentTabBar`, docs/adr/0015), which hugs its tabs, shortens the longest titles when they don't fit and scrolls only once each tab is down to 80 pt, then the layout toggle and Save, all on the shared pill track. Tabs exist only for things you open: a file or diff, a commit's diff, a PR page, an issue page and a child agent (a session with a `parentLinks` entry, opened from its sidebar menu "Open in Side Tab" or `Store.reveal(.agent(id))`). The mode switcher (Changes, Files, Browser, Terminal, Tasks, Simulator) is not a tab and stays as it is. The bar stays mounted while the shown document changes kind, so switching never rebuilds it. Tabs whose file names collide show their shortest distinguishing parent folders after the name (after " · "); the tooltip is the repo-relative path, plus (Committed) or (Uncommitted) for a compare. A child agent tab shows a dot while the session works (accent) or needs you (the theme's needs-you colour). A tab's context menu has Copy Path, Copy Relative Path, Reveal in Files (selects it, expands Files and its parent folders and scrolls to the row), Keep Tab (preview tabs), Close and Close Others; drag reorders (`ReviewModel.moveTab`) with the neighbours making room live, and middle-click closes. A click on a row (or a ⌘-clicked definition) opens a preview tab: at most one exists, and the next open replaces its document in place, dropping its forward history. A preview tab's title is italic; double-click or Keep Tab keeps it. A document already open in a tab selects that tab. Editing the file keeps it; opening from a kept tab then starts a new preview tab after it. Closing a tab selects its neighbour and, when it was the current tab, focuses the neighbour's right side; closing the last leaves "No File Open" and focuses the terminal. Refresh keeps each history entry still listed in its compare, turns one that isn't into the plain file while the file exists, else drops it; a tab whose current entry is dropped closes.
 - A child agent tab shows the child's Conversation (a separate `ConversationModel` in `Store.sideConversationModels`, started when the tab is first shown and stopped when the tab closes, `Store.pruneSideConversations`); the pty stays mounted in the centre (ADR 0002), so closing the tab never closes the session. Without Conversation (setting off, or a harness without it) the tab is a card with Show Terminal; with no tab open for the session it offers Resume Session.
 - Open tabs persist per review model (`documentTabs`, docs/SETTINGS.md): files and diffs with their compare, PR and issue pages and child agents. A PR diff opened from a PR (a range compare) and the back and forward history are not stored.
 - ⌘⇧[ and ⌘⇧] and ⌃⇥ move between the document tabs instead of the session tabs while focus is in the panel (the Changes or Files context, `Store.cycleShownTabs`); anywhere else they keep cycling session tabs, and in the Browser pane its own tabs. ⌘W closes the shown document tab only when focus is outside a terminal, as before.
@@ -334,17 +334,17 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 
 ## Create Pull Request
 
-- Create Pull Request… pastes a prompt into the Claude session and focuses the terminal.
+- Create Pull Request… pastes a prompt into the Claude session and focuses the terminal; with the Conversation shown it drafts the prompt in the composer instead.
   It includes the comparison base when it differs from the default branch. Press Return
   to submit it. The menu item requires a live Claude session.
 - Berth picks up the new PR on its next branch lookup or when the panel is refreshed.
 
 ## Language servers
 
-- Opt-in: Settings > General "Enable language servers", shown while Review is on, off by
+- Opt-in: Settings > Review > Language Servers "Enable language servers", off by
   default (`languageServersEnabled`). Language servers and the build scripts they run execute the
   repository's code. Off means no server process ever starts, and turning it off stops them.
-- Servers are entries in Settings > General > Language Servers (`languageServers`, a JSON string in
+- Servers are entries in Settings > Review > Language Servers (`languageServers`, a JSON string in
   UserDefaults, never read from a repository): name, command, arguments, languages (file extensions
   or language ids), root markers, optional settings (a JSON object answering the server's
   `workspace/configuration` requests by section and sent once as `didChangeConfiguration`), and
