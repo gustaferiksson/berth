@@ -67,7 +67,7 @@ jobs:
             echo "mac=$mac"
             echo "ios=$ios"
             matches '\.swift$|^\.swiftlint\.yml$|^\.swiftformat$|^\.github/workflows/ci\.yml$' && echo lint=true || echo lint=false
-            matches '^(Packages/BerthCore/|\.github/workflows/ci\.yml$)' && echo core=true || echo core=false
+            matches '^(Packages/(BerthCore|BerthUI)/|\.github/workflows/ci\.yml$)' && echo core=true || echo core=false
           } | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -94,7 +94,7 @@ jobs:
           unzip -oq "$tools/swiftformat.zip" swiftformat -d "$tools"
           "$tools/swiftlint" lint --quiet --reporter github-actions-logging &
           lint=$!
-          "$tools/swiftformat" Sources Packages/BerthCore BerthRemote Shared --lint --reporter github-actions-log &
+          "$tools/swiftformat" Sources Packages/BerthCore Packages/BerthUI BerthRemote Shared --lint --reporter github-actions-log &
           format=$!
           wait $lint
           wait $format
@@ -162,7 +162,7 @@ jobs:
           key: mac-${{ matrix.configuration }}-${{ github.sha }}
 
   core:
-    name: BerthCore tests
+    name: Package tests
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: xcode-27
@@ -175,17 +175,24 @@ jobs:
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: Packages/BerthCore/.build
+          path: |
+            Packages/BerthCore/.build
+            Packages/BerthUI/.build
           key: core-${{ github.sha }}
           restore-keys: core-
 
-      - name: Test
+      - name: Test BerthCore
         run: swift test --package-path Packages/BerthCore --parallel
+
+      - name: Test BerthUI
+        run: swift test --package-path Packages/BerthUI --parallel
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push'
         with:
-          path: Packages/BerthCore/.build
+          path: |
+            Packages/BerthCore/.build
+            Packages/BerthUI/.build
           key: core-${{ github.sha }}
 
   ios:
