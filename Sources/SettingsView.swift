@@ -30,6 +30,7 @@ struct SettingsView: View {
                 }
         }
         .environment(navigation)
+        .background(UnifiedToolbar())
         .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: hits) }
         .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, in: hits) }
         .onKeyPress(.return, phases: .down) { _ in
@@ -136,5 +137,14 @@ struct SettingsView: View {
         let current = hits.firstIndex { $0.id == navigation.highlightedResult } ?? -offset
         navigation.highlightedResult = hits[min(max(current + offset, 0), hits.count - 1)].id
         return .handled
+    }
+}
+
+// Settings scenes get the preference toolbar style, which centres the toolbar under the title.
+private struct UnifiedToolbar: NSViewRepresentable {
+    func makeNSView(context _: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context _: Context) {
+        DispatchQueue.main.async { view.window?.toolbarStyle = .unified }
     }
 }
