@@ -1,3 +1,4 @@
+import BerthCore
 import SwiftUI
 
 struct AboutSettings: View {
@@ -8,38 +9,49 @@ struct AboutSettings: View {
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
         let build = info["CFBundleVersion"] as? String ?? "?"
         let updater = store.updater
-        VStack(spacing: 6) {
-            Image(nsImage: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 96, height: 96)
-                .accessibilityHidden(true)
-            Text("Berth")
-                .font(.title.bold())
-            Text("Version \(version) (\(build))")
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            Text("A terminal for your Claude Code, Codex and Antigravity sessions.")
-                .padding(.top, 6)
-            HStack(spacing: 8) {
-                if updater.isBusy {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel(updater.status == .checking ? "Checking" : "Downloading")
+        Form {
+            Section {
+                VStack(spacing: 8) {
+                    Image(nsImage: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 76, height: 76)
+                        .accessibilityHidden(true)
+                    Text("Berth")
+                        .font(.title2.bold())
+                    Text("Version \(version) (\(build))")
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Text(SettingsIndex.page(.about).summary)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-                if updater.staged != nil {
-                    Button("Install and Relaunch", action: updater.installAndRelaunch)
-                } else {
-                    Button("Check for Updates") { updater.check(.manual) }
-                        .disabled(updater.isBusy)
-                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
             }
-            .padding(.top, 12)
-            updateStatus(updater.status)
-                .font(.callout)
-                .frame(height: 16)
+            Section {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        if updater.isBusy {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel(updater.status == .checking ? "Checking" : "Downloading")
+                        }
+                        if updater.staged != nil {
+                            Button("Install and Relaunch", action: updater.installAndRelaunch)
+                        } else {
+                            Button(SettingsIndex.entry(.checkForUpdates).title) { updater.check(.manual) }
+                                .disabled(updater.isBusy)
+                        }
+                    }
+                } label: {
+                    Text("Software Update")
+                    updateStatus(updater.status)
+                }
+                .settingRow(.checkForUpdates)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 320)
+        .formStyle(.grouped)
+        .settingsReveal(page: .about)
     }
 
     @ViewBuilder
@@ -57,7 +69,7 @@ struct AboutSettings: View {
         } else if case let .failed(message) = status {
             Text(message).foregroundStyle(.red)
         } else {
-            Text(" ")
+            Text(SettingsIndex.entry(.checkForUpdates).detail)
         }
     }
 }

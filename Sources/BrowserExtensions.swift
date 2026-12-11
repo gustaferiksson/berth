@@ -54,7 +54,7 @@ struct BrowserExtensionError: LocalizedError {
 @Observable
 final class BrowserExtensions: NSObject {
     static let enabledKey = "browserExtensionsEnabled"
-    private static let entriesKey = "browserExtensions"
+    static let entriesKey = "browserExtensions"
     private static let storageID = UUID(uuidString: "E07B275D-6D70-4DD8-A5B1-D8EC57FF9805")!
 
     private(set) var entries: [BrowserExtensionEntry]

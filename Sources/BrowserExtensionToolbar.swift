@@ -1,4 +1,5 @@
 import AppKit
+import BerthCore
 import SwiftUI
 import WebKit
 
@@ -34,7 +35,7 @@ struct BrowserExtensionActions: View {
     }
 
     private func manage() {
-        UserDefaults.standard.set(SettingsTab.browser.rawValue, forKey: "settingsTab")
+        UserDefaults.standard.set(SettingsTab.extensions.rawValue, forKey: "settingsTab")
         openSettings()
     }
 }

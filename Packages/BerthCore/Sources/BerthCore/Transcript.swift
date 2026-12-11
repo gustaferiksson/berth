@@ -63,6 +63,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let lastActivity: Date
     public let lastPrompt: Date
     public let lastTypedPrompt: Date?
+    public let lastOutput: Date?
     public var branch: String?
     public var branches: [String]
     public var pullRequests: [PullRequestLink]
@@ -84,7 +85,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
 
     public var isHeadless: Bool { entrypoint == "sdk-cli" }
 
-    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil, titleIsDerived: Bool = false, clearedAt: Date? = nil) {
+    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, lastOutput: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil, titleIsDerived: Bool = false, clearedAt: Date? = nil) {
         self.id = id
         self.cwd = cwd
         checkout = cwd
@@ -92,6 +93,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
         self.lastActivity = lastActivity
         self.lastPrompt = lastPrompt ?? lastActivity
         self.lastTypedPrompt = lastTypedPrompt
+        self.lastOutput = lastOutput ?? lastActivity
         self.branch = branch
         self.branches = branches ?? branch.map { [$0] } ?? []
         self.pullRequests = pullRequests
@@ -118,7 +120,7 @@ public enum Transcript {
     static let maxTailBytes = 8 * 1024 * 1024
     static let maxTitleLength = 120
 
-    public static func summary(of url: URL, after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], context: SessionContext?)? = nil, createdIssues knownCreatedIssues: [IssueRef] = [], issueNumbers knownIssueNumbers: [Int] = [], referencedPullRequests knownReferenced: [PullRequestLink] = []) -> SessionSummary? {
+    public static func summary(of url: URL, after known: (size: Int, lastPrompt: Date, branches: [String], pullRequests: [PullRequestLink], issueRefs: [IssueRef], context: SessionContext?)? = nil, lastOutput knownOutput: Date? = nil, createdIssues knownCreatedIssues: [IssueRef] = [], issueNumbers knownIssueNumbers: [Int] = [], referencedPullRequests knownReferenced: [PullRequestLink] = []) -> SessionSummary? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = (attributes[.size] as? NSNumber)?.intValue, size > 0,
               let modified = attributes[.modificationDate] as? Date,
@@ -143,6 +145,7 @@ public enum Transcript {
             head: records(in: head, dropFirst: false, dropLast: size > head.count),
             tail: tailRecords,
             earlierPrompt: earlierPrompt,
+            earlierOutput: knownOutput,
             earlierBranches: known?.branches ?? [],
             earlierPullRequests: known?.pullRequests ?? [],
             earlierIssueRefs: known?.issueRefs ?? [],
@@ -155,7 +158,7 @@ public enum Transcript {
         )
     }
 
-    static func summary(id: String, folder: String, modified: Date, head: [Record], tail: [Record], earlierPrompt: Date? = nil, earlierBranches: [String] = [], earlierPullRequests: [PullRequestLink] = [], earlierIssueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], earlierCreatedIssues: [IssueRef] = [], earlierIssueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], earlierReferencedPullRequests: [PullRequestLink] = [], earlierContext: SessionContext? = nil) -> SessionSummary? {
+    static func summary(id: String, folder: String, modified: Date, head: [Record], tail: [Record], earlierPrompt: Date? = nil, earlierOutput: Date? = nil, earlierBranches: [String] = [], earlierPullRequests: [PullRequestLink] = [], earlierIssueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], earlierCreatedIssues: [IssueRef] = [], earlierIssueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], earlierReferencedPullRequests: [PullRequestLink] = [], earlierContext: SessionContext? = nil) -> SessionSummary? {
         let relocated = tail.last { $0.relocatedCwd != nil }?.relocatedCwd
         let worktreeState = tail.lastIndex { $0.type == "worktree-state" }
         let entered = tail.last { $0.worktreeSession != nil }?.worktreeSession
@@ -188,13 +191,15 @@ public enum Transcript {
             earlierContext
         }
         let recordedBranches = tail.reversed().compactMap(\.gitBranch) + earlierBranches + head.reversed().compactMap(\.gitBranch)
+        let prompted = lastPrompt(in: tail) ?? earlierPrompt ?? lastPrompt(in: head) ?? head.lazy.compactMap(\.date).first ?? modified
         return SessionSummary(
             id: id,
             cwd: cwd,
             title: String(oneLine.prefix(maxTitleLength)),
             lastActivity: lastConversation(in: tail) ?? lastConversation(in: head) ?? modified,
-            lastPrompt: lastPrompt(in: tail) ?? earlierPrompt ?? lastPrompt(in: head) ?? head.lazy.compactMap(\.date).first ?? modified,
+            lastPrompt: prompted,
             lastTypedPrompt: tail.last { $0.typedPrompt != nil && $0.timestamp != nil }?.date,
+            lastOutput: lastOutput(in: tail) ?? earlierOutput ?? lastOutput(in: head) ?? prompted,
             branch: branch == "HEAD" || branch?.isEmpty == true ? nil : branch,
             branches: recordedBranches.reduce(into: []) { branches, branch in
                 if branch != "HEAD", !branch.isEmpty, !branches.contains(branch) { branches.append(branch) }
@@ -243,6 +248,10 @@ public enum Transcript {
 
     static func lastConversation(in records: [Record]) -> Date? {
         records.last { $0.isConversation && $0.timestamp != nil }?.date
+    }
+
+    static func lastOutput(in records: [Record]) -> Date? {
+        records.last { $0.type == "assistant" && $0.isSidechain != true && $0.timestamp != nil }?.date
     }
 
     static func lastPrompt(in records: [Record]) -> Date? {

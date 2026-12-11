@@ -199,26 +199,34 @@ public enum TaskFormation {
         let ordered = sessions.sorted { ($0.lastPrompt, $1.id) > ($1.lastPrompt, $0.id) }
         for index in state.tasks.indices {
             let task = state.tasks[index]
-            state.tasks[index].sessionIDs = task.sessionIDs.filter { byID[$0] != nil && !task.excluded.contains($0) }
+            let excluded = Set(task.excluded)
+            state.tasks[index].sessionIDs = task.sessionIDs.filter { byID[$0] != nil && !excluded.contains($0) }
             state.tasks[index].excluded = task.excluded.filter { byID[$0] != nil }
         }
 
         var memberOf = Dictionary(state.tasks.flatMap { task in task.sessionIDs.map { ($0, task.id) } }) { first, _ in first }
+        let excludedBy = state.tasks.indices.reduce(into: [String: Set<Int>]()) { excludedBy, index in
+            for id in state.tasks[index].excluded { excludedBy[id, default: []].insert(index) }
+        }
+        let tasksByIssue = Dictionary(grouping: state.tasks.indices.filter { state.tasks[$0].issue != nil }) { state.tasks[$0].issue }
+        var tasksByPullRequest = state.tasks.indices.reduce(into: [String: Set<Int>]()) { owners, index in
+            for key in state.tasks[index].sessionIDs.flatMap({ byID[$0]?.pullRequestKeys ?? [] }) { owners[key, default: []].insert(index) }
+        }
         for session in ordered where memberOf[session.id] == nil {
-            let allowed = state.tasks.filter { !$0.excluded.contains(session.id) }
-            let byIssue = session.issues.lazy.filter { !state.dismissed.contains($0.key) }.compactMap { issue in allowed.first { $0.issue == issue } }.first
-            let pullRequests = Set(session.keys).subtracting(state.dismissed)
-            let byPullRequest = allowed.filter { task in task.sessionIDs.contains { id in !pullRequests.isDisjoint(with: byID[id]?.pullRequestKeys ?? []) } }
-            let matches = Set((byIssue.map { [$0] } ?? []) + byPullRequest)
-            guard matches.count == 1, let task = matches.first, let index = state.tasks.firstIndex(of: task) else { continue }
+            let barred = excludedBy[session.id] ?? []
+            let byIssue = session.issues.lazy.filter { !state.dismissed.contains($0.key) }.compactMap { issue in tasksByIssue[issue]?.first { !barred.contains($0) } }.first
+            let byPullRequest = Set(session.keys).subtracting(state.dismissed).reduce(into: Set<Int>()) { $0.formUnion(tasksByPullRequest[$1] ?? []) }.subtracting(barred)
+            let matches = byPullRequest.union(byIssue.map { [$0] } ?? [])
+            guard matches.count == 1, let index = matches.first else { continue }
 
             state.tasks[index].sessionIDs.append(session.id)
-            memberOf[session.id] = task.id
+            memberOf[session.id] = state.tasks[index].id
+            for key in byID[session.id]?.pullRequestKeys ?? [] { tasksByPullRequest[key, default: []].insert(index) }
         }
 
-        let candidates = ordered.filter { memberOf[$0.id] == nil }
-        let keyed = candidates.map { session in
-            let blocked = Set(state.tasks.filter { $0.excluded.contains(session.id) }.flatMap { owned(by: $0, in: byID) })
+        let blockedBy = Dictionary(uniqueKeysWithValues: Set(excludedBy.values.joined()).map { ($0, owned(by: state.tasks[$0], in: byID)) })
+        let keyed = ordered.filter { memberOf[$0.id] == nil }.map { session in
+            let blocked = (excludedBy[session.id] ?? []).reduce(into: Set<String>()) { $0.formUnion(blockedBy[$1] ?? []) }
             return (id: session.id, keys: Set(session.keys).subtracting(state.dismissed).subtracting(blocked))
         }
         let rank = Dictionary(ordered.enumerated().map { ($1.id, $0) }) { first, _ in first }
@@ -232,10 +240,14 @@ public enum TaskFormation {
             for member in members { memberOf[member] = task.id }
         }
 
+        let sessionsByID = Dictionary(grouping: ordered, by: \.id)
+        var held = Set(state.tasks.compactMap(\.issue))
         for index in state.tasks.indices where state.tasks[index].issue == nil {
-            let held = Set(state.tasks.compactMap(\.issue))
-            let named = ordered.filter { state.tasks[index].sessionIDs.contains($0.id) }.flatMap(\.issues).filter { !state.dismissed.contains($0.key) && !held.contains($0) }
-            state.tasks[index].issue = named.max { lhs, rhs in named.count { $0 == lhs } < named.count { $0 == rhs } }
+            let members = Set(state.tasks[index].sessionIDs).sorted { rank[$0, default: 0] < rank[$1, default: 0] }
+            let named = members.flatMap { sessionsByID[$0] ?? [] }.flatMap(\.issues).filter { !state.dismissed.contains($0.key) && !held.contains($0) }
+            let counts = Dictionary(named.map { ($0, 1) }, uniquingKeysWith: +)
+            state.tasks[index].issue = named.max { counts[$0, default: 0] < counts[$1, default: 0] }
+            if let issue = state.tasks[index].issue { held.insert(issue) }
         }
 
         let isShown = { (task: StoredTask) in
@@ -250,19 +262,41 @@ public enum TaskFormation {
     }
 
     private static func components(of items: [(id: String, keys: Set<String>)]) -> [[String]] {
-        var members: [[String]] = []
-        var keys: [Set<String>] = []
-        for item in items where !item.keys.isEmpty {
-            var merged = [item.id]
-            var mergedKeys = item.keys
-            for index in keys.indices.reversed() where !keys[index].isDisjoint(with: item.keys) {
-                merged += members.remove(at: index)
-                mergedKeys.formUnion(keys.remove(at: index))
+        let keyed = items.filter { !$0.keys.isEmpty }
+        var parents = Array(keyed.indices)
+        var firstHolder: [String: Int] = [:]
+        for (index, item) in keyed.enumerated() {
+            for key in item.keys {
+                guard let holder = firstHolder[key] else {
+                    firstHolder[key] = index
+                    continue
+                }
+
+                parents[root(of: index, in: &parents)] = root(of: holder, in: &parents)
             }
-            members.append(merged)
-            keys.append(mergedKeys)
+        }
+
+        var slots: [Int: Int] = [:]
+        var members: [[String]] = []
+        for index in keyed.indices {
+            let root = root(of: index, in: &parents)
+            if let slot = slots[root] {
+                members[slot].append(keyed[index].id)
+            } else {
+                slots[root] = members.count
+                members.append([keyed[index].id])
+            }
         }
         return members
+    }
+
+    private static func root(of index: Int, in parents: inout [Int]) -> Int {
+        var current = index
+        while parents[current] != current {
+            parents[current] = parents[parents[current]]
+            current = parents[current]
+        }
+        return current
     }
 
     private static func owned(by task: StoredTask, in sessions: [String: TaskSession]) -> Set<String> {
@@ -279,7 +313,7 @@ public enum TaskFormation {
             let taskIDs = Set(named.compactMap { taskOf[$0.id]?.id })
             guard !dismissed.contains(key), Set(named.compactMap(\.repository)).count >= 2, taskIDs.count <= 1 else { return nil }
 
-            let task = tasks.first { taskIDs.contains($0.id) }
+            let task = named.lazy.compactMap { taskOf[$0.id] }.first
             let loose = named.filter { taskOf[$0.id] == nil && task?.excluded.contains($0.id) != true }
             guard !loose.isEmpty else { return nil }
 
@@ -356,16 +390,16 @@ public struct SessionTask: Identifiable, Equatable, Sendable {
 public struct TaskFormationMemo {
     public typealias Result = (state: TaskState, shown: [StoredTask], suggestions: [TaskSuggestion])
 
-    private var last: (tasks: TaskState, sessions: [TaskSession], result: Result)?
+    private var last: (tasks: TaskState, version: Int, result: Result)?
 
     public init() {}
 
-    public mutating func form(_ tasks: TaskState, sessions: [TaskSession]) -> Result {
-        if let last, last.tasks == tasks, last.sessions == sessions { return last.result }
+    public mutating func form(_ tasks: TaskState, sessions: [TaskSession], version: Int) -> Result {
+        if let last, last.version == version, last.tasks == tasks { return last.result }
 
         let result = TaskFormation.form(tasks, sessions: sessions)
         last = nil
-        if result.state == tasks { last = (tasks, sessions, result) }
+        if result.state == tasks { last = (tasks, version, result) }
         return result
     }
 }

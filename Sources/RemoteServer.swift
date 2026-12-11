@@ -76,6 +76,7 @@ final class RemoteServer {
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var clients: [ObjectIdentifier: Client] = [:]
     @ObservationIgnored private var lastSessions: Data?
+    @ObservationIgnored private var isObservingSessions = false
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
     @ObservationIgnored private var lastCodexUsage: CodexUsage?
     @ObservationIgnored private var lastAntigravityUsage: AntigravityUsage?
@@ -238,6 +239,10 @@ final class RemoteServer {
             let data = try? JSONEncoder().encode(sessionsMessage)
             remoteLog.info("sessions list for new client built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms, \(data?.count ?? 0) bytes")
             send(data, to: connection, as: "sessions list")
+            if !isObservingSessions {
+                lastSessions = data
+                observeSessions()
+            }
             Task { await loadModelCatalogs(thenSessionsTo: connection) }
             return
         }
@@ -928,8 +933,10 @@ final class RemoteServer {
     #endif
 
     private func observeSessions() {
-        guard listener != nil else { return }
+        isObservingSessions = false
+        guard listener != nil, clients.values.contains(where: \.isAuthenticated) else { return }
 
+        isObservingSessions = true
         let began = ContinuousClock.now
         let data = withObservationTracking {
             try? JSONEncoder().encode(sessionsMessage)

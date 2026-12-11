@@ -29,7 +29,7 @@ extension Store {
         guard launchModels[agent]?.isEmpty != false else { return }
 
         #if DEBUG
-        if Snapshot.output != nil {
+        if Snapshot.output != nil || SettingsSnapshot.output != nil {
             launchModels[agent] = Snapshot.launchModelFixture(for: agent)
             return
         }

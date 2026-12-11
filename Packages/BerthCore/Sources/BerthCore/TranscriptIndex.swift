@@ -52,7 +52,7 @@ public struct TranscriptIndex: SessionIndex {
         let parsed = ScanCache.parallelMap(stale) { candidate in
             let cached = previous[candidate.file.path]
             let known = cached.flatMap { entry in entry.summary.map { (size: entry.size, lastPrompt: $0.lastPrompt, branches: $0.branches, pullRequests: $0.pullRequests, issueRefs: $0.issueRefs, context: $0.context) } }
-            return Entry(modified: candidate.modified, size: candidate.size, summary: Transcript.summary(of: candidate.file, after: known, createdIssues: cached?.summary?.createdIssues ?? [], issueNumbers: cached?.summary?.issueNumbers ?? [], referencedPullRequests: cached?.summary?.referencedPullRequests ?? []) ?? cached?.summary)
+            return Entry(modified: candidate.modified, size: candidate.size, summary: Transcript.summary(of: candidate.file, after: known, lastOutput: cached?.summary?.lastOutput, createdIssues: cached?.summary?.createdIssues ?? [], issueNumbers: cached?.summary?.issueNumbers ?? [], referencedPullRequests: cached?.summary?.referencedPullRequests ?? []) ?? cached?.summary)
         }
         ScanStats.record(parsed: stale.count, hits: candidates.count - stale.count)
         let next = Dictionary(candidates.filter(isCached).compactMap { candidate in previous[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).map { ($0.file.path, $1) }) { $1 }
