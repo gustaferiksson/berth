@@ -182,19 +182,19 @@ struct ConversationApprovalCard: View {
                 Button(action: deny) {
                     keyLabel(title, "⎋")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.berth)
                 .help("\(title) (⎋)")
             }
             if let always {
                 Button("Always Allow") { answer(always) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.berth)
             }
             Button {
                 answer(harness.approvalKeys.approve)
             } label: {
                 keyLabel(allow, "↩")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.berthPrimary)
             .help("\(allow) (↩)")
         }
         .controlSize(.large)

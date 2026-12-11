@@ -16,7 +16,7 @@ struct RestartBanner: View {
                 .buttonStyle(.borderless)
                 .focusable(false)
             Button("Restart Now", action: store.updater.installAndRelaunch)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.berthPrimary)
                 .focusable(false)
         }
         .padding(.leading, 20)
