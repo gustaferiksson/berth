@@ -116,7 +116,7 @@ Two smaller changes ride along: `prepareRepositoryModels` no longer writes `revi
 | working | unrelated session status flip | 43.2 → 42.2 | 55.4 / 58.9 → 55 / 59.4 | 105.7 → 105.5 | 73.3 → 71.6 |
 | quiet-idle | idle | 0.2 → 0.2 | 0.2 / 0.2 → 0.2 / 0.2 | 3.9 → 3.4 | 0 → 0 |
 
-Every other row moved less than 6.5 percent of main thread either way. Keystroke latency under streaming did not move: its tail is the once a second refresh (scan, task formation and grouping, about 15 ms each in the trace), which off-main derivation has to take next.
+Every other row moved less than 6.5 percent of main thread either way. Keystroke latency under streaming did not move. A trace of that step on 26575d5a shows a mixed tail: each refresh is about 8 ms of Store work followed by 30 to 50 ms of SwiftUI update for the sidebar, a transcript record is about 70 ms with a third of it Markdown rendering on the main thread, and whole-window layout passes of 40 to 65 ms carry no app frames at all.
 
 ## Recipe, xctrace
 
