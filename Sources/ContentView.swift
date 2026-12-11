@@ -37,6 +37,7 @@ struct ContentView: View {
         let selected = store.tabs.first { $0.id == store.selectedTabID }
         let taskSource = store.backgroundTaskSource
         let isTrailing = sidebarPosition == .right
+        let showsItems = store.sidebarSegment.itemKind != nil
         let matchesTheme = matchesSidebarBackground && windowBackground != .glass
         let sidebarFill = matchesTheme ? store.theme.background?.opacity(1 - min(windowTransparency, WindowBackdrop.maxTransparency)) : nil
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
@@ -68,8 +69,11 @@ struct ContentView: View {
         } detail: {
             PanedSplit(store: store, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth)
                 .background { SplitWidthSettled(isActive: showsColumn, isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) }
+                .opacity(showsItems ? 0 : 1)
+                .allowsHitTesting(!showsItems)
+                .accessibilityHidden(showsItems)
                 .overlay {
-                    if store.sidebarSegment.itemKind != nil { ItemsCentre() }
+                    if showsItems { ItemsCentre() }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
                 .onChange(of: store.launcherMode) {
@@ -104,7 +108,7 @@ struct ContentView: View {
                     }
                 }
                 .background {
-                    if store.sidebarSegment.itemKind != nil {
+                    if showsItems {
                         Color.clear.navigationTitle(store.itemLists.query.scope.title).navigationSubtitle("")
                     } else if let selected, !store.isHarborShown {
                         TabTitle(tab: selected, terminal: selected.terminal, sessionTitle: store.sessionTitle(of: selected))
@@ -129,15 +133,15 @@ struct ContentView: View {
                     if reviewRequests > 0 {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
-                    SessionToolbar(store: store, isTrailing: isTrailing)
-                    if isReviewEnabled, !isTrailing, !store.showsSessionToolbar, !showsPanelSidebar {
+                    if !showsItems { SessionToolbar(store: store, isTrailing: isTrailing) }
+                    if isReviewEnabled, !isTrailing, !showsItems, !store.showsSessionToolbar, !showsPanelSidebar {
                         ToolbarItem(placement: .primaryAction) { panelToggle(symbol: "sidebar.right") }
                     }
-                    if store.showsSessionToolbar {
+                    if store.showsSessionToolbar, !showsItems {
                         ChangesToolbar(switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing)
                     }
                     if isTrailing {
-                        if store.showsSessionToolbar { ToolbarSpacer(.fixed, placement: .primaryAction) }
+                        if store.showsSessionToolbar, !showsItems { ToolbarSpacer(.fixed, placement: .primaryAction) }
                         if !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                     }
                 }
@@ -304,7 +308,7 @@ extension ContentView {
     }
 
     private var showsPanelSidebar: Bool {
-        showsColumn && store.shownPane != .browser
+        showsColumn && store.shownPane != .browser && store.sidebarSegment.itemKind == nil
     }
 
     private var measuredSessionPanel: some View {
