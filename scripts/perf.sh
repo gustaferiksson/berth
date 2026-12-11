@@ -40,6 +40,7 @@ SCENARIOS=(
   "working-keylatency|$WORKING|keylatency"
   "working|$WORKING|select,flip,livescroll"
   "working-idle|$WORKING -snapshotPerfIdleSeconds 60|idle60"
+  "working-idle-tasks|$WORKING -snapshotBusyLinks YES -snapshotPerfIdleSeconds 60|idle60"
 )
 
 TABS_REPO="$OUT/tabs-repo"
