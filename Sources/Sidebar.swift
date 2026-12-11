@@ -67,6 +67,7 @@ extension Store {
 
 struct Sidebar: View, Equatable {
     @Environment(Store.self) private var store
+    @State private var mountedSegments: Set<SidebarSegment> = []
 
     static let terminalsID = "terminals"
     static let attentionID = "attention"
@@ -78,37 +79,21 @@ struct Sidebar: View, Equatable {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let segment = store.sidebarSegment
-        ScrollViewReader { proxy in
-            Group {
-                if let kind = segment.itemKind {
+        let mounted = SidebarSegment.allCases.filter { $0 == segment || mountedSegments.contains($0) }
+        ZStack {
+            SessionLists(segments: mounted.filter { $0.itemKind == nil })
+                .equatable()
+            ForEach(mounted.filter { $0.itemKind != nil }) { itemSegment in
+                if let kind = itemSegment.itemKind {
                     ItemScopeList(kind: kind)
-                } else {
-                    SidebarList(layout: store.sidebarLayout, segment: segment)
                         .equatable()
+                        .opacity(itemSegment == segment ? 1 : 0)
+                        .allowsHitTesting(itemSegment == segment)
+                        .accessibilityHidden(itemSegment != segment)
                 }
             }
-            .onChange(of: store.selection, initial: true) { previous, selection in
-                if previous != selection, store.sidebarCursor != nil { store.sidebarCursor = nil }
-                guard let selection else { return }
-
-                Task { proxy.scrollTo(selection) }
-            }
-            .onChange(of: store.lockedSessionID) { _, id in
-                guard let id else { return }
-
-                Task { proxy.scrollTo(SidebarItem.session(id)) }
-            }
-            .onChange(of: store.archivedSessions.last?.id, initial: true) { _, id in
-                guard Snapshot.scrollsToArchive, let id else { return }
-
-                Task { proxy.scrollTo(SidebarItem.session(id)) }
-            }
-            .onChange(of: store.sidebarCursor) { _, cursor in
-                guard let cursor else { return }
-
-                proxy.scrollTo(cursor)
-            }
         }
+        .onChange(of: segment, initial: true) { mountedSegments.insert(segment) }
         .safeAreaInset(edge: .top, spacing: 0) {
             SidebarSegmentPicker()
                 .padding(.horizontal, 10)
@@ -123,6 +108,77 @@ struct Sidebar: View, Equatable {
             }
             .padding(10)
         }
+    }
+}
+
+private struct SessionLists: View, Equatable {
+    let segments: [SidebarSegment]
+    @Environment(Store.self) private var store
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.segments == rhs.segments }
+
+    var body: some View {
+        let layout = store.sidebarLayout
+        ZStack {
+            ForEach(segments) { segment in
+                SegmentScroller(segment: segment) {
+                    SidebarList(layout: layout, segment: segment)
+                        .equatable()
+                }
+            }
+        }
+        .onChange(of: store.selection) { previous, selection in
+            if previous != selection, store.sidebarCursor != nil { store.sidebarCursor = nil }
+        }
+    }
+}
+
+private struct SegmentScroller<Content: View>: View {
+    let segment: SidebarSegment
+    @ViewBuilder let content: Content
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let isShown = store.sidebarSegment == segment
+        ScrollViewReader { proxy in
+            content
+                .onChange(of: isShown ? store.selection : nil, initial: true) { _, selection in
+                    guard let selection else { return }
+
+                    Task { proxy.scrollTo(selection) }
+                }
+                .onChange(of: store.lockedSessionID) { _, id in
+                    guard isShown, let id else { return }
+
+                    Task { proxy.scrollTo(SidebarItem.session(id)) }
+                }
+                .onChange(of: store.archivedSessions.last?.id, initial: true) { _, id in
+                    guard isShown, Snapshot.scrollsToArchive, let id else { return }
+
+                    Task { proxy.scrollTo(SidebarItem.session(id)) }
+                }
+                .onChange(of: store.sidebarCursor) { _, cursor in
+                    guard isShown, let cursor else { return }
+
+                    proxy.scrollTo(cursor)
+                }
+        }
+        .opacity(isShown ? 1 : 0)
+        .allowsHitTesting(isShown)
+        .accessibilityHidden(!isShown)
+    }
+}
+
+// Reads the segment in its own body, so showing or hiding a list never re-evaluates its rows.
+private struct FocusableWhenShown: ViewModifier {
+    let segment: SidebarSegment
+    let isFocused: FocusState<Bool>.Binding
+    @Environment(Store.self) private var store
+
+    func body(content: Content) -> some View {
+        content
+            .focusable(store.sidebarSegment == segment)
+            .focused(isFocused)
     }
 }
 
@@ -345,8 +401,7 @@ private struct SidebarList: View, Equatable {
             }
         }
         .environment(\.sidebarRowSize, .small)
-        .focusable()
-        .focused($isFocused)
+        .modifier(FocusableWhenShown(segment: segment, isFocused: $isFocused))
         .focusEffectDisabled()
         .onChange(of: isFocused) { store.isSidebarListFocused = isFocused }
         .onDisappear { store.isSidebarListFocused = false }
