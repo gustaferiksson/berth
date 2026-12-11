@@ -158,7 +158,10 @@ Three builds on the `quiet` fixture, `select` and `segments` steps, 5 interleave
 | switch sidebar segment | 202.4 / 135.0 / 219.8 | 140.7 / 95.2 | 161.3 / 159.5 | 12.2 / 7.7 | 12.0 / 1.0 | 38.9 / 19.5 | 12 / 0 |
 
 - What moved for sure: body evaluations halve, toolbar item set changes go to 0, the longest stall and hitch counts drop on every step but the shell to Claude switch, and session rows no longer re-render on a tab switch, a session row click or a shell to Claude switch (`SessionRow` 28 evaluations to 0).
-- Main thread milliseconds vary by round. An earlier round (before a display change, with an earlier toolbar fix) measured the segment switch at 330 / 287 / 172 ms and the shell to Claude switch at 226 / 241 / 230 ms. The sampler puts the final build's segment switch about 11% under the segment PR alone.
+- Main thread milliseconds move with the machine's load from round to round. A rerun of the segment switch alone (segment PR against both PRs, interleaved 5 times) measured 305 and 304 ms, so the selection PR does not slow it down. An earlier round, before a display change and an earlier toolbar fix, measured the segment switch at 330 / 287 / 172 ms.
+- The slide target is not met at 120 Hz. Per switch the longest stall is 8 to 13 ms. The first entry into Issues after launch stalls 17 to 22 ms (its list and the item centre mount), and later entries stall 9 to 15 ms.
+- Opening a pull request list measured 12 ms on main, 18 to 21 ms on the segment PR alone and 13 to 23 ms with both, across three rounds.
+- The numbers come from running the `select` and `segments` steps of `scripts/perf.sh`'s fixture directly, not from `perf.sh` itself.
 - The rest is layout: `NSHostingView.layout` is 55 to 58% of busy main-thread samples on a tab switch, and the shell to Claude switch is mostly the conversation's own rebuild (`ConversationNSTextView.measuredHeight`). The 8 ms target is not met.
 - `sidebarSegmentDidChange` (item list activation, linking and the count refresh, whose fetches are already detached) is about 1% of the segment switch samples, so it stays on the main thread.
 
