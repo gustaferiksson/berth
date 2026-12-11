@@ -18,7 +18,9 @@ extension Snapshot {
         return sessions?.map { session in
             guard let tick = perfStreamTicks[session.id] else { return session }
 
-            return SessionSummary(id: session.id, cwd: session.cwd, title: session.title, lastActivity: .now, branch: session.branch, context: SessionContext(model: "fixture", tokens: 20_000 + tick * 400, window: 200_000), agent: session.agent)
+            var streamed = SessionSummary(id: session.id, cwd: session.cwd, title: session.title, lastActivity: .now, lastPrompt: session.lastPrompt, lastTypedPrompt: session.lastTypedPrompt, branch: session.branch, branches: session.branches, pullRequests: session.pullRequests, issueRefs: session.issueRefs, createdIssues: session.createdIssues, issueNumbers: session.issueNumbers, referencedPullRequests: session.referencedPullRequests, continuedIn: session.continuedIn, originalCwd: session.originalCwd, context: SessionContext(model: "fixture", tokens: 20_000 + tick * 400, window: 200_000), modelSettings: session.modelSettings, agent: session.agent, startedAt: session.startedAt, recap: session.recap, entrypoint: session.entrypoint, titleIsDerived: session.titleIsDerived)
+            streamed.checkout = session.checkout
+            return streamed
         }
     }
 

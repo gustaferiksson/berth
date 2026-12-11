@@ -101,6 +101,23 @@ The draft moved out of Store into a per-tab `ComposerDraft` whose text is not ob
 
 The main thread time of every other row moved less than 6.5 percent either way. One wall median moved more: `working` select tab, 32.4 to 41.7 ms, because each launch lands near 31 or near 42 ms in both builds (body evaluations split the same way, 75 or 81). Typing is still 3.6 ms against the 1.5 ms target. The keystroke p95 under streaming (29.6 ms) is now set by the streaming refresh, which still takes 15.8 s of 60 s of main thread.
 
+## Streaming idle
+
+A Time Profiler trace of 20 s of streaming idle put about 85 percent of the main thread in per-frame SwiftUI work (render, window layout and the constraint pass), not in `Store.refresh` (5 percent). Freezing each time-driven view in turn over 20 s: all running took 4621 ms, the working glyph frozen 1477 ms, everything frozen 889 ms. The glyph beside "Working" swapped its Text every 120 ms, a layout change that relaid out the whole Conversation each tick. It now stacks every frame and switches them by opacity, which changes only the display list. The 30 Hz shimmer, the agent spinner and the sidebar dots together cost about 19 ms a second after that.
+
+Two smaller changes ride along: `prepareRepositoryModels` no longer writes `reviewModels[filesKey] = nil` when the key is absent (a subscript write always notifies, once per refresh), and `AppUpdater` and `endTerminalSearch` skip their writes when there is nothing to clear. The streaming simulation also keeps every summary field but `lastActivity` and the context now; it used to reset `lastPrompt` and drop branches and links, which made task formation rerun every second. That harness change is in the "before" build here (8cc87d68), so the rows compare like with like; after is 26575d5a, 3 launches each:
+
+| scenario | step | wall ms | wall p95 / max ms | main thread ms | body evals |
+|---|---|---|---|---|---|
+| working-idle | idle with streaming sessions | 60203.3 → 60070.3 | 60203.3 / 60203.3 → 60070.3 / 60070.3 | 15408.4 → 3394.1 | 3968 → 2568 |
+| working-keylatency | keystroke to commit latency, key every 40 ms | 11.9 → 12.1 | 20.8 / 68.7 → 22.1 / 51.5 | 10 → 10.4 | 1.9 → 1.8 |
+| working | select tab | 36.8 → 39.9 | 218.6 / 223.4 → 201.2 / 221.8 | 98.3 → 95.9 | 72.1 → 69.9 |
+| working | select session row | 31 → 29.8 | 68.1 / 76.6 → 61.1 / 66 | 94.9 → 90.9 | 70.5 → 67.6 |
+| working | unrelated session status flip | 43.2 → 42.2 | 55.4 / 58.9 → 55 / 59.4 | 105.7 → 105.5 | 73.3 → 71.6 |
+| quiet-idle | idle | 0.2 → 0.2 | 0.2 / 0.2 → 0.2 / 0.2 | 3.9 → 3.4 | 0 → 0 |
+
+Every other row moved less than 6.5 percent of main thread either way. Keystroke latency under streaming did not move. A trace of that step on 26575d5a shows a mixed tail: each refresh is about 8 ms of Store work followed by 30 to 50 ms of SwiftUI update for the sidebar, a transcript record is about 70 ms with a third of it Markdown rendering on the main thread, and whole-window layout passes of 40 to 65 ms carry no app frames at all.
+
 ## Recipe, xctrace
 
 The SwiftUI template does not record here. It attaches and runs, but the saved trace has no SwiftUI data ("Trace file had no SwiftUI data"), so use Time Profiler plus Hangs.
