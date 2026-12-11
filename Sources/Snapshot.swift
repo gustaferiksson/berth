@@ -2375,7 +2375,7 @@ enum Snapshot {
         else { fail("could not write \(output.path)") }
 
         ProcessAncestry.hangUpDescendants()
-        exit(SnapshotRowHeightProbe.exitStatus())
+        await exit(segmentBackdropPasses(store: store, window: window) ? SnapshotRowHeightProbe.exitStatus() : 1)
     }
 
     private static func dropFiles(in window: NSWindow, store: Store) async {
