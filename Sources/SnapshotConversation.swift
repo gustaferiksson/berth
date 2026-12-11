@@ -13,6 +13,7 @@ enum ConversationProbe {
     static var loadEarlier: (() async -> Void)?
     static var scrollToTop: (() -> Void)?
     static var pausesAutoLoad = false
+    static var clickAgent: (() -> Void)?
 }
 
 extension Snapshot {
@@ -1583,6 +1584,7 @@ extension Snapshot {
             }
             try? await Task.sleep(for: .seconds(1))
         }
+        if UserDefaults.standard.bool(forKey: "snapshotConversationSubagentTab") { await probeSubagentTab(store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotAgentChrome") { await driveAgentChrome(mode, store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }
         save(".conversation.png")

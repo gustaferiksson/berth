@@ -1660,6 +1660,11 @@ struct ReviewDiffColumn: View {
                                 store.startSideConversation(for: tab)
                             }
                     }
+                } else if let model = store.reviewModel, let tab = shownTab(of: model), let subagent = tab.document.subagent {
+                    VStack(spacing: 0) {
+                        SubagentTabView(subagent: subagent)
+                            .id(subagent)
+                    }
                 } else if let model = store.reviewModel, let tab = shownTab(of: model), let issue = tab.document.issue {
                     VStack(spacing: 0) {
                         ItemPageView(reference: ItemReference(repository: issue.repository, number: issue.number, isPullRequest: false))
@@ -1923,6 +1928,8 @@ struct ReviewDiffColumn: View {
         }
         let title = if let agent = document.agent {
             store.sessionsByID[agent]?.title ?? "Agent"
+        } else if let subagent = document.subagent {
+            subagent.title
         } else if let item = document.item {
             "#\(item.number) \(store.itemTitles[item] ?? "")".trimmingCharacters(in: .whitespaces)
         } else if let number = document.pullRequestNumber {
@@ -1937,9 +1944,13 @@ struct ReviewDiffColumn: View {
             id: tab.id,
             title: parents.isEmpty ? title : "\(title) · \(parents.joined(separator: "/"))",
             help: "\(document.path.isEmpty ? title : document.path + compare)\(previewHint)",
-            dot: document.agent.flatMap(agentDot),
+            dot: document.agent.flatMap(agentDot) ?? document.subagent.flatMap(subagentDot),
             isPreview: tab.isPreview
         )
+    }
+
+    private func subagentDot(_ subagent: ReviewSubagent) -> Color? {
+        store.tasks(ofOpenSession: subagent.sessionID).contains { ($0.agentID == subagent.id || $0.id == subagent.id) && $0.status == .running } ? .accentColor : nil
     }
 
     private func agentDot(_ sessionID: String) -> Color? {

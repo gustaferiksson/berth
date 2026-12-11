@@ -27,10 +27,11 @@ struct ConversationAgentButton<Content: View>: View {
 
     var body: some View {
         if isAgent {
-            Button {
+            let openAgent = {
                 beforeOpen?()
                 open(agentID, toolUseID)
-            } label: {
+            }
+            Button(action: openAgent) {
                 content()
                     .contentShape(.rect)
             }
@@ -38,6 +39,11 @@ struct ConversationAgentButton<Content: View>: View {
             .focusEffectDisabled(beforeOpen != nil)
             .accessibilityLabel("Open agent conversation for \(title)")
             .help("Open agent conversation")
+            #if DEBUG
+            .onAppear {
+                if UserDefaults.standard.string(forKey: "snapshotConversationOpenAgent") == taskID { ConversationProbe.clickAgent = openAgent }
+            }
+            #endif
         } else if let taskID {
             let showTask = {
                 beforeOpen?()

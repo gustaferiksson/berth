@@ -12,6 +12,8 @@ struct StoredDocumentTabs: Codable, Equatable {
 
         init?(_ tab: ReviewTab) {
             let document = tab.document
+            guard document.subagent == nil else { return nil }
+
             path = document.path
             issue = document.issue
             agent = document.agent
