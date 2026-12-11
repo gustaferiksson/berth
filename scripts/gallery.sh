@@ -47,14 +47,14 @@ NAMES=() TILES=() RESPONDERS=() WIDTHS=() FLAGS=() DRIVES=()
 screen() {
   NAMES+=("$1") TILES+=("$2") RESPONDERS+=("$3") WIDTHS+=("$4") FLAGS+=("$5") DRIVES+=("${6:-}")
 }
-screen composer-empty .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle"
+screen composer-empty .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "createpr|focusprobe:create-pull-request|focusterminal|focusprobe:hidden-terminal"
 screen composer-long-draft .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "paste:$LONG_DRAFT|composerscroll:0|composerprobe:long|snap:gallery"
 screen composer-attachment .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "type:Compare the export with |dropfile:$FIX/diagram.png|composerprobe:attachment|snap:gallery"
 screen composer-shell .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationShellCompletions YES"
 screen composer-marked .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "type:Rename the ledger to |mark:にほんご|composerprobe:marked|snap:gallery"
 screen conversation-working .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus busy"
 screen conversation-approval .gallery.png "" $WIDTH "$CONV -snapshotConversationStatus idle -snapshotConversationPending bash" "type:Then rerun the export tests|focusterminal|status:waiting/permission prompt|wait:1500|focusprobe:approval|snap:gallery"
-screen conversation-questions .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus waiting -snapshotConversationPending questions"
+screen conversation-questions .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus waiting -snapshotConversationPending questions" "toggleview|focusprobe:questions-after-terminal"
 screen conversation-plan .gallery.png "" $WIDTH "$CONV -snapshotConversationStatus busy -snapshotConversationPending plan" "type:Keep the CSV header order|focusterminal|status:waiting/permission prompt|wait:1500|focusprobe:plan|snap:gallery"
 screen conversation-slash .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationSlashCommands YES"
 screen conversation-codex .conversation.png ComposerTextView $WIDTH "$CONV -codexEnabled YES -snapshotConversationAgent codex -snapshotConversationStatus idle"
@@ -111,7 +111,8 @@ for i in "${!NAMES[@]}"; do
   if [[ -f "$tile" ]]; then
     cp "$tile" "$OUT/$name.png"
     shown="$(sips -g pixelWidth "$tile" | awk '/pixelWidth/ { print $2 }')"
-    [[ "$name" == settings-* || "$shown" == "${WIDTHS[$i]}" || "$shown" == $((WIDTHS[i] * 2)) ]] || reasons+=$'\n'"tile is $shown px wide, expected ${WIDTHS[$i]} pt"
+    scale="$(grep -m1 -oE 'capture scale [0-9.]+' "$log" | awk '{ print $3 }' || true)"
+    [[ "$name" == settings-* ]] || awk -v px="$shown" -v scale="${scale:-0}" -v pt="${WIDTHS[$i]}" 'BEGIN { exit !(scale > 0 && px / scale > pt - 1 && px / scale < pt + 1) }' || reasons+=$'\n'"tile is $shown px at capture scale ${scale:-unknown}, expected ${WIDTHS[$i]} pt"
   else
     magick -size 2400x1500 xc:'#3a1c1c' "$OUT/$name.png"
     reasons+=$'\n'"no tile at $tile"

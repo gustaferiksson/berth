@@ -311,7 +311,7 @@ final class Store {
     var isSidebarFilterFocused = false
     var isReviewPanelFocused = false
     var isFilesPanelFocused = false
-    @ObservationIgnored var launcherQuery = Snapshot.launcherQuery
+    var launcherQuery = Snapshot.launcherQuery
     var launcherRole: InboxPullRequest.Role?
     var groupingMode = SidebarLayoutMigration.groupingMode(stored: UserDefaults.standard.string(forKey: "groupingMode")) {
         didSet {

@@ -334,7 +334,7 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 
 ## Create Pull Request
 
-- Create Pull Request… pastes a prompt into the Claude session and focuses the terminal.
+- Create Pull Request… pastes a prompt into the Claude session and focuses the terminal; with the Conversation shown it drafts the prompt in the composer instead.
   It includes the comparison base when it differs from the default branch. Press Return
   to submit it. The menu item requires a live Claude session.
 - Berth picks up the new PR on its next branch lookup or when the panel is refreshed.

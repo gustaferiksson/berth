@@ -10,6 +10,10 @@ final class VisibleDropTerminalView: AppTerminalView {
             Store.shared.launcherFocusRequests += 1
             return false
         }
+        guard !Store.shared.tabs.contains(where: { $0.terminal.attachedPlatformView === self && Store.shared.conversationModels[$0.id] != nil }) else {
+            DispatchQueue.main.async { Store.shared.focusSelected() }
+            return false
+        }
 
         return super.becomeFirstResponder()
     }

@@ -39,7 +39,7 @@ extension Snapshot {
                 window.sendEvent(event)
                 try? await Task.sleep(for: .milliseconds(15))
             }
-            try? await Task.sleep(for: .seconds(1))
+            await settle { isField() && store.probeLauncherQuery == text }
             observation.invalidate()
             let editor = window.firstResponder as? NSTextView
             let lineHeight = editor?.font.map { $0.ascender - $0.descender + $0.leading } ?? 0
@@ -74,7 +74,7 @@ extension Snapshot {
                 try? await Task.sleep(for: .milliseconds(500))
                 if store.showsConversation(tab) {
                     store.conversationFocusRequests += 1
-                    try? await Task.sleep(for: .milliseconds(300))
+                    await settle { window.firstResponder is ComposerTextView || store.isConversationTranscriptFocused }
                 } else if let surface = tab.terminal.attachedPlatformView {
                     window.makeFirstResponder(surface)
                 }
@@ -92,14 +92,14 @@ extension Snapshot {
                     NSApp.sendEvent(event)
                     if store.launcherQuery == pending { window.sendEvent(event) }
                 }
-                try? await Task.sleep(for: .seconds(2))
+                await settle { (window.firstResponder as? NSTextView)?.isFieldEditor == true && store.launcherMode == .newSession && store.probeLauncherQuery == typed }
                 let isField = (window.firstResponder as? NSTextView)?.isFieldEditor == true
                 let draft = store.conversationModels[tab.id]?.draft.text ?? ""
                 let holdsFocus = isField && store.launcherMode == .newSession
                 let passed = holdsFocus && store.probeLauncherQuery == typed
                 failures += passed ? 0 : 1
                 let verdict = passed ? "PASS" : holdsFocus ? "FAIL late focus" : "FAIL focus stolen"
-                print("launcher typing \(verdict) \(tab.kind) tab, focused first \(previous), typed \(delay.map { "\($0) ms" } ?? "in the same turn") after open into \(typingInto): first responder after 2 s \(name(window.firstResponder)), pending \(store.launcherQuery.debugDescription), query \(store.probeLauncherQuery.debugDescription), composer draft \(draft.debugDescription)")
+                print("launcher typing \(verdict) \(tab.kind) tab, focused first \(previous), typed \(delay.map { "\($0) ms" } ?? "in the same turn") after open into \(typingInto): settled first responder \(name(window.firstResponder)), pending \(store.launcherQuery.debugDescription), query \(store.probeLauncherQuery.debugDescription), composer draft \(draft.debugDescription)")
             }
         }
         store.launcherMode = nil
@@ -130,7 +130,7 @@ extension Snapshot {
                 let surface = tab.terminal.attachedPlatformView
                 if store.showsConversation(tab) {
                     store.conversationFocusRequests += 1
-                    try? await Task.sleep(for: .milliseconds(300))
+                    await settle { window.firstResponder is ComposerTextView || store.isConversationTranscriptFocused }
                 } else if let surface {
                     window.makeFirstResponder(surface)
                 }
@@ -153,7 +153,7 @@ extension Snapshot {
                 failures += passed ? 0 : 1
                 print("launcher reclaim \(passed ? "PASS" : "FAIL") \(tab.kind) tab, focused first \(name(previous)), pending focus request \(racing): after open \(opened), after 0.5 s \(half), after 2 s \(name(window.firstResponder)), responders \(transitions), launcher \(String(describing: store.launcherMode))")
                 store.launcherMode = nil
-                try? await Task.sleep(for: .milliseconds(500))
+                await settle { window.firstResponder === previous }
                 let returned = window.firstResponder === previous
                 failures += returned ? 0 : 1
                 print("launcher reclaim close returns focus \(returned ? "PASS" : "FAIL"): \(name(window.firstResponder))")

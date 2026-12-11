@@ -183,7 +183,8 @@ struct ConversationComposerField: NSViewRepresentable {
         DispatchQueue.main.async {
             guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else { return }
 
-            textView.window?.makeFirstResponder(textView)
+            textView.wantsFocus = true
+            textView.takeFocusIfWanted()
         }
     }
 
@@ -310,6 +311,8 @@ final class ComposerTextView: NSTextView {
     private var measured: (size: CGSize?, font: NSFont, used: CGFloat, height: CGFloat)?
     private var cachedCompletions: [Character: (location: Int, completion: (query: String, replacementRange: NSRange)?)] = [:]
     private var isHandlingKey = false
+    // A focus request can land before a remounted composer joins its window.
+    var wantsFocus = false
 
     override func becomeFirstResponder() -> Bool {
         guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else {
@@ -318,6 +321,18 @@ final class ComposerTextView: NSTextView {
         }
 
         return super.becomeFirstResponder()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        takeFocusIfWanted()
+    }
+
+    func takeFocusIfWanted() {
+        guard wantsFocus, let window else { return }
+
+        wantsFocus = false
+        window.makeFirstResponder(self)
     }
 
     @objc func storageDidEdit(_ notification: Notification) {
