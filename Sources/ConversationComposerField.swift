@@ -104,6 +104,8 @@ struct ConversationComposerField: NSViewRepresentable {
 
         let scrollView = ComposerScrollView()
         scrollView.documentView = textView
+        // TextKit 1 sizes the view to one line before the clip view is flipped, leaving its origin at -lineHeight.
+        textView.frame.origin = .zero
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.scrollerStyle = .overlay
