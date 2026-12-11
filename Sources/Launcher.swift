@@ -997,7 +997,7 @@ struct Launcher: View {
                 .imageScale(.small)
                 .padding(.horizontal, 10)
                 .frame(height: 24)
-                .background(mineOnly ? Color.accentColor.opacity(0.25) : theme.foreground.opacity(0.09), in: .capsule)
+                .background(theme.foreground.opacity(mineOnly ? 0.22 : 0.09), in: .capsule)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)

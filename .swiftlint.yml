@@ -316,6 +316,12 @@ custom_rules:
     excluded: 'Sources/Harbor\.swift'
 
   # HIG and glass
+  system_accent_control:
+    name: System Accent Control
+    regex: '\.(borderedProminent|glassProminent)\b|\.pickerStyle\(\.segmented\)'
+    message: 'Solid accent-blue controls clash with the app. Use .buttonStyle(.berthPrimary) or .berth, and PillPicker for segments. Only the Settings window keeps native Form controls.'
+    included: 'Sources/'
+    excluded: 'Sources/(Settings\w*|ItemPageView|ItemPageSections)\.swift'
   hand_rolled_material:
     name: Hand-Rolled Material
     regex: '\.background\(\s*\.?(ultraThin|thin|regular|thick|ultraThick)Material\b|\.background\(\.bar\)|\b(NSVisualEffectView|UIVisualEffectView|UIBlurEffect)\b'

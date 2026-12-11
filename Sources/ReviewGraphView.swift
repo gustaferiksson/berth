@@ -157,10 +157,10 @@ private struct ReviewGraphCommitRow: View {
         }
         .fixedSize()
         .font(.caption2.weight(.medium))
-        .foregroundStyle(isCurrent ? Color.white : theme.foreground)
+        .foregroundStyle(isCurrent ? theme.background ?? Color(nsColor: .textBackgroundColor) : theme.foreground)
         .padding(.horizontal, 4)
         .padding(.vertical, 1)
-        .background(isCurrent ? Color.accentColor : theme.foreground.opacity(0.09), in: .rect(cornerRadius: 4))
+        .background(theme.foreground.opacity(isCurrent ? 0.85 : 0.09), in: .rect(cornerRadius: 4))
     }
 
     private var lanes: some View {

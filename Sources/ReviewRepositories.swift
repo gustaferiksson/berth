@@ -907,13 +907,11 @@ struct ReviewBranchCard: View {
     @ViewBuilder
     private func actions(_ found: PullRequest?) -> some View {
         if let createPullRequest, pullRequest != nil, found == nil, !changes.isDefaultBranch, changes.base != nil, status.ahead > 0 {
-            Button(action: createPullRequest) {
-                Text("Create Pull Request…").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .disabled(!isAgentLive)
-            .help(isAgentLive ? "Paste a prompt asking the agent to push this branch and open a pull request" : "The agent isn’t running in this tab")
+            Button("Create Pull Request…", action: createPullRequest)
+                .buttonStyle(.berthPrimary)
+                .controlSize(.large)
+                .disabled(!isAgentLive)
+                .help(isAgentLive ? "Paste a prompt asking the agent to push this branch and open a pull request" : "The agent isn’t running in this tab")
         }
     }
 

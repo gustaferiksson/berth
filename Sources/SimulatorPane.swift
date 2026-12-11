@@ -198,7 +198,7 @@ struct SimulatorPane: View {
                         Text("Not running")
                     } actions: {
                         Button("Boot") { Task { await model.boot(udid: device.udid, for: session) } }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.berthPrimary)
                     }
 
                 default:

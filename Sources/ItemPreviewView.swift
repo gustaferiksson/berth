@@ -367,13 +367,13 @@ struct ItemPreviewView: View {
             HStack(spacing: 6) {
                 if let openInBerth = actions.openInBerth {
                     Button(actions.openInBerthTitle, action: openInBerth)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.berthPrimary)
                         .help(actions.openInBerthTitle)
                     Spacer(minLength: 0)
                 }
                 if let startSession = actions.startSession {
                     Button(actions.openInBerthTitle) { startSession.start(launch) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.berthPrimary)
                         .help(actions.openInBerthTitle)
                     LaunchChip(choice: $launch, agents: Store.enabledAgents, store: startSession.store)
                     Spacer(minLength: 0)
@@ -391,7 +391,7 @@ struct ItemPreviewView: View {
                 .labelStyle(.iconOnly)
                 .help("Open this item on GitHub")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.berth)
             .controlSize(.regular)
             if actions.openInBerth == nil, actions.startSession == nil, let reason = actions.openInBerthDisabledReason {
                 Text(reason)
