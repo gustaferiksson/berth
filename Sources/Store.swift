@@ -1713,24 +1713,6 @@ final class Store {
         throw .init(message: "No local clone of \(repository). Pass --repo <path> or clone the repository")
     }
 
-    func showChanges(opening paths: [String]) {
-        showsReviewPanel = true
-        isHarborShown = false
-        prepareReviewModel()
-        Task {
-            for model in sessionReviewModels { await model.load() }
-
-            for path in paths.map({ URL(filePath: $0).resolvingSymlinksInPath().path }) {
-                for model in sessionReviewModels {
-                    guard let root = model.changes.map({ URL(filePath: $0.root).resolvingSymlinksInPath().path }), path.hasPrefix(root + "/"), let document = model.changedDocument(at: String(path.dropFirst(root.count + 1))) else { continue }
-
-                    model.open(document)
-                    return
-                }
-            }
-        }
-    }
-
     func requestReviewModelPreparation() {
         guard !isReviewPreparationPending else { return }
 

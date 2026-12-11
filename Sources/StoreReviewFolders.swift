@@ -1,9 +1,45 @@
 import BerthCore
 import Foundation
+import os
 
 extension Store {
     static let addedReviewFoldersKey = "reviewAddedFolders"
     static let hiddenReviewRepositoriesKey = "reviewHiddenRepositories"
+
+    func showChanges(opening paths: [String]) {
+        showReviewPane(.changes)
+        prepareReviewModel()
+        let resolved = paths.map { URL(filePath: $0).resolvingSymlinksInPath().path }
+        let models = sessionReviewModels.filter { !$0.isSessionFiles }
+        Task {
+            let loaded = reviewDocument(for: resolved, in: models)
+            if let loaded { loaded.model.open(loaded.document) }
+            let reloads = loaded?.document.compare != nil ? [] : models.filter { $0.changes == nil || $0 === loaded?.model }
+            await withDiscardingTaskGroup { group in
+                for model in reloads { group.addTask { await model.load() } }
+            }
+            let match = reloads.isEmpty ? loaded : reviewDocument(for: resolved, in: models)
+            paneLog.info("showChanges reloaded \(reloads.count) models, opened \(match.map { "\($0.document.compare == nil ? "working copy" : "diff") of \($0.document.path)" } ?? "nothing", privacy: .public)")
+            guard let match, match.document != loaded?.document else { return }
+
+            match.model.open(match.document)
+        }
+    }
+
+    private func reviewDocument(for paths: [String], in models: [ReviewModel]) -> (model: ReviewModel, document: ReviewDocument)? {
+        let roots = models.compactMap { model in model.changes.map { (model: model, root: URL(filePath: $0.root).resolvingSymlinksInPath().path + "/") } }
+        for path in paths {
+            for (model, root) in roots where path.hasPrefix(root) {
+                if let document = model.changedDocument(at: String(path.dropFirst(root.count))) { return (model, document) }
+            }
+        }
+        for path in paths {
+            if let owner = roots.filter({ path.hasPrefix($0.root) }).max(by: { $0.root.count < $1.root.count }) {
+                return (owner.model, owner.model.workingDocument(String(path.dropFirst(owner.root.count))))
+            }
+        }
+        return nil
+    }
 
     func dropMissingReviewFolders(of sessionID: String) {
         let present = (addedReviewFolders[sessionID] ?? []).filter { FileManager.default.fileExists(atPath: $0) }
