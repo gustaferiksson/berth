@@ -132,29 +132,18 @@ private struct SidebarFilterField: View {
 
     var body: some View {
         @Bindable var store = store
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("Filter", text: $store.sidebarFilter)
-                .textFieldStyle(.plain)
-                .focused($isFocused)
-                .onKeyPress(.escape) {
-                    if store.sidebarFilter.isEmpty, store.sidebarStatus == .all {
-                        isFocused = false
-                        store.focusSelected()
-                    } else {
-                        store.sidebarFilter = ""
-                        store.sidebarStatus = .all
-                    }
-                    return .handled
-                }
-            if !store.sidebarFilter.isEmpty {
-                Button("Clear Filter", systemImage: "xmark.circle.fill") { store.sidebarFilter = "" }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+        FilterCapsule(text: $store.sidebarFilter, isFocused: $isFocused) { press in
+            guard press.key == .escape else { return .ignored }
+
+            if store.sidebarFilter.isEmpty, store.sidebarStatus == .all {
+                isFocused = false
+                store.focusSelected()
+            } else {
+                store.sidebarFilter = ""
+                store.sidebarStatus = .all
             }
+            return .handled
+        } options: {
             Menu {
                 Picker("Show", selection: $store.sidebarStatus) {
                     ForEach(SidebarStatus.allCases) { status in
@@ -174,13 +163,39 @@ private struct SidebarFilterField: View {
             .fixedSize()
             .help(store.sidebarStatus == .all ? "Show only the sessions a status dot marks: needs you, working, background shell, unread or flagged" : "Showing \(store.sidebarStatus.title.lowercased()) sessions")
         }
+        .onChange(of: isFocused) { store.isSidebarFilterFocused = isFocused }
+        .onDisappear { store.isSidebarFilterFocused = false }
+        .onChange(of: store.sidebarFilterFocusRequests) { isFocused = true }
+    }
+}
+
+struct FilterCapsule<Options: View>: View {
+    let text: Binding<String>
+    let isFocused: FocusState<Bool>.Binding
+    let onKeyPress: (KeyPress) -> KeyPress.Result
+    @ViewBuilder let options: Options
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Filter", text: text)
+                .textFieldStyle(.plain)
+                .focused(isFocused)
+                .onKeyPress(keys: [.escape, .downArrow], action: onKeyPress)
+            if !text.wrappedValue.isEmpty {
+                Button("Clear Filter", systemImage: "xmark.circle.fill") { text.wrappedValue = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+            options
+        }
         .font(.body)
         .padding(.horizontal, 10)
         .frame(height: 28)
         .glassEffect(.regular, in: .capsule)
-        .onChange(of: isFocused) { store.isSidebarFilterFocused = isFocused }
-        .onDisappear { store.isSidebarFilterFocused = false }
-        .onChange(of: store.sidebarFilterFocusRequests) { isFocused = true }
     }
 }
 

@@ -29,14 +29,6 @@ enum ReviewScope: String, CaseIterable {
 
     var shortTitle: String { self == .pullRequests ? "PRs" : self == .edited ? "Edited" : title }
 
-    var filterPrompt: String {
-        switch self {
-        case .pullRequests: "Filter pull requests"
-        case .commits: "Filter commits"
-        default: "Filter files"
-        }
-    }
-
     var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
 }
 
