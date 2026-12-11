@@ -121,6 +121,7 @@ final class Store {
     @ObservationIgnored var sidebarRows: [SidebarItem: SidebarRowState] = [:]
     @ObservationIgnored var selectedSidebarItems: Set<SidebarItem> = []
     @ObservationIgnored var unreadSessionIDs: Set<String> = []
+    @ObservationIgnored var tabPresentations: [Tab.ID: TabPresentation] = [:]
     var launcherFolders: [Launcher.Folder] = []
     @ObservationIgnored var launcherFoldersTask: Task<Void, Never>?
     @ObservationIgnored var checkoutsByFolder: [String: String] = [:]
@@ -1439,6 +1440,7 @@ final class Store {
     }
 
     func syncConversations() {
+        defer { syncTabPresentations() }
         let shown = tabs.first { $0.id == mainTabID && !isHarborShown && showsConversation($0) }
         recentConversationModels = recentConversationModels.filter { id, recent in
             tabs.contains { $0.id == id && $0.sessionID == recent.sessionID && $0.agent == recent.agent }

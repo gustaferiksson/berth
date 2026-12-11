@@ -33,9 +33,11 @@ struct SidebarSegmentPicker: View {
     }
 }
 
-struct ItemScopeList: View {
+struct ItemScopeList: View, Equatable {
     let kind: ItemKind
     @Environment(Store.self) private var store
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.kind == rhs.kind }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)

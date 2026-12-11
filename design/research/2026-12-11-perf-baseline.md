@@ -146,6 +146,25 @@ A Time Profiler recording of the typing step (quiet fixture, 75 keystrokes). 119
 
 So a keystroke re-runs the SwiftUI update for the whole Conversation (ConversationView alone evaluates 2.4 times), not only the composer. That is where the 1.5 ms target has to come from.
 
+## Tab and segment switches, 2026-12-11
+
+Three builds on the `quiet` fixture, `select` and `segments` steps, 5 interleaved runs each, medians: main (ca28a31c, the harness on main), the segment switch PR, and the segment switch plus selection narrowing. The machine was not quiet: other agents were building and running their own perf builds, Teams and the installed Berth were running, and the load average went from 5.9 to 4.3 during the runs.
+
+| step | main thread ms, main / segment PR / both | wall ms | wall p95 ms | longest stall ms | hitches >12 ms per step | body evals | toolbar item set changes of 36 (24 for segments) |
+|---|---|---|---|---|---|---|---|
+| select tab | 70.1 / 57.2 / 38.4 | 45.3 / 21.4 | 176.9 / 109.2 | 11.4 / 6.8 | 24.0 / 11.0 | 30.7 / 16.1 | 9 / 0 |
+| select session row | 63.5 / 55.2 / 35.4 | 44.6 / 23.6 | 78.9 / 36.5 | 10.8 / 6.5 | 9.0 / 1.0 | 26.1 / 11.0 | 0 / 0 |
+| switch shell to Claude tab | 258.0 / 171.6 / 212.7 | 174.9 / 127.6 | 188.1 / 155.4 | 11.6 / 10.6 | 5.0 / 8.0 | 85.3 / 39.8 | 36 / 0 |
+| switch sidebar segment | 202.4 / 135.0 / 219.8 | 140.7 / 95.2 | 161.3 / 159.5 | 12.2 / 7.7 | 12.0 / 1.0 | 38.9 / 19.5 | 12 / 0 |
+
+- What moved for sure: body evaluations halve, toolbar item set changes go to 0, the longest stall and hitch counts drop on every step but the shell to Claude switch, and session rows no longer re-render on a tab switch, a session row click or a shell to Claude switch (`SessionRow` 28 evaluations to 0).
+- Main thread milliseconds move with the machine's load from round to round. A rerun of the segment switch alone (segment PR against both PRs, interleaved 5 times) measured 305 and 304 ms, so the selection PR does not slow it down. An earlier round, before a display change and an earlier toolbar fix, measured the segment switch at 330 / 287 / 172 ms.
+- The slide target is not met at 120 Hz. Per switch the longest stall is 8 to 13 ms. The first entry into Issues after launch stalls 17 to 22 ms (its list and the item centre mount), and later entries stall 9 to 15 ms.
+- Opening a pull request list measured 12 ms on main, 18 to 21 ms on the segment PR alone and 13 to 23 ms with both, across three rounds.
+- The numbers come from running the `select` and `segments` steps of `scripts/perf.sh`'s fixture directly, not from `perf.sh` itself.
+- The rest is layout: `NSHostingView.layout` is 55 to 58% of busy main-thread samples on a tab switch, and the shell to Claude switch is mostly the conversation's own rebuild (`ConversationNSTextView.measuredHeight`). The 8 ms target is not met.
+- `sidebarSegmentDidChange` (item list activation, linking and the count refresh, whose fetches are already detached) is about 1% of the segment switch samples, so it stays on the main thread.
+
 ## Unverified or soft
 
 - One host, one run of 3 launches per scenario. The ranges are small, but there is no run on another machine.

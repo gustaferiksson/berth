@@ -106,7 +106,7 @@ In Activity and Repository, `Store.sidebarActive` takes live sessions out of Pin
 
 Needs Attention (`SidebarLayout.attentionIDs`, id `Sidebar.attentionID`) sits below Terminals and shows waiting sessions newest first. In Tasks it includes waiting task members. They leave the task's displayed members, while the full task still determines recency, heading repositories and shared PRs. Tasks with no remaining members are hidden. In Activity and Repository, waiting task members stay under their task. Standalone waiting sessions leave Pinned, Active and the groups. Mark as Done (menu, E) archives the session and removes it from Needs Attention. The header uses `theme.needsYou`.
 
-It counts in Collapse/Expand All and follows the terminals in `Store.sidebarOrderedTabs` (⌘1-9, ⌃⇥). Active shows at least 5 sessions and every one up to the last that isn't idle or is the selected session (`SidebarLayout.Group.visibleLimit`), the rest behind Show N More; a group left empty by Needs Attention is dropped. Terminal rows show their folder as a tooltip. A passed checks mark is hidden on the row's PR tag (failed and running stay; the hover card and Review show all).
+It counts in Collapse/Expand All and follows the terminals in `Store.sidebarOrderedTabs` (⌘1-9, ⌃⇥). Active shows at least 5 sessions and every one up to the last that isn't idle or has an open tab (`SidebarLayout.Group.visibleLimit`), the rest behind Show N More; a group left empty by Needs Attention is dropped. Terminal rows show their folder as a tooltip. A passed checks mark is hidden on the row's PR tag (failed and running stay; the hover card and Review show all).
 
 ### Unread and flags
 

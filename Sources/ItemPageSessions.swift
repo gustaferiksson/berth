@@ -125,7 +125,7 @@ struct ItemSessionRow: View {
             isArchived: isArchived,
             isSnoozed: false,
             handoff: nil,
-            showsLockedNotice: .constant(false)
+            showsLockedNotice: false
         )
         .environment(\.showsRowActions, false)
         .padding(.horizontal, 8)

@@ -7,36 +7,73 @@ extension Store {
     }
 }
 
+// Items are hidden rather than removed: changing the item set makes AppKit rebuild and relayout the whole window toolbar.
 // A toolbar-less inspector gets no tracking separator, so the window's trailing items would sit over it.
 struct SessionToolbar: ToolbarContent {
     let store: Store
     let isTrailing: Bool
+    let showsItems: Bool
 
     var body: some ToolbarContent {
-        if store.showsSessionToolbar, let sessionID = store.selectedSessionID, !store.selectedStatusBarIsReachable {
-            ToolbarItem(placement: .primaryAction) { ContextButton(context: store.sessionsByID[sessionID]?.context) }
-            if !isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        }
-        if store.canShowConversation {
-            ToolbarItem(placement: isTrailing ? .primaryAction : .navigation) { ConversationButton() }
-        }
+        // swiftlint:disable:next redundant_discardable_let
+        let _ = PerfCounters.body(Self.self)
+        let showsContext = !showsItems && store.showsSessionToolbar && store.selectedSessionID != nil && !store.selectedStatusBarIsReachable
+        ToolbarItem(placement: .primaryAction) { SelectedContextButton() }
+            .hidden(!showsContext)
+        if !isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction).hidden(!showsContext) }
+        ToolbarItem(placement: isTrailing ? .primaryAction : .navigation) { ConversationButton() }
+            .hidden(showsItems || !store.canShowConversation)
     }
 }
 
 struct ChangesToolbar: ToolbarContent {
+    let store: Store
     let switcher: ModeSwitcher
     let gapWidth: CGFloat
     let isTrailing: Bool
+    let showsItems: Bool
 
     var body: some ToolbarContent {
+        let isHidden = showsItems || !store.showsSessionToolbar
         if !isTrailing {
             ToolbarItem(id: "session-mode-gap", placement: .primaryAction) {
                 Color.clear.frame(width: gapWidth, height: 24)
                     .accessibilityHidden(true)
             }
             .sharedBackgroundVisibility(.hidden)
+            .hidden(isHidden)
         }
         ToolbarItem(id: "session-mode-switcher", placement: isTrailing ? .navigation : .primaryAction) { switcher }
+            .hidden(isHidden)
+        if isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction).hidden(isHidden) }
+    }
+}
+
+struct PanelToggleItem: ToolbarContent {
+    let store: Store
+    let isHidden: Bool
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) { PanelToggle() }
+            .hidden(isHidden || store.showsSessionToolbar)
+    }
+}
+
+private struct PanelToggle: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let action = AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges
+        Button(action.title, systemImage: "sidebar.right") { action.perform(on: store) }
+            .help("\(action.title) (⇧⌘R)")
+    }
+}
+
+private struct SelectedContextButton: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        ContextButton(context: store.selectedSessionID.flatMap { store.sessionsByID[$0]?.context })
     }
 }
 
