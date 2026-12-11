@@ -871,7 +871,7 @@ private struct SessionItem: View {
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
                         waitingChildren: store.waitingChildCount(of: id),
-                        showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
+                        showsLockedNotice: store.lockedSessionID == id
                     )
                     .padding(.leading, presentation != nil && isTaskMember ? (isDelegatedChild(of: task) ? 24 : 12) : 0)
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
