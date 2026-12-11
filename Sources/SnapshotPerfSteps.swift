@@ -33,6 +33,10 @@ extension Snapshot {
         values.sorted()[values.count / 2]
     }
 
+    private static func percentile95(_ values: [Double]) -> Double {
+        values.sorted()[min(values.count - 1, Int((Double(values.count) * 0.95).rounded(.down)))]
+    }
+
     static func reportPerfRow(_ step: String, wall: [Double], main: [Double], stall: [Double] = [], counts: [(bodies: [String: Int], notifications: [String: Int])], actions: Int? = nil, seconds: Double? = nil) {
         func perAction(_ rows: [[String: Int]]) -> [String: Double] {
             let totals = rows.reduce(into: [String: Int]()) { $0.merge($1, uniquingKeysWith: +) }
@@ -45,7 +49,7 @@ extension Snapshot {
         let notifications = perAction(counts.map(\.notifications))
         var row: [String: Any] = [
             "step": step, "n": wall.count,
-            "wallMedianMs": median(wall), "wallMaxMs": wall.max() ?? 0,
+            "wallMedianMs": median(wall), "wallP95Ms": percentile95(wall), "wallMaxMs": wall.max() ?? 0,
             "mainMedianMs": median(main), "mainMaxMs": main.max() ?? 0,
             "bodiesPerAction": bodies.values.reduce(0, +), "bodies": top(bodies),
             "notificationsPerAction": notifications.values.reduce(0, +), "notifications": top(notifications),

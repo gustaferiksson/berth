@@ -1397,6 +1397,8 @@ extension Snapshot {
         print("switch visibility: toolbar button \(store.canShowConversation), footer \(store.selectedStatusBarIsReachable)")
         if UserDefaults.standard.bool(forKey: "snapshotPerf") {
             await measureConversationPerformance(store: store, tab: tab, window: window, canStream: agent == .claude)
+            flushDisplay(window)
+            save("")
             ProcessAncestry.hangUpDescendants()
             print("conversation performance complete")
             exit(0)

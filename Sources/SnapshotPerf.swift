@@ -505,7 +505,7 @@ extension Snapshot {
             live.cancel()
         }
         if steps.contains("idle60") { await measureIdle(window: window, label: "idle with streaming sessions", seconds: max(defaults.integer(forKey: "snapshotPerfIdleSeconds"), 1)) }
-        let conversationSteps: Set<Substring> = ["switch", "stream", "mode", "typing", "scroll", "livescroll", "idle60"]
+        let conversationSteps: Set<Substring> = ["switch", "stream", "mode", "typing", "keylatency", "scroll", "livescroll", "idle60"]
         let otherSteps = steps.filter { !conversationSteps.contains($0) }
         if !otherSteps.isEmpty { await measurePerformance(window: window, store: store, requestedSteps: otherSteps) }
         if steps.contains("typing") {
@@ -514,21 +514,46 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
             await measureComposerTyping(window: window, store: store, tab: tab)
         }
+        if steps.contains("keylatency") {
+            _ = store.activate(.tab(tab.id))
+            if !store.selectedShowsConversation { AppAction.showConversation.perform(on: store) }
+            try? await Task.sleep(for: .seconds(1))
+            await measureKeyLatency(window: window, store: store, tab: tab)
+        }
     }
 
-    private static func measureComposerTyping(window: NSWindow, store: Store, tab: Tab) async {
-        func composer(in view: NSView) -> ComposerTextView? {
-            if let found = view as? ComposerTextView { return found }
+    private static func composer(in view: NSView) -> NSTextView? {
+        if let found = view as? ComposerTextView { return found }
 
-            for subview in view.subviews {
-                if let found = composer(in: subview) { return found }
-            }
-            return nil
+        for subview in view.subviews {
+            if let found = composer(in: subview) { return found }
         }
+        return nil
+    }
 
-        guard let content = window.contentView, let textView = composer(in: content) else { conversationPerfFailure("could not find the composer") }
+    private static func composerReplaced(_ store: Store, _ tab: Tab, _ composer: NSView?) -> String {
+        let model = store.conversationModels[tab.id].map { "\(ObjectIdentifier($0))" } ?? "none"
+        return "perf composer replaced: now \(composer.map { "\(ObjectIdentifier($0))" } ?? "none"), shows conversation \(store.selectedShowsConversation), suspended \(store.conversationSuspended.contains(tab.id)), model \(model), selected \(store.selectedTabID == tab.id)"
+    }
 
-        window.makeFirstResponder(textView)
+    private static func bareTextView(width: CGFloat) -> NSTextView {
+        let bare = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
+        let scroll = NSTextView.scrollableTextView()
+        bare.contentView = scroll
+        bare.orderFront(nil)
+        guard let textView = scroll.documentView as? NSTextView else { conversationPerfFailure("no bare text view") }
+
+        return textView
+    }
+
+    private static func measureComposerTyping(window composerWindow: NSWindow, store: Store, tab: Tab) async {
+        guard let content = composerWindow.contentView, let textView = composer(in: content) else { conversationPerfFailure("could not find the composer") }
+
+        let bare = UserDefaults.standard.bool(forKey: "snapshotPerfTypingBare") ? bareTextView(width: textView.frame.width) : nil
+        let flushes = UserDefaults.standard.string(forKey: "snapshotPerfTypingFlush") != "NO"
+        let window = bare?.window ?? composerWindow
+        let current = { bare ?? composer(in: content) }
+        window.makeFirstResponder(bare ?? textView)
         flushDisplay(window)
         await waitForProfiler()
         print("perf typing target: composer \(textView.frame.size), hidden \(textView.isHiddenOrHasHiddenAncestor), first responder \(window.firstResponder === textView), delegate \(textView.delegate.map { String(describing: type(of: $0)) } ?? "none")")
@@ -537,7 +562,7 @@ extension Snapshot {
         var mainTimes: [Double] = []
         var previousStart: Double?
         forceKeyWindow(window)
-        var target = textView
+        var target: NSTextView = bare ?? textView
         var replaced = 0
         var refocused = 0
         let codes: [Character: UInt16] = ["c": 8, "h": 4, "e": 14, "k": 40, "t": 17, "l": 37, "d": 2, "g": 5, "r": 15, "x": 7, "p": 35, "o": 31, ".": 47, " ": 49]
@@ -546,7 +571,8 @@ extension Snapshot {
                   let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: String(character), charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: code)
             else { conversationPerfFailure("no key event for \(character)") }
 
-            if let current = composer(in: content), current !== target {
+            if let current = current(), current !== target {
+                print(composerReplaced(store, tab, current))
                 target = current
                 replaced += 1
             }
@@ -559,7 +585,7 @@ extension Snapshot {
             previousStart = mainStart
             let start = ContinuousClock.now
             window.sendEvent(event)
-            flushDisplay(window)
+            if flushes { flushDisplay(window) }
             times.append(milliseconds(ContinuousClock.now - start))
             try? await Task.sleep(for: .milliseconds(20))
         }
@@ -567,12 +593,78 @@ extension Snapshot {
         let storedBeforeSettle = store.conversationDrafts[tab.id]?.text.count ?? 0
         try? await Task.sleep(for: .milliseconds(500))
         let counts = PerfCounters.drain()
-        print("perf typing result: composer view replaced \(replaced) times and refocused \(refocused) times, composer \((composer(in: content) ?? target).string.count) characters, Store draft \(storedBeforeSettle) characters after typing and \(store.conversationDrafts[tab.id]?.text.count ?? 0) after 500 ms")
-        let typed = (composer(in: content) ?? target).string.count
+        print("perf typing result: composer view replaced \(replaced) times and refocused \(refocused) times, composer \((current() ?? target).string.count) characters, Store draft \(storedBeforeSettle) characters after typing and \(store.conversationDrafts[tab.id]?.text.count ?? 0) after 500 ms")
+        let typed = (current() ?? target).string.count
         guard typed >= times.count else { conversationPerfFailure("the composer took \(typed) of \(times.count) characters") }
 
         let delay = UserDefaults.standard.string(forKey: "snapshotComposerEchoDelay")
-        reportPerfRow(delay.map { "typing with the Store echo delayed \($0) ms" } ?? "typing", wall: times, main: mainTimes, counts: [counts], actions: times.count)
+        let variant = [bare == nil ? nil : "into a bare NSTextView", flushes ? nil : "without the forced flush", delay.map { "with the Store echo delayed \($0) ms" }].compactMap(\.self)
+        reportPerfRow((["typing"] + variant).joined(separator: " "), wall: times, main: mainTimes, counts: [counts], actions: times.count)
+    }
+
+    private static func measureKeyLatency(window: NSWindow, store: Store, tab: Tab) async {
+        guard let content = window.contentView, let textView = composer(in: content) else { conversationPerfFailure("could not find the composer") }
+
+        let requested = UserDefaults.standard.integer(forKey: "snapshotPerfKeyCount")
+        let count = requested > 0 ? requested : 250
+        let interval = 0.04
+        forceKeyWindow(window)
+        window.makeFirstResponder(textView)
+        flushDisplay(window)
+        await waitForProfiler()
+        let start = ProcessInfo.processInfo.systemUptime + 0.2
+        let text = Array(String(repeating: "check the ledger export ", count: count / 24 + 1).prefix(count))
+        let codes: [Character: UInt16] = ["c": 8, "h": 4, "e": 14, "k": 40, "t": 17, "l": 37, "d": 2, "g": 5, "r": 15, "x": 7, "p": 35, "o": 31, " ": 49]
+        let events = text.enumerated().compactMap { index, character in
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: start + Double(index) * interval, windowNumber: window.windowNumber, context: nil, characters: String(character), charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: codes[character] ?? 49)
+        }
+        let latencies = KeyLatencies()
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.windowNumber == window.windowNumber else { return event }
+
+            latencies.awaiting.append(event.timestamp)
+            window.sendEvent(event)
+            return nil
+        }
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { _, _ in
+            MainActor.assumeIsolated { latencies.commit() }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        _ = PerfCounters.drain()
+        let mainStart = mainThreadMilliseconds()
+        nonisolated(unsafe) let posted = events
+        let app = NSApp
+        typealias Post = @convention(c) (AnyObject, Selector, NSEvent, ObjCBool) -> Void
+        let selector = #selector(NSApplication.postEvent(_:atStart:))
+        let post = unsafeBitCast(class_getMethodImplementation(NSApplication.self, selector), to: Post.self)
+        let queue = DispatchQueue(label: "perf keystrokes", qos: .userInteractive)
+        let now = ProcessInfo.processInfo.systemUptime
+        for index in posted.indices {
+            queue.asyncAfter(deadline: .now() + (posted[index].timestamp - now)) {
+                if let app { post(app, selector, posted[index], false) }
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(Double(events.count) * interval + 10)
+        var shown: NSView? = textView
+        var replaced = 0
+        while latencies.values.count < events.count, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+            let now = composer(in: content)
+            if now !== shown {
+                print(composerReplaced(store, tab, now))
+                shown = now
+                replaced += 1
+            }
+        }
+        let main = mainThreadMilliseconds() - mainStart
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        let counts = PerfCounters.drain()
+        let typed = (composer(in: content) ?? textView).string.count
+        print("perf keystroke latency: \(latencies.values.count) of \(events.count) keys committed, composer \(typed) characters, every \(Int(interval * 1000)) ms, composer view replaced \(replaced) times")
+        guard latencies.values.count == events.count, typed >= events.count else { conversationPerfFailure("only \(latencies.values.count) of \(events.count) keystrokes committed and \(typed) reached the composer") }
+
+        reportPerfRow("keystroke to commit latency, key every \(Int(interval * 1000)) ms", wall: latencies.values, main: [main / Double(events.count)], counts: [counts], actions: events.count)
     }
 
     private static func measureModeChip(store _: Store, sessionID _: String, model: ConversationModel) async throws {
@@ -652,4 +744,19 @@ extension Snapshot {
         }
     }
 }
+
+@MainActor
+private final class KeyLatencies {
+    var awaiting: [TimeInterval] = []
+    var values: [Double] = []
+
+    func commit() {
+        guard !awaiting.isEmpty else { return }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        values += awaiting.map { (now - $0) * 1000 }
+        awaiting = []
+    }
+}
+
 #endif

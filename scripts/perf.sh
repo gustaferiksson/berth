@@ -13,8 +13,8 @@ report() {
     def span(f): map(f) as $v | "\($v | median | round1) (\($v | min | round1) to \($v | max | round1))";
     def top(f): (.[0] | f // {}) | to_entries | sort_by(-.value) | .[0:4] | map("\(.key) \(.value | round1)") | join(", ");
     group_by([.scenario, .step]) | map(
-      "| \(.[0].scenario) | \(.[0].step) | \(span(.wallMedianMs)) | \(span(.mainMedianMs)) | \(if .[0].stallMedianMs then span(.stallMedianMs) else "" end) | \(span(.bodiesPerAction)) | \(span(.notificationsPerAction)) | \(top(.bodies)) | \(top(.notifications)) |"
-    ) | ["| scenario | step | wall ms | main thread ms | longest stall ms | body evals | Store notifications | top views | top properties |", "|---|---|---|---|---|---|---|---|---|"] + . | .[]
+      "| \(.[0].scenario) | \(.[0].step) | \(span(.wallMedianMs)) | \(if .[0].wallP95Ms then "\(map(.wallP95Ms) | median | round1) / \(map(.wallMaxMs) | median | round1)" else "" end) | \(span(.mainMedianMs)) | \(if .[0].stallMedianMs then span(.stallMedianMs) else "" end) | \(span(.bodiesPerAction)) | \(span(.notificationsPerAction)) | \(top(.bodies)) | \(top(.notifications)) |"
+    ) | ["| scenario | step | wall ms | wall p95 / max ms | main thread ms | longest stall ms | body evals | Store notifications | top views | top properties |", "|---|---|---|---|---|---|---|---|---|---|"] + . | .[]
   ' "$1"
 }
 
@@ -25,7 +25,7 @@ fi
 
 [[ -n "${SKIP_BUILD:-}" ]] || PERF=1 ./build.sh
 
-FIXTURE="-snapshotConversation YES -conversationEnabled YES -reviewEnabled YES -languageServersEnabled NO -codexEnabled YES -antigravityEnabled YES -snapshotConversationHeavy 400 -snapshotBusySidebar YES -snapshotBusySessions 970 -snapshotBusyRepos 20 -snapshotBusyHarnesses YES -snapshotPerf YES -snapshotPerfSetup openTabs -snapshotPerfTabs 10 -snapshotPerfRounds 3"
+FIXTURE="-snapshotConversation YES -conversationEnabled YES -reviewEnabled YES -languageServersEnabled NO -codexEnabled YES -antigravityEnabled YES -snapshotConversationHeavy 400 -snapshotBusySidebar YES -snapshotBusySessions 970 -snapshotBusyRepos 20 -snapshotBusyHarnesses YES -snapshotPerf YES -snapshotPerfSetup openTabs -snapshotPerfTabs 10 -snapshotPerfRounds 3 -snapshotConversationWidth 1800 -snapshotConversationHeight 1100"
 QUIET="-snapshotConversationStatus idle"
 WORKING="-snapshotPerfStreaming 8"
 SCENARIOS=(
@@ -36,6 +36,8 @@ SCENARIOS=(
   "typing|$QUIET|typing"
   "typing-store-echo-delayed|$QUIET -snapshotComposerEchoDelay 5000|typing"
   "working-typing|$WORKING|typing"
+  "keylatency|$QUIET|keylatency"
+  "working-keylatency|$WORKING|keylatency"
   "working|$WORKING|select,flip,livescroll"
   "working-idle|$WORKING -snapshotPerfIdleSeconds 60|idle60"
 )
