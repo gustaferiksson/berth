@@ -14,6 +14,8 @@ enum ConversationProbe {
     static var scrollToTop: (() -> Void)?
     static var pausesAutoLoad = false
     static var clickAgent: (() -> Void)?
+    static var expandTasks: (() -> Void)?
+    static var taskRows: [String: CGRect] = [:]
 }
 
 extension Snapshot {
@@ -1247,6 +1249,8 @@ extension Snapshot {
             case "shellprobe":
                 let completer = conversationComposer?.shellCompleter
                 print("shellprobe \(argument) popup \(completer?.isShowing ?? false) rows \(completer?.rows.map(\.item.name) ?? []) field \(conversationComposer?.string.debugDescription ?? "unavailable")")
+
+            case "taskstop": if await !probeTaskStop() { passed = false }
 
             case "composerprobe":
                 print("composerprobe \(argument) field \(conversationComposer?.string.debugDescription ?? "unavailable") draft \(store.conversationModels[tab.id]?.draft.text.debugDescription ?? "-")")
