@@ -108,9 +108,10 @@ struct SessionHostTests {
         defer { try? FileManager.default.removeItem(atPath: directory) }
 
         let id = UUID().uuidString
-        try Self.start(directory: directory, id: id, command: "sleep 1; exit 3")
+        try Self.start(directory: directory, id: id, command: "read line; exit 3")
         let connection = try HostConnection(socketPath: SessionHost.socketPath(directory: directory, id: id))
         connection.send(.attach(cols: 80, rows: 24))
+        connection.send(.input(Array("\n".utf8)))
 
         var status: Int32?
         let deadline = Date.now.addingTimeInterval(10)
