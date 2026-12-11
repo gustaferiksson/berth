@@ -1055,7 +1055,9 @@ final class Store {
         refreshTask = Task {
             while isScanQueued {
                 isScanQueued = false
+                let started = ContinuousClock.now
                 await scan()
+                if isScanQueued { try? await Task.sleep(until: started + .seconds(1)) }
             }
             refreshTask = nil
         }
