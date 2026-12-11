@@ -221,7 +221,7 @@ public enum TaskFormation {
 
             state.tasks[index].sessionIDs.append(session.id)
             memberOf[session.id] = state.tasks[index].id
-            for key in session.pullRequestKeys { tasksByPullRequest[key, default: []].insert(index) }
+            for key in byID[session.id]?.pullRequestKeys ?? [] { tasksByPullRequest[key, default: []].insert(index) }
         }
 
         let blockedBy = Dictionary(uniqueKeysWithValues: Set(excludedBy.values.joined()).map { ($0, owned(by: state.tasks[$0], in: byID)) })
