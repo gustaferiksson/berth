@@ -146,7 +146,7 @@ extension Snapshot {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        guard let model, let transcript = try? startTranscriptStreaming(model: model, interval: .seconds(1)) else { return [sessions] }
+        guard let model, UserDefaults.standard.string(forKey: "snapshotPerfStreamTranscript") != "NO", let transcript = try? startTranscriptStreaming(model: model, interval: .seconds(1)) else { return [sessions] }
 
         return [sessions, transcript]
     }
