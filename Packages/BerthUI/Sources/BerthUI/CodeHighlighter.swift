@@ -11,10 +11,15 @@ import TreeSitterTSX
 import TreeSitterTypeScript
 import TreeSitterYAML
 
-enum CodeHighlighter {
-    struct Span: Equatable, Sendable {
-        let range: NSRange
-        let capture: String
+public enum CodeHighlighter {
+    public nonisolated struct Span: Equatable, Sendable {
+        public let range: NSRange
+        public let capture: String
+
+        public init(range: NSRange, capture: String) {
+            self.range = range
+            self.capture = capture
+        }
     }
 
     private struct Grammar: Sendable {
@@ -47,7 +52,7 @@ enum CodeHighlighter {
     private nonisolated static let bash = Grammar(tree_sitter_bash(), queries: [("TreeSitterBash_TreeSitterBash", "highlights.scm")])
     private nonisolated static let css = Grammar(tree_sitter_css(), queries: [("TreeSitterCSS_TreeSitterCSS", "highlights.scm")])
 
-    nonisolated static func spans(in text: String, language: String) -> [Span] {
+    public nonisolated static func spans(in text: String, language: String) -> [Span] {
         let spans = captures(in: text, language: language)
         let utf16 = Array(text.utf16)
         let brackets = spans.indices.filter { spans[$0].capture == "punctuation.bracket" && spans[$0].range.length == 1 && NSMaxRange(spans[$0].range) <= utf16.count }.sorted { spans[$0].range.location < spans[$1].range.location }

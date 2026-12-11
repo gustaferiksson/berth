@@ -200,6 +200,12 @@ targets:
       - path: Packages/BerthCore/Sources/BerthCore/PendingPrompts.swift
       - path: Packages/BerthCore/Sources/BerthCore/TranscriptScroll.swift
       - path: Packages/BerthCore/Sources/BerthCore/MarkdownBlock.swift
+      - path: Packages/BerthUI/Sources/BerthUI/AgentTint.swift
+      - path: Packages/BerthUI/Sources/BerthUI/CodeHighlighter.swift
+      - path: Packages/BerthUI/Sources/BerthUI/Octicon.swift
+      - path: Packages/BerthUI/Sources/BerthUI/PillShape.swift
+      - path: Packages/BerthUI/Sources/BerthUI/TranscriptBlankRecovery.swift
+      - path: Packages/BerthUI/Sources/BerthUI/WholePercent.swift
       - path: Shared
       - path: Resources/AppIcon.icon
       - path: Resources/highlights-typescript.scm
