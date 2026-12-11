@@ -25,6 +25,12 @@ jobs:
       ios: ${{ steps.paths.outputs.ios }}
       core: ${{ steps.paths.outputs.core }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: project.yml
+          sparse-checkout-cone-mode: false
+
       - id: paths
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,10 +53,20 @@ jobs:
           mac_ignored='^(BerthRemote/|docs/|design/|pages/|icon/|Signing/|Packages/BerthCore/Tests/)|\.md$|^(LICENSE|package-ios\.sh|notarize\.sh)$|^\.github/workflows/(release|label-external)\.yml$'
           mac=true
           [ "$all" = true ] || grep -qvE "$mac_ignored" <<<"$files" || mac=false
+          # Berth Remote builds from the sources, resources and plists its targets list in project.yml; a failed read builds it.
+          ios_paths=$(yq '.targets.BerthRemote, .targets.BerthRemoteWidget | (.sources[].path, .entitlements.path, .info.path, .settings.base.INFOPLIST_FILE) | select(. != null)' project.yml) || ios_paths=
+          ios=$all
+          [ -n "$ios_paths" ] || ios=true
+          matches '^(project\.yml|\.github/workflows/ci\.yml)$' && ios=true
+          while IFS= read -r file; do
+            while IFS= read -r path; do
+              case "$file" in "$path" | "$path"/*) ios=true ;; esac
+            done <<<"$ios_paths"
+          done <<<"$files"
           {
             echo "mac=$mac"
+            echo "ios=$ios"
             matches '\.swift$|^\.swiftlint\.yml$|^\.swiftformat$|^\.github/workflows/ci\.yml$' && echo lint=true || echo lint=false
-            matches '^(BerthRemote/|project\.yml$|Resources/AppIcon\.icon/|Packages/BerthCore/Sources/BerthCore/RemoteProtocol\.swift$|\.github/workflows/ci\.yml$)' && echo ios=true || echo ios=false
             matches '^(Packages/BerthCore/|\.github/workflows/ci\.yml$)' && echo core=true || echo core=false
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -78,7 +94,7 @@ jobs:
           unzip -oq "$tools/swiftformat.zip" swiftformat -d "$tools"
           "$tools/swiftlint" lint --quiet --reporter github-actions-logging &
           lint=$!
-          "$tools/swiftformat" Sources Packages/BerthCore BerthRemote --lint --reporter github-actions-log &
+          "$tools/swiftformat" Sources Packages/BerthCore BerthRemote Shared --lint --reporter github-actions-log &
           format=$!
           wait $lint
           wait $format
@@ -120,12 +136,15 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
           set -euo pipefail
+          sysctl -n machdep.cpu.brand_string hw.ncpu
           brew install xcodegen
           xcodegen generate --quiet
+          # The compilation cache stays out of .build: a restored build hit 3 of 31 tasks in it, and it was a third of the download.
           xcodebuild -project Berth.xcodeproj -scheme Berth -configuration ${{ matrix.configuration }} -derivedDataPath .build -showBuildTimingSummary \
             -clonedSourcePackagesDirPath .build/SourcePackages -destination 'platform=macOS,arch=arm64' -skipPackagePluginValidation -skipMacroValidation \
             ${{ matrix.configuration == 'Debug' && 'CODE_SIGN_IDENTITY=-' || 'CODE_SIGNING_ALLOWED=NO CODE_SIGN_STYLE=Manual' }} ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
-            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$PWD/.build/CAS" COMPILATION_CACHE_LIMIT_SIZE=8589934592 build 2>&1 | tail -80
+            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/CAS" build 2>&1 \
+            | grep --line-buffered -E 'error:|warning:|^(Resolve|Fetching|Cloning|SwiftDriver |SwiftEmitModule |SwiftCompile normal arm64 Compiling|Ld |note: |\*\* |The following|[A-Za-z ]+ \([0-9]+ tasks?\) \|)|^	'
 
       - name: Verify the bundle
         run: |
@@ -177,17 +196,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        configuration: [ Debug, Release ]
+        # Pull requests skip Release, as for the Mac app; main's push saves the cache the release IPA restores.
+        configuration: ${{ fromJSON(github.event_name == 'pull_request' && '["Debug"]' || '["Debug","Release"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
           key: ios-${{ matrix.configuration }}-${{ github.sha }}
           restore-keys: ios-${{ matrix.configuration }}-
+
+      - name: Restore file mtimes
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/git-restore-mtime" https://raw.githubusercontent.com/MestreLion/git-tools/b5822d297b3ca4a3b6574e78327a464790b14937/git-restore-mtime
+          echo "8cdae72ea524e7c79c5a61bdfb5004cdab0082074f5fb558f1dba270f91e26b2  $RUNNER_TEMP/git-restore-mtime" | shasum -a 256 -c
+          python3 "$RUNNER_TEMP/git-restore-mtime" --quiet --merge
 
       - name: Build (unsigned)
         env:

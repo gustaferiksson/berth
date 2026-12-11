@@ -2,7 +2,7 @@ import Foundation
 
 extension Snapshot {
     #if DEBUG
-    static let probesRepoStatus = UserDefaults.standard.string(forKey: "snapshotRepoStatus")
+    static let probesRepoStatus: String? = UserDefaults.standard.string(forKey: "snapshotRepoStatus")
     #else
     static let probesRepoStatus: String? = nil
     #endif
