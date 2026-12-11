@@ -16,6 +16,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
+| `berth.layoutAudit` | `-bool` | `false` | Audit window layout a second after each update (`Sources/LayoutAudit.swift`, docs/SNAPSHOTS.md Regression gallery) and append new violations to `~/Library/Logs/Berth/layout-audit.log`. Read at launch; off costs nothing. |
 | `notifiesWhenSessionNeedsYou` | `-bool` | `true` | Notify when a session open in Berth starts waiting for you. |
 | `unloadIdleSessionsAfter` | `-float` | `14400` | Seconds before an idle Claude tab is unloaded; `0` is never. Settings offers 3600, 14400 and 86400. |
 | `startsInWorktree` | `-bool` | `false` | Start new sessions in a git repo with `claude -w`. |
