@@ -1950,7 +1950,7 @@ struct ReviewDiffColumn: View {
     }
 
     private func subagentDot(_ subagent: ReviewSubagent) -> Color? {
-        store.backgroundTasks.contains { ($0.agentID == subagent.id || $0.id == subagent.id) && $0.status == .running } ? .accentColor : nil
+        store.tasks(ofOpenSession: subagent.sessionID).contains { ($0.agentID == subagent.id || $0.id == subagent.id) && $0.status == .running } ? .accentColor : nil
     }
 
     private func agentDot(_ sessionID: String) -> Color? {
