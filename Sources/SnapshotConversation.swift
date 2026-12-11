@@ -1065,6 +1065,14 @@ extension Snapshot {
 
             case "attach": store.conversationModels[tab.id]?.append([URL(fileURLWithPath: argument)])
 
+            case "mark":
+                conversationComposer?.window?.makeFirstResponder(conversationComposer)
+                conversationComposer?.setMarkedText(argument, selectedRange: NSRange(location: argument.utf16.count, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+
+            case "dropfile":
+                conversationComposer?.window?.makeFirstResponder(conversationComposer)
+                conversationComposer?.insertTokens(for: [URL(fileURLWithPath: argument)])
+
             case "remove": store.conversationModels[tab.id]?.remove(URL(fileURLWithPath: argument))
 
             case "send":
@@ -1224,6 +1232,9 @@ extension Snapshot {
 
             case "composerprobe":
                 print("composerprobe \(argument) field \(conversationComposer?.string.debugDescription ?? "unavailable") draft \(store.conversationModels[tab.id]?.draft.text.debugDescription ?? "-")")
+                if let textView = conversationComposer, let clip = textView.enclosingScrollView?.contentView {
+                    print("composerprobe \(argument) clip origin \(clip.bounds.minY) height \(clip.bounds.height) document origin \(textView.frame.minY) height \(textView.frame.height) marked \(textView.hasMarkedText())")
+                }
 
             case "keys":
                 let parts = argument.split(separator: ":").map(String.init)

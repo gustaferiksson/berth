@@ -529,7 +529,7 @@ final class ComposerTextView: NSTextView {
         insertTokens(for: [file])
     }
 
-    private func insertTokens(for urls: [URL]) {
+    func insertTokens(for urls: [URL]) {
         let tokens = onAttach(urls)
         guard !tokens.isEmpty else { return }
 
