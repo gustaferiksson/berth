@@ -1105,7 +1105,7 @@ private struct RowChrome: ViewModifier {
     let hoverID: String
     var close: (() -> Void)?
     let select: () -> Void
-    @State private var isHovering = false
+    @State private var hover = RowHover()
     @Environment(Store.self) private var store
 
     private var isSelected: Bool {
@@ -1117,7 +1117,11 @@ private struct RowChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         let isSelected = isSelected
-        let isHighlighted = isHovering || Snapshot.forcedHover.contains(hoverID)
+        let isHighlighted = hover.isHovering || Snapshot.forcedHover.contains(hoverID)
+        #if DEBUG
+        // swiftlint:disable:next redundant_discardable_let - counts RowChrome evaluations for -snapshotTaskExpandHover
+        let _ = SnapshotRowHighlightProbe.evaluated(hoverID)
+        #endif
         let showsClose = close != nil && (isHighlighted || isSelected)
         let fill = isSelected ? 0.18 : isHighlighted ? 0.06 : 0
         content
@@ -1148,16 +1152,52 @@ private struct RowChrome: ViewModifier {
                     .accessibilityHidden(!showsClose)
                 }
             }
-            .onHover { isHovering = $0 }
+            .onContinuousHover(coordinateSpace: .global) { hover.update($0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hover.moved(to: $0) }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
             .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID))
+            .modifier(SnapshotRowHighlightProbe(hoverID: hoverID, isHighlighted: isHighlighted))
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
             .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
             .listRowBackground(RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: Self.fillInset))
             .listRowSeparator(.hidden)
+    }
+}
+
+@MainActor
+@Observable
+private final class RowHover {
+    private weak static var holder: RowHover?
+    private static var pointer = CGPoint.zero
+
+    private(set) var isHovering = false
+
+    func update(_ phase: HoverPhase) {
+        guard case let .active(location) = phase else {
+            if Self.holder === self { release() }
+            return
+        }
+
+        Self.pointer = location
+        guard Self.holder !== self else { return }
+
+        Self.holder?.isHovering = false
+        Self.holder = self
+        isHovering = true
+    }
+
+    func moved(to frame: CGRect) {
+        guard Self.holder === self, !frame.contains(Self.pointer) else { return }
+
+        release()
+    }
+
+    private func release() {
+        isHovering = false
+        Self.holder = nil
     }
 }
 

@@ -641,7 +641,7 @@ enum Snapshot {
         let (window, hosting, showsStats) = await prepareWindow(to: output, store: store, reviewFolder: reviewFolder)
         await settleSidebars(window: window, store: store)
         if let target = terminalCloseClickTarget { await captureTerminalCloseClicks(target: target, store: store, window: window, output: output) }
-        if let target = sidebarHoverTarget { await captureSidebarHover(target: target, store: store, window: window) }
+        await captureHoverProbes(store: store, window: window)
         if UserDefaults.standard.bool(forKey: "snapshotTerminalReach") { await captureTerminalReach(store: store) }
         await captureReview(to: output, store: store, window: window, reviewFolder: reviewFolder, shownPullRequestClone: shownPullRequestClone, options: reviewOptions)
         await captureWindowProbes(to: output, store: store, window: window, topSessions: topSessions, showsStats: showsStats)
