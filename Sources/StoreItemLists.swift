@@ -67,7 +67,7 @@ extension Store {
     }
 
     func revealSidebarSegment(of item: SidebarItem) {
-        if case let .tab(id) = item, tabs.first(where: { $0.id == id })?.kind == .shell {
+        if case let .tab(id) = item, terminals.contains(where: { $0.id == id }) {
             sidebarSegment = .terminals
         } else if sidebarSegment != .sessions {
             sidebarSegment = .sessions
