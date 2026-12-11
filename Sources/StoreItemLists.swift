@@ -15,6 +15,15 @@ enum SidebarSegment: String, CaseIterable, Identifiable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .sessions: "bubble.left.and.text.bubble.right"
+        case .terminals: "terminal"
+        case .issues: "smallcircle.filled.circle"
+        case .pullRequests: "arrow.triangle.pull"
+        }
+    }
+
     var itemKind: ItemKind? {
         switch self {
         case .issues: .issue
