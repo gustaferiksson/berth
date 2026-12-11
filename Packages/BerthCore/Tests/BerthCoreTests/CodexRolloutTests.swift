@@ -51,6 +51,23 @@ struct CodexRolloutTests {
         #expect(summary.context == SessionContext(model: "gpt-test", tokens: 50_000, window: 200_000, modelName: "gpt-test"))
     }
 
+    @Test func idleCompactionKeepsTheLastOutputAtTheTurnsEnd() throws {
+        let directory = scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let turn = [meta(), turn(cwd: "/work/app"), prompt("Fix the login bug", at: "2026-01-02T10:00:02.000Z"), reply(at: "2026-01-02T10:04:00.000Z")]
+        let compaction = [
+            #"{"timestamp":"2026-01-02T11:00:00.000Z","type":"compacted","payload":{"message":"Summary of the work so far","replacement_history":[]}}"#,
+            #"{"timestamp":"2026-01-02T11:00:00.100Z","type":"event_msg","payload":{"type":"context_compacted"}}"#,
+            tokens(input: 2000),
+        ]
+        let url = try write(turn + compaction, in: directory)
+        try FileManager.default.setAttributes([.modificationDate: #require(CodexRollout.date("2026-01-02T12:00:00.000Z"))], ofItemAtPath: url.path)
+        #expect(CodexRollout.summary(of: url)?.lastOutput == CodexRollout.date("2026-01-02T10:04:00.000Z"))
+
+        _ = try write(turn + compaction + [reply(at: "2026-01-02T11:30:00.000Z")], in: directory)
+        #expect(CodexRollout.summary(of: url)?.lastOutput == CodexRollout.date("2026-01-02T11:30:00.000Z"))
+    }
+
     @Test func typedIssueReferencesInPromptsBecomeIssueRefs() throws {
         let url = try write([meta(), prompt("Fix https://github.com/example/app/issues/7 and https://github.com/example/app/issues/7 again", at: "2026-01-02T10:00:02.000Z")], in: scratch())
         #expect(CodexRollout.summary(of: url)?.issueRefs == [IssueRef(repository: "example/app", number: 7)])
