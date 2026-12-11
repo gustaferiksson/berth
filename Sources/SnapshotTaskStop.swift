@@ -26,7 +26,6 @@ extension Snapshot {
             }
         }
 
-        // The icon tracks where the panel is drawn mid-morph; its own ink centre is not the row's centre.
         let offsets = [300, 600].map { elapsed in
             Dictionary(uniqueKeysWithValues: ConversationProbe.taskRows.compactMap { id, row -> (String, CGFloat)? in
                 guard let now = glyphs[elapsed]?[id], let settled = glyphs[600]?[id] else { return nil }
