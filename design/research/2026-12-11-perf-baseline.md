@@ -71,7 +71,7 @@ Host: Apple M3 Pro, 12 cores, 36 GB, macOS 27.2.1, Xcode 27.2.
 Measured on 558c64db with the fixture window at 1800 by 1100 pt. At the old 1100 pt width the conversation column was about 240 pt and the composer wrapped every 20 characters, so the rows here and below differ from the baseline table.
 
 - The 400-turn transcript is laid out: the scroll step evaluates ConversationTurnView 3.1 to 3.2 times per action, and the window saved after the steps shows the last turns and the composer.
-- Working typing is cheaper than quiet typing because of core placement, not less work. Time Profiler samples carry the core they ran on: the streaming latency run had 5901 of 6363 main-thread samples on performance cores, quiet typing 35 to 65 percent, and typing with the echo delayed 799 of 804 on efficiency cores. A process that streams stays busy enough to be kept on performance cores, so the same keystroke costs less CPU time there. Compare typing only within one scenario.
+- Working typing is cheaper than quiet typing because of core placement, not less work. Time Profiler samples carry the core they ran on: the streaming latency run had 5901 of 6363 main-thread samples on performance cores, quiet typing 46 to 65 percent, and typing with the echo delayed 799 of 804 on efficiency cores. A process that streams stays busy enough to be kept on performance cores, so the same keystroke costs less CPU time there. Compare typing only within one scenario.
 - The 10.3 ms with the echo delayed is neither the forced flush nor text layout. Main thread per keystroke, quiet:
 
 | variant | main thread ms | wall ms |
@@ -88,18 +88,18 @@ Measured on 558c64db with the fixture window at 1800 by 1100 pt. At the old 1100
 
 ## Composer
 
-The draft moved out of Store into a per-tab `ComposerDraft` whose text is not observed (only emptiness, the `!` prefix, attached files and external writes are), the composer uses TextKit 1, the bottom bar height lives in an observable read only by the modifiers that pad by it, and the composer body runs again only when its shape (expanded, field width and height) changes. A keystroke evaluates no SwiftUI body now. Before is a build of 558c64db, after is 752c6824 (408dffd6 for the echo row, which failed on 752c6824), both by `scripts/perf.sh` on this host with 3 launches; medians:
+The draft moved out of Store into a per-tab `ComposerDraft` whose text is not observed (only emptiness, the `!` prefix, attached files and external writes are), the composer uses TextKit 1, the bottom bar height lives in an observable read only by the modifiers that pad by it, and the composer body runs again only when its shape (expanded, field width and height) changes. A keystroke evaluates no SwiftUI body now. Before is a build of 558c64db, after is 572a33de, both by `scripts/perf.sh` on this host with 3 launches; medians:
 
 | scenario | step | wall ms | wall p95 / max ms | main thread ms | body evals |
 |---|---|---|---|---|---|
-| typing | typing | 12.7 → 2.8 | 15.2 / 23.1 → 6 / 27.7 | 13.6 → 3.7 | 11 → 0.1 |
-| typing-store-echo-delayed | typing with the Store echo delayed 5000 ms | 9 → 3 | 11.2 / 18.2 → 4.8 / 14.3 | 9.7 → 3.4 | 0 → 0 |
-| working-typing | typing | 6.6 → 1 | 11.8 / 17.6 → 8.2 / 17.5 | 10.1 → 5.6 | 12.8 → 1.5 |
-| keylatency | keystroke to commit latency, key every 40 ms | 18.2 → 8.5 | 24.4 / 38.1 → 13.9 / 36.6 | 15.3 → 7.1 | 6.9 → 0 |
-| working-keylatency | keystroke to commit latency, key every 40 ms | 15.5 → 12 | 45.5 / 113.3 → 26.7 / 77.8 | 14.4 → 10.3 | 8.5 → 2 |
-| working-idle | idle with streaming sessions | 60032.5 → 60037.8 | 60032.5 / 60032.5 → 60037.8 / 60037.8 | 16056.6 → 15924.7 | 3953 → 3962 |
+| typing | typing | 12.7 → 2.9 | 15.2 / 23.1 → 5.3 / 28.6 | 13.6 → 3.6 | 11 → 0.1 |
+| typing-store-echo-delayed | typing with the Store echo delayed 5000 ms | 9 → 3.2 | 11.2 / 18.2 → 4.8 / 18.8 | 9.7 → 3.5 | 0 → 0 |
+| working-typing | typing | 6.6 → 1 | 11.8 / 17.6 → 4 / 16.1 | 10.1 → 5.3 | 12.8 → 1.5 |
+| keylatency | keystroke to commit latency, key every 40 ms | 18.2 → 8.5 | 24.4 / 38.1 → 15.1 / 39 | 15.3 → 7.3 | 6.9 → 0 |
+| working-keylatency | keystroke to commit latency, key every 40 ms | 15.5 → 11.7 | 45.5 / 113.3 → 29.6 / 77.6 | 14.4 → 10.4 | 8.5 → 2 |
+| working-idle | idle with streaming sessions | 60032.5 → 60295.3 | 60032.5 / 60032.5 → 60295.3 / 60295.3 | 16056.6 → 15780.2 | 3953 → 3957 |
 
-Every other row moved less than 7 percent either way, inside the launch to launch range. Typing is still 3.7 ms against the 1.5 ms target. The keystroke p95 under streaming (26.7 ms) is now set by the streaming refresh, which still takes 15.9 s of 60 s of main thread.
+The main thread time of every other row moved less than 6.5 percent either way. One wall median moved more: `working` select tab, 32.4 to 41.7 ms, because each launch lands near 31 or near 42 ms in both builds (body evaluations split the same way, 75 or 81). Typing is still 3.6 ms against the 1.5 ms target. The keystroke p95 under streaming (29.6 ms) is now set by the streaming refresh, which still takes 15.9 s of 60 s of main thread.
 
 ## Recipe, xctrace
 
