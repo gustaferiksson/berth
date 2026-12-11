@@ -3,7 +3,6 @@ import SwiftUI
 
 struct ItemsCentre: View {
     @Environment(Store.self) private var store
-    @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         HStack(spacing: 8) {
@@ -11,7 +10,6 @@ struct ItemsCentre: View {
                 .frame(width: 400)
             ItemDetailColumn()
         }
-        .background(theme.chrome ?? Color(nsColor: .windowBackgroundColor))
         .onChange(of: store.activeSessions.count) { store.itemLists.link(store.linkedAgents()) }
     }
 }
