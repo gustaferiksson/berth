@@ -170,7 +170,7 @@ struct ContentView: View {
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
                     .toolbar {
-                        if isReviewEnabled, showsPanelSidebar { PanelToggleItem(store: store, isHidden: false) }
+                        if isReviewEnabled, showsPanelSidebar { InspectorPanelToggleItem(store: store) }
                     }
             }
         }
@@ -692,15 +692,28 @@ private struct FrozenWhenHidden<Content: View>: View {
     @State private var frozen: CGSize?
 
     var body: some View {
-        Color.clear
+        FrozenLayout(frozen: isShown ? nil : frozen) { content }
             .onGeometryChange(for: CGSize.self, of: \.size) { size in
                 latest.value = size
                 if !isShown, frozen == nil { frozen = size }
             }
             .onChange(of: isShown) { frozen = isShown ? nil : latest.value }
-            .overlay(alignment: .topLeading) {
-                content.frame(width: isShown ? nil : frozen?.width, height: isShown ? nil : frozen?.height)
-            }
+    }
+}
+
+private struct FrozenLayout: Layout {
+    let frozen: CGSize?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard frozen == nil else { return proposal.replacingUnspecifiedDimensions() }
+
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(frozen ?? bounds.size))
+        }
     }
 }
 
