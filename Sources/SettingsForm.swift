@@ -17,7 +17,9 @@ final class SettingsNavigation {
     static let isSnapshot = false
     #endif
 
-    var page: SettingsTab
+    private(set) var page: SettingsTab
+    private(set) var back: [SettingsTab] = []
+    private(set) var forward: [SettingsTab] = []
     var query = ""
     var highlightedResult: SettingID?
     var highlighted: SettingID?
@@ -33,7 +35,25 @@ final class SettingsNavigation {
     }
 
     func go(to page: SettingsTab) {
+        guard page != self.page else { return }
+
+        back.append(self.page)
+        forward = []
         self.page = page
+    }
+
+    func goBack() {
+        guard let previous = back.popLast() else { return }
+
+        forward.append(page)
+        page = previous
+    }
+
+    func goForward() {
+        guard let next = forward.popLast() else { return }
+
+        back.append(page)
+        page = next
     }
 
     func open(_ id: SettingID) {

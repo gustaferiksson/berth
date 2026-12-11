@@ -20,6 +20,14 @@ struct SettingsView: View {
             detail
                 .id(navigation.page)
                 .navigationTitle(SettingsIndex.page(navigation.page).title)
+                .toolbar {
+                    ToolbarItemGroup(placement: .navigation) {
+                        Button("Back", systemImage: "chevron.left", action: navigation.goBack)
+                            .disabled(navigation.back.isEmpty)
+                        Button("Forward", systemImage: "chevron.right", action: navigation.goForward)
+                            .disabled(navigation.forward.isEmpty)
+                    }
+                }
         }
         .environment(navigation)
         .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: hits) }
