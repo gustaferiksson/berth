@@ -85,7 +85,7 @@ final class HoverCardPanel {
 struct SessionHoverTrigger: ViewModifier {
     let session: SessionSummary
     let pullRequests: [SessionPullRequest]
-    let context: SessionContext?
+    let showsContext: Bool
     let isNoticeShown: Bool
     let store: Store
     @State private var anchor: NSView?
@@ -120,8 +120,9 @@ struct SessionHoverTrigger: ViewModifier {
                     let excerpt = await HoverExcerpt.load(sessionID: session.id, agent: session.agent, index: store.sessionIndex(for: session.agent))
                     guard !Task.isCancelled, let anchor, let window = anchor.window, !ItemPreviewPanel.shared.claimsHover else { return }
 
+                    let current = store.sessionsByID[session.id] ?? session
                     HoverCardPanel.shared.show(
-                        SessionHoverCard(session: session, pullRequests: pullRequests, context: context, watch: store.pullRequestWatch(for: session.id), excerpt: excerpt, projectStatuses: store.projects.statusLabels(for: pullRequests))
+                        SessionHoverCard(session: current, pullRequests: pullRequests, context: showsContext ? current.context : nil, watch: store.pullRequestWatch(for: session.id), excerpt: excerpt, projectStatuses: store.projects.statusLabels(for: pullRequests))
                             .environment(\.ghosttyTheme, theme),
                         owner: session.id,
                         colorScheme: theme.isDark ? .dark : .light,

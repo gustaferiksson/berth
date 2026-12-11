@@ -72,6 +72,8 @@ struct Sidebar: View, Equatable {
     static let attentionID = "attention"
     static let pinnedID = "pinned"
 
+    @State private var layout: Derived<SidebarLayout>?
+
     // Its property wrappers never compare equal, so SwiftUI would re-render it on every ContentView update.
     static func == (_: Self, _: Self) -> Bool { true }
 
@@ -83,7 +85,7 @@ struct Sidebar: View, Equatable {
                 if let kind = segment.itemKind {
                     ItemScopeList(kind: kind)
                 } else {
-                    SidebarList(layout: store.sidebarLayout, segment: segment)
+                    SidebarList(layout: layout?.value ?? store.sidebarLayout, segment: segment)
                         .equatable()
                 }
             }
@@ -108,6 +110,11 @@ struct Sidebar: View, Equatable {
 
                 proxy.scrollTo(cursor)
             }
+        }
+        .onAppear {
+            guard layout == nil else { return }
+
+            layout = Derived { [store] in store.sidebarLayout }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             SidebarSegmentPicker()
@@ -760,71 +767,127 @@ private struct SessionItem: View {
         case archived
     }
 
+    struct Row: Equatable {
+        let session: SessionSummary
+        let state: RowState?
+        let watch: PullRequestWatch?
+        let isOpen: Bool
+        let isControlled: Bool
+        let isLocked: Bool
+        let isUnread: Bool
+        let isFlagged: Bool
+        let showsContext: Bool
+        let pullRequests: [SessionPullRequest]
+        let morePullRequests: Int
+        let isMorePullRequestsAtLeast: Bool
+        let suggestion: String?
+        let issue: IssueRef?
+        let handoff: HandoffLink?
+        let presentation: SessionRow.TaskPresentation
+        let isLoose: Bool
+        let indent: Double
+        let waitingChildren: Int
+        let isNoticeShown: Bool
+        let help: String
+    }
+
     let id: String
     let place: Place
     var isDimmed = false
     var isTaskMember = false
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
+    @State private var derived: Derived<Row?>?
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let session = store.sessionsByID[id]
-        let tab = store.tab(forSession: id)
-        let live = store.liveBySession[id]
-        let isLocked = tab == nil && !store.isRestoringTabs && store.isLockedElsewhere(live)
-        let suggestionLabel = store.taskSuggestions[id].flatMap { suggestionText($0, in: store) }
-        let pullRequests = session.map(store.pullRequests(of:)) ?? []
-        let watch = store.pullRequestWatch(for: id, pullRequests: pullRequests)
-        let task = store.task(containing: id)
+        let row = derived?.value ?? Self.row(id: id, place: place, isTaskMember: isTaskMember, store: store)
         Group {
             VStack(alignment: .leading, spacing: 0) {
-                if let session {
-                    let presentation = taskPresentation(for: session, in: task, hasPullRequest: !pullRequests.isEmpty)
+                if let row {
                     SessionRow(
-                        session: session,
-                        live: live,
-                        watch: watch,
-                        isOpen: tab != nil,
-                        isControlled: tab.map { store.controlledTabs.contains($0.id) } ?? false,
-                        isLocked: isLocked,
-                        isUnread: store.isUnread(session),
-                        isFlagged: store.flaggedIDs.contains(id),
-                        context: tab != nil || live != nil ? session.context : nil,
-                        pullRequest: pullRequests.first?.pullRequest,
-                        morePullRequests: max(store.currentPullRequests(of: session, in: task, pullRequests: pullRequests).count - 1, 0),
-                        isMorePullRequestsAtLeast: store.pullRequestMemory.isFull(id),
-                        suggestion: suggestionLabel,
-                        issue: store.singleSessionTasksBySessionID[id]?.issue,
+                        session: row.session,
+                        state: row.state,
+                        watch: row.watch,
+                        isOpen: row.isOpen,
+                        isControlled: row.isControlled,
+                        isLocked: row.isLocked,
+                        isUnread: row.isUnread,
+                        isFlagged: row.isFlagged,
+                        context: row.showsContext ? row.session.context : nil,
+                        pullRequest: row.pullRequests.first?.pullRequest,
+                        morePullRequests: row.morePullRequests,
+                        isMorePullRequestsAtLeast: row.isMorePullRequestsAtLeast,
+                        suggestion: row.suggestion,
+                        issue: row.issue,
                         isArchived: place == .archived,
                         isSnoozed: place == .snoozed,
-                        handoff: store.handoffLinks[id],
-                        taskPresentation: presentation,
-                        waitingChildren: store.waitingChildCount(of: id),
+                        handoff: row.handoff,
+                        presentation: row.presentation,
+                        isLoose: row.isLoose,
+                        waitingChildren: row.waitingChildren,
                         showsLockedNotice: Binding(get: { store.lockedSessionID == id }, set: { if !$0 { store.lockedSessionID = nil } })
                     )
-                    .padding(.leading, presentation != nil && isTaskMember ? (isDelegatedChild(of: task) ? 24 : 12) : 0)
-                    .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
+                    .padding(.leading, row.indent)
+                    .modifier(SessionHoverTrigger(session: row.session, pullRequests: row.pullRequests, showsContext: row.showsContext, isNoticeShown: row.isNoticeShown, store: store))
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id) {
+            .modifier(RowChrome(item: .session(id), hoverID: row?.session.title ?? id) {
                 select(.session(id))
             })
-            .help(place == .snoozed ? snoozeHelp : "")
+            .help(row?.help ?? "")
             .contextMenu {
-                SessionItemMenu(id: id, place: place, session: session, tab: tab, isWatching: watch != nil)
+                SessionItemMenu(id: id, place: place, session: row?.session, isWatching: row?.watch != nil)
             }
+        }
+        .onAppear {
+            guard derived == nil else { return }
+
+            derived = Derived { [store, id, place, isTaskMember] in Self.row(id: id, place: place, isTaskMember: isTaskMember, store: store) }
         }
     }
 
-    private func isDelegatedChild(of task: StoredTask?) -> Bool {
-        guard let parent = store.parentLinks[id], let task else { return false }
+    private static func row(id: String, place: Place, isTaskMember: Bool, store: Store) -> Row? {
+        guard let session = store.sessionsByID[id] else { return nil }
 
-        return task.sessionIDs.contains(parent)
+        let tab = store.tab(forSession: id)
+        let live = store.liveBySession[id]
+        let pullRequests = store.pullRequests(of: session)
+        let task = store.task(containing: id)
+        let presentation = taskPresentation(for: session, id: id, place: place, isTaskMember: isTaskMember, in: task, hasPullRequest: !pullRequests.isEmpty, store: store)
+        let loose = SessionRow.TaskPresentation(
+            detail: TaskRowDetail(session: session, peers: [], repositoryRoots: store.repositoryRoots, hasPullRequest: !pullRequests.isEmpty, taskTitle: nil, isInNeedsAttention: false),
+            isAgentStarted: false,
+            showsPullRequest: true
+        )
+        let isDelegatedChild = store.parentLinks[id].map { parent in task?.sessionIDs.contains(parent) ?? false } ?? false
+        return Row(
+            session: session,
+            state: store.rowState(of: live),
+            watch: store.pullRequestWatch(for: id, pullRequests: pullRequests),
+            isOpen: tab != nil,
+            isControlled: tab.map { store.controlledTabs.contains($0.id) } ?? false,
+            isLocked: tab == nil && !store.isRestoringTabs && store.isLockedElsewhere(live),
+            isUnread: store.isUnread(session),
+            isFlagged: store.flaggedIDs.contains(id),
+            showsContext: tab != nil || live != nil,
+            pullRequests: pullRequests,
+            morePullRequests: max(store.currentPullRequests(of: session, in: task, pullRequests: pullRequests).count - 1, 0),
+            isMorePullRequestsAtLeast: store.pullRequestMemory.isFull(id),
+            suggestion: store.taskSuggestions[id].flatMap { suggestionText($0, in: store) },
+            issue: store.singleSessionTasksBySessionID[id]?.issue,
+            handoff: store.handoffLinks[id],
+            presentation: presentation ?? loose,
+            isLoose: presentation == nil,
+            indent: presentation != nil && isTaskMember ? (isDelegatedChild ? 24 : 12) : 0,
+            waitingChildren: store.waitingChildCount(of: id),
+            isNoticeShown: store.lockedSessionID == id,
+            help: place == .snoozed ? snoozeHelp(id: id, store: store) : ""
+        )
     }
 
-    private func taskPresentation(for session: SessionSummary, in task: StoredTask?, hasPullRequest: Bool) -> SessionRow.TaskPresentation? {
+    private static func taskPresentation(for session: SessionSummary, id: String, place: Place, isTaskMember: Bool, in task: StoredTask?, hasPullRequest: Bool, store: Store) -> SessionRow.TaskPresentation? {
         guard store.usesTaskRows else { return nil }
 
         let heading = task.flatMap { store.sessionTasksByID[$0.id] }
@@ -851,7 +914,7 @@ private struct SessionItem: View {
         )
     }
 
-    private var snoozeHelp: String {
+    private static func snoozeHelp(id: String, store: Store) -> String {
         guard case let .until(date) = store.snooze(of: id) else { return "Back when it needs you" }
 
         return "Back \(date.formatted(date: .abbreviated, time: .shortened))"
@@ -868,11 +931,11 @@ private struct SessionItemMenu: View {
     let id: String
     let place: SessionItem.Place
     let session: SessionSummary?
-    let tab: Tab?
     let isWatching: Bool
     @Environment(Store.self) private var store
 
     var body: some View {
+        let tab = store.tab(forSession: id)
         if store.multiSelection.contains(.session(id)) {
             MultiSelectionMenu()
         } else if place == .archived {

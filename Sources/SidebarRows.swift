@@ -16,14 +16,14 @@ enum SidebarRowLayout {
 }
 
 struct SessionRow: View {
-    struct TaskPresentation {
+    struct TaskPresentation: Equatable {
         let detail: TaskRowDetail
         let isAgentStarted: Bool
         let showsPullRequest: Bool
     }
 
     let session: SessionSummary
-    let live: LiveSession?
+    let state: RowState?
     let watch: PullRequestWatch?
     let isOpen: Bool
     var isControlled = false
@@ -39,7 +39,8 @@ struct SessionRow: View {
     let isArchived: Bool
     let isSnoozed: Bool
     let handoff: HandoffLink?
-    var taskPresentation: TaskPresentation?
+    let presentation: TaskPresentation
+    let isLoose: Bool
     var waitingChildren = 0
     @Binding var showsLockedNotice: Bool
     @Environment(Store.self) private var store
@@ -49,7 +50,7 @@ struct SessionRow: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        taskContent(taskPresentation ?? loosePresentation)
+        taskContent
             .frame(height: SidebarRowLayout.twoLineHeight)
             .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
                 Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
@@ -60,15 +61,9 @@ struct SessionRow: View {
             }
     }
 
-    private var loosePresentation: TaskPresentation {
-        let detail = TaskRowDetail(session: session, peers: [], repositoryRoots: store.repositoryRoots, hasPullRequest: pullRequest != nil, taskTitle: nil, isInNeedsAttention: false)
-        return TaskPresentation(detail: detail, isAgentStarted: false, showsPullRequest: true)
-    }
-
-    private func taskContent(_ presentation: TaskPresentation) -> some View {
-        let state = store.rowState(of: live)
+    private var taskContent: some View {
         let detail = presentation.detail
-        let metadata = [detail.taskTitle, detail.repository, taskPresentation == nil ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
+        let metadata = [detail.taskTitle, detail.repository, isLoose ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
         let caption = Text(verbatim: metadata)
         let details = detail.branch.map { branch in
             let separator = metadata.isEmpty ? "" : " · "
@@ -156,7 +151,7 @@ struct SessionRow: View {
     private func pullRequestOrWatch(state: RowState?) -> some View {
         if let watch, state == nil {
             RowGlyph(symbol: "eye", title: watch.title)
-        } else if let pullRequest, taskPresentation?.showsPullRequest != false {
+        } else if let pullRequest, presentation.showsPullRequest {
             SidebarPullRequestTag(pullRequest: pullRequest, more: morePullRequests, isMoreAtLeast: isMorePullRequestsAtLeast)
         }
     }
