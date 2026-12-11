@@ -168,7 +168,7 @@ struct MarkdownNodeView: View {
     private func marker(start: Int?, index: Int, checked: Bool?) -> some View {
         if let checked {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .foregroundStyle(checked ? Color.accentColor : markdown.secondary)
+                .foregroundStyle(checked ? markdown.foreground : markdown.secondary)
                 .accessibilityLabel(checked ? "Done" : "Not done")
         } else if let start {
             Text("\(start + index).")
