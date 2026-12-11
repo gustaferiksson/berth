@@ -108,8 +108,8 @@ extension Snapshot {
     }
 
     @MainActor
-    private static func sampleHitches(from start: ContinuousClock.Instant) async -> (longest: Double, hitches: Int) {
-        let deadline = start + .milliseconds(250)
+    private static func sampleHitches(from start: ContinuousClock.Instant, for duration: Duration = .milliseconds(250)) async -> (longest: Double, hitches: Int) {
+        let deadline = start + duration
         var previous = start
         var longest = Duration.zero
         var hitches = 0
@@ -343,8 +343,38 @@ extension Snapshot {
                     mainTimes.append(mainThreadMilliseconds() - mainStart)
                     counts.append(PerfCounters.drain())
                 }
-                reportPerformance("switch document tab to \(label) (\(NativeTabBarSupport.isSupported ? "native bar" : "fallback strip"))", times, cpuMilliseconds() - cpuStart)
+                reportPerformance("switch document tab to \(label)", times, cpuMilliseconds() - cpuStart)
                 reportPerfRow("switch document tab to \(label)", wall: times, main: mainTimes, counts: counts)
+            }
+        }
+        if steps.contains("strip"), let model = store.reviewModel {
+            try? await Task.sleep(for: .seconds(1))
+            let files = (UserDefaults.standard.string(forKey: "snapshotTabStripFiles") ?? (4...9).map { String(format: "ledger-%02d.txt", $0) }.joined(separator: "|")).split(separator: "|").map(String.init)
+            await toggle("tab strip open", files.count) { index in
+                model.open(model.workingDocument(files[index]))
+                if let id = model.selectedTabID { model.keep(id) }
+            }
+            await toggle("tab strip select", rounds * 8) { index in model.showTab(model.tabs[index % model.tabs.count].id) }
+            await toggle("tab strip reorder", rounds * 8) { _ in model.moveTab(model.tabs[0].id, to: model.tabs.count - 1) }
+            for round in 0..<rounds * 4 {
+                guard let first = model.tabs.first, let second = model.tabs.dropFirst().first else { break }
+
+                let title = (first.document.path as NSString).lastPathComponent
+                let distance = (Self.tabFrames[(second.document.path as NSString).lastPathComponent]?.width ?? 80) * 1.2
+                model.showTab(first.id)
+                try? await Task.sleep(for: .milliseconds(800))
+                _ = PerfCounters.drain()
+                let mainStart = mainThreadMilliseconds()
+                let start = ContinuousClock.now
+                let sampler = Task { await sampleHitches(from: start, for: .milliseconds(1500)) }
+                let dragged = await dragDocumentTab(title, by: distance, steps: 20, in: window)
+                try? await Task.sleep(for: .milliseconds(900))
+                let sample = await sampler.value
+                let bodies = PerfCounters.drain().bodies.filter { $0.key.contains("Tab") || $0.key.contains("DocumentStrip") }.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+                print("perf tab strip drag \(round): \(dragged ? "dragged" : "no tab frame"), \(model.tabs.firstIndex { $0.id == first.id } == 1 ? "moved" : "not moved"), main thread CPU \(String(format: "%.1f", mainThreadMilliseconds() - mainStart)) ms over \(Int(milliseconds(ContinuousClock.now - start))) ms, longest stall \(String(format: "%.1f", sample.longest)) ms, hitches >12 ms \(sample.hitches), bodies \(bodies)")
+            }
+            await toggle("tab strip close", files.count) { _ in
+                if let id = model.tabs.last?.id { store.closeDiff(tab: id) }
             }
         }
         if steps.contains("select") {
