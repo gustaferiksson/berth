@@ -59,6 +59,19 @@ extension Snapshot {
         print("task hover expand: \(cellsUnderPointer == 0 ? "no" : "another") cell came under the parked pointer while the children were inserted")
         let expanded = report("expand", headerPoint) && SnapshotRowHighlightProbe.highlights[task.title] == true
 
+        guard let clip = parkedCell?.enclosingScrollView?.contentView else { fail("no scroll view around the sidebar rows") }
+
+        let origin = clip.bounds.origin
+        clip.scroll(to: NSPoint(x: origin.x, y: origin.y + 6))
+        try? await Task.sleep(for: .milliseconds(300))
+        let nudgedHeader = frames()[task.title] ?? header
+        guard nudgedHeader.minY != header.minY else { print("task hover: not delivered, the sidebar list did not scroll"); exit(2) }
+
+        let nudged = SnapshotRowHighlightProbe.highlights[task.title] == true
+        print("task hover nudge: header moved from \(header.minY) to \(nudgedHeader.minY) and still covers the pointer, still highlighted \(nudged ? "PASS" : "FAIL")")
+        clip.scroll(to: origin)
+        try? await Task.sleep(for: .milliseconds(300))
+
         guard let first = children.min(by: { (frames()[$0]?.minY ?? 0) < (frames()[$1]?.minY ?? 0) }), let child = frames()[first] else { fail("no geometry for the first child row") }
 
         SnapshotRowHighlightProbe.evaluations = [:]
@@ -78,8 +91,16 @@ extension Snapshot {
         print("task hover shift: \(below.key) moved from \(below.value.minY) to \(frames()[below.key]?.minY ?? -1) under the still pointer")
         let shifted = report("shift", belowPoint)
 
+        setCollapsedTasks("")
+        try? await Task.sleep(for: .milliseconds(500))
+        await park(task.title, headerPoint)
+        let childCell = pointer.cells(under: pointer.windowPoint(child.minX + 40, child.midY)).first
+        pointer.send(.mouseEntered, at: pointer.windowPoint(headerPoint.x, headerPoint.y), to: childCell)
+        try? await Task.sleep(for: .milliseconds(500))
+        let injected = report("injected", headerPoint) && SnapshotRowHighlightProbe.highlights[task.title] == true
+
         ProcessAncestry.hangUpDescendants()
-        exit(expanded && handedOver && shifted ? 0 : 1)
+        exit(expanded && injected && handedOver && shifted ? 0 : 1)
     }
 }
 
