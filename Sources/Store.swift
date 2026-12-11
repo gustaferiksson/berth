@@ -121,6 +121,9 @@ final class Store {
     @ObservationIgnored var sidebarRows: [SidebarItem: SidebarRowState] = [:]
     @ObservationIgnored var selectedSidebarItems: Set<SidebarItem> = []
     @ObservationIgnored var unreadSessionIDs: Set<String> = []
+    var launcherFolders: [Launcher.Folder] = []
+    @ObservationIgnored var launcherFoldersTask: Task<Void, Never>?
+    @ObservationIgnored var checkoutsByFolder: [String: String] = [:]
 
     var selectedTabID: Tab.ID? {
         didSet {
@@ -709,6 +712,7 @@ final class Store {
         if archivedChanged || activeChanged {
             sessionsByID = byID
             syncSidebarRows()
+            refreshLauncherFolders()
         }
         let selected = multiSelection.filter { item in if case let .session(id) = item { byID[id] != nil } else { true } }
         if selected != multiSelection { multiSelection = selected }
@@ -832,9 +836,7 @@ final class Store {
     }
 
     var knownFolders: [(path: String, sessions: Int, lastActivity: Date)] {
-        Dictionary(grouping: activeSessions + archivedSessions, by: \.checkout)
-            .map { (path: $0.key, sessions: $0.value.count, lastActivity: $0.value.map(\.lastActivity).max() ?? .distantPast) }
-            .sorted { $0.lastActivity > $1.lastActivity }
+        Self.folders(of: activeSessions + archivedSessions)
     }
 
     func refreshPlanUsage() async {
