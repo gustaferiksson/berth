@@ -162,6 +162,19 @@ struct TranscriptTailTests {
         #expect(entries.map(\.isError) == [true, false])
     }
 
+    @Test func aUsageLimitEndsTheTurnWithAnErrorReply() {
+        let data = Data("""
+        {"type":"user","uuid":"u1","message":{"content":"Light the lantern"}}
+        {"type":"assistant","uuid":"a1","isApiErrorMessage":true,"error":"rate_limit","apiErrorStatus":429,"message":{"model":"<synthetic>","content":[{"type":"text","text":"You've hit your session limit · resets 3pm"}]}}
+
+        """.utf8)
+        let entries = TranscriptTail.entries(in: data, dropFirst: false, queue: []).entries
+        guard case let .reply(last)? = Turn.turns(from: entries).last?.parts.last else { Issue.record("no reply part"); return }
+
+        #expect(last.isError && last.text == "You've hit your session limit · resets 3pm")
+        #expect(LiveSession(pid: 1, sessionId: "s", cwd: "/fixture", status: "idle").activity == .idle)
+    }
+
     @Test func skipsAStandaloneSystemReminderBeforeThePrompt() {
         let line = #"{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":" <system-reminder>\nA lantern is lit.\n</system-reminder>\n"},{"type":"text","text":"Sketch the island"}]}}"#
         let entries = TranscriptTail.entries(in: Data((line + "\n").utf8), dropFirst: false, queue: []).entries

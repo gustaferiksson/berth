@@ -52,7 +52,7 @@ private struct BackgroundTaskRow: View {
         let isShell = task.kind == .shell && task.status == .running
         let canStop = store.canStop(task)
         let stop = store.subagentStop(for: task)
-        let showsStop = isShell && (isHovering || isSelected)
+        let showsStop = isShell && canStop && (isHovering || isSelected)
         HStack(spacing: 9) {
             Image(systemName: task.symbol)
                 .font(.callout.weight(.medium))
@@ -70,12 +70,11 @@ private struct BackgroundTaskRow: View {
             Spacer(minLength: 4)
             if isShell || task.status == .running {
                 ZStack {
-                    if isShell {
+                    if isShell, canStop {
                         Button("Stop Shell", systemImage: "stop.fill") { store.stopBackgroundTask(task.id) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
-                            .disabled(!canStop)
-                            .help(canStop ? "Stop Shell" : "Berth can't identify this shell's process, so it can't be stopped here")
+                            .help("Stop Shell")
                             .opacity(showsStop ? 1 : 0)
                             .allowsHitTesting(showsStop)
                             .accessibilityHidden(!showsStop)

@@ -145,6 +145,45 @@ struct AntigravityTranscriptTests {
         #expect(Harness.antigravity.readTasks != nil && Harness.antigravity.supports(.backgroundTasks))
     }
 
+    @Test func timersAndEndedShellsAreNotRunningTasks() throws {
+        let running = { (index: Int, task: String, description: String) in
+            #"{"step_index":\#(index),"type":"GENERIC","status":"RUNNING","created_at":"2026-03-04T10:00:00Z","content":"Tool is running as a background task with task id: s/\#(task)\nTask Description: \#(description)\nTask logs are available at: file:///x"}"#
+        }
+        let message = { (index: Int, sender: String, body: String) in
+            #"{"step_index":\#(index),"type":"SYSTEM_MESSAGE","status":"DONE","content":"The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-03-04T10:05:00Z sender=\#(sender) priority=MESSAGE_PRIORITY_HIGH content=\#(body)\n</SYSTEM_MESSAGE>"}"#
+        }
+        let url = try write([
+            #"{"step_index":1,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","args":{"Path":"/fixture/a"}},{"name":"schedule","args":{"DurationSeconds":120,"Prompt":"Check the lantern","TimerCondition":"fixture"}}]}"#,
+            #"{"step_index":2,"type":"GENERIC","status":"DONE","content":"a"}"#,
+            running(3, "task-3", "Timer: 2m, Prompt: Check the lantern"),
+            running(4, "task-4", "sleep 20"),
+            running(5, "task-5", "sleep 30"),
+            running(6, "task-6", "sleep 40"),
+            message(7, "s/task-4", #"Task id \"s/task-4\" finished with result: Duration: 20s"#),
+            message(8, "s/task-5", #"Task id \"s/task-5\" was canceled with result: none"#),
+            message(9, "s/task-3", "Check the lantern"),
+            message(10, "system", String(repeating: "Subagent report. ", count: 30)),
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(AntigravityTranscript.tasks(root: url.deletingLastPathComponent(), session: url).map(\.id) == ["s/task-6"])
+
+        let entries = try #require(AntigravityTranscript.read(url, after: nil, queue: [])).entries
+        let schedule = try #require(entries.first { $0.toolID == "step-3" && $0.kind == .toolUse })
+        #expect(schedule.name == "ScheduleWakeup")
+        #expect(schedule.detail == "in 120s Check the lantern")
+        #expect(entries.first { $0.toolID == "step-3" && $0.kind == .toolResult }?.text.isEmpty == true)
+        #expect(entries.filter { $0.name == "notice" }.map(\.text) == [
+            #"Task id "s/task-4" finished with result: Duration: 20s"#,
+            #"Task id "s/task-5" was canceled with result: none"#,
+            "Woke up · Check the lantern",
+        ])
+        #expect(Turn.turns(from: entries).flatMap(\.parts).allSatisfy { part in
+            guard case let .work(calls) = part else { return true }
+
+            return calls.allSatisfy { $0.use.name != "ScheduleWakeup" || $0.kind == .schedule }
+        })
+    }
+
     private func write(_ lines: [String], suffix: String = "") throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "agy-transcript-\(UUID().uuidString).jsonl")
         try (lines.joined(separator: "\n") + "\n" + suffix).write(to: url, atomically: true, encoding: .utf8)
