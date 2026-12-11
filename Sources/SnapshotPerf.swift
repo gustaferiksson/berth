@@ -126,10 +126,11 @@ extension Snapshot {
 
     static func waitForProfiler() async {
         let attachDelay = UserDefaults.standard.double(forKey: "snapshotPerfAttachDelay")
-        guard attachDelay > 0 else { return }
-
-        print("perf waiting \(attachDelay) s for a profiler to attach to pid \(ProcessInfo.processInfo.processIdentifier)")
-        try? await Task.sleep(for: .seconds(attachDelay))
+        if attachDelay > 0 {
+            print("perf waiting \(attachDelay) s for a profiler to attach to pid \(ProcessInfo.processInfo.processIdentifier)")
+            try? await Task.sleep(for: .seconds(attachDelay))
+        }
+        if UserDefaults.standard.string(forKey: "snapshotPerfSample") != nil { berth_sampler_begin() }
     }
 
     private static func scrollPerformance(window: NSWindow, conversation: Bool = false, step name: String? = nil) async {
