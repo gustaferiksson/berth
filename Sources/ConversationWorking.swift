@@ -46,9 +46,14 @@ struct ConversationWorking: View {
         return TimelineView(.animation(minimumInterval: interval, paused: reduceMotion)) { timeline in
             let frame = reduceMotion ? (isClaude ? 4 : 0) : Int(timeline.date.timeIntervalSinceReferenceDate / interval) % frames.count
 
-            Text(verbatim: frames[frame])
-                .foregroundStyle(color)
-                .frame(width: 14)
+            ZStack {
+                ForEach(frames.indices, id: \.self) { index in
+                    Text(verbatim: frames[index])
+                        .opacity(index == frame ? 1 : 0)
+                }
+            }
+            .foregroundStyle(color)
+            .frame(width: 14)
         }
         .accessibilityHidden(true)
     }
