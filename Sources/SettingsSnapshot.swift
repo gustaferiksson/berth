@@ -79,7 +79,9 @@ enum SettingsSnapshot {
             exit(1)
         }
 
-        var failures: [String] = []
+        let first = SettingsIndex.page(navigation.page)
+        let expected = first.parent ?? first.id
+        var failures = await clickToolbar("Back", in: window) && navigation.page == expected ? [] : ["Back on opening \(first.id) went to \(navigation.page), expected \(expected)"]
         for location in SettingsIndex.locations {
             let id = location.entry.id
             navigation.litRows = []
@@ -88,6 +90,7 @@ enum SettingsSnapshot {
             failures += problems(revealing: id, in: navigation)
         }
         failures += await keyboardProblems(in: window, navigation: navigation)
+        failures += await historyProblems(in: window, navigation: navigation)
         for failure in failures {
             print("FAIL \(failure)")
         }
@@ -96,6 +99,8 @@ enum SettingsSnapshot {
     }
 
     private static func problems(revealing id: SettingID, in navigation: SettingsNavigation) -> [String] {
+        let leaf = SettingsIndex.location(of: id).page.id
+        guard navigation.page == leaf else { return ["\(id) opened \(navigation.page), not its page \(leaf)"] }
         guard let target = navigation.highlighted else { return ["\(id) highlighted nothing"] }
         guard sequence(first: id, next: { SettingsIndex.entry($0).gate }).contains(target) else { return ["\(id) highlighted \(target), which is neither the row nor its gate"] }
         guard let frame = navigation.rowFrames[target] else { return ["\(id) landed on \(target), which did not render"] }
@@ -147,6 +152,56 @@ enum SettingsSnapshot {
         guard (navigation.reveal?.serial ?? 0) > before, navigation.reveal?.id == top, navigation.highlighted == top else { return "clicking the top \(query) result opened \(navigation.reveal.map(\.id.rawValue) ?? "nothing"), expected \(top)" }
 
         return nil
+    }
+
+    private static func historyProblems(in window: NSWindow, navigation: SettingsNavigation) async -> [String] {
+        await press(["esc"], in: window)
+        let start = navigation.page
+        let query = start == .codex ? "push" : "codex"
+        await press(query.map(String.init) + ["return"], in: window)
+        try? await Task.sleep(for: .milliseconds(900))
+        let end = navigation.page
+        guard end != start else { return ["\(query) and return stayed on \(start)"] }
+        guard await clickToolbar("Forward", in: window), navigation.page == end else { return ["Forward right after opening a result left \(end) for \(navigation.page)"] }
+        guard await clickToolbar("Back", in: window) else { return ["no Back button among the toolbar items"] }
+
+        let afterBack = navigation.page
+        _ = await clickToolbar("Forward", in: window)
+        let afterForward = navigation.page
+        let drill = await drillProblems(in: window, navigation: navigation)
+        return [
+            afterBack == start ? nil : "Back went to \(afterBack), expected \(start)",
+            afterForward == end ? nil : "Forward went to \(afterForward), expected \(end)",
+        ].compactMap(\.self) + drill
+    }
+
+    private static func drillProblems(in window: NSWindow, navigation: SettingsNavigation) async -> [String] {
+        await press(["esc"], in: window)
+        navigation.go(to: .agents)
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let link = navigation.linkFrames[.claude], let content = window.contentView else { return ["Agents shows no Claude row"] }
+
+        await click(content.convert(link, to: nil), in: window)
+        return navigation.page == .claude ? [] : ["clicking the Claude row on Agents left \(navigation.page)"]
+    }
+
+    private static func clickToolbar(_ label: String, in window: NSWindow) async -> Bool {
+        let items = (window.toolbar?.items ?? []).flatMap { ($0 as? NSToolbarItemGroup)?.subitems ?? [$0] }
+        guard let view = items.first(where: { $0.label == label })?.view else { return false }
+
+        await click(view.convert(view.bounds, to: nil), in: window)
+        return true
+    }
+
+    private static func click(_ rect: NSRect, in window: NSWindow) async {
+        let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap { type in
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: rect.midX, y: rect.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        guard events.count == 2 else { return }
+
+        NSApp.postEvent(events[1], atStart: false)
+        window.sendEvent(events[0])
+        try? await Task.sleep(for: .milliseconds(700))
     }
 
     private static func addExtensionFixtures() {

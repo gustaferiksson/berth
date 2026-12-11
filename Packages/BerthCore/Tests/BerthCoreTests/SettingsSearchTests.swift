@@ -16,6 +16,7 @@ struct SettingsSearchTests {
     @Test func singleWordsFindTheirSetting() {
         #expect(ids("transparency").first == .windowTransparency)
         #expect(ids("codex").first == .codexEnabled)
+        #expect(SettingsSearch.groups(for: "codex").first?.page.trail == "Agents › Codex")
         #expect(ids("remote phone").first == .remoteEnabled)
         #expect(ids("language server").first == .languageServersEnabled)
     }
@@ -66,13 +67,25 @@ struct SettingsSearchTests {
         #expect(SettingsIndex.pages.map(\.id) == SettingsPageID.allCases)
     }
 
-    @Test func gatesPointAtAnotherSettingOnTheSamePage() {
+    @Test func gatesPointAtAnotherSettingOnTheSamePageOrItsParent() {
         for location in SettingsIndex.locations {
             guard let gate = location.entry.gate else { continue }
 
             #expect(gate != location.entry.id)
-            #expect(SettingsIndex.location(of: gate).page.id == location.page.id, "\(location.entry.id) gates on another page")
+            #expect([location.page.id, location.page.parent].contains(SettingsIndex.location(of: gate).page.id), "\(location.entry.id) gates on an unrelated page")
         }
+    }
+
+    @Test func subpagesSitOneLevelUnderACategoryNamedInTheirID() {
+        let legacy: [SettingsPageID] = [.general, .appearance, .sidebar, .terminal, .conversation, .review, .github, .browser, .simulator, .remote, .about]
+        #expect(legacy.allSatisfy { SettingsIndex.page($0).group != nil })
+        for page in SettingsIndex.pages {
+            guard let parent = page.parent else { continue }
+
+            #expect(SettingsIndex.page(parent).group != nil, "\(page.id) sits under another sub-page")
+            #expect(page.id.rawValue.hasPrefix(parent.rawValue + "."), "\(page.id) isn't named after \(parent)")
+        }
+        #expect(SettingsIndex.sidebarGroups.joined().map(\.id) == SettingsIndex.pages.filter { $0.parent == nil }.map(\.id))
     }
 }
 

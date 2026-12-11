@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct BrowserSettings: View {
+    let page: SettingsTab
     @Environment(Store.self) private var store
     @AppStorage(BrowserModel.searchKey) private var search = BrowserSearch.duckDuckGo
     @AppStorage(BrowserModel.persistentDataKey) private var keepsWebsiteData = false
@@ -16,7 +17,7 @@ struct BrowserSettings: View {
 
     var body: some View {
         let extensions = store.browser.extensions
-        SettingsForm(page: .browser, hidden: extensions.entries.isEmpty ? [.browserExtensionList] : []) { id in
+        SettingsForm(page: page, hidden: extensions.entries.isEmpty ? [.browserExtensionList] : [], values: [.extensions: areExtensionsEnabled ? "On" : "Off"]) { id in
             if id == .browserSearchEngine {
                 Picker(selection: $search) {
                     ForEach(BrowserSearch.allCases, id: \.self) { Text($0.title).tag($0) }

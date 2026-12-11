@@ -18,9 +18,19 @@ struct SettingsView: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
+                .id(navigation.page)
                 .navigationTitle(SettingsIndex.page(navigation.page).title)
+                .toolbar {
+                    ToolbarItemGroup(placement: .navigation) {
+                        Button("Back", systemImage: "chevron.left", action: navigation.goBack)
+                            .disabled(navigation.back.isEmpty)
+                        Button("Forward", systemImage: "chevron.right", action: navigation.goForward)
+                            .disabled(navigation.forward.isEmpty)
+                    }
+                }
         }
         .environment(navigation)
+        .background(UnifiedToolbar())
         .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: hits) }
         .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, in: hits) }
         .onKeyPress(.return, phases: .down) { _ in
@@ -37,7 +47,7 @@ struct SettingsView: View {
         }
         .onChange(of: navigation.query) { navigation.highlightedResult = hits.first?.id }
         .onChange(of: storedTab) {
-            if let page = SettingsTab(rawValue: storedTab) { navigation.page = page }
+            if let page = SettingsTab(rawValue: storedTab) { navigation.go(to: page) }
         }
         .onChange(of: navigation.page) {
             if !SettingsNavigation.isSnapshot { storedTab = navigation.page.rawValue }
@@ -52,19 +62,25 @@ struct SettingsView: View {
     @ViewBuilder
     private func sidebar(_ groups: [SettingsSearch.PageHits]) -> some View {
         if navigation.query.trimmingCharacters(in: .whitespaces).isEmpty {
-            List(SettingsIndex.pages, selection: pageSelection) { page in
-                Label(page.title, systemImage: page.symbol)
+            List(selection: pageSelection) {
+                ForEach(SettingsIndex.sidebarGroups.indices, id: \.self) { index in
+                    Section {
+                        ForEach(SettingsIndex.sidebarGroups[index]) { page in
+                            Label { Text(page.title) } icon: { SettingsIcon(page: page, size: 20) }
+                        }
+                    }
+                }
             }
         } else if groups.isEmpty {
             ContentUnavailableView.search(text: navigation.query)
         } else {
             List(selection: resultSelection) {
                 ForEach(groups) { group in
-                    Section(group.page.title) {
+                    Section(group.page.trail) {
                         ForEach(group.hits) { hit in
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(hit.entry.title)
-                                Text(hit.section.title ?? hit.entry.detail)
+                                Text(hit.entry.detail)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -78,26 +94,29 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        switch navigation.page {
-        case .general: GeneralSettings()
+        let page = navigation.page
+        switch page {
+        case .general, .openingPrompts: GeneralSettings(page: page)
         case .appearance: AppearanceSettings()
-        case .sidebar: SidebarSettings()
+        case .sidebar, .usage: SidebarSettings(page: page)
         case .terminal: TerminalSettings()
-        case .conversation: ConversationSettings()
-        case .review: ReviewSettings()
+        case .agents, .claude, .codex, .antigravity: AgentsSettings(page: page)
+        case .control: AgentControlSettings()
+        case .conversation, .conversationText: ConversationSettings(page: page)
+        case .review, .diffStyle, .reviewLayout, .languageServers: ReviewSettings(page: page)
         case .github: GitHubSettings()
-        case .browser: BrowserSettings()
+        case .browser, .extensions: BrowserSettings(page: page)
         case .simulator: SimulatorSettings()
-        case .remote: RemoteSettings()
+        case .remote, .pushNotifications: RemoteSettings(page: page)
         case .about: AboutSettings()
         }
     }
 
     private var pageSelection: Binding<SettingsTab?> {
         Binding {
-            navigation.page
+            SettingsIndex.page(navigation.page).parent ?? navigation.page
         } set: { page in
-            if let page { navigation.page = page }
+            if let page { navigation.go(to: page) }
         }
     }
 
@@ -119,4 +138,18 @@ struct SettingsView: View {
         navigation.highlightedResult = hits[min(max(current + offset, 0), hits.count - 1)].id
         return .handled
     }
+}
+
+// Settings scenes get the preference toolbar style, which centres the toolbar under the title.
+private struct UnifiedToolbar: NSViewRepresentable {
+    final class WindowStyler: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.toolbarStyle = .unified
+        }
+    }
+
+    func makeNSView(context _: Context) -> NSView { WindowStyler() }
+
+    func updateNSView(_: NSView, context _: Context) {}
 }

@@ -45,7 +45,7 @@ public enum SettingsSearch {
         let entry = location.entry
         let title = tokens(entry.title)
         let keywords = entry.keywords.map(tokens)
-        let places = tokens([location.section.title, location.page.title].compactMap(\.self).joined(separator: " "))
+        let places = tokens([location.section.title, location.page.trail].compactMap(\.self).joined(separator: " "))
         let detail = tokens(entry.detail)
         let key = entry.key?.lowercased() ?? ""
         var total = title.joined(separator: " ").hasPrefix(phrase) ? 15 : 0
