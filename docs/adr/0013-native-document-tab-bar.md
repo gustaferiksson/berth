@@ -1,5 +1,7 @@
 # 0013 Document tabs use AppKit's private tab bar
 
+Superseded by 0015.
+
 ## Context
 
 Review's document tabs (files, diffs, commits, PR and issue pages, and now child agents) were a hand-built SwiftUI strip. The flow overhaul wants tabs that look native, "exactly those Ghostty uses". Those are `NSTabBar`, the private view AppKit builds for window tabs and Ghostty places in its titlebar. No public API shows that bar outside a window's tab group.

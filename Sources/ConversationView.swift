@@ -897,11 +897,9 @@ private struct ConversationTaskList: View {
                     } else if model.processShellIDs.contains(task.id) {
                         StopButton(title: "Stop Shell") { model.stopProcessShell(task.id) }
                             .help("Stop Shell")
-                    } else if task.kind == RemoteTask.shell {
-                        let canStop = store.backgroundTask(matching: task.id).map(store.canStop) ?? false
+                    } else if task.kind == RemoteTask.shell, store.backgroundTask(matching: task.id).map(store.canStop) == true {
                         StopButton(title: "Stop Shell") { store.stopBackgroundTask(task.id) }
-                            .disabled(!canStop)
-                            .help(canStop ? "Stop Shell" : "Berth can't identify this shell's process, so it can't be stopped here")
+                            .help("Stop Shell")
                     } else if let (background, mode) = stoppable {
                         StopButton(title: mode.title) { store.stopSubagent(background) }
                             .help(mode.title)
@@ -1087,8 +1085,11 @@ private struct ConversationBottomBar: View {
                 }
             }
             if let target = store.pendingHandoffs[tab.id] {
-                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store) { store.pendingHandoffs[tab.id] = nil }
-                    .transition(.blurReplace)
+                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store, warning: model.handoffWarning, handOffAnyway: { Task { await model.handOffAnyway() } }, cancel: {
+                    model.handoffWarning = nil
+                    store.pendingHandoffs[tab.id] = nil
+                })
+                .transition(.blurReplace)
             }
             VStack(spacing: 2) {
                 ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, waiting: denial, focusRequest: composerFocus)

@@ -3,6 +3,7 @@ import AppKit
 import BerthCore
 import Foundation
 import GhosttyTerminal
+import SQLite3
 
 @MainActor
 enum ConversationProbe {
@@ -40,6 +41,7 @@ extension Snapshot {
     private static var showsAntigravityTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationAntigravityTasks") }
     private static var showsCodexTasks: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationCodexTasks") }
     private static var showsAntigravityApproval: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationAntigravityApproval") }
+    private static var showsAntigravityError: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationAntigravityError") }
     private static var showsSlashCommands: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashCommands") }
     private static var showsSlashRows: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationSlashRows") }
     private static var showsNotices: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationNotices") }
@@ -53,7 +55,7 @@ extension Snapshot {
     }
 
     private static var usesAntigravityConversation: Bool {
-        showsAntigravityApproval || showsAntigravityTasks || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "antigravity"
+        showsAntigravityApproval || showsAntigravityTasks || showsAntigravityError || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "antigravity"
     }
 
     private static var conversationStart: Date { Date.now.addingTimeInterval(-420) }
@@ -466,7 +468,40 @@ extension Snapshot {
                 #"{"step_index":16,"type":"GENERIC","status":"RUNNING","created_at":"\#(ISO8601DateFormatter().string(from: .now - 50))","content":"Tool is running as a background task with task id: fixture/task-16\nTask Description: swift test --filter DailyExportTests\nTask logs are available at: file:///tmp/fixture.log"}"#,
             ]
         }
+        if showsAntigravityError {
+            let timer = "Timer: 2m, Prompt: Check the export run"
+            lines += [
+                #"{"step_index":13,"type":"USER_INPUT","content":"<USER_REQUEST>Run the full export and check it when it finishes.</USER_REQUEST>"}"#,
+                #"{"step_index":14,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"schedule","args":{"DurationSeconds":120,"Prompt":"Check the export run","TimerCondition":"fixture"}}]}"#,
+                #"{"step_index":15,"type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: fixture/task-15\nTask Description: \#(timer)"}"#,
+                #"{"step_index":16,"type":"PLANNER_RESPONSE","content":"The export is running. I will check it in two minutes."}"#,
+                #"{"step_index":17,"type":"SYSTEM_MESSAGE","content":"The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-03-04T10:02:00Z sender=fixture/task-15 priority=MESSAGE_PRIORITY_HIGH content=Check the export run\n</SYSTEM_MESSAGE>"}"#,
+            ]
+            seedAntigravityErrorDatabase(at: directory.appending(path: "conversations/\(antigravityConversationSession).db"), index: 18)
+        }
         try? (lines.joined(separator: "\n") + "\n").write(to: logs.appending(path: "transcript_full.jsonl"), atomically: true, encoding: .utf8)
+    }
+
+    // agy's step payload is protobuf, with the printed error at field 24.3.1
+    private static func seedAntigravityErrorDatabase(at url: URL, index: Int) {
+        let message = Data("Individual quota reached. Please upgrade your plan for higher limits. Resets in 7m0s.".utf8)
+        let details = Data([0x0A, UInt8(message.count)]) + message
+        let error = Data([0x1A, UInt8(details.count)]) + details
+        let payload = Data([0x08, 17, 0xC2, 0x01, UInt8(error.count)]) + error
+        try? FileManager.default.removeItem(at: url)
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        guard sqlite3_open(url.path, &database) == SQLITE_OK,
+              sqlite3_exec(database, "CREATE TABLE steps(idx integer PRIMARY KEY, step_type integer NOT NULL DEFAULT 0, status integer NOT NULL DEFAULT 0, step_payload blob)", nil, nil, nil) == SQLITE_OK
+        else { return }
+
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(database, "INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, 17, 3, ?)", -1, &statement, nil) == SQLITE_OK else { return }
+
+        sqlite3_bind_int64(statement, 1, Int64(index))
+        _ = payload.withUnsafeBytes { sqlite3_bind_blob(statement, 2, $0.baseAddress, Int32($0.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self)) }
+        sqlite3_step(statement)
     }
 
     private static func movedShellRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {

@@ -156,11 +156,16 @@ public enum CodexTranscript {
         let reviewOutput: ReviewOutput?
         let images: Strings?
         let localImages: Strings?
+        let error: Failure?
 
         enum CodingKeys: String, CodingKey {
-            case type, id, message, reason, name, arguments, input, output, item, changes, success, stdout, stderr, query, results, info, kind, images
+            case type, id, message, reason, name, arguments, input, output, item, changes, success, stdout, stderr, query, results, info, kind, images, error
             case callID = "call_id", agentPath = "agent_path", userFacingHint = "user_facing_hint", reviewOutput = "review_output", localImages = "local_images"
         }
+    }
+
+    struct Failure: Decodable {
+        let message: String?
     }
 
     struct Record: Decodable {
@@ -342,6 +347,9 @@ public enum CodexTranscript {
             if record.type == "event_msg" {
                 if type == "task_started" { isTurnOpen = true }
                 if type == "task_complete" || type == "turn_aborted" { isTurnOpen = false }
+                if let message = payload.error?.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty, type == "task_complete" || type == "turn_aborted" {
+                    entries.append(RemoteEntry(id: "\(record.timestamp)-error", kind: .reply, text: TranscriptTail.cappedProse(message), isError: true, date: date))
+                }
                 let kind: RemoteEntry.Kind? = switch type {
                 case "user_message": .prompt
                 case "agent_message": .reply
