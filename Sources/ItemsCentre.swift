@@ -22,6 +22,7 @@ private struct ItemCard<Content: View>: View {
 
     var body: some View {
         content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.background ?? Color(nsColor: .textBackgroundColor))
             .clipShape(.rect(cornerRadius: CardBorder.radius, style: .continuous))
             .overlay { CardBorder() }

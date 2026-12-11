@@ -1111,6 +1111,8 @@ extension Snapshot {
 
             case "stop": store.conversationModels[tab.id]?.interrupt()
 
+            case "segment": store.sidebarSegment = argument == "prs" ? .pullRequests : SidebarSegment(rawValue: argument) ?? .sessions
+
             case "allow": store.conversationModels[tab.id]?.answer(.digit1, waitingFor: shown?.waitingFor, since: shown?.since)
 
             case "deny": store.conversationModels[tab.id]?.answer(.escape, waitingFor: shown?.waitingFor, since: shown?.since)
