@@ -377,6 +377,11 @@ extension Snapshot {
                     flushDisplay(window)
                     try? await Task.sleep(for: .milliseconds(400))
                 }
+                await toggle("toggle conversation", rounds * 4, check: { shownTabProblem(store: store, window: window) }, { _ in
+                    guard let main = store.mainTabID else { return }
+
+                    if store.conversationTabIDs.contains(main) { store.conversationTabIDs.remove(main) } else { store.conversationTabIDs.insert(main) }
+                })
                 await toggle("switch shell to Claude tab", rounds * 12, prepare: showShell, check: { shownTabProblem(store: store, window: window) }, { _ in store.activate(.tab(conversationTabID)) })
             }
         }
