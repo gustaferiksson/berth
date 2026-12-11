@@ -69,6 +69,7 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
+                            .listRowBackground(hit.id == navigation.highlightedResult ? RoundedRectangle(cornerRadius: 8).fill(.tint.opacity(0.25)).padding(.horizontal, 10) : nil)
                         }
                     }
                 }
@@ -102,10 +103,12 @@ struct SettingsView: View {
 
     private var resultSelection: Binding<SettingID?> {
         Binding {
-            navigation.highlightedResult
+            nil
         } set: { id in
+            guard let id else { return }
+
             navigation.highlightedResult = id
-            if let id { navigation.open(id) }
+            navigation.open(id)
         }
     }
 

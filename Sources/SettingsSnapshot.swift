@@ -57,7 +57,7 @@ enum SettingsSnapshot {
         guard !keys.isEmpty else { return }
 
         func searchField(_ view: NSView) -> NSSearchField? { view as? NSSearchField ?? view.subviews.lazy.compactMap(searchField).first }
-        if let field = searchField(window.contentView?.superview ?? NSView()), !(window.firstResponder is NSTextView) { window.makeFirstResponder(field) }
+        if let field = searchField(window.contentView?.superview ?? NSView()), (window.firstResponder as? NSTextView)?.delegate as? NSSearchField !== field { window.makeFirstResponder(field) }
         let special: [String: (characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags)] = [
             "down": (String(UnicodeScalar(NSDownArrowFunctionKey)!), 125, [.numericPad, .function]),
             "up": (String(UnicodeScalar(NSUpArrowFunctionKey)!), 126, [.numericPad, .function]),
@@ -122,14 +122,31 @@ enum SettingsSnapshot {
         await press(["up", "return"], in: window)
         try? await Task.sleep(for: .milliseconds(900))
         let opened = navigation.highlighted
+        let openedPage = navigation.page
         await press(["esc"], in: window)
+        let cleared = navigation.query
+        let clicked = await clickTopResult(of: "font", in: window, navigation: navigation)
         return [
             typed == "transp" ? nil : "typing transp left the query \"\(typed)\"",
             first == hits[0] ? nil : "transp highlighted \(first.map(\.rawValue) ?? "nothing") first, expected \(hits[0])",
             second == hits[1] ? nil : "down highlighted \(second.map(\.rawValue) ?? "nothing"), expected \(hits[1])",
-            opened == hits[0] && navigation.page == .appearance ? nil : "up and return opened \(opened.map(\.rawValue) ?? "nothing") on \(navigation.page), expected \(hits[0])",
-            navigation.query.isEmpty ? nil : "esc left the query \"\(navigation.query)\"",
+            opened == hits[0] && openedPage == .appearance ? nil : "up and return opened \(opened.map(\.rawValue) ?? "nothing") on \(openedPage), expected \(hits[0])",
+            cleared.isEmpty ? nil : "esc left the query \"\(cleared)\"",
+            clicked,
         ].compactMap(\.self)
+    }
+
+    private static func clickTopResult(of query: String, in window: NSWindow, navigation: SettingsNavigation) async -> String? {
+        await press(query.map(String.init), in: window)
+        func outline(_ view: NSView) -> NSOutlineView? { view as? NSOutlineView ?? view.subviews.lazy.compactMap(outline).first }
+        guard let top = SettingsSearch.results(for: query).first?.id, let table = outline(window.contentView ?? NSView()), table.numberOfRows > 1 else { return "no results list to click for \(query)" }
+
+        let before = navigation.reveal?.serial ?? 0
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try? await Task.sleep(for: .milliseconds(900))
+        guard (navigation.reveal?.serial ?? 0) > before, navigation.reveal?.id == top, navigation.highlighted == top else { return "clicking the top \(query) result opened \(navigation.reveal.map(\.id.rawValue) ?? "nothing"), expected \(top)" }
+
+        return nil
     }
 
     private static func addExtensionFixtures() {

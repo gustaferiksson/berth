@@ -26,6 +26,7 @@ final class SettingsNavigation {
     @ObservationIgnored var rowFrames: [SettingID: CGRect] = [:]
     @ObservationIgnored var boundKeys: [SettingID: String] = [:]
     @ObservationIgnored var litRows: Set<SettingID> = []
+    @ObservationIgnored var handledReveal = 0
 
     init(page: SettingsTab) {
         self.page = page
@@ -145,7 +146,9 @@ private struct SettingsReveal: ViewModifier {
     }
 
     private func reveal(with proxy: ScrollViewProxy) async {
-        guard let request = navigation.reveal, SettingsIndex.location(of: request.id).page.id == page else { return }
+        guard let request = navigation.reveal, request.serial > navigation.handledReveal, SettingsIndex.location(of: request.id).page.id == page else { return }
+
+        navigation.handledReveal = request.serial
 
         var target = request.id
         while hidden.contains(target), let gate = SettingsIndex.entry(target).gate {

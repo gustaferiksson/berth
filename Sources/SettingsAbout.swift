@@ -33,6 +33,7 @@ struct AboutSettings: View {
                     Button(SettingsIndex.entry(.checkForUpdates).title) { updater.check(.manual) }
                         .disabled(updater.isBusy)
                         .settingRow(.checkForUpdates)
+                        .fixedSize()
                 }
             }
             .padding(.top, 12)
