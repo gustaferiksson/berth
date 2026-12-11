@@ -1151,6 +1151,11 @@ extension Snapshot {
 
             case "clearwrite": writeClear(prompt: argument, store: store)
 
+            case "submitcleared":
+                let outcome = await store.submit(argument, files: [], to: tab.sessionID ?? "")
+                print("submit to the cleared session \(outcome)")
+                if case .refused = outcome { passed = false }
+
             case "cleared":
                 let model = store.conversationModels[tab.id]
                 let prompts = model?.turns.compactMap(\.prompt?.text) ?? []
