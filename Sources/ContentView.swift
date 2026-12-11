@@ -28,6 +28,7 @@ struct ContentView: View {
     @State private var keepsSidebarForDiff = false
     @State private var paneSidebarWidth = SessionPanel.idealWidth
     @State private var previousLauncherScope: LauncherMode?
+    @State private var hasShownItems = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
@@ -67,13 +68,22 @@ struct ContentView: View {
                     .navigationSplitViewColumnWidth(min: 220, ideal: leadingSidebarWidth, max: 440)
             }
         } detail: {
-            PanedSplit(store: store, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth)
+            PanedSplit(store: store, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth, isShown: !showsItems)
                 .background { SplitWidthSettled(isActive: showsColumn, isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) }
                 .opacity(showsItems ? 0 : 1)
                 .allowsHitTesting(!showsItems)
                 .accessibilityHidden(showsItems)
                 .overlay {
-                    if showsItems { ItemsCentre() }
+                    if showsItems || hasShownItems {
+                        ItemsCentre()
+                            .opacity(showsItems ? 1 : 0)
+                            .allowsHitTesting(showsItems)
+                            .accessibilityHidden(!showsItems)
+                            .disabled(!showsItems)
+                    }
+                }
+                .onChange(of: showsItems, initial: true) {
+                    if showsItems { hasShownItems = true }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
                 .onChange(of: store.launcherMode) {
@@ -410,15 +420,18 @@ private struct PanedSplit: View {
     let isDiffCollapsed: Bool
     let isTerminalBelow: Bool
     let browserSidebarWidth: CGFloat
+    let isShown: Bool
     @State private var columnFrame = CGRect.zero
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let browserURL = store.shownPane == .browser ? store.browser.shownTab?.url : nil
-        TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth) { frame in
-            if columnFrame != frame { columnFrame = frame }
+        FrozenWhenHidden(isShown: isShown) {
+            TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth) { frame in
+                if columnFrame != frame { columnFrame = frame }
+            }
+            .overlay(alignment: .topLeading) { PaneTerminals(store: store, column: columnFrame) }
         }
-        .overlay(alignment: .topLeading) { PaneTerminals(store: store, column: columnFrame) }
     }
 }
 
