@@ -343,7 +343,7 @@ extension Snapshot {
                     mainTimes.append(mainThreadMilliseconds() - mainStart)
                     counts.append(PerfCounters.drain())
                 }
-                reportPerformance("switch document tab to \(label) (\(NativeTabBarSupport.isSupported ? "native bar" : "fallback strip"))", times, cpuMilliseconds() - cpuStart)
+                reportPerformance("switch document tab to \(label)", times, cpuMilliseconds() - cpuStart)
                 reportPerfRow("switch document tab to \(label)", wall: times, main: mainTimes, counts: counts)
             }
         }

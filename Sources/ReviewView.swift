@@ -1636,7 +1636,7 @@ struct ReviewDiffColumn: View {
         let style = ReviewStyle.matching(scheme: colorScheme, fontFamily: fontFamily, fontSize: fontSize, lineHeightMultiple: lineHeight, ghostty: store.theme).withSyntaxColors(syntaxColors)
         VStack(spacing: 0) {
             if !isFiles {
-                if let model = store.reviewModel { strip(model, tab: model.isPreviewSelected ? nil : model.selectedTab, style: style) } else { Spacer().frame(height: DocumentTabBar.height + 4) }
+                if let model = store.reviewModel { ReviewDocumentStrip(store: store, model: model, style: style, isUnified: isUnified) } else { Spacer().frame(height: ReviewDocumentStrip.height) }
                 Divider()
             }
             Group {
@@ -1833,87 +1833,95 @@ struct ReviewDiffColumn: View {
         .font(.caption)
         .padding(.horizontal, 10)
     }
+}
 
-    private func strip(_ model: ReviewModel, tab: ReviewTab?, style: ReviewStyle) -> some View {
-        GlassEffectContainer {
-            HStack {
-                if tab != nil {
-                    GlassCapsule {
-                        Button(AppAction.goBack.title, systemImage: AppAction.goBack.symbol) { model.go(by: -1) }
-                            .disabled(!model.canGoBack)
-                            .help("\(AppAction.goBack.title) (⌘-)")
-                        Button(AppAction.goForward.title, systemImage: AppAction.goForward.symbol) { model.go(by: 1) }
-                            .disabled(!model.canGoForward)
-                            .help("\(AppAction.goForward.title) (⌘⇧-)")
-                    }
-                    .padding(.leading, 10)
+private struct ReviewDocumentStrip: View {
+    static let height = 32.0
+
+    let store: Store
+    let model: ReviewModel
+    let style: ReviewStyle
+    let isUnified: Bool
+    @AppStorage(ReviewDiffLayout.key) private var diffLayout = ReviewDiffLayout.auto
+    @AppStorage(ReviewStyle.wrapsLinesKey) private var wrapsLines = false
+
+    var body: some View {
+        let _ = PerfCounters.body(Self.self)
+        let tab = model.isPreviewSelected ? nil : model.selectedTab
+        HStack(spacing: 6) {
+            PillButtonGroup {
+                Button(AppAction.goBack.title, systemImage: AppAction.goBack.symbol) { model.go(by: -1) }
+                    .disabled(tab == nil || !model.canGoBack)
+                    .help("\(AppAction.goBack.title) (⌘-)")
+                Button(AppAction.goForward.title, systemImage: AppAction.goForward.symbol) { model.go(by: 1) }
+                    .disabled(tab == nil || !model.canGoForward)
+                    .help("\(AppAction.goForward.title) (⌘⇧-)")
+            }
+            tabBar
+                .id(ObjectIdentifier(model))
+                .layoutPriority(1)
+            Spacer(minLength: 0)
+            if tab?.document.compare != nil {
+                PillButtonGroup {
+                    Button("Previous Change", systemImage: "chevron.up") { model.changeStep = -1 }
+                        .help("Previous Change (⌃⌥↑)")
+                    Button("Next Change", systemImage: "chevron.down") { model.changeStep = 1 }
+                        .help("Next Change (⌃⌥↓)")
                 }
-                tabBar(model)
-                if tab?.document.compare != nil {
-                    GlassCapsule {
-                        Button("Previous Change", systemImage: "chevron.up") { model.changeStep = -1 }
-                            .help("Previous Change (⌃⌥↑)")
-                        Button("Next Change", systemImage: "chevron.down") { model.changeStep = 1 }
-                            .help("Next Change (⌃⌥↓)")
+            }
+            if let tab, !tab.document.path.isEmpty {
+                PillButtonGroup {
+                    if tab.document.isMarkdown {
+                        let action = store.rendersMarkdown ? AppAction.showMarkdownSource : .showRenderedMarkdown
+                        Button(action.title, systemImage: action.symbol) { action.perform(on: store) }
+                            .foregroundStyle(store.rendersMarkdown ? Color.accentColor : Color(nsColor: style.secondary))
+                            .help("\(action.title) (⇧⌘M)")
                     }
-                    .padding(.leading, 6)
-                }
-                HStack(spacing: 6) {
-                    if let tab, !tab.document.path.isEmpty {
-                        GlassCapsule {
-                            if tab.document.isMarkdown {
-                                let action = store.rendersMarkdown ? AppAction.showMarkdownSource : .showRenderedMarkdown
-                                Button(action.title, systemImage: action.symbol) { action.perform(on: store) }
-                                    .foregroundStyle(store.rendersMarkdown ? Color.accentColor : Color(nsColor: style.secondary))
-                                    .help("\(action.title) (⇧⌘M)")
-                            }
-                            if !tab.document.isMarkdown || !store.rendersMarkdown {
-                                Button("Wrap Lines", systemImage: "arrow.turn.down.left") { wrapsLines.toggle() }
-                                    .foregroundStyle(wrapsLines ? Color.accentColor : Color(nsColor: style.secondary))
-                                    .help("Wrap Lines")
-                            }
-                            if model.selectedDocumentHasBothSides {
-                                Button(isUnified ? "Show Side by Side" : "Show Inline", systemImage: isUnified ? "rectangle.split.2x1" : "rectangle") {
-                                    diffLayout = isUnified ? .sideBySide : .inline
-                                }
-                                .help(isUnified ? "Show Side by Side" : "Show Inline")
-                            }
-                            if AppAction.save.isAvailable(in: store) {
-                                Button(AppAction.save.title, systemImage: AppAction.save.symbol) { AppAction.save.perform(on: store) }
-                                    .help("\(AppAction.save.title) (⌘S)")
-                            }
+                    if !tab.document.isMarkdown || !store.rendersMarkdown {
+                        Button("Wrap Lines", systemImage: "arrow.turn.down.left") { wrapsLines.toggle() }
+                            .foregroundStyle(wrapsLines ? Color.accentColor : Color(nsColor: style.secondary))
+                            .help("Wrap Lines")
+                    }
+                    if model.selectedDocumentHasBothSides {
+                        Button(isUnified ? "Show Side by Side" : "Show Inline", systemImage: isUnified ? "rectangle.split.2x1" : "rectangle") {
+                            diffLayout = isUnified ? .sideBySide : .inline
                         }
+                        .help(isUnified ? "Show Side by Side" : "Show Inline")
+                    }
+                    if AppAction.save.isAvailable(in: store) {
+                        Button(AppAction.save.title, systemImage: AppAction.save.symbol) { AppAction.save.perform(on: store) }
+                            .help("\(AppAction.save.title) (⌘S)")
                     }
                 }
-                .padding(.leading, 6)
-                .padding(.trailing, 10)
             }
         }
         .foregroundStyle(Color(nsColor: style.secondary))
-        .frame(height: 32)
+        .padding(.horizontal, 10)
+        .frame(height: Self.height)
     }
 
-    private func tabBar(_ model: ReviewModel) -> some View {
+    private var tabBar: some View {
         DocumentTabBar(
-            items: tabItems(of: model),
+            items: tabItems,
             selection: model.isPreviewSelected ? ReviewModel.previewTabID : model.selectedTabID,
             select: { model.showTab($0) },
             close: { id in
                 if id == ReviewModel.previewTabID { model.closePreview() } else { store.closeDiff(tab: id) }
             },
+            keep: { model.keep($0) },
             move: { model.moveTab($0, to: $1) },
-            actions: { tabActions(for: $0, in: model) }
+            actions: { tabActions(for: $0) }
         )
     }
 
-    private func tabItems(of model: ReviewModel) -> [DocumentTabItem] {
-        let items = model.tabs.map { tabItem($0, in: model) }
+    private var tabItems: [DocumentTabItem] {
+        let items = model.tabs.map(tabItem)
         guard model.isPreviewOpen else { return items }
 
-        return items + [DocumentTabItem(id: ReviewModel.previewTabID, title: "Preview", help: "Preview")]
+        return items + [DocumentTabItem(id: ReviewModel.previewTabID, title: "Preview", help: "Preview", symbol: "globe", isMovable: false)]
     }
 
-    private func tabItem(_ tab: ReviewTab, in model: ReviewModel) -> DocumentTabItem {
+    private func tabItem(_ tab: ReviewTab) -> DocumentTabItem {
         let document = tab.document
         let name = (document.path as NSString).lastPathComponent
         let folders = document.path.split(separator: "/").dropLast()
@@ -1939,11 +1947,25 @@ struct ReviewDiffColumn: View {
         } else {
             name
         }
-        let previewHint = if !tab.isPreview { "" } else if model.isReadOnly(document) { ". Keep this preview tab from its menu." } else { ". Edit to keep this preview tab." }
+        let symbol = if document.agent != nil || document.subagent != nil {
+            SidebarSegment.sessions.symbol
+        } else if document.issue != nil {
+            SidebarSegment.issues.symbol
+        } else if document.pullRequestTab == .details {
+            SidebarSegment.pullRequests.symbol
+        } else if case .commit = document.compare {
+            ReviewScope.commits.symbol
+        } else if document.compare != nil {
+            ReviewScope.changes.symbol
+        } else {
+            "doc.text"
+        }
+        let previewHint = if !tab.isPreview { "" } else if model.isReadOnly(document) { ". Double-click to keep this preview tab." } else { ". Double-click or edit to keep this preview tab." }
         return DocumentTabItem(
             id: tab.id,
             title: parents.isEmpty ? title : "\(title) · \(parents.joined(separator: "/"))",
             help: "\(document.path.isEmpty ? title : document.path + compare)\(previewHint)",
+            symbol: symbol,
             dot: document.agent.flatMap(agentDot) ?? document.subagent.flatMap(subagentDot),
             isPreview: tab.isPreview
         )
@@ -1961,7 +1983,7 @@ struct ReviewDiffColumn: View {
         }
     }
 
-    private func tabActions(for id: UUID, in model: ReviewModel) -> [DocumentTabAction] {
+    private func tabActions(for id: UUID) -> [DocumentTabAction] {
         guard let tab = model.tabs.first(where: { $0.id == id }) else { return [DocumentTabAction(title: "Close") { model.closePreview() }] }
 
         let document = tab.document
