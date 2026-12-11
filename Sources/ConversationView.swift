@@ -336,7 +336,7 @@ struct ConversationView: View {
             .onChange(of: isActionable) {
                 guard store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
 
-                if isActionable, isDraftEmpty { isFocused = true } else if !isActionable { composerFocus += 1 }
+                if isActionable, isDraftEmpty { isFocused = true } else { composerFocus += 1 }
             }
     }
 
