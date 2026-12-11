@@ -74,7 +74,7 @@ Docs: code.claude.com/docs/en/sub-agents ("/tasks and clearing rows", `x` stops 
 
 ## /clear
 
-`/clear` starts a new session id in the same process. The live file's `sessionId` moves to it, and the old transcript gets nothing. The new transcript is created at once and starts with a `SessionStart` hook attachment (`hookName` `SessionStart:clear`, only when a hook is installed), the `<local-command-caveat>` meta record, the `<command-name>/clear</command-name>` user record and an empty `local_command` stdout record. The next typed prompt follows them. `Store.refreshLive` rekeys the tab by the live file, and `Turn.turns` hides the `/clear` record and everything before it.
+`/clear` starts a new session id in the same process, and the old transcript gets nothing. Berth assumes the live file's `sessionId` moves to the new id, as it does for `/resume`. This is not yet observed in a live file. The new transcript is created at once and starts with a `SessionStart` hook attachment (`hookName` `SessionStart:clear`, only when a hook is installed), the `<local-command-caveat>` meta record, the `<command-name>/clear</command-name>` user record and an empty `local_command` stdout record. The next typed prompt follows them. `Store.refreshLive` rekeys the tab by the live file, and `Turn.turns` hides the `/clear` record and everything before it.
 
 ## Typed prompts
 
