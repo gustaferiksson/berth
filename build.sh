@@ -22,7 +22,9 @@ fi
 SIGN_ID="${CODE_SIGN_IDENTITY:--}"
 SIGN_ARGS=( "CODE_SIGN_IDENTITY=${SIGN_ID}" )
 if [[ "$SIGN_ID" != "-" ]]; then
-  SIGN_ARGS+=( "CODE_SIGN_STYLE=Manual" "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:?set DEVELOPMENT_TEAM in .env}" "OTHER_CODE_SIGN_FLAGS=--timestamp" "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO" )
+  SIGN_ARGS+=( "CODE_SIGN_STYLE=Manual" "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:?set DEVELOPMENT_TEAM in .env}" "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO" )
+  # Notarization needs a secure timestamp; Debug skips the round trip to Apple on every re-sign.
+  [[ "$CONFIGURATION" == "Release" ]] && SIGN_ARGS+=( "OTHER_CODE_SIGN_FLAGS=--timestamp" )
 fi
 
 MARKETING_VERSION="${MARKETING_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)-local}"

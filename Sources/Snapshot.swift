@@ -9,7 +9,7 @@ enum Snapshot {
     #if DEBUG
     static let showsWatching = UserDefaults.standard.bool(forKey: "snapshotWatching")
     private static let remoteSectionsOutput = UserDefaults.standard.string(forKey: "snapshotRemoteSections").map { URL(filePath: $0) }
-    static let output = UserDefaults.standard.string(forKey: "snapshot").map { URL(filePath: $0) } ?? remoteSectionsOutput
+    static let output: URL? = UserDefaults.standard.string(forKey: "snapshot").map { URL(filePath: $0) } ?? remoteSectionsOutput
     #else
     static let output: URL? = nil
     #endif
@@ -148,7 +148,7 @@ enum Snapshot {
 
     private static let pullRequestFixtures = UserDefaults.standard.bool(forKey: "snapshotLongNames") ? longNames : reviewPullRequest
 
-    static let launcherKeys = UserDefaults.standard.string(forKey: "snapshotLauncherKeys")
+    static let launcherKeys: String? = UserDefaults.standard.string(forKey: "snapshotLauncherKeys")
     static var launcherScrollOffset = 0.0
     static var launcherSelection = 0
     static let launcherSearchRoot: URL? = {
@@ -171,7 +171,7 @@ enum Snapshot {
     private static let showsLauncherActions = UserDefaults.standard.bool(forKey: "snapshotLauncherActions")
     static let issueQuery = UserDefaults.standard.string(forKey: "snapshotIssue")
     static let issueInboxQuery = UserDefaults.standard.string(forKey: "snapshotIssues")
-    static let launcherLoading = output != nil && UserDefaults.standard.bool(forKey: "snapshotLauncherLoading")
+    static let launcherLoading: Bool = output != nil && UserDefaults.standard.bool(forKey: "snapshotLauncherLoading")
 
     private static let hubFolders: [SessionSummary] = {
         let code = NSTemporaryDirectory() + "berth-launcher-keys"
@@ -480,7 +480,7 @@ enum Snapshot {
         return BusySidebarFixture(sessions: busyWorktreeSessions(root: root, now: now, otherwise: sessions + scaled), repositories: repositories, pullRequests: pullRequests)
     }()
 
-    static let fixtureTasks = controlTasksFixture.map { TaskState(tasks: [$0.task]) } ?? tasksFirst?.tasks ?? busySidebar?.tasks ?? taskFixtures?.tasks
+    static let fixtureTasks: TaskState? = controlTasksFixture.map { TaskState(tasks: [$0.task]) } ?? tasksFirst?.tasks ?? busySidebar?.tasks ?? taskFixtures?.tasks
     private static let sessionTerminalFixtures: [SessionSummary]? = {
         guard UserDefaults.standard.bool(forKey: "snapshotSessionTerminals") else { return nil }
 
@@ -512,17 +512,17 @@ enum Snapshot {
     }()
 
     private static let fixtureRepository = UserDefaults.standard.string(forKey: "snapshotReviewRepository") ?? "acme/billing"
-    static let fixtureRepositories = itemPageSessions?.repositories ?? tasksFirst?.repositories ?? issueLinks?.repositories ?? busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
+    static let fixtureRepositories: [String: String?] = itemPageSessions?.repositories ?? tasksFirst?.repositories ?? issueLinks?.repositories ?? busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
     private static let fixtureChecks = (UserDefaults.standard.string(forKey: "snapshotChecks") ?? "").split(separator: "|", omittingEmptySubsequences: false).map { PullRequestChecks.State(rawValue: String($0)) }
-    static let fixturePullRequests = tasksFirst?.pullRequests ?? issueLinks.map { _ in [:] } ?? busySidebar?.pullRequests ?? inboxFixtures?.pullRequests ?? taskFixtures?.pullRequests ?? Dictionary(pullRequestFixtures.enumerated().compactMap { index, item in
+    static let fixturePullRequests: [PullRequestBranch: PullRequest?] = tasksFirst?.pullRequests ?? issueLinks.map { _ in [:] } ?? busySidebar?.pullRequests ?? inboxFixtures?.pullRequests ?? taskFixtures?.pullRequests ?? Dictionary(pullRequestFixtures.enumerated().compactMap { index, item in
         item.session.branch.map { branch in
             var pullRequest = item.pullRequest
             pullRequest?.checks = index < fixtureChecks.count ? fixtureChecks[index] : nil
             return (PullRequestBranch(repository: fixtureRepository, branch: branch), pullRequest)
         }
     }) { first, _ in first }
-    static let fixtureInbox = launcherLoading ? nil : inboxFixtures?.inbox
-    static let fixtureLinkedPullRequests = linkedFixtures.merging(reviewSessionPullRequests) { _, fixture in fixture }
+    static let fixtureInbox: [InboxPullRequest]? = launcherLoading ? nil : inboxFixtures?.inbox
+    static let fixtureLinkedPullRequests: [PullRequestLink: PullRequest] = linkedFixtures.merging(reviewSessionPullRequests) { _, fixture in fixture }
         .merging(fixtureIssueLinkedPullRequests.merging(itemPageSessions?.linkedPullRequests ?? [:]) { _, fixture in fixture }) { _, fixture in fixture }
         .merging(UserDefaults.standard.bool(forKey: "snapshotTasksReviewLatePullRequests") ? [:] : tasksReviewLinkedPullRequests) { _, fixture in fixture }
     #else
@@ -582,15 +582,15 @@ enum Snapshot {
     }
 
     #if DEBUG
-    static let launcherQuery = issueQuery ?? UserDefaults.standard.string(forKey: "snapshotLauncher") ?? UserDefaults.standard.string(forKey: "snapshotSearch") ?? UserDefaults.standard.string(forKey: "snapshotPalette") ?? UserDefaults.standard.string(forKey: "snapshotPullRequests") ?? issueInboxQuery ?? ""
+    static let launcherQuery: String = issueQuery ?? UserDefaults.standard.string(forKey: "snapshotLauncher") ?? UserDefaults.standard.string(forKey: "snapshotSearch") ?? UserDefaults.standard.string(forKey: "snapshotPalette") ?? UserDefaults.standard.string(forKey: "snapshotPullRequests") ?? issueInboxQuery ?? ""
     #else
     static let launcherQuery = ""
     #endif
 
     #if DEBUG
-    static let forcedHover = Set((UserDefaults.standard.string(forKey: "snapshotHover") ?? "").split(separator: "|").map(String.init))
+    static let forcedHover: Set<String> = Set((UserDefaults.standard.string(forKey: "snapshotHover") ?? "").split(separator: "|").map(String.init))
         .union(terminalCloseClickTarget.map { [$0.uuidString] } ?? [])
-    static let expandedGroups = Set((UserDefaults.standard.string(forKey: "snapshotExpandedGroups") ?? "").split(separator: "|").map(String.init))
+    static let expandedGroups: Set<String> = Set((UserDefaults.standard.string(forKey: "snapshotExpandedGroups") ?? "").split(separator: "|").map(String.init))
     #else
     static let forcedHover: Set<String> = []
     static let expandedGroups: Set<String> = []
