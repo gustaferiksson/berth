@@ -13,6 +13,11 @@ extension Snapshot {
     static var rowHoverSamples: [RowHoverSample] = []
     static var hoverRowFrame: CGRect?
 
+    static func captureHoverProbes(store: Store, window: NSWindow) async {
+        if let target = sidebarHoverTarget { await captureSidebarHover(target: target, store: store, window: window) }
+        if taskExpandHover { await captureTaskExpandHover(store: store, window: window) }
+    }
+
     static func captureSidebarHover(target: Tab.ID, store: Store, window: NSWindow) async {
         setvbuf(stdout, nil, _IOLBF, 0)
         DispatchQueue.global().asyncAfter(deadline: .now() + 60) {

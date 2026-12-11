@@ -1118,6 +1118,10 @@ private struct RowChrome: ViewModifier {
     func body(content: Content) -> some View {
         let isSelected = isSelected
         let isHighlighted = isHovering || Snapshot.forcedHover.contains(hoverID)
+        #if DEBUG
+        // swiftlint:disable:next redundant_discardable_let - counts RowChrome evaluations for -snapshotTaskExpandHover
+        let _ = SnapshotRowHighlightProbe.evaluated(hoverID)
+        #endif
         let showsClose = close != nil && (isHighlighted || isSelected)
         let fill = isSelected ? 0.18 : isHighlighted ? 0.06 : 0
         content
@@ -1152,6 +1156,7 @@ private struct RowChrome: ViewModifier {
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
             .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID))
+            .modifier(SnapshotRowHighlightProbe(hoverID: hoverID, isHighlighted: isHighlighted))
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
