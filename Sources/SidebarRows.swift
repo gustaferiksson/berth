@@ -48,6 +48,7 @@ struct SessionRow: View {
     private static let columnSpacing = 6.0
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         taskContent(taskPresentation ?? loosePresentation)
             .frame(height: SidebarRowLayout.twoLineHeight)
             .popover(isPresented: $showsLockedNotice, arrowEdge: .trailing) {
@@ -230,6 +231,7 @@ struct TaskRow: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let states = isExpanded ? [] : memberIDs.compactMap { store.rowState(of: store.liveBySession[$0]) }
         let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
         let isUnread = !isExpanded && state == nil && memberIDs.compactMap { store.sessionsByID[$0] }.contains(where: store.isUnread)
@@ -317,6 +319,7 @@ struct TabRow: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let state = store.rowState(of: live)
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {

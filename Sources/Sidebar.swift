@@ -76,6 +76,7 @@ struct Sidebar: View, Equatable {
     static func == (_: Self, _: Self) -> Bool { true }
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let segment = store.sidebarSegment
         ScrollViewReader { proxy in
             Group {
@@ -274,6 +275,7 @@ private struct SidebarList: View, Equatable {
     }
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let groups = groups
         List {
             if segment == .terminals {
@@ -714,6 +716,7 @@ private struct TabItem: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let tab = store.tabs.first { $0.id == id }
         let watch = tab?.sessionID.flatMap { store.pullRequestWatch(for: $0) }
         Group {
@@ -765,6 +768,7 @@ private struct SessionItem: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let session = store.sessionsByID[id]
         let tab = store.tab(forSession: id)
         let live = store.liveBySession[id]
@@ -1215,6 +1219,7 @@ private struct TaskItem: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let task = store.sessionTasksByID[id]
         // A layout container makes the row one static view, so List builds only the visible rows.
         HStack(spacing: 0) {

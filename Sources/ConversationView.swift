@@ -43,6 +43,7 @@ struct ConversationView: View {
     private static let topMargin: CGFloat = 24
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let harness = tab.agent.harness
         let live = tab.sessionID.flatMap { store.liveBySession[$0] }
         let isWorking = model.isWorking(with: live)
@@ -504,6 +505,7 @@ struct ConversationTurnView: View {
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let parts = if let liveScript {
             turn.parts.compactMap { part -> TurnPart? in
                 guard case let .work(calls) = part else { return part }
@@ -652,6 +654,7 @@ private struct ConversationPartView: View {
     let isWaiting: Bool
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         switch part {
         case let .reply(entry):
             ConversationReply(text: entry.text, selectionID: "reply:\(entry.id)", isError: entry.isError)
@@ -759,6 +762,7 @@ private struct ConversationStatusBar: View {
     private let pillTransition = AnyTransition.opacity.combined(with: .scale(scale: 0.92))
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         GlassEffectContainer(spacing: 0) {
             HStack(alignment: .bottom, spacing: 10) {
                 if isWorking, !isAtBottom {
@@ -860,6 +864,7 @@ private struct ConversationTaskList: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         VStack(alignment: .leading, spacing: 2) {
             ForEach(tasks) { task in
                 let stoppable = task.kind == RemoteTask.agent || task.kind == RemoteTask.monitor ? store.backgroundTask(matching: task.id).flatMap { background in store.subagentStop(for: background).map { (background, $0) } } : nil
@@ -986,6 +991,7 @@ private struct ConversationBottomBar: View {
     @State private var showsTasks = conversationShowsTasksExpanded
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let tasks = model.pillTasks
         let presentsTasks = showsTasks && !tasks.isEmpty
 

@@ -11,6 +11,14 @@ if [[ -f .env ]]; then
 fi
 
 CONFIGURATION="${CONFIGURATION:-Release}"
+DERIVED_DATA=.build
+PERF_ARGS=()
+if [[ -n "${PERF:-}" ]]; then
+  CONFIGURATION=Release
+  CODE_SIGN_IDENTITY=-
+  DERIVED_DATA=.build-perf
+  PERF_ARGS=( SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG ENABLE_DEBUG_DYLIB=NO ENABLE_HARDENED_RUNTIME=NO STRIP_INSTALLED_PRODUCT=NO COPY_PHASE_STRIP=NO )
+fi
 SIGN_ID="${CODE_SIGN_IDENTITY:--}"
 SIGN_ARGS=( "CODE_SIGN_IDENTITY=${SIGN_ID}" )
 if [[ "$SIGN_ID" != "-" ]]; then
@@ -44,7 +52,7 @@ xcodebuild \
   -project Berth.xcodeproj \
   -scheme Berth \
   -configuration "${CONFIGURATION}" \
-  -derivedDataPath .build \
+  -derivedDataPath "$DERIVED_DATA" \
   -clonedSourcePackagesDirPath "$CACHE_ROOT/SourcePackages" \
   -destination 'platform=macOS,arch=arm64' \
   -skipPackagePluginValidation \
@@ -52,6 +60,7 @@ xcodebuild \
   -disableAutomaticPackageResolution \
   -quiet \
   "${SIGN_ARGS[@]}" \
+  ${PERF_ARGS[@]+"${PERF_ARGS[@]}"} \
   ONLY_ACTIVE_ARCH=YES \
   COMPILER_INDEX_STORE_ENABLE=NO \
   COMPILATION_CACHE_ENABLE_CACHING=YES \
@@ -59,7 +68,7 @@ xcodebuild \
   COMPILATION_CACHE_LIMIT_SIZE=8589934592 \
   build
 
-[[ "$CONFIGURATION" != "Release" ]] && exit 0
+[[ "$CONFIGURATION" != "Release" || -n "${PERF:-}" ]] && exit 0
 mkdir -p dist
 rm -rf dist/Berth.app
 cp -R .build/Build/Products/Release/Berth.app dist/Berth.app

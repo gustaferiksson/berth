@@ -32,6 +32,7 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         @Bindable var store = store
         let selected = store.tabs.first { $0.id == store.selectedTabID }
         let taskSource = store.backgroundTaskSource
@@ -408,6 +409,7 @@ private struct PanedSplit: View {
     @State private var columnFrame = CGRect.zero
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let browserURL = store.shownPane == .browser ? store.browser.shownTab?.url : nil
         TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth) { frame in
             if columnFrame != frame { columnFrame = frame }
@@ -634,6 +636,7 @@ private struct TerminalArea: View {
     @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         ZStack {
             ForEach(store.tabs.filter { $0.parentTabID == nil }) { tab in
                 let isSelected = tab.id == store.mainTabID && !store.isHarborShown

@@ -185,6 +185,7 @@ struct Launcher: View {
     }
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let matches = mode == .newSession ? matches : []
         let target = matches.indices.contains(highlighted) ? matches[highlighted] : nil
         let issue = issueReference

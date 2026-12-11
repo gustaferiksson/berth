@@ -29,6 +29,7 @@ struct ConversationComposer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let _ = PerfCounters.body(Self.self)
         let draft = model.draft
         let hidesBang = isShell && draft.text.hasPrefix("!")
         let shownText = hidesBang ? String(draft.text.dropFirst()) : draft.text
