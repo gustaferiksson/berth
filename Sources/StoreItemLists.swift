@@ -49,7 +49,7 @@ extension Store {
         guard let kind = sidebarSegment.itemKind else { return }
 
         itemLists.activate(kind)
-        itemLists.link(linkedAgents())
+        itemLists.link(itemSessionIDs())
         itemLists.refreshCounts(repositories: knownRepositories)
     }
 
@@ -71,13 +71,6 @@ extension Store {
             sidebarSegment = .terminals
         } else if sidebarSegment != .sessions {
             sidebarSegment = .sessions
-        }
-    }
-
-    func linkedAgents() -> [String: Agent] {
-        activeSessions.sorted { $0.lastPrompt > $1.lastPrompt }.reduce(into: [:]) { map, session in
-            let keys = pullRequests(of: session).map { "\($0.repository.lowercased())#\($0.number)" } + namedIssues(of: session).map { "\($0.repository.lowercased())#\($0.number)" }
-            for key in keys where map[key] == nil { map[key] = session.agent }
         }
     }
 }

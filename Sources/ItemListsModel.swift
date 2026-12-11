@@ -4,7 +4,7 @@ import Observation
 
 struct ItemRow: Identifiable, Equatable {
     let item: ListedItem
-    let agent: Agent?
+    let sessionIDs: [String]
 
     var id: String { item.id }
 }
@@ -34,7 +34,7 @@ final class ItemListsModel {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var countsLoading: Task<Void, Never>?
     @ObservationIgnored private var countsFetchedAt = Date.distantPast
-    @ObservationIgnored private var agents: [String: Agent] = [:]
+    @ObservationIgnored private var sessionIDs: [String: [String]] = [:]
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private let file: URL?
 
@@ -74,10 +74,10 @@ final class ItemListsModel {
         load(force: true)
     }
 
-    func link(_ agents: [String: Agent]) {
-        guard agents != self.agents else { return }
+    func link(_ sessionIDs: [String: [String]]) {
+        guard sessionIDs != self.sessionIDs else { return }
 
-        self.agents = agents
+        self.sessionIDs = sessionIDs
         rows = page.map(makeRows) ?? []
     }
 
@@ -156,7 +156,7 @@ final class ItemListsModel {
     }
 
     private func makeRows(_ page: ItemListPage) -> [ItemRow] {
-        page.items.map { ItemRow(item: $0, agent: agents[$0.id]) }
+        page.items.map { ItemRow(item: $0, sessionIDs: sessionIDs[$0.id] ?? []) }
     }
 
     private func refreshFilters() {

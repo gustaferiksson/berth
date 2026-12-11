@@ -14,6 +14,7 @@ final class ItemPageModel {
     private(set) var phase = Phase.loading
     private(set) var isSending = false
     var notice: String?
+    var actionNotice: String?
 
     var page: ItemPage? {
         guard case let .loaded(page) = phase else { return nil }

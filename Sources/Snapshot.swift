@@ -497,7 +497,7 @@ enum Snapshot {
 
     private static let sidebarFixtureSessions: [SessionSummary]? = {
         if launcherSearchRoot != nil { return nil }
-        if let tasksFirst { return tasksFirst.sessions }
+        if let sessions = itemPageSessions?.sessions ?? tasksFirst?.sessions { return sessions }
         if let issueLinks { return issueLinks.sessions }
         if let busySidebar { return busySidebar.sessions }
         if let issueFixtures { return issueFixtures.sessions }
@@ -512,7 +512,7 @@ enum Snapshot {
     }()
 
     private static let fixtureRepository = UserDefaults.standard.string(forKey: "snapshotReviewRepository") ?? "acme/billing"
-    static let fixtureRepositories = tasksFirst?.repositories ?? issueLinks?.repositories ?? busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
+    static let fixtureRepositories = itemPageSessions?.repositories ?? tasksFirst?.repositories ?? issueLinks?.repositories ?? busySidebar?.repositories ?? issueFixtures?.repositories ?? inboxFixtures?.repositories ?? taskFixtures?.repositories ?? Dictionary(pullRequestFixtures.map { (RepositoryRoot.resolve($0.session.cwd), String?.some(fixtureRepository)) }) { first, _ in first }
     private static let fixtureChecks = (UserDefaults.standard.string(forKey: "snapshotChecks") ?? "").split(separator: "|", omittingEmptySubsequences: false).map { PullRequestChecks.State(rawValue: String($0)) }
     static let fixturePullRequests = tasksFirst?.pullRequests ?? issueLinks.map { _ in [:] } ?? busySidebar?.pullRequests ?? inboxFixtures?.pullRequests ?? taskFixtures?.pullRequests ?? Dictionary(pullRequestFixtures.enumerated().compactMap { index, item in
         item.session.branch.map { branch in
@@ -523,7 +523,7 @@ enum Snapshot {
     }) { first, _ in first }
     static let fixtureInbox = launcherLoading ? nil : inboxFixtures?.inbox
     static let fixtureLinkedPullRequests = linkedFixtures.merging(reviewSessionPullRequests) { _, fixture in fixture }
-        .merging(fixtureIssueLinkedPullRequests) { _, fixture in fixture }
+        .merging(fixtureIssueLinkedPullRequests.merging(itemPageSessions?.linkedPullRequests ?? [:]) { _, fixture in fixture }) { _, fixture in fixture }
         .merging(UserDefaults.standard.bool(forKey: "snapshotTasksReviewLatePullRequests") ? [:] : tasksReviewLinkedPullRequests) { _, fixture in fixture }
     #else
     static let fixtureSessions: [SessionSummary]? = nil
@@ -644,6 +644,7 @@ enum Snapshot {
         await captureHoverProbes(store: store, window: window)
         if UserDefaults.standard.bool(forKey: "snapshotTerminalReach") { await captureTerminalReach(store: store) }
         await captureReview(to: output, store: store, window: window, reviewFolder: reviewFolder, shownPullRequestClone: shownPullRequestClone, options: reviewOptions)
+        await captureItemPageProbes(store: store, window: window)
         await captureWindowProbes(to: output, store: store, window: window, topSessions: topSessions, showsStats: showsStats)
         await captureTerminalProbes(to: output, store: store, window: window, hosting: hosting)
         await captureKeyboardProbes(to: output, store: store, window: window)

@@ -12,8 +12,35 @@ extension Store {
         showItemDetails(ReviewDocument(path: "", compare: nil, issue: issue))
     }
 
-    func sessions(workingOn issue: IssueRef) -> [SessionSummary] {
-        activeSessions.filter { namedIssues(of: $0).contains(issue) }.sorted { $0.lastPrompt > $1.lastPrompt }
+    func itemKeys(of session: SessionSummary) -> Set<String> {
+        let pullRequests = session.pullRequests.map { "\($0.repository.lowercased())#\($0.number)" } + pullRequests(of: session).map { "\($0.repository.lowercased())#\($0.number)" }
+        let issues = (Array(issues(of: session)) + namedIssues(of: session)).map { "\($0.repository.lowercased())#\($0.number)" }
+        return Set(pullRequests + issues)
+    }
+
+    func sessions(on reference: ItemReference) -> [SessionSummary] {
+        let key = "\(reference.repository.lowercased())#\(reference.number)"
+        return (activeSessions.sorted { $0.lastActivity > $1.lastActivity } + archivedSessions.sorted { $0.lastActivity > $1.lastActivity })
+            .filter { itemKeys(of: $0).contains(key) }
+    }
+
+    func startSession(on preview: ItemPreview, launch: LaunchChoice) {
+        let reference = ItemReference(repository: preview.repository, number: preview.number, isPullRequest: preview.kind == .pullRequest)
+        if reference.isPullRequest {
+            guard let root = localCheckout(of: preview.repository) else { return }
+
+            openPullRequest(PullRequestLink(repository: preview.repository, number: preview.number), url: preview.url, opening: .worktree(root), launch: launch)
+        } else if sessions(on: reference).isEmpty {
+            openIssueSession(IssueRef(repository: preview.repository, number: preview.number), url: preview.url, role: nil, linked: [], launch: launch)
+        } else {
+            startIssueSession(repository: preview.repository, number: preview.number, url: preview.url, title: preview.title, launch: launch)
+        }
+    }
+
+    func itemSessionIDs() -> [String: [String]] {
+        (activeSessions.sorted { $0.lastActivity > $1.lastActivity } + archivedSessions.sorted { $0.lastActivity > $1.lastActivity }).reduce(into: [:]) { map, session in
+            for key in itemKeys(of: session) { map[key, default: []].append(session.id) }
+        }
     }
 
     func openPullRequestDiff(of page: ItemPage, path: String?) async -> String? {
