@@ -99,7 +99,7 @@ The draft moved out of Store into a per-tab `ComposerDraft` whose text is not ob
 | working-keylatency | keystroke to commit latency, key every 40 ms | 15.5 → 11.7 | 45.5 / 113.3 → 29.6 / 77.6 | 14.4 → 10.4 | 8.5 → 2 |
 | working-idle | idle with streaming sessions | 60032.5 → 60295.3 | 60032.5 / 60032.5 → 60295.3 / 60295.3 | 16056.6 → 15780.2 | 3953 → 3957 |
 
-The main thread time of every other row moved less than 6.5 percent either way. One wall median moved more: `working` select tab, 32.4 to 41.7 ms, because each launch lands near 31 or near 42 ms in both builds (body evaluations split the same way, 75 or 81). Typing is still 3.6 ms against the 1.5 ms target. The keystroke p95 under streaming (29.6 ms) is now set by the streaming refresh, which still takes 15.9 s of 60 s of main thread.
+The main thread time of every other row moved less than 6.5 percent either way. One wall median moved more: `working` select tab, 32.4 to 41.7 ms, because each launch lands near 31 or near 42 ms in both builds (body evaluations split the same way, 75 or 81). Typing is still 3.6 ms against the 1.5 ms target. The keystroke p95 under streaming (29.6 ms) is now set by the streaming refresh, which still takes 15.8 s of 60 s of main thread.
 
 ## Recipe, xctrace
 
