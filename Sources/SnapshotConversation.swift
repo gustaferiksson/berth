@@ -1122,6 +1122,16 @@ extension Snapshot {
 
             case "show": shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
 
+            case "focusterminal": if let view = tab.terminal.attachedPlatformView { view.window?.makeFirstResponder(view) }
+
+            case "focusprobe":
+                guard let window = tab.terminal.attachedPlatformView?.window else { break }
+
+                let responder = window.firstResponder
+                let isInTerminal = (responder as? NSView).map { view in tab.terminal.attachedPlatformView.map(view.isDescendant(of:)) ?? false } ?? false
+                let isInConversation = responder is ComposerTextView || responder is ConversationNSTextView || store.isConversationTranscriptFocused
+                print("focusprobe \(argument) \(isInConversation && !isInTerminal ? "PASS" : "FAIL"): responder \(LayoutAudit.responderName(in: window)), transcript focused \(store.isConversationTranscriptFocused), in terminal \(isInTerminal)")
+
             case "status" where tab.agent != .claude:
                 let now = Date.now.timeIntervalSince1970 * 1000
                 store.fakeLiveSessions = [LiveSession(pid: 0, sessionId: tab.sessionID ?? "", cwd: conversationFolder, kind: "tab", status: argument, statusUpdatedAt: now, startedAt: now, observesWaiting: true)]
