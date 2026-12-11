@@ -24,7 +24,7 @@ struct ConversationView: View {
     @State private var isAtBottom = true
     @State private var isDropTargeted = false
     @State private var composerFocus = 0
-    @State private var barHeight: CGFloat = 0
+    @State private var bar = ConversationBarHeight()
     @State private var now = Date.now
     @State private var detailObservation: (wait: UnresolvedWait, date: Date)?
     @FocusState private var isFocused: Bool
@@ -99,7 +99,7 @@ struct ConversationView: View {
                             model.setText(suggestion)
                             composerFocus += 1
                         }
-                        .padding(.bottom, barHeight)
+                        .modifier(ConversationBarInset(bar: bar, kind: .padding))
                         .transition(.opacity)
                     }
                 }
@@ -118,7 +118,7 @@ struct ConversationView: View {
                     approval: approval,
                     waiting: waiting,
                     denial: denial,
-                    barHeight: $barHeight,
+                    bar: bar,
                     composerFocus: $composerFocus,
                     jump: { _ = scrollToLatest() },
                     answer: { _ = answer($0, waiting) },
@@ -237,7 +237,7 @@ struct ConversationView: View {
             .frame(maxWidth: .infinity)
         }
         .contentMargins(.top, Self.topMargin, for: .scrollContent)
-        .contentMargins(.bottom, barHeight + (model.pillTasks.isEmpty ? 16 : 58), for: .scrollContent)
+        .modifier(ConversationBarInset(bar: bar, kind: .scrollContent(extra: model.pillTasks.isEmpty ? 16 : 58)))
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsStatus)
@@ -295,7 +295,7 @@ struct ConversationView: View {
     }
 
     private func keyboard(_ content: some View, approval: PendingApproval?, waiting: (waitingFor: String?, since: Double?)?) -> some View {
-        let isDraftEmpty = model.draft.isEmpty
+        let isDraftEmpty = model.isDraftEmpty
         let isActionable = approval?.isActionable ?? false
         let isQuestionSet = if case .questions? = approval { true } else { false }
         let keys = tab.agent.harness.approvalKeys
@@ -965,6 +965,29 @@ private extension PendingApproval {
     }
 }
 
+@Observable
+private final class ConversationBarHeight {
+    var height: CGFloat = 0
+}
+
+private struct ConversationBarInset: ViewModifier {
+    enum Kind {
+        case padding
+        case scrollContent(extra: CGFloat)
+    }
+
+    let bar: ConversationBarHeight
+    let kind: Kind
+
+    func body(content: Content) -> some View {
+        if case let .scrollContent(extra) = kind {
+            content.contentMargins(.bottom, bar.height + extra, for: .scrollContent)
+        } else {
+            content.padding(.bottom, bar.height)
+        }
+    }
+}
+
 private struct ConversationBottomBar: View {
     let model: ConversationModel
     let tab: Tab
@@ -977,7 +1000,7 @@ private struct ConversationBottomBar: View {
     let approval: PendingApproval?
     let waiting: (waitingFor: String?, since: Double?)?
     let denial: (waitingFor: String?, since: Double?)?
-    @Binding var barHeight: CGFloat
+    let bar: ConversationBarHeight
     @Binding var composerFocus: Int
     let jump: () -> Void
     let answer: (RemoteKey) -> Void
@@ -998,7 +1021,6 @@ private struct ConversationBottomBar: View {
         bar(tasks: tasks, presentsTasks: presentsTasks)
             .background(alignment: .bottom) {
                 LinearGradient(colors: [.clear, theme.background ?? Color(nsColor: .textBackgroundColor)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: barHeight)
                     .allowsHitTesting(false)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -1028,7 +1050,7 @@ private struct ConversationBottomBar: View {
     }
 
     private func bar(tasks: [RemoteTask], presentsTasks: Bool) -> some View {
-        let isShell = tab.kind == .shell || harness.supports(.bashMode) && model.draft.text.hasPrefix("!")
+        let isShell = tab.kind == .shell || harness.supports(.bashMode) && model.draftStartsWithBang
 
         return VStack(spacing: 10) {
             if let approval, approval.isActionable || approval == .loading {
@@ -1076,7 +1098,7 @@ private struct ConversationBottomBar: View {
                 .alignmentGuide(.top) { $0[.bottom] + 10 }
         }
         .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bar.height = $0 }
         .animation(.smooth(duration: 0.2), value: isActive)
         .animation(.smooth(duration: 0.2), value: approval)
         .animation(.smooth(duration: 0.2), value: store.pendingHandoffs[tab.id])
