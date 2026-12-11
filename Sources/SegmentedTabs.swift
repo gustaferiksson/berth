@@ -30,36 +30,16 @@ struct SegmentedTabs<Value: Hashable>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             if tabs.contains(where: { $0.count != nil }) {
-                control(.titleAndCount)
+                NativeSegmentedTabs(title: title, tabs: tabs, label: .titleAndCount, selection: $selection)
             }
-            control(.title)
+            NativeSegmentedTabs(title: title, tabs: tabs, label: .title, selection: $selection)
             if tabs.allSatisfy({ $0.symbol != nil }) {
-                control(.symbol)
+                NativeSegmentedTabs(title: title, tabs: tabs, label: .symbol, selection: $selection)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func control(_ label: SegmentLabel) -> some View {
-        if #available(macOS 27, *) {
-            NativeSegmentedTabs(title: title, tabs: tabs, label: label, selection: $selection)
-        } else {
-            Picker(title, selection: $selection) {
-                ForEach(tabs, id: \.value) { tab in
-                    if label == .symbol, let symbol = tab.symbol {
-                        Image(systemName: symbol).accessibilityLabel(tab.title).tag(tab.value)
-                    } else {
-                        Text(tab.text(for: label)).tag(tab.value)
-                    }
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
         }
     }
 }
 
-@available(macOS 27, *)
 private struct NativeSegmentedTabs<Value: Hashable>: NSViewRepresentable {
     let title: String
     let tabs: [SegmentedTab<Value>]
@@ -72,7 +52,7 @@ private struct NativeSegmentedTabs<Value: Hashable>: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSSegmentedControl {
         let control = NSSegmentedControl(labels: [], trackingMode: .selectOne, target: context.coordinator, action: #selector(Coordinator.select(_:)))
-        control.role = .tabs
+        if #available(macOS 27, *) { control.role = .tabs }
         control.borderShape = .capsule
         return control
     }
