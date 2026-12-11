@@ -123,9 +123,9 @@ struct ConversationComposer: View {
                             Image(systemName: stops ? "stop.fill" : "arrow.up")
                                 .contentTransition(.symbolEffect(.replace))
                                 .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(canSend ? AnyShapeStyle(theme.background ?? Color(nsColor: .textBackgroundColor)) : AnyShapeStyle(.tertiary))
+                                .foregroundStyle(canSend ? AnyShapeStyle(.white) : AnyShapeStyle(.tertiary))
                                 .frame(width: controlSize, height: controlSize)
-                                .background(canSend ? AnyShapeStyle(theme.foreground) : AnyShapeStyle(.quaternary), in: .circle)
+                                .background(canSend ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: .circle)
                                 .contentShape(.circle)
                         }
                         .buttonStyle(.plain)

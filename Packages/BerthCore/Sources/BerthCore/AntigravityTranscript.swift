@@ -300,6 +300,12 @@ struct AntigravityTranscript: Equatable, Sendable {
         return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0).index }.first
     }
 
+    func lastOutput() -> Date? {
+        let decoder = JSONDecoder()
+        let step = completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first { $0.type == "PLANNER_RESPONSE" || $0.endsTurn }
+        return step?.createdAt.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+    }
+
     func lastStepEndsTurn() -> Bool {
         let decoder = JSONDecoder()
         return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first?.endsTurn == true

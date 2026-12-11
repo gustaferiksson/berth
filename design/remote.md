@@ -4,7 +4,7 @@ Moved from CLAUDE.md. Snapshot flags for the phone app are in docs/SNAPSHOTS.md.
 
 ## Server and protocol
 
-Remote (Settings > General `remoteEnabled`, off by default): `RemoteServer` listens on 127.0.0.1:7878 only (phones reach it through `tailscale serve --bg 7878`). The token never travels: each connection gets a 32-byte nonce and must answer with HMAC-SHA256(token, nonce) in a frame of at most 256 bytes, else it is closed with code 1008 (the phone's cue to stop reconnecting); at most 4 unauthenticated connections, upgrades with an `Origin` header are rejected, and a changed token (Regenerate Token) drops every client.
+Remote (Settings > Remote `remoteEnabled`, off by default): `RemoteServer` listens on 127.0.0.1:7878 only (phones reach it through `tailscale serve --bg 7878`). The token never travels: each connection gets a 32-byte nonce and must answer with HMAC-SHA256(token, nonce) in a frame of at most 256 bytes, else it is closed with code 1008 (the phone's cue to stop reconnecting); at most 4 unauthenticated connections, upgrades with an `Origin` header are rejected, and a changed token (Regenerate Token) drops every client.
 
 A listener failure shows in Settings. Prompts are `paste` then `sendKey(.enter)`, which submits in hidden tabs, refused while the session is `waiting` so text never lands in a dialog; keys are pressed only while the session is still `waiting` with the `waitingFor` and `statusUpdatedAt` the phone showed (a tool dialog's `waitingFor` is always "permission prompt"). The pending `tool_use` reaches the transcript up to ~1 s after the session file says `waiting`. Sessions locked in another terminal are read-only.
 

@@ -22,7 +22,7 @@ Permission: `delegate_task` accepts only `permission: inherit`. Modes are not co
 
 Claude and Codex get the server per launch, only while Agent control is on (`ControlService.mcpEnvironment` is empty otherwise), so a user who never opted in sees no change and nothing global is written. Values travel in tab environment variables (`BERTH_MCP_CONFIG`, `BERTH_MCP_COMMAND`) and the launch line only references them, so no path or JSON is interpolated into shell. Claude: `--mcp-config "$BERTH_MCP_CONFIG" --allowedTools "mcp__berth__*"`, without `--strict-mcp-config` so the user's own servers stay. Codex: `-c mcp_servers.berth.command`, `args`, `env_vars` (`BERTH_TAB_ID`, `BERTH_SOCKET`, `BERTH_TOKEN`, because Codex filters the environment of MCP children) and `default_tools_approval_mode="approve"`. `attach` launches get neither.
 
-Antigravity has no launch-time MCP option, so Settings > General > Agent control writes one global entry into `~/.gemini/config/mcp_config.json` on click, next to its skill and hook, keeping other entries and a backup. The entry's command is the bundled `berth-cli`; Berth rewrites it at launch if the app moved.
+Antigravity has no launch-time MCP option, so Settings > Agent Control writes one global entry into `~/.gemini/config/mcp_config.json` on click, next to its skill and hook, keeping other entries and a backup. The entry's command is the bundled `berth-cli`; Berth rewrites it at launch if the app moved.
 
 ## Known limits
 

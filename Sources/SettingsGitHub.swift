@@ -9,61 +9,48 @@ struct GitHubSettings: View {
     @AppStorage(ProjectsModel.allowsEditingKey) private var allowsEditing = false
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Show GitHub Projects", isOn: $isEnabled)
+        SettingsForm(page: .github, hidden: isEnabled ? [] : [.projectList], footers: [.projectsAllowsEditing: Text(ProjectQueries.writeScopeCommand).fontDesign(.monospaced)]) { id in
+            if id == .projectsEnabled {
+                Toggle(isOn: $isEnabled) { SettingLabel(id) }
                     .onChange(of: isEnabled) {
                         if isEnabled { store.projects.refreshList() }
                     }
-            } header: {
-                Text("GitHub Projects")
-            } footer: {
-                Text("Adds a Project scope to the launcher. Berth asks the GitHub CLI (gh) for your projects and never writes unless you allow it below.")
-            }
-
-            if isEnabled {
-                Section("Projects") {
-                    projectNotice
-                    let groups = Dictionary(grouping: store.projects.availableProjects, by: \.ownerLogin)
-                    ForEach(groups.keys.sorted(), id: \.self) { owner in
-                        Text(owner)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(groups[owner] ?? [], id: \.id) { project in
-                            Toggle(isOn: Binding {
-                                let shown = store.projects.selectedIDs.contains(project.id)
-                                if store.persistsTabs, let stored = ProjectsModel.storedSelection(), stored.contains(project.id) != shown {
-                                    projectsLog.info("row \(project.id, privacy: .public) shows \(shown) but stored selection says \(!shown)")
-                                }
-                                return shown
-                            } set: { selected in
-                                store.projects.select(project.id, isSelected: selected, persists: store.persistsTabs)
-                            }) {
-                                Text(project.title)
-                                Text(verbatim: "\(project.ownerLogin) / #\(project.number)")
-                            }
-                            .toggleStyle(.checkbox)
-                        }
-                    }
-                }
-
-                Section {
-                    Toggle("Allow changing an item’s status", isOn: $allowsEditing)
-                } header: {
-                    Text("Changes")
-                } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Adds Move To Status to project items in the launcher. This needs the broader project permission.")
-                        Text(ProjectQueries.writeScopeCommand)
-                            .fontDesign(.monospaced)
-                            .textSelection(.enabled)
-                    }
-                }
+                    .settingRow(id, key: ProjectsModel.enabledKey)
+            } else if id == .projectList {
+                projectNotice
+                    .settingRow(id, key: ProjectsModel.selectedKey)
+                projectRows
+            } else if id == .projectsAllowsEditing {
+                Toggle(isOn: $allowsEditing) { SettingLabel(id) }
+                    .disabled(!isEnabled)
+                    .settingRow(id, key: ProjectsModel.allowsEditingKey)
             }
         }
-        .formStyle(.grouped)
-        .frame(height: !isEnabled ? 175 : store.projects.state == .needsScope ? 660 : 510)
+    }
+
+    @ViewBuilder private var projectRows: some View {
+        let groups = Dictionary(grouping: store.projects.availableProjects, by: \.ownerLogin)
+        ForEach(groups.keys.sorted(), id: \.self) { owner in
+            Text(owner)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(groups[owner] ?? [], id: \.id) { project in
+                Toggle(isOn: Binding {
+                    let shown = store.projects.selectedIDs.contains(project.id)
+                    if store.persistsTabs, let stored = ProjectsModel.storedSelection(), stored.contains(project.id) != shown {
+                        projectsLog.info("row \(project.id, privacy: .public) shows \(shown) but stored selection says \(!shown)")
+                    }
+                    return shown
+                } set: { selected in
+                    store.projects.select(project.id, isSelected: selected, persists: store.persistsTabs)
+                }) {
+                    Text(project.title)
+                    Text(verbatim: "\(project.ownerLogin) / #\(project.number)")
+                }
+                .toggleStyle(.checkbox)
+            }
+        }
     }
 
     @ViewBuilder private var projectNotice: some View {
@@ -109,10 +96,8 @@ struct GitHubSettings: View {
             }
 
         case .off, .ready:
-            if store.projects.availableProjects.isEmpty {
-                Text("No projects available")
-                    .foregroundStyle(.secondary)
-            }
+            Text(store.projects.availableProjects.isEmpty ? "No projects available" : SettingsIndex.entry(.projectList).detail)
+                .foregroundStyle(.secondary)
         }
     }
 }

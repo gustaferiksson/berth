@@ -6,6 +6,7 @@ extension Store {
         if let memo = taskSessionMemo[session.id], memo.inputs == taskSessionInputs, memo.summary == session { return memo.value }
 
         let value = computeTaskSession(session)
+        if taskSessionMemo[session.id]?.value != value { taskSessionsVersion += 1 }
         taskSessionMemo[session.id] = (session, taskSessionInputs, value)
         return value
     }

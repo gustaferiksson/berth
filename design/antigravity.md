@@ -10,7 +10,7 @@ New tabs run `/bin/zsh -ilc 'agy ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PRO
 
 The index scans the transcript incrementally (cached per conversation by byte offset) for pull request links, from `run_command` results that exit 0 and print a bare `https://github.com/<owner>/<repo>/pull/<n>` line, and for GitHub issue URLs typed in `USER_INPUT` prompts (`IssueRef.typed`). agy records no branch, so `SessionScan` fills a missing branch for any harness from the checkout's `.git/HEAD` (the branch at scan time, nothing for a detached HEAD).
 
-Settings > General > Agents uses `antigravityEnabled` (off by default). `antigravitySessionIDs` keeps the listed ids while it is off so sidebar state survives. For snapshots, pass `-antigravityEnabled YES` with `CFFIXED_USER_HOME` pointing at a temp home containing the fixture under `.gemini/antigravity-cli`. The normal index reads it when fixture flags do not replace the scan.
+Settings > Agents > Antigravity uses `antigravityEnabled` (off by default). `antigravitySessionIDs` keeps the listed ids while it is off so sidebar state survives. For snapshots, pass `-antigravityEnabled YES` with `CFFIXED_USER_HOME` pointing at a temp home containing the fixture under `.gemini/antigravity-cli`. The normal index reads it when fixture flags do not replace the scan.
 
 ## Conversation view
 

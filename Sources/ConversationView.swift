@@ -908,6 +908,9 @@ private struct ConversationTaskList: View {
                     }
                 }
                 .padding(.trailing, 8)
+                #if DEBUG
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ConversationProbe.taskRows[task.id] = $0 }
+                #endif
                 .modifier(PopoverRowHover())
             }
             if let selectable = tasks.first(where: { !model.processShellIDs.contains($0.id) && $0.kind != RemoteTask.terminal }) {
@@ -942,7 +945,7 @@ private struct ConversationTaskList: View {
         var body: some View {
             Button(title, systemImage: "stop.circle", action: action)
                 .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .foregroundStyle(isHovering ? .red : theme.secondary)
                 .frame(width: 20, height: 20)
                 .onHover { isHovering = $0 }
@@ -1032,6 +1035,9 @@ private struct ConversationBottomBar: View {
                 }
             }
             .onChange(of: tasks.isEmpty) { if tasks.isEmpty { setShowsTasks(false) } }
+            #if DEBUG
+            .onAppear { ConversationProbe.expandTasks = { setShowsTasks(true) } }
+            #endif
             .task(id: [tab.folder, String(isWorking)]) {
                 while !Task.isCancelled {
                     let summary = await ReviewGit.branchSummary(in: tab.folder)
