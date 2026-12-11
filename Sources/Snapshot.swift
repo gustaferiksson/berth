@@ -1170,7 +1170,7 @@ enum Snapshot {
                 // swiftlint:disable:next snapshot_defaults_write - the app writes it or it is restored right after
                 UserDefaults.standard.set(saved, forKey: "reviewSplitRatio")
             }
-            await captureReviewLanguageServers(to: output, window: window, model: model, descendants: descendants, save: save, report: report)
+            await captureReviewLanguageServerRestart(store: store, output: output, window: window, model: model, descendants: descendants, save: save, report: report)
             await captureReviewInteractions(store: store, window: window, model: model, sides: sides, clips: clips, save: save, report: report)
         }
     }
@@ -1262,7 +1262,7 @@ enum Snapshot {
         print("review selected \(describe(model)), graph count \(model.graphCommits.count), selected commit \(model.selectedCommit ?? "-"), contents loaded \(model.selectedDocument.flatMap { model.contents[$0] } != nil), first responder \(window.firstResponder.map { "\(type(of: $0))" } ?? "nil")")
     }
 
-    private static func captureReviewLanguageServers(to output: URL, window: NSWindow, model: ReviewModel, descendants: @escaping (NSView) -> [NSView], save: (String) -> Void, report: (String) -> Void) async {
+    static func captureReviewLanguageServers(to output: URL, window: NSWindow, model: ReviewModel, descendants: @escaping (NSView) -> [NSView], save: (String) -> Void, report: (String) -> Void) async {
         if UserDefaults.standard.bool(forKey: GeneralSettings.languageServersKey), let file = model.selectedDocument, file.compare?.isHistorical != true || file.pullRequestLink != nil {
             let right = { descendants(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }.last }
             let point = { (textView: ReviewTextView, spec: String) -> NSPoint? in
