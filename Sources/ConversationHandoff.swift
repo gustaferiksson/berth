@@ -71,7 +71,6 @@ struct HandoffPendingRow: View {
                         .lineLimit(1)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button("Cancel Handoff", systemImage: "xmark", action: cancel)
                 .labelStyle(.iconOnly)

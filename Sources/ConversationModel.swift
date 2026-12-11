@@ -282,6 +282,7 @@ final class ConversationModel {
     }
 
     private func handOff(_ text: String) async {
+        handoffWarning = nil
         isSending = true
         notice = nil
         defer { isSending = false }
