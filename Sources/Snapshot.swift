@@ -1215,7 +1215,7 @@ enum Snapshot {
             await model.openGraphCommit(at: index)
         }
         let changedFiles = UserDefaults.standard.string(forKey: "snapshotReviewChangedFiles")
-        if let changedFiles { store.showChanges(opening: changedFiles.split(separator: ",").map(String.init)) }
+        if let changedFiles { await showChangedFiles(changedFiles.split(separator: ",").map(String.init), store: store, model: model) }
         while Date.now < deadline, model.error == nil, model.selectedDocument?.pullRequestTab != .details, model.selectedDocument?.issue == nil, model.selectedDocument.flatMap({ model.contents[$0] }) == nil {
             if let changes = model.changes, model.selectedTab == nil, changedFiles == nil {
                 if shownPullRequestClone != nil || expandedPullRequestNumber != nil || reviewSelectedPullRequestNumber != nil || UserDefaults.standard.string(forKey: "snapshotReviewPullRequestFile") != nil || showsReviewPullRequestDetails || showsReviewIssueDetails || graphCommitIndex != nil || UserDefaults.standard.bool(forKey: "snapshotReviewNoFile") { break }
