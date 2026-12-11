@@ -58,6 +58,7 @@ struct CodexRolloutTests {
         let compaction = [
             #"{"timestamp":"2026-01-02T11:00:00.000Z","type":"compacted","payload":{"message":"Summary of the work so far","replacement_history":[]}}"#,
             #"{"timestamp":"2026-01-02T11:00:00.100Z","type":"event_msg","payload":{"type":"context_compacted"}}"#,
+            #"{"timestamp":"2026-01-02T11:00:00.200Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ContextCompaction","id":"c1"}}}"#,
             tokens(input: 2000),
         ]
         let url = try write(turn + compaction, in: directory)
