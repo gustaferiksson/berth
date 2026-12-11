@@ -46,6 +46,7 @@ final class RemoteServer {
         var activity = TranscriptActivity(scope: .sinceLastCompaction)
         var agentLogs: [String: AgentLog] = [:]
         var sentActivity: RemoteActivity?
+        var sentErrorIDs: Set<String> = []
         var readingSessionID: String?
         var isReadingEarlier = false
         var needsRead = false
@@ -1109,8 +1110,11 @@ final class RemoteServer {
             if let report {
                 clients[id]?.sentActivity = report
             }
-            if !chunk.isContinuation || !chunk.entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: chunk.entries.readingDelegateResults(), isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
+            let isError = { (entry: RemoteEntry) in entry.isError && entry.kind == .reply }
+            let entries = chunk.isContinuation ? chunk.entries.filter { !isError($0) || !current.sentErrorIDs.contains($0.id) } : chunk.entries
+            clients[id]?.sentErrorIDs = (chunk.isContinuation ? current.sentErrorIDs : []).union(entries.filter(isError).map(\.id))
+            if !chunk.isContinuation || !entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: entries.readingDelegateResults(), isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }

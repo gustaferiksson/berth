@@ -833,7 +833,8 @@ final class ConversationModel {
             isTurnOpen = open && (chunk.isContinuation || newest > Date.now.addingTimeInterval(-3600))
         }
         if queued != chunk.queuedPrompts { queued = chunk.queuedPrompts }
-        if !chunk.isContinuation || !chunk.entries.isEmpty {
+        let added = chunk.isContinuation ? chunk.entries.filter { entry in !entry.isError || entry.kind != .reply || !entries.contains { $0.id == entry.id } } : chunk.entries
+        if !chunk.isContinuation || !added.isEmpty {
             if !chunk.isContinuation {
                 entries.removeAll()
                 details.removeAll()
@@ -842,8 +843,8 @@ final class ConversationModel {
                 earlierDetails.removeAll()
                 earlierStart = chunk.start > 0 ? chunk.start : nil
             }
-            entries.append(contentsOf: chunk.entries)
-            if chunk.isContinuation, let continued = Turn.continuing(tailTurns, with: chunk.entries) {
+            entries.append(contentsOf: added)
+            if chunk.isContinuation, let continued = Turn.continuing(tailTurns, with: added) {
                 tailTurns = continued
                 turns = earlierTurns + tailTurns
             } else {
