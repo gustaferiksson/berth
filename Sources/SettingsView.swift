@@ -80,7 +80,7 @@ struct SettingsView: View {
                         ForEach(group.hits) { hit in
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(hit.entry.title)
-                                Text(hit.section.title ?? hit.entry.detail)
+                                Text(hit.entry.detail)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
