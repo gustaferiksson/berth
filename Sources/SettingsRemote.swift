@@ -49,16 +49,14 @@ struct RemoteSettings: View {
 
     @ViewBuilder
     private func row(_ id: SettingID) -> some View {
-        switch id {
-        case .remoteEnabled:
+        if id == .remoteEnabled {
             Toggle(isOn: $isRemoteEnabled) { SettingLabel(id) }
                 .settingRow(id, key: RemoteServer.enabledKey)
             if let failure = store.remote.failure {
                 Text(failure)
                     .foregroundStyle(.red)
             }
-
-        case .remoteToken:
+        } else if id == .remoteToken {
             LabeledContent {
                 Text(isTokenShown ? remoteToken : String(repeating: "•", count: 16))
                     .font(.body.monospaced())
@@ -70,16 +68,13 @@ struct RemoteSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: RemoteServer.tokenKey)
-
-        case .pairIPhone:
+        } else if id == .pairIPhone {
             Button(SettingsIndex.entry(id).title, systemImage: "qrcode") { isPairing = true }
                 .settingRow(id)
-
-        case .regenerateRemoteToken:
+        } else if id == .regenerateRemoteToken {
             Button(SettingsIndex.entry(id).title) { remoteToken = Data((0..<24).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString() }
                 .settingRow(id)
-
-        case .remotePushKeyFile:
+        } else if id == .remotePushKeyFile {
             LabeledContent {
                 Text(pushKeyPath.isEmpty ? "None" : URL(filePath: pushKeyPath).lastPathComponent)
                     .foregroundStyle(.secondary)
@@ -88,16 +83,13 @@ struct RemoteSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: RemotePush.keyPathKey)
-
-        case .remotePushKeyID:
+        } else if id == .remotePushKeyID {
             TextField(SettingsIndex.entry(id).title, text: $pushKeyID)
                 .settingRow(id, key: RemotePush.keyIDKey)
-
-        case .remotePushTeamID:
+        } else if id == .remotePushTeamID {
             TextField(SettingsIndex.entry(id).title, text: $pushTeamID)
                 .settingRow(id, key: RemotePush.teamIDKey)
-
-        case .sendTestNotification:
+        } else if id == .sendTestNotification {
             HStack {
                 Button(SettingsIndex.entry(id).title) {
                     Task { pushTestResult = await store.remote.push.sendTest() }
@@ -108,9 +100,6 @@ struct RemoteSettings: View {
                 }
             }
             .settingRow(id)
-
-        default:
-            EmptyView()
         }
     }
 

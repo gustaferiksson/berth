@@ -6,8 +6,7 @@ struct TerminalSettings: View {
     var body: some View {
         let configFile = GhosttyConfig.configFiles.last
         SettingsForm(page: .terminal) { id in
-            switch id {
-            case .ghosttyConfig:
+            if id == .ghosttyConfig {
                 LabeledContent {
                     if let configFile {
                         Button("Reveal in Finder") {
@@ -19,12 +18,10 @@ struct TerminalSettings: View {
                     Text(configFile.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "None")
                 }
                 .settingRow(id)
-
-            case .ghosttyTheme:
+            } else if id == .ghosttyTheme {
                 LabeledContent(SettingsIndex.entry(id).title, value: GhosttyConfig.themeName ?? "Default")
                     .settingRow(id)
-
-            case .terminalOverrides:
+            } else if id == .terminalOverrides {
                 LabeledContent {
                     Button("Edit…", action: GhosttyConfig.editOverrides)
                     Button("Reveal in Finder", action: GhosttyConfig.revealOverrides)
@@ -37,9 +34,6 @@ struct TerminalSettings: View {
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
                 }
-
-            default:
-                EmptyView()
             }
         }
     }

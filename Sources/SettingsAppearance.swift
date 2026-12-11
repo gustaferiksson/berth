@@ -24,8 +24,7 @@ struct AppearanceSettings: View {
 
     var body: some View {
         SettingsForm(page: .appearance) { id in
-            switch id {
-            case .appearanceMode:
+            if id == .appearanceMode {
                 Picker(selection: $appearanceMode) {
                     ForEach(AppearanceMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 } label: {
@@ -34,20 +33,17 @@ struct AppearanceSettings: View {
                 .pickerStyle(.segmented)
                 .onChange(of: appearanceMode) { NSApp.appearance = appearanceMode.appearance }
                 .settingRow(id, key: AppearanceMode.key)
-
-            case .windowBackground:
+            } else if id == .windowBackground {
                 Picker(selection: $windowBackground) {
                     ForEach(WindowBackground.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 } label: {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: WindowBackdrop.backgroundKey)
-
-            case .matchesSidebarBackground:
+            } else if id == .matchesSidebarBackground {
                 Toggle(isOn: $matchesSidebarBackground) { SettingLabel(id) }
                     .settingRow(id, key: WindowBackdrop.matchesSidebarKey)
-
-            case .windowTransparency:
+            } else if id == .windowTransparency {
                 Slider(value: $windowTransparency, in: 0...WindowBackdrop.maxTransparency) {
                     SettingLabel(id)
                 } minimumValueLabel: {
@@ -56,9 +52,6 @@ struct AppearanceSettings: View {
                     Text("Clear")
                 }
                 .settingRow(id, key: WindowBackdrop.transparencyKey)
-
-            default:
-                EmptyView()
             }
         }
     }

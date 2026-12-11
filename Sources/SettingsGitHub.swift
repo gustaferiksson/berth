@@ -10,26 +10,20 @@ struct GitHubSettings: View {
 
     var body: some View {
         SettingsForm(page: .github, hidden: isEnabled ? [] : [.projectList], footers: [.projectsAllowsEditing: Text(ProjectQueries.writeScopeCommand).fontDesign(.monospaced)]) { id in
-            switch id {
-            case .projectsEnabled:
+            if id == .projectsEnabled {
                 Toggle(isOn: $isEnabled) { SettingLabel(id) }
                     .onChange(of: isEnabled) {
                         if isEnabled { store.projects.refreshList() }
                     }
                     .settingRow(id, key: ProjectsModel.enabledKey)
-
-            case .projectList:
+            } else if id == .projectList {
                 projectNotice
                     .settingRow(id)
                 projectRows
-
-            case .projectsAllowsEditing:
+            } else if id == .projectsAllowsEditing {
                 Toggle(isOn: $allowsEditing) { SettingLabel(id) }
                     .disabled(!isEnabled)
                     .settingRow(id, key: ProjectsModel.allowsEditingKey)
-
-            default:
-                EmptyView()
             }
         }
     }

@@ -20,20 +20,17 @@ struct SimulatorSettings: View {
 
     var body: some View {
         SettingsForm(page: .simulator) { id in
-            switch id {
-            case .simulatorEnabled:
+            if id == .simulatorEnabled {
                 Toggle(isOn: $isEnabled) { SettingLabel(id) }
                     .settingRow(id, key: Self.enabledKey)
-
-            case .agentSimulatorControl:
+            } else if id == .agentSimulatorControl {
                 Picker(selection: $agentControl) {
                     ForEach(AgentBrowserPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: BrowserAccess.Subject.simulator.policyKey)
-
-            case .simulatorMaxRunning:
+            } else if id == .simulatorMaxRunning {
                 LabeledContent {
                     let value = Binding(
                         get: { min(max(maxRunning, Self.maxRunningRange.lowerBound), Self.maxRunningRange.upperBound) },
@@ -44,9 +41,6 @@ struct SimulatorSettings: View {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: Self.maxRunningKey)
-
-            default:
-                EmptyView()
             }
         }
     }

@@ -25,12 +25,10 @@ struct ConversationSettings: View {
 
     @ViewBuilder
     private func row(_ id: SettingID) -> some View {
-        switch id {
-        case .conversationEnabled:
+        if id == .conversationEnabled {
             Toggle(isOn: $isConversationEnabled) { SettingLabel(id) }
                 .settingRow(id, key: GeneralSettings.conversationKey)
-
-        case .conversationDefaultView:
+        } else if id == .conversationDefaultView {
             Picker(selection: $conversationView) {
                 Text("Terminal").tag("terminal")
                 Text("Conversation").tag("conversation")
@@ -38,13 +36,11 @@ struct ConversationSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: GeneralSettings.conversationViewKey)
-
-        case .conversationShellCompletions:
+        } else if id == .conversationShellCompletions {
             Toggle(isOn: $completesShell) { SettingLabel(id) }
                 .disabled(!tine.isAvailable)
                 .settingRow(id, key: ConversationShellCompleter.enabledKey)
-
-        case .conversationStyle:
+        } else if id == .conversationStyle {
             Picker(selection: style) {
                 ForEach(ConversationStyle.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
                 Text("Custom").tag(ConversationStyle?.none)
@@ -52,8 +48,7 @@ struct ConversationSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id)
-
-        case .conversationBodyFont:
+        } else if id == .conversationBodyFont {
             Picker(selection: $bodyFont) {
                 Text("System").tag(ConversationBodyFont.system)
                 Text("Monospaced").tag(ConversationBodyFont.monospaced)
@@ -62,8 +57,7 @@ struct ConversationSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: ConversationTypography.bodyFontKey)
-
-        case .conversationBodyFamily:
+        } else if id == .conversationBodyFamily {
             Picker(selection: $bodyFamily) {
                 Text("Choose a font").tag("")
                 ForEach(familyGroups, id: \.title) { group in
@@ -75,16 +69,14 @@ struct ConversationSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: ConversationTypography.bodyFamilyKey)
-
-        case .conversationBodySize:
+        } else if id == .conversationBodySize {
             LabeledContent {
                 Stepper("\(Int(size($bodySize).wrappedValue)) pt", value: size($bodySize), in: 11...20)
             } label: {
                 SettingLabel(id)
             }
             .settingRow(id, key: ConversationTypography.bodySizeKey)
-
-        case .conversationLineSpacing:
+        } else if id == .conversationLineSpacing {
             Picker(selection: $lineSpacing) {
                 Text("Compact").tag(ConversationLineSpacing.compact)
                 Text("Normal").tag(ConversationLineSpacing.normal)
@@ -95,8 +87,7 @@ struct ConversationSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: ConversationTypography.lineSpacingKey)
-
-        case .conversationMessageWidth:
+        } else if id == .conversationMessageWidth {
             Picker(selection: $width) {
                 Text("Narrow").tag(ConversationWidth.narrow)
                 Text("Normal").tag(ConversationWidth.normal)
@@ -105,13 +96,9 @@ struct ConversationSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: ConversationTypography.widthKey)
-
-        case .resetConversationText:
+        } else if id == .resetConversationText {
             Button(SettingsIndex.entry(id).title) { apply(.standard) }
                 .settingRow(id)
-
-        default:
-            EmptyView()
         }
     }
 

@@ -77,28 +77,23 @@ struct GeneralSettings: View {
     private func row(_ id: SettingID, codexModels: [CodexModel], antigravityModels: [LaunchModel]) -> some View {
         let enabledAgents = enabledAgents
         let isLocked = enabledAgents.count == 1
-        switch id {
-        case .startsInWorktree:
+        if id == .startsInWorktree {
             Toggle(isOn: $startsInWorktree) { SettingLabel(id) }
                 .settingRow(id, key: Self.worktreeKey)
-
-        case .pullRequestPrompt:
+        } else if id == .pullRequestPrompt {
             OpeningPromptField(id: id, prompt: $pullRequestPrompt, defaultPrompt: Self.defaultPullRequestPrompt)
                 .settingRow(id, key: Self.pullRequestPromptKey)
-
-        case .issuePrompt:
+        } else if id == .issuePrompt {
             OpeningPromptField(id: id, prompt: $issuePrompt, defaultPrompt: Self.defaultIssuePrompt)
                 .settingRow(id, key: Self.issuePromptKey)
-
-        case .issueCheckout:
+        } else if id == .issueCheckout {
             Picker(selection: $issueCheckout) {
                 ForEach(NewSessionCheckout.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
             } label: {
                 SettingLabel(id)
             }
             .settingRow(id, key: Self.issueCheckoutKey)
-
-        case .newSessionAgent:
+        } else if id == .newSessionAgent {
             Picker(selection: Binding(
                 get: { enabledAgents.first { $0.rawValue == defaultAgent }?.rawValue ?? enabledAgents.first?.rawValue ?? Agent.claude.rawValue },
                 set: { defaultAgent = $0 }
@@ -109,46 +104,35 @@ struct GeneralSettings: View {
             }
             .disabled(enabledAgents.count < 2)
             .settingRow(id, key: Self.defaultAgentKey)
-
-        case .claudeEnabled:
+        } else if id == .claudeEnabled {
             agentToggle(id, isOn: $isClaudeEnabled, isLocked: isLocked, key: Self.claudeKey) { store.refresh() }
-
-        case .claudeModel:
+        } else if id == .claudeModel {
             modelPicker(id, model: $claudeModel, effort: $claudeEffort, efforts: ClaudeLaunch.efforts, models: ClaudeLaunch.models.map { (slug: $0, name: $0.capitalized) }, key: Self.claudeModelKey)
                 .disabled(!isClaudeEnabled)
-
-        case .claudeEffort:
+        } else if id == .claudeEffort {
             effortPicker(id, effort: $claudeEffort, efforts: ClaudeLaunch.efforts, key: Self.claudeEffortKey)
                 .disabled(!isClaudeEnabled)
-
-        case .codexEnabled:
+        } else if id == .codexEnabled {
             agentToggle(id, isOn: $isCodexEnabled, isLocked: isLocked, key: Self.codexKey) { store.applyCodexSetting() }
-
-        case .codexModel:
+        } else if id == .codexModel {
             modelPicker(id, model: $codexModel, effort: $codexEffort, efforts: codexEfforts(codexModels), models: codexModels.map { (slug: $0.slug, name: $0.displayName) }, key: Self.codexModelKey)
                 .disabled(!isCodexEnabled)
-
-        case .codexEffort:
+        } else if id == .codexEffort {
             effortPicker(id, effort: $codexEffort, efforts: codexEfforts(codexModels), key: Self.codexEffortKey)
                 .disabled(!isCodexEnabled)
-
-        case .antigravityEnabled:
+        } else if id == .antigravityEnabled {
             agentToggle(id, isOn: $isAntigravityEnabled, isLocked: isLocked, key: Self.antigravityKey) { store.applyAntigravitySetting() }
-
-        case .antigravityModel:
+        } else if id == .antigravityModel {
             modelPicker(id, model: $antigravityModel, effort: .constant(""), efforts: [], models: antigravityModels.map { (slug: $0.slug, name: $0.title) }, key: Self.antigravityModelKey)
                 .disabled(!isAntigravityEnabled)
-
-        case .keepsSessionsRunning:
+        } else if id == .keepsSessionsRunning {
             Toggle(isOn: $keepsSessionsRunning) { SettingLabel(id) }
                 .settingRow(id, key: Self.keepsSessionsRunningKey)
-
-        case .controlEnabled:
+        } else if id == .controlEnabled {
             Toggle(isOn: $isControlEnabled) { SettingLabel(id) }
                 .onChange(of: isControlEnabled) { store.control.update() }
                 .settingRow(id, key: ControlService.enabledKey)
-
-        case .installBerthCommand:
+        } else if id == .installBerthCommand {
             LabeledContent {
                 Button(control.isCLIInstalled ? "Reinstall" : "Install") { control.installCLI() }
             } label: {
@@ -157,8 +141,7 @@ struct GeneralSettings: View {
             }
             .disabled(!isControlEnabled)
             .settingRow(id)
-
-        case .installAgentSkill:
+        } else if id == .installAgentSkill {
             LabeledContent {
                 Button(control.isSkillInstalled ? "Reinstall…" : "Install…") { showsSkillSheet = true }
             } label: {
@@ -166,8 +149,7 @@ struct GeneralSettings: View {
             }
             .disabled(!isControlEnabled)
             .settingRow(id)
-
-        case .unloadIdleSessions:
+        } else if id == .unloadIdleSessions {
             Picker(selection: $unloadIdleAfter) {
                 Text("Never").tag(0.0)
                 Text("1 hour").tag(3600.0)
@@ -177,13 +159,9 @@ struct GeneralSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: Self.unloadIdleKey)
-
-        case .notifiesWhenNeeded:
+        } else if id == .notifiesWhenNeeded {
             Toggle(isOn: $notifiesWhenNeeded) { SettingLabel(id) }
                 .settingRow(id, key: NeedsYouAlerts.notifiesKey)
-
-        default:
-            EmptyView()
         }
     }
 

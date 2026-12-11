@@ -18,8 +18,7 @@ struct SidebarSettings: View {
     var body: some View {
         @Bindable var store = store
         SettingsForm(page: .sidebar) { id in
-            switch id {
-            case .sidebarPosition:
+            if id == .sidebarPosition {
                 Picker(selection: $sidebarPosition) {
                     Text("Left").tag(SidebarPosition.left)
                     Text("Right").tag(SidebarPosition.right)
@@ -28,38 +27,32 @@ struct SidebarSettings: View {
                 }
                 .pickerStyle(.segmented)
                 .settingRow(id, key: "sidebarPosition")
-
-            case .groupingMode:
+            } else if id == .groupingMode {
                 Picker(selection: $store.groupingMode) {
                     ForEach(GroupingMode.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: "groupingMode")
-
-            case .finishedMembers:
+            } else if id == .finishedMembers {
                 Picker(selection: $finishedMembers) {
                     ForEach(FinishedMembers.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: FinishedMembers.key)
-
-            case .showsPlanUsage:
+            } else if id == .showsPlanUsage {
                 Toggle(isOn: $showsPlanUsage) { SettingLabel(id) }
                     .settingRow(id, key: PlanUsageFetch.enabledKey)
-
-            case .sessionUsageDivisions:
+            } else if id == .sessionUsageDivisions {
                 Toggle(isOn: $showsSessionUsageDivisions) { SettingLabel(id) }
                     .disabled(!showsPlanUsage)
                     .settingRow(id, key: "showsSessionUsageDivisions")
-
-            case .weeklyUsageDivisions:
+            } else if id == .weeklyUsageDivisions {
                 Toggle(isOn: $showsWeeklyUsageDivisions) { SettingLabel(id) }
                     .disabled(!showsPlanUsage)
                     .settingRow(id, key: "showsWeeklyUsageDivisions")
-
-            case .usageMeterStyle:
+            } else if id == .usageMeterStyle {
                 Picker(selection: $usageMeterStyle) {
                     Text("Grid").tag(UsageMeterStyle.barGrid)
                     Text("Rings").tag(UsageMeterStyle.doubleRings)
@@ -67,21 +60,15 @@ struct SidebarSettings: View {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: UsageMeterStyle.key)
-
-            case .showsUsagePercentages:
+            } else if id == .showsUsagePercentages {
                 Toggle(isOn: $showsUsagePercentages) { SettingLabel(id) }
                     .settingRow(id, key: UsageMeterStyle.showsPercentagesKey)
-
-            case .showsHeadlessSessions:
+            } else if id == .showsHeadlessSessions {
                 Toggle(isOn: $showsHeadless) { SettingLabel(id) }
                     .settingRow(id, key: Self.showsHeadlessKey)
-
-            case .richPreviews:
+            } else if id == .richPreviews {
                 Toggle(isOn: $richPreviews) { SettingLabel(id) }
                     .settingRow(id, key: ItemPreviewSetting.key)
-
-            default:
-                EmptyView()
             }
         }
         .onChange(of: showsHeadless) { store.formTasks() }

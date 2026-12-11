@@ -34,28 +34,24 @@ struct ReviewSettings: View {
 
     @ViewBuilder
     private func row(_ id: SettingID, style: ReviewStyle) -> some View {
-        switch id {
-        case .reviewEnabled:
+        if id == .reviewEnabled {
             Toggle(isOn: $isReviewEnabled) { SettingLabel(id) }
                 .settingRow(id, key: GeneralSettings.reviewKey)
-
-        case .reviewColorScheme:
+        } else if id == .reviewColorScheme {
             Picker(selection: $reviewColorScheme) {
                 ForEach(ReviewColorScheme.allCases, id: \.self) { Text($0.title).tag($0) }
             } label: {
                 SettingLabel(id)
             }
             .settingRow(id, key: ReviewStyle.colorSchemeKey)
-
-        case .reviewSyntaxColors:
+        } else if id == .reviewSyntaxColors {
             Picker(selection: $syntaxColors) {
                 ForEach(SyntaxColorSource.allCases, id: \.self) { Text($0.title).tag($0) }
             } label: {
                 SettingLabel(id)
             }
             .settingRow(id, key: ReviewStyle.syntaxColorsKey)
-
-        case .reviewFontFamily:
+        } else if id == .reviewFontFamily {
             Picker(selection: $reviewFontFamily) {
                 Text("Terminal Font").tag("")
                 Divider()
@@ -64,40 +60,33 @@ struct ReviewSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: ReviewStyle.fontFamilyKey)
-
-        case .reviewFontSize:
+        } else if id == .reviewFontSize {
             LabeledContent {
                 Stepper("\(Int(style.font.pointSize)) pt", value: Binding(get: { Double(style.font.pointSize) }, set: { reviewFontSize = $0 }), in: 9...24)
             } label: {
                 SettingLabel(id)
             }
             .settingRow(id, key: ReviewStyle.fontSizeKey)
-
-        case .reviewLineHeight:
+        } else if id == .reviewLineHeight {
             LabeledContent {
                 Stepper(reviewLineHeight.formatted(.number.precision(.fractionLength(1))), value: $reviewLineHeight, in: 1...2, step: 0.1)
             } label: {
                 SettingLabel(id)
             }
             .settingRow(id, key: ReviewStyle.lineHeightKey)
-
-        case .reviewShowsMinimap:
+        } else if id == .reviewShowsMinimap {
             Toggle(isOn: $reviewShowsMinimap) { SettingLabel(id) }
                 .settingRow(id, key: ReviewStyle.showsMinimapKey)
-
-        case .reviewShowsBlame:
+        } else if id == .reviewShowsBlame {
             Toggle(isOn: $reviewShowsBlame) { SettingLabel(id) }
                 .settingRow(id, key: ReviewStyle.showsBlameKey)
-
-        case .reviewWrapsLines:
+        } else if id == .reviewWrapsLines {
             Toggle(isOn: $reviewWrapsLines) { SettingLabel(id) }
                 .settingRow(id, key: ReviewStyle.wrapsLinesKey)
-
-        case .reviewStylePreview:
+        } else if id == .reviewStylePreview {
             ReviewStylePreview(style: style)
                 .settingRow(id)
-
-        case .reviewDiffLayout:
+        } else if id == .reviewDiffLayout {
             Picker(selection: $reviewDiffLayout) {
                 Text("Auto").tag(ReviewDiffLayout.auto)
                 Text("Side by Side").tag(ReviewDiffLayout.sideBySide)
@@ -106,20 +95,16 @@ struct ReviewSettings: View {
                 SettingLabel(id)
             }
             .settingRow(id, key: ReviewDiffLayout.key)
-
-        case .reviewTerminalBelow:
+        } else if id == .reviewTerminalBelow {
             Toggle(isOn: $reviewTerminalBelow) { SettingLabel(id) }
                 .settingRow(id, key: GeneralSettings.terminalBelowKey)
-
-        case .reviewChangesAsTree:
+        } else if id == .reviewChangesAsTree {
             Toggle(isOn: $reviewChangesAsTree) { SettingLabel(id) }
                 .settingRow(id, key: ReviewModel.changesAsTreeKey)
-
-        case .languageServersEnabled:
+        } else if id == .languageServersEnabled {
             Toggle(isOn: $areLanguageServersEnabled) { SettingLabel(id) }
                 .settingRow(id, key: GeneralSettings.languageServersKey)
-
-        case .deletePullRequestCopies:
+        } else if id == .deletePullRequestCopies {
             LabeledContent {
                 Button("Delete PR Copies") {
                     for model in store.reviewModels.values { model.stopPullRequestCopies() }
@@ -132,8 +117,7 @@ struct ReviewSettings: View {
                 Text(Int64(copiesSize).formatted(.byteCount(style: .file)))
             }
             .settingRow(id)
-
-        case .languageServerList:
+        } else if id == .languageServerList {
             ForEach(servers) { $server in
                 LabeledContent {
                     Button("Edit…") { editedServer = server }
@@ -147,14 +131,10 @@ struct ReviewSettings: View {
                 .settingRow(server.id == servers.wrappedValue.first?.id ? id : nil, key: LanguageServerEntry.storageKey)
             }
             .disabled(!areLanguageServersEnabled)
-
-        case .addLanguageServer:
+        } else if id == .addLanguageServer {
             Button(SettingsIndex.entry(id).title + "…") { editedServer = LanguageServerEntry(name: "", command: "") }
                 .disabled(!areLanguageServersEnabled)
                 .settingRow(id)
-
-        default:
-            EmptyView()
         }
     }
 

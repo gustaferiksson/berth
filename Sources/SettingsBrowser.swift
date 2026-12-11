@@ -17,52 +17,44 @@ struct BrowserSettings: View {
     var body: some View {
         let extensions = store.browser.extensions
         SettingsForm(page: .browser, hidden: extensions.entries.isEmpty ? [.browserExtensionList] : []) { id in
-            switch id {
-            case .browserSearchEngine:
+            if id == .browserSearchEngine {
                 Picker(selection: $search) {
                     ForEach(BrowserSearch.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: BrowserModel.searchKey)
-
-            case .browserAppearance:
+            } else if id == .browserAppearance {
                 Picker(selection: $browserAppearance) {
                     ForEach(BrowserAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: BrowserModel.appearanceKey)
-
-            case .browserKeepsWebsiteData:
+            } else if id == .browserKeepsWebsiteData {
                 Toggle(isOn: $keepsWebsiteData) { SettingLabel(id) }
                     .settingRow(id, key: BrowserModel.persistentDataKey)
-
-            case .browserDeveloperTools:
+            } else if id == .browserDeveloperTools {
                 Toggle(isOn: $developerTools) { SettingLabel(id) }
                     .settingRow(id, key: BrowserModel.developerToolsKey)
-
-            case .agentBrowserControl:
+            } else if id == .agentBrowserControl {
                 Picker(selection: $agentControl) {
                     ForEach(AgentBrowserPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: BrowserAccess.Subject.browser.policyKey)
-
-            case .browserExtensionsEnabled:
+            } else if id == .browserExtensionsEnabled {
                 Toggle(isOn: $areExtensionsEnabled) { SettingLabel(id) }
                     .onChange(of: areExtensionsEnabled) { extensions.setEnabled(areExtensionsEnabled) }
                     .settingRow(id, key: BrowserExtensions.enabledKey)
-
-            case .browserExtensionList:
+            } else if id == .browserExtensionList {
                 ForEach(extensions.entries) { entry in
                     BrowserExtensionRow(entry: entry, extensions: extensions, removing: $removing)
                         .settingRow(entry.id == extensions.entries.first?.id ? id : nil)
                 }
                 .disabled(!areExtensionsEnabled)
-
-            case .addBrowserExtension:
+            } else if id == .addBrowserExtension {
                 Button(SettingsIndex.entry(id).title + "…") { addExtension() }
                     .disabled(!areExtensionsEnabled)
                     .settingRow(id)
@@ -74,9 +66,6 @@ struct BrowserSettings: View {
                     }
                 }
                 .disabled(!areExtensionsEnabled)
-
-            default:
-                EmptyView()
             }
         }
         .task { safari = BrowserExtensionSource.safariExtensions() }
