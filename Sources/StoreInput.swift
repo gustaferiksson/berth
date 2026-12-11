@@ -68,10 +68,17 @@ extension Store {
     }
 
     func submit(_ text: String, files: [URL], to sessionID: String) async -> InputOutcome {
+        if tab(forSession: sessionID) == nil, let cleared = tabs.first(where: { $0.sessionID == nil && $0.cleared?.sessionID == sessionID }) {
+            return await submit(text, files: files, toUnclaimedTab: cleared.id)
+        }
+
         let sentAt = Date.now
-        let clears = text.split(whereSeparator: \.isWhitespace).first?.lowercased() == "/clear" && liveBySession[sessionID]?.status == "idle"
         let outcome = await send(text, files: files, to: sessionID)
-        if case .sent = outcome, clears, let tab = tab(forSession: sessionID), tab.agent.harness.claimsNewSession { unclaim(tab.id, clearedAt: sentAt) }
+        guard case .sent = outcome, text.split(whereSeparator: \.isWhitespace).first?.lowercased() == "/clear", liveBySession[sessionID]?.status == "idle",
+              let tab = tab(forSession: sessionID), tab.agent.harness.claimsNewSession
+        else { return outcome }
+
+        unclaim(tab.id, clearedAt: sentAt)
         return outcome
     }
 
