@@ -68,6 +68,14 @@ extension Store {
     }
 
     func submit(_ text: String, files: [URL], to sessionID: String) async -> InputOutcome {
+        let sentAt = Date.now
+        let clears = text.split(whereSeparator: \.isWhitespace).first?.lowercased() == "/clear" && liveBySession[sessionID]?.status == "idle"
+        let outcome = await send(text, files: files, to: sessionID)
+        if case .sent = outcome, clears, let tab = tab(forSession: sessionID), tab.agent.harness.claimsNewSession { unclaim(tab.id, clearedAt: sentAt) }
+        return outcome
+    }
+
+    private func send(_ text: String, files: [URL], to sessionID: String) async -> InputOutcome {
         guard !submittingSessions.contains(sessionID) else { return .refused("The previous message is still being sent or the session is starting, so this one wasn’t sent") }
 
         submittingSessions.insert(sessionID)

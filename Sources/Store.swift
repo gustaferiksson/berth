@@ -24,6 +24,7 @@ struct Tab: Identifiable {
     var parentTabID: Self.ID?
     let terminal: TerminalViewState
     let opened = Date.now
+    var clearedAt: Date?
     var isHosted = false
     var taskTitle: String?
 }
@@ -1093,6 +1094,7 @@ final class Store {
 
             tabs[index].cwd = cwd
         }
+        unclaimClearedTabs(in: summaries)
         claimNewSessions()
         inheritPending()
         if !hasScanned { hasScanned = true }
@@ -2131,7 +2133,7 @@ final class Store {
     private func claimNewSessions() {
         var claimed = Set(tabs.compactMap(\.sessionID))
         for index in tabs.indices where tabs[index].sessionID == nil {
-            guard let claim = tabs[index].agent.harness.claim, let session = claim(tabs[index].opened, tabs[index].cwd, summaries, claimed) else { continue }
+            guard let claim = tabs[index].agent.harness.claim, let session = claim(tabs[index].clearedAt ?? tabs[index].opened, tabs[index].cwd, summaries, claimed) else { continue }
 
             browser.rekey(from: BrowserModel.key(of: tabs[index]), to: session.id)
             tabs[index].sessionID = session.id
