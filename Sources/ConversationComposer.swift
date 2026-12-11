@@ -257,7 +257,6 @@ struct ConversationComposer: View {
     }
 
     private func setDraftText(_ text: String, shown: String, files: [URL]) {
-        typing.typed(shape(of: shown, files: files))
         #if DEBUG
         if let delay = UserDefaults.standard.string(forKey: "snapshotComposerEchoDelay").flatMap(Int.init) {
             let writes = model.externalWrites
@@ -266,11 +265,13 @@ struct ConversationComposer: View {
                 guard model.externalWrites == writes else { return }
 
                 model.typeText(text)
+                typing.typed(shape(of: shown, files: files))
             }
             return
         }
         #endif
         model.typeText(text)
+        typing.typed(shape(of: shown, files: files))
     }
 
     private func recallQueued() -> Bool {
