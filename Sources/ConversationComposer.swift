@@ -113,7 +113,7 @@ struct ConversationComposer: View {
                             attach: { canAttach ? model.attach($0) : "" },
                             recall: recallQueued,
                             stop: stopOrClear,
-                            leaveShell: { model.setText(shownText) }
+                            leaveShell: { model.setText(hidesBang ? String(model.draft.text.dropFirst()) : model.draft.text) }
                         )
                         Button {
                             guard stops else { return send() }
