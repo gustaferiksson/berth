@@ -10,6 +10,8 @@ options:
 packages:
   BerthCore:
     path: Packages/BerthCore
+  BerthUI:
+    path: Packages/BerthUI
   GhosttyKit:
     url: https://github.com/Lakr233/libghostty-spm
     exactVersion: 2.2.2026102101
@@ -70,6 +72,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: BerthCore
+      - package: BerthUI
       - target: BerthHost
         embed: true
         codeSign: true

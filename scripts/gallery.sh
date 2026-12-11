@@ -10,7 +10,7 @@ NARROW=900
 HEIGHT=750
 APP="$PWD/.build-perf/Build/Products/Release/Berth.app/Contents/MacOS/Berth"
 
-if [[ -z "${SKIP_BUILD:-}" ]] && { [[ ! -x "$APP" ]] || [[ -n "$(find Sources Shared Packages/BerthCore/Sources project.yml -newer "$APP" -print -quit)" ]]; }; then
+if [[ -z "${SKIP_BUILD:-}" ]] && { [[ ! -x "$APP" ]] || [[ -n "$(find Sources Shared Packages/BerthCore/Sources Packages/BerthUI/Sources project.yml -newer "$APP" -print -quit)" ]]; }; then
   PERF=1 ./build.sh
 fi
 

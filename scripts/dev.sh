@@ -30,5 +30,5 @@ fi
 echo "▸ Launching ${BUNDLE_ID}; save a Swift file under Sources to reload"
 exec env -i PATH=/usr/bin:/bin NO_CACHING=1 \
   BERTH_HOT_RELOAD="$DERIVED/hot-reload/debug/libBerthHotReload.dylib" \
-  INJECTION_DIRECTORIES="$ROOT/Sources,$ROOT/Shared,$ROOT/Packages/BerthCore/Sources" \
+  INJECTION_DIRECTORIES="$ROOT/Sources,$ROOT/Shared,$ROOT/Packages/BerthCore/Sources,$ROOT/Packages/BerthUI/Sources" \
   "$DERIVED/Build/Products/Debug/Berth.app/Contents/MacOS/Berth" -HotReloadingBuildLogsDir "$DERIVED/Logs/Build/latest" "$@"
