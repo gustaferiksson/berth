@@ -1780,9 +1780,10 @@ final class Store {
         let prefix = sessionID + "\n"
         let filesKey = Self.reviewKey(sessionID, root: Self.sessionFilesRoot)
         for key in reviewModels.keys where key.hasPrefix(prefix) && key != filesKey && !shown.contains(where: { Self.reviewKey(sessionID, root: $0.root) == key }) { reviewModels[key] = nil }
-        if editedFiles[sessionID]?.isEmpty ?? true {
+        let showsFiles = !(editedFiles[sessionID]?.isEmpty ?? true)
+        if !showsFiles, reviewModels[filesKey] != nil {
             reviewModels[filesKey] = nil
-        } else if reviewModels[filesKey] == nil {
+        } else if showsFiles, reviewModels[filesKey] == nil {
             let model = ReviewModel()
             model.onOpen = { [weak self] in self?.activeReviewRoots[sessionID] = Self.sessionFilesRoot }
             reviewModels[filesKey] = model
@@ -1958,8 +1959,10 @@ final class Store {
     }
 
     func endTerminalSearch() {
-        terminalSearch?.terminal.performBindingAction("end_search")
-        terminalSearch = nil
+        guard let terminalSearch else { return }
+
+        terminalSearch.terminal.performBindingAction("end_search")
+        self.terminalSearch = nil
     }
 
     func switchTerminal() {

@@ -184,7 +184,7 @@ final class AppUpdater {
 
     private func relaunchIfSettled() {
         guard let staged, !swapping, !isPostponed, isIdle() else {
-            self.pendingRestart = nil
+            if pendingRestart != nil { pendingRestart = nil }
             return
         }
         guard let pendingRestart else {
