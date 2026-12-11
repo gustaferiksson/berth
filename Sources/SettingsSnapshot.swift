@@ -73,13 +73,8 @@ enum SettingsSnapshot {
         }
     }
 
-    // cacheDisplay skips Liquid Glass; CGWindowListCreateImage is SDK-obsoleted but still exported and captures own windows without Screen Recording.
     private static func image(of window: NSWindow) -> CGImage? {
-        typealias CreateImage = @convention(c) (CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption) -> Unmanaged<CGImage>?
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
-
-        let create = unsafeBitCast(symbol, to: CreateImage.self)
-        return create(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution])?.takeRetainedValue()
+        Snapshot.image(of: window)
     }
 
     private static func settingsWindow() async -> NSWindow {

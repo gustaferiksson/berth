@@ -7,6 +7,7 @@ extension Snapshot {
         if UserDefaults.standard.bool(forKey: "snapshotRevealMatrix") { await probeRevealMatrix(store: store, model: model, save: save) }
         if UserDefaults.standard.bool(forKey: "snapshotDocumentTabsRestore") { await probeDocumentTabsRestored(model: model, save: save) }
         if UserDefaults.standard.bool(forKey: "snapshotDocumentTabs") { await probeDocumentTabs(store: store, model: model, window: window, save: save) }
+        if let paths = UserDefaults.standard.string(forKey: "snapshotDocumentTabsOpen") { await openDocumentTabs(paths.split(separator: "|").map(String.init), model: model, save: save) }
     }
 
     private static func probeRevealMatrix(store: Store, model: ReviewModel, save: (String) -> Void) async {
