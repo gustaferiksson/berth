@@ -144,7 +144,7 @@ struct ContentView: View {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
                     }
                     SessionToolbar(store: store, isTrailing: isTrailing, showsItems: showsItems)
-                    if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems || showsPanelSidebar) }
+                    if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems) }
                     ChangesToolbar(store: store, switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing, showsItems: showsItems)
                     if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                 }
@@ -169,9 +169,6 @@ struct ContentView: View {
                     .glassSidebarTint(fill: sidebarFill)
                     .background(ScrollPocketSeparatorRemover())
                     .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
-                    .toolbar {
-                        if isReviewEnabled, showsPanelSidebar { InspectorPanelToggleItem(store: store) }
-                    }
             }
         }
         .overlay {

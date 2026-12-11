@@ -59,17 +59,6 @@ struct PanelToggleItem: ToolbarContent {
     }
 }
 
-// Any inspector item, even a hidden one, gives the inspector a tracking separator that pushes the window's trailing items out of view.
-struct InspectorPanelToggleItem: ToolbarContent {
-    let store: Store
-
-    var body: some ToolbarContent {
-        if !store.showsSessionToolbar {
-            ToolbarItem(placement: .primaryAction) { PanelToggle() }
-        }
-    }
-}
-
 private struct PanelToggle: View {
     @Environment(Store.self) private var store
 
