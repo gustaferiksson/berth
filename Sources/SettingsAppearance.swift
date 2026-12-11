@@ -1,3 +1,4 @@
+import BerthCore
 import SwiftUI
 
 enum AppearanceMode: String, CaseIterable {
@@ -22,42 +23,36 @@ struct AppearanceSettings: View {
     @AppStorage(WindowBackdrop.matchesSidebarKey) private var matchesSidebarBackground = false
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Appearance", selection: $appearanceMode) {
+        SettingsForm(page: .appearance) { id in
+            if id == .appearanceMode {
+                Picker(selection: $appearanceMode) {
                     ForEach(AppearanceMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                } label: {
+                    SettingLabel(id)
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: appearanceMode) { NSApp.appearance = appearanceMode.appearance }
-            } header: {
-                Text("Theme")
-            } footer: {
-                Text("Picks the light or dark half of a Ghostty theme written as light:Name,dark:Name, and follows the system with System. A single theme keeps its own look.")
-            }
-            Section {
+                .settingRow(id, key: AppearanceMode.key)
+            } else if id == .windowBackground {
                 Picker(selection: $windowBackground) {
                     ForEach(WindowBackground.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 } label: {
-                    Text("Window Background")
-                    Text("Theme uses the theme’s window colour. Glass adds Liquid Glass. Darker matches the cards.")
+                    SettingLabel(id)
                 }
-                Toggle(isOn: $matchesSidebarBackground) {
-                    Text("Match Sidebar and Window")
-                    Text("Fills the sidebar and Review panel with the terminal theme’s background. Glass keeps both glass.")
-                }
+                .settingRow(id, key: WindowBackdrop.backgroundKey)
+            } else if id == .matchesSidebarBackground {
+                Toggle(isOn: $matchesSidebarBackground) { SettingLabel(id) }
+                    .settingRow(id, key: WindowBackdrop.matchesSidebarKey)
+            } else if id == .windowTransparency {
                 Slider(value: $windowTransparency, in: 0...WindowBackdrop.maxTransparency) {
-                    Text("Window Transparency")
-                    Text("Lets the desktop show through behind the sidebar and Review panel, and through the gaps around the cards with Theme or Darker.")
+                    SettingLabel(id)
                 } minimumValueLabel: {
                     Text("Opaque")
                 } maximumValueLabel: {
                     Text("Clear")
                 }
-            } header: {
-                Text("Window")
+                .settingRow(id, key: WindowBackdrop.transparencyKey)
             }
         }
-        .formStyle(.grouped)
-        .frame(height: 470)
     }
 }

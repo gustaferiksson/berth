@@ -15,95 +15,127 @@ struct ReviewSettings: View {
     @AppStorage(ReviewStyle.lineHeightKey) private var reviewLineHeight = 1.3
     @AppStorage(ReviewStyle.showsMinimapKey) private var reviewShowsMinimap = true
     @AppStorage(ReviewStyle.showsBlameKey) private var reviewShowsBlame = true
+    @AppStorage(ReviewStyle.wrapsLinesKey) private var reviewWrapsLines = false
+    @AppStorage(ReviewDiffLayout.key) private var reviewDiffLayout = ReviewDiffLayout.auto
+    @AppStorage(GeneralSettings.terminalBelowKey) private var reviewTerminalBelow = false
+    @AppStorage(ReviewModel.changesAsTreeKey) private var reviewChangesAsTree = false
 
     var body: some View {
         let style = ReviewStyle(scheme: reviewColorScheme, fontFamily: reviewFontFamily, fontSize: reviewFontSize, lineHeightMultiple: reviewLineHeight, ghostty: store.theme).withSyntaxColors(syntaxColors)
-        Form {
-            Section {
-                Toggle("Review changes in Berth", isOn: $isReviewEnabled)
-            } header: {
-                Text("Review")
-            } footer: {
-                Text("Experimental. Adds Review Changes (⇧⌘R) to agent sessions. Review the branch and uncommitted work and send line comments back to the agent.")
-            }
-            if isReviewEnabled {
-                Section {
-                    Picker("Color Scheme", selection: $reviewColorScheme) {
-                        ForEach(ReviewColorScheme.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    Picker(selection: $syntaxColors) {
-                        ForEach(SyntaxColorSource.allCases, id: \.self) { Text($0.title).tag($0) }
-                    } label: {
-                        Text("Syntax Colors")
-                        Text("Read from your active VS Code theme when Berth launches. Falls back to the terminal theme if it can’t be read or is light where the review is dark.")
-                    }
-                    Picker("Font", selection: $reviewFontFamily) {
-                        Text("Terminal Font").tag("")
-                        Divider()
-                        ForEach(ReviewStyle.monospacedFamilies, id: \.self) { Text($0).tag($0) }
-                    }
-                    LabeledContent("Size") {
-                        Stepper("\(Int(style.font.pointSize)) pt", value: Binding(get: { Double(style.font.pointSize) }, set: { reviewFontSize = $0 }), in: 9...24)
-                    }
-                    LabeledContent("Line Height") {
-                        Stepper(reviewLineHeight.formatted(.number.precision(.fractionLength(1))), value: $reviewLineHeight, in: 1...2, step: 0.1)
-                    }
-                    Toggle("Show minimap", isOn: $reviewShowsMinimap)
-                    Toggle("Show inline blame", isOn: $reviewShowsBlame)
-                    ReviewStylePreview(style: style)
-                } header: {
-                    Text("Diff Style")
-                }
-
-                Section {
-                    Toggle("Enable language servers", isOn: $areLanguageServersEnabled)
-                    LabeledContent {
-                        Button("Delete PR Copies") {
-                            for model in store.reviewModels.values { model.stopPullRequestCopies() }
-                            PullRequestCopy.deleteAll(in: ReviewModel.pullRequestCopyCache)
-                            copiesSize = 0
-                        }
-                        .disabled(copiesSize == 0)
-                    } label: {
-                        Text("Pull request copies")
-                        Text(Int64(copiesSize).formatted(.byteCount(style: .file)))
-                    }
-                } header: {
-                    Text("Language Servers")
-                } footer: {
-                    Text("Language servers add go to definition (⌘-click), hover and diagnostics. They and the build scripts they run execute the repository’s code. For a pull request that isn’t checked out, they run on a copy of its files kept in the cache and removed when the pull request closes.")
-                }
-            }
-            if isReviewEnabled, areLanguageServersEnabled {
-                Section {
-                    ForEach(servers) { $server in
-                        LabeledContent {
-                            Button("Edit…") { editedServer = server }
-                            Toggle("Enabled", isOn: $server.isEnabled)
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                        } label: {
-                            Text(server.name)
-                            Text(([server.command] + server.arguments).joined(separator: " "))
-                        }
-                    }
-                    Button("Add Server…") { editedServer = LanguageServerEntry(name: "", command: "") }
-                    let unreadable = LanguageServerEntry.stored(configuredServers).unreadable.count
-                    if unreadable > 0 {
-                        Label("^[\(unreadable) entry](inflect: true) in languageServers couldn’t be read and won’t run.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                    }
-                } header: {
-                    Text("Servers")
-                } footer: {
-                    Text("A server starts in the nearest folder above the file with one of its root markers, or the repository root when it has none. Commands resolve from that folder’s node_modules/.bin, then PATH.")
-                }
-            }
+        let unreadable = LanguageServerEntry.stored(configuredServers).unreadable.count
+        let warning = Text("^[\(unreadable) entry](inflect: true) in languageServers couldn’t be read and won’t run.").foregroundStyle(.orange)
+        SettingsForm(page: .review, hidden: servers.wrappedValue.isEmpty ? [.languageServerList] : [], footers: unreadable > 0 ? [.languageServerList: warning] : [:]) { id in
+            row(id, style: style)
+                .disabled(id != .reviewEnabled && !isReviewEnabled)
         }
-        .formStyle(.grouped)
-        .frame(height: isReviewEnabled ? 720 : 230)
         .task { copiesSize = await Task.detached { PullRequestCopy.totalSize(in: ReviewModel.pullRequestCopyCache) }.value }
         .sheet(item: $editedServer) { LanguageServerEditor(server: $0, servers: servers) }
+    }
+
+    @ViewBuilder
+    private func row(_ id: SettingID, style: ReviewStyle) -> some View {
+        if id == .reviewEnabled {
+            Toggle(isOn: $isReviewEnabled) { SettingLabel(id) }
+                .settingRow(id, key: GeneralSettings.reviewKey)
+        } else if id == .reviewColorScheme {
+            Picker(selection: $reviewColorScheme) {
+                ForEach(ReviewColorScheme.allCases, id: \.self) { Text($0.title).tag($0) }
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ReviewStyle.colorSchemeKey)
+        } else if id == .reviewSyntaxColors {
+            Picker(selection: $syntaxColors) {
+                ForEach(SyntaxColorSource.allCases, id: \.self) { Text($0.title).tag($0) }
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ReviewStyle.syntaxColorsKey)
+        } else if id == .reviewFontFamily {
+            Picker(selection: $reviewFontFamily) {
+                Text("Terminal Font").tag("")
+                Divider()
+                ForEach(ReviewStyle.monospacedFamilies, id: \.self) { Text($0).tag($0) }
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ReviewStyle.fontFamilyKey)
+        } else if id == .reviewFontSize {
+            LabeledContent {
+                Stepper("\(Int(style.font.pointSize)) pt", value: Binding(get: { Double(style.font.pointSize) }, set: { reviewFontSize = $0 }), in: 9...24)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ReviewStyle.fontSizeKey)
+        } else if id == .reviewLineHeight {
+            LabeledContent {
+                Stepper(reviewLineHeight.formatted(.number.precision(.fractionLength(1))), value: $reviewLineHeight, in: 1...2, step: 0.1)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ReviewStyle.lineHeightKey)
+        } else if id == .reviewShowsMinimap {
+            Toggle(isOn: $reviewShowsMinimap) { SettingLabel(id) }
+                .settingRow(id, key: ReviewStyle.showsMinimapKey)
+        } else if id == .reviewShowsBlame {
+            Toggle(isOn: $reviewShowsBlame) { SettingLabel(id) }
+                .settingRow(id, key: ReviewStyle.showsBlameKey)
+        } else if id == .reviewWrapsLines {
+            Toggle(isOn: $reviewWrapsLines) { SettingLabel(id) }
+                .settingRow(id, key: ReviewStyle.wrapsLinesKey)
+        } else if id == .reviewStylePreview {
+            ReviewStylePreview(style: style)
+                .settingRow(id)
+        } else if id == .reviewDiffLayout {
+            Picker(selection: $reviewDiffLayout) {
+                Text("Auto").tag(ReviewDiffLayout.auto)
+                Text("Side by Side").tag(ReviewDiffLayout.sideBySide)
+                Text("Inline").tag(ReviewDiffLayout.inline)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ReviewDiffLayout.key)
+        } else if id == .reviewTerminalBelow {
+            Toggle(isOn: $reviewTerminalBelow) { SettingLabel(id) }
+                .settingRow(id, key: GeneralSettings.terminalBelowKey)
+        } else if id == .reviewChangesAsTree {
+            Toggle(isOn: $reviewChangesAsTree) { SettingLabel(id) }
+                .settingRow(id, key: ReviewModel.changesAsTreeKey)
+        } else if id == .languageServersEnabled {
+            Toggle(isOn: $areLanguageServersEnabled) { SettingLabel(id) }
+                .settingRow(id, key: GeneralSettings.languageServersKey)
+        } else if id == .deletePullRequestCopies {
+            LabeledContent {
+                Button("Delete PR Copies") {
+                    for model in store.reviewModels.values { model.stopPullRequestCopies() }
+                    PullRequestCopy.deleteAll(in: ReviewModel.pullRequestCopyCache)
+                    copiesSize = 0
+                }
+                .disabled(copiesSize == 0)
+            } label: {
+                Text(SettingsIndex.entry(id).title)
+                Text(Int64(copiesSize).formatted(.byteCount(style: .file)))
+            }
+            .settingRow(id)
+        } else if id == .languageServerList {
+            ForEach(servers) { $server in
+                LabeledContent {
+                    Button("Edit…") { editedServer = server }
+                    Toggle("Enabled", isOn: $server.isEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                } label: {
+                    Text(server.name)
+                    Text(([server.command] + server.arguments).joined(separator: " "))
+                }
+                .settingRow(server.id == servers.wrappedValue.first?.id ? id : nil, key: LanguageServerEntry.storageKey)
+            }
+            .disabled(!areLanguageServersEnabled)
+        } else if id == .addLanguageServer {
+            Button(SettingsIndex.entry(id).title + "…") { editedServer = LanguageServerEntry(name: "", command: "") }
+                .disabled(!areLanguageServersEnabled)
+                .settingRow(id)
+        }
     }
 
     private var servers: Binding<[LanguageServerEntry]> {

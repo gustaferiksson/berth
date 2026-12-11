@@ -1,3 +1,4 @@
+import BerthCore
 import SwiftUI
 
 struct AboutSettings: View {
@@ -29,8 +30,10 @@ struct AboutSettings: View {
                 if updater.staged != nil {
                     Button("Install and Relaunch", action: updater.installAndRelaunch)
                 } else {
-                    Button("Check for Updates") { updater.check(.manual) }
+                    Button(SettingsIndex.entry(.checkForUpdates).title) { updater.check(.manual) }
                         .disabled(updater.isBusy)
+                        .settingRow(.checkForUpdates)
+                        .fixedSize()
                 }
             }
             .padding(.top, 12)
@@ -38,8 +41,8 @@ struct AboutSettings: View {
                 .font(.callout)
                 .frame(height: 16)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 320)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .settingsReveal(page: .about)
     }
 
     @ViewBuilder

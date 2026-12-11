@@ -1,4 +1,5 @@
 import AppKit
+import BerthCore
 import SwiftUI
 
 struct ConversationSettings: View {
@@ -15,74 +16,90 @@ struct ConversationSettings: View {
     private let familyGroups = ConversationTypography.familyGroups
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Conversation view", isOn: $isConversationEnabled)
-                if isConversationEnabled {
-                    Picker("New tabs open in", selection: $conversationView) {
-                        Text("Terminal").tag("terminal")
-                        Text("Conversation").tag("conversation")
-                    }
-                }
-            } header: {
-                Text("Conversation")
-            } footer: {
-                Text("Experimental. The conversation view (⌥⌘J) shows an agent session as a native transcript in place of the terminal. The agent keeps running in the terminal underneath, so switching back loses nothing.")
-            }
-            if isConversationEnabled {
-                Section {
-                    Toggle("Shell completions (tine)", isOn: $completesShell)
-                        .disabled(!tine.isAvailable)
-                } footer: {
-                    Text(tine.isUnsupported ? "Needs tine 0.1.48" : tine.isAvailable ? "Suggests commands, flags and paths while you type after \"!\". Tab accepts and Esc hides the list." : "Install and open tine to turn this on.")
-                }
-                Section {
-                    Picker("Style", selection: style) {
-                        ForEach(ConversationStyle.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                        Text("Custom").tag(ConversationStyle?.none)
-                    }
-                    Picker("Font", selection: $bodyFont) {
-                        Text("System").tag(ConversationBodyFont.system)
-                        Text("Monospaced").tag(ConversationBodyFont.monospaced)
-                        Text("Custom").tag(ConversationBodyFont.custom)
-                    }
-                    if bodyFont == .custom {
-                        Picker("Family", selection: $bodyFamily) {
-                            Text("Choose a font").tag("")
-                            ForEach(familyGroups, id: \.title) { group in
-                                Section(group.title) {
-                                    ForEach(group.families, id: \.self) { Text($0).tag($0) }
-                                }
-                            }
-                        }
-                    }
-                    LabeledContent("Size") {
-                        Stepper("\(Int(size($bodySize).wrappedValue)) pt", value: size($bodySize), in: 11...20)
-                    }
-                    Picker("Line spacing", selection: $lineSpacing) {
-                        Text("Compact").tag(ConversationLineSpacing.compact)
-                        Text("Normal").tag(ConversationLineSpacing.normal)
-                        Text("Comfortable").tag(ConversationLineSpacing.comfortable)
-                        Text("Relaxed").tag(ConversationLineSpacing.relaxed)
-                        Text("Spacious").tag(ConversationLineSpacing.spacious)
-                    }
-                    Picker("Message width", selection: $width) {
-                        Text("Narrow").tag(ConversationWidth.narrow)
-                        Text("Normal").tag(ConversationWidth.normal)
-                        Text("Full").tag(ConversationWidth.full)
-                    }
-                } header: {
-                    Text("Text")
-                } footer: {
-                    Text("Code blocks, inline code and shell lines use Review's font, size and colours (Settings > Review).")
-                }
-                Section {
-                    Button("Reset Text Settings") { apply(.standard) }
-                }
-            }
+        let tineStatus = Text(tine.isUnsupported ? "Needs tine 0.1.48" : tine.isAvailable ? "Tab accepts and Esc hides the list." : "Install and open tine to turn this on.")
+        SettingsForm(page: .conversation, hidden: bodyFont == .custom ? [] : [.conversationBodyFamily], footers: [.conversationShellCompletions: tineStatus]) { id in
+            row(id)
+                .disabled(id != .conversationEnabled && !isConversationEnabled)
         }
-        .formStyle(.grouped)
-        .frame(height: isConversationEnabled ? (bodyFont == .custom ? 715 : 670) : 230)
+    }
+
+    @ViewBuilder
+    private func row(_ id: SettingID) -> some View {
+        if id == .conversationEnabled {
+            Toggle(isOn: $isConversationEnabled) { SettingLabel(id) }
+                .settingRow(id, key: GeneralSettings.conversationKey)
+        } else if id == .conversationDefaultView {
+            Picker(selection: $conversationView) {
+                Text("Terminal").tag("terminal")
+                Text("Conversation").tag("conversation")
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: GeneralSettings.conversationViewKey)
+        } else if id == .conversationShellCompletions {
+            Toggle(isOn: $completesShell) { SettingLabel(id) }
+                .disabled(!tine.isAvailable)
+                .settingRow(id, key: ConversationShellCompleter.enabledKey)
+        } else if id == .conversationStyle {
+            Picker(selection: style) {
+                ForEach(ConversationStyle.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                Text("Custom").tag(ConversationStyle?.none)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id)
+        } else if id == .conversationBodyFont {
+            Picker(selection: $bodyFont) {
+                Text("System").tag(ConversationBodyFont.system)
+                Text("Monospaced").tag(ConversationBodyFont.monospaced)
+                Text("Custom").tag(ConversationBodyFont.custom)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ConversationTypography.bodyFontKey)
+        } else if id == .conversationBodyFamily {
+            Picker(selection: $bodyFamily) {
+                Text("Choose a font").tag("")
+                ForEach(familyGroups, id: \.title) { group in
+                    Section(group.title) {
+                        ForEach(group.families, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ConversationTypography.bodyFamilyKey)
+        } else if id == .conversationBodySize {
+            LabeledContent {
+                Stepper("\(Int(size($bodySize).wrappedValue)) pt", value: size($bodySize), in: 11...20)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ConversationTypography.bodySizeKey)
+        } else if id == .conversationLineSpacing {
+            Picker(selection: $lineSpacing) {
+                Text("Compact").tag(ConversationLineSpacing.compact)
+                Text("Normal").tag(ConversationLineSpacing.normal)
+                Text("Comfortable").tag(ConversationLineSpacing.comfortable)
+                Text("Relaxed").tag(ConversationLineSpacing.relaxed)
+                Text("Spacious").tag(ConversationLineSpacing.spacious)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ConversationTypography.lineSpacingKey)
+        } else if id == .conversationMessageWidth {
+            Picker(selection: $width) {
+                Text("Narrow").tag(ConversationWidth.narrow)
+                Text("Normal").tag(ConversationWidth.normal)
+                Text("Full").tag(ConversationWidth.full)
+            } label: {
+                SettingLabel(id)
+            }
+            .settingRow(id, key: ConversationTypography.widthKey)
+        } else if id == .resetConversationText {
+            Button(SettingsIndex.entry(id).title) { apply(.standard) }
+                .settingRow(id)
+        }
     }
 
     private func size(_ stored: Binding<Double>) -> Binding<Double> {

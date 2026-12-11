@@ -1,0 +1,198 @@
+extension SettingsIndex {
+    static let general = SettingsPage(id: .general, title: "General", symbol: "gearshape", sections: [
+        SettingSection("New Sessions", footer: "Sessions started in a folder inside a git repository get their own worktree and branch. Hold ⌥ in the launcher to start in the main checkout.", [
+            .row(.startsInWorktree, "Start new sessions in a worktree", "Gives each new session in a git repository its own worktree and branch", keywords: ["git", "branch", "checkout", "isolate"], key: "startsInWorktree"),
+        ]),
+        SettingSection("Opening Prompts", footer: "Sent as the first prompt when you open a pull request, or an issue without a pull request, in a new session. Use {number}, {url} and {repo} (owner/name) anywhere, and {title} for issues. Leave a prompt empty to open the session without one.", [
+            .row(.pullRequestPrompt, "Pull requests", "First prompt of a session opened for a pull request", keywords: ["PR", "prompt", "template", "summarize"], key: "pullRequestPrompt"),
+            .row(.issuePrompt, "Issues", "First prompt of a session opened for an issue", keywords: ["prompt", "template", "ticket"], key: "issuePrompt"),
+            .row(.issueCheckout, "Issues without a pull request open in", "Whether issue sessions start in a worktree or the main checkout", keywords: ["worktree", "checkout", "branch"], key: "issueCheckout"),
+        ]),
+        SettingSection("Agents", footer: "Hold ⌥⇧ in the launcher to start the first enabled agent other than the one picked in its agent chip. At least one stays on.", [
+            .captioned(.newSessionAgent, "New sessions start with", "The agent ⌘N and the launcher start, once two are on", keywords: ["default", "agent", "harness", "launcher"], key: "newSessionAgent"),
+        ]),
+        SettingSection("Claude", footer: "Lists Claude sessions from ~/.claude. Model and effort apply per launch. Berth never edits settings.json.", icon: "HarnessClaude", [
+            .row(.claudeEnabled, "Enabled", "Lists and launches Claude Code sessions", keywords: ["claude", "claude code", "anthropic", "agent"], key: "claudeEnabled"),
+            .row(.claudeModel, "Model", "Model for new Claude sessions", keywords: ["opus", "sonnet", "haiku"], key: "launchModel.claude", gate: .claudeEnabled),
+            .row(.claudeEffort, "Reasoning effort", "Reasoning effort for new Claude sessions", keywords: ["thinking"], key: "launchEffort.claude", gate: .claudeEnabled),
+        ]),
+        SettingSection("Codex", footer: "Lists Codex sessions from ~/.codex. Model and effort apply per launch. Berth never edits config.toml.", icon: "HarnessCodex", [
+            .row(.codexEnabled, "Enabled", "Lists and launches Codex sessions", keywords: ["codex", "openai", "agent"], key: "codexEnabled"),
+            .row(.codexModel, "Model", "Model for new Codex sessions", keywords: ["gpt"], key: "launchModel.codex", gate: .codexEnabled),
+            .row(.codexEffort, "Reasoning effort", "Reasoning effort for new Codex sessions", keywords: ["thinking"], key: "launchEffort.codex", gate: .codexEnabled),
+        ]),
+        SettingSection("Antigravity", footer: "Lists Antigravity sessions from ~/.gemini/antigravity-cli. The model applies to new sessions, and its reasoning effort is part of the model name. Berth never edits its files.", icon: "HarnessAntigravity", [
+            .row(.antigravityEnabled, "Enabled", "Lists and launches Antigravity CLI sessions", keywords: ["antigravity", "agy", "gemini", "google", "agent"], key: "antigravityEnabled"),
+            .row(.antigravityModel, "Model", "Model and reasoning effort for new Antigravity sessions", keywords: ["gemini"], key: "launchModel.antigravity", gate: .antigravityEnabled),
+        ]),
+        SettingSection("Quitting", footer: "New tabs run behind a small background helper, so quitting or updating Berth leaves shells and agents running and relaunching reattaches them. Closing a tab or unloading an idle session still ends it. Applies to tabs opened after you turn it on.", [
+            .row(.keepsSessionsRunning, "Keep sessions running when Berth quits", "Tabs survive quitting and updating Berth", keywords: ["quit", "background", "helper", "host", "persist", "update"], key: "keepsSessionsRunning"),
+        ]),
+        SettingSection("Agent Control", footer: "Sessions in tabs opened after you turn this on get a berth command that lists tabs, opens terminals in their folder, reads their output and closes the ones they opened. It talks to Berth over a private socket in Application Support.", [
+            .row(.controlEnabled, "Let sessions control Berth", "Gives agents in Berth tabs the berth command", keywords: ["agent", "control", "socket", "cli", "mcp", "delegate"], key: "controlEnabled"),
+            .captioned(.installBerthCommand, "berth command", "Links ~/.local/bin/berth to the tool inside Berth. Add that folder to your PATH if it isn’t there.", keywords: ["install", "cli", "path", "symlink"], gate: .controlEnabled),
+            .row(.installAgentSkill, "Agent skill and hook", "Installs the berth skill and SessionStart hook for each enabled agent", keywords: ["install", "skill", "hook", "mcp"], gate: .controlEnabled),
+        ]),
+        SettingSection("Memory", footer: "Unloaded sessions stay in the sidebar and resume when clicked. Pinned, working and waiting sessions stay loaded.", [
+            .row(.unloadIdleSessions, "Unload idle sessions after", "Frees memory held by sessions left idle", keywords: ["memory", "idle", "unload", "ram"], key: "unloadIdleSessionsAfter"),
+        ]),
+        SettingSection("Notifications", footer: "The Dock icon always shows how many sessions need you.", [
+            .row(.notifiesWhenNeeded, "Notify when a session needs you", "Posts a notification when a session starts waiting for you", keywords: ["notification", "alert", "waiting", "dock"], key: "notifiesWhenSessionNeedsYou"),
+        ]),
+    ])
+
+    static let appearance = SettingsPage(id: .appearance, title: "Appearance", symbol: "paintbrush", sections: [
+        SettingSection("Theme", footer: "Picks the light or dark half of a Ghostty theme written as light:Name,dark:Name, and follows the system with System. A single theme keeps its own look.", [
+            .row(.appearanceMode, "Appearance", "Light, dark or follow the system", keywords: ["dark mode", "light mode", "theme", "system"], key: "appearanceMode"),
+        ]),
+        SettingSection("Window", [
+            .captioned(.windowBackground, "Window Background", "Theme uses the theme’s window colour. Glass adds Liquid Glass. Darker matches the cards.", keywords: ["glass", "liquid glass", "transparent", "colour", "color", "darker"], key: "windowBackground"),
+            .captioned(.matchesSidebarBackground, "Match Sidebar and Window", "Fills the sidebar and Review panel with the terminal theme’s background. Glass keeps both glass.", keywords: ["sidebar", "background", "colour", "color"], key: "matchesSidebarBackground"),
+            .captioned(.windowTransparency, "Window Transparency", "Lets the desktop show through behind the sidebar and Review panel, and through the gaps around the cards with Theme or Darker.", keywords: ["opacity", "translucent", "see through", "blur"], key: "windowTransparency"),
+        ]),
+    ])
+
+    static let sidebar = SettingsPage(id: .sidebar, title: "Sidebar", symbol: "sidebar.left", sections: [
+        SettingSection("Layout", [
+            .row(.sidebarPosition, "Position", "Show the sidebar on the left or the right", keywords: ["left", "right", "side"], key: "sidebarPosition"),
+            .captioned(.groupingMode, "Group By", "Activity, Tasks or Repository, like View ▸ Group By", keywords: ["group", "grouping", "tasks", "repository", "activity", "sort"], key: "groupingMode"),
+        ]),
+        SettingSection("Tasks", footer: "A task lists the sessions that are working, need you, are unread or open. The others are idle or finished.", [
+            .row(.finishedMembers, "Finished members", "Show, dim or hide idle and finished sessions in a task", keywords: ["task", "idle", "done", "dim", "hide"], key: "sidebarFinishedMembers"),
+        ]),
+        SettingSection("Usage", footer: "Shows the 5-hour and weekly limits with a pace marker. Berth reads Claude Code’s sign-in from the Keychain (macOS may ask once), asks Anthropic for your usage at most once a minute and never stores the token. With Codex on, it adds Codex’s limits from your latest session, which only update while Codex runs.", [
+            .row(.showsPlanUsage, "Show plan usage", "Shows your 5-hour and weekly plan limits in the sidebar", keywords: ["limits", "quota", "rate limit", "subscription", "meter"], key: "showsPlanUsage"),
+            .row(.sessionUsageDivisions, "Divide session bar into hours", "Marks each hour on the 5-hour bar", keywords: ["usage", "ticks"], key: "showsSessionUsageDivisions", gate: .showsPlanUsage),
+            .row(.weeklyUsageDivisions, "Divide weekly bar into days", "Marks each day on the weekly bar", keywords: ["usage", "ticks"], key: "showsWeeklyUsageDivisions", gate: .showsPlanUsage),
+        ]),
+        SettingSection(nil, [
+            .row(.usageMeterStyle, "Style", "Draw the usage meter as a grid or rings", keywords: ["usage", "meter", "grid", "rings"], key: "usageMeterStyle"),
+            .row(.showsUsagePercentages, "Show percentages", "Show usage percentages beside the meter, or on hover only", keywords: ["usage", "percent"], key: "showsUsagePercentages"),
+        ]),
+        SettingSection("Sessions", footer: "Sessions started by scripts and agents with claude -p have no terminal. Berth hides them from the sidebar, tasks, Harbor and Remote, and search and the palette still find them.", [
+            .row(.showsHeadlessSessions, "Show Headless Sessions", "Lists sessions started with claude -p that have no terminal", keywords: ["headless", "sdk", "scripts", "claude -p", "hidden"], key: "showsHeadlessSessions"),
+        ]),
+        SettingSection("Previews", footer: "Hover a pull request in the sidebar or a row in the launcher, or press Space on a launcher row, for a preview with checks, reviews and the description. Berth asks GitHub through the gh CLI.", [
+            .row(.richPreviews, "Rich previews", "Hover cards for pull requests and issues with checks and reviews", keywords: ["hover", "card", "pull request", "issue", "github"], key: "richPreviews"),
+        ]),
+    ])
+
+    static let terminal = SettingsPage(id: .terminal, title: "Terminal", symbol: "terminal", sections: [
+        SettingSection("Ghostty", footer: "Berth takes its colours and terminal settings from your Ghostty config. Edits apply right away.", [
+            .row(.ghosttyConfig, "Ghostty Config", "Reveal the Ghostty config Berth reads in Finder", keywords: ["ghostty", "config", "file", "finder"]),
+            .row(.ghosttyTheme, "Theme", "The Ghostty theme Berth draws the terminal with", keywords: ["colours", "colors", "ghostty"]),
+        ]),
+        SettingSection("Overrides", footer: "~/.config/berth/ghostty is read after your Ghostty config, so its settings win. Set the font, font size or theme there.", [
+            .captioned(.terminalOverrides, "Terminal Overrides", "Ghostty settings that apply only inside Berth", keywords: ["font", "font size", "font-size", "theme", "cursor", "ghostty", "edit"]),
+        ]),
+    ])
+
+    static let conversation = SettingsPage(id: .conversation, title: "Conversation", symbol: "bubble.left.and.text.bubble.right", sections: [
+        SettingSection("Conversation", footer: "Experimental. The conversation view (⌥⌘J) shows an agent session as a native transcript in place of the terminal. The agent keeps running in the terminal underneath, so switching back loses nothing.", [
+            .row(.conversationEnabled, "Conversation view", "Shows an agent session as a native transcript in place of the terminal", keywords: ["transcript", "chat", "gui", "experimental"], key: "conversationEnabled"),
+            .row(.conversationDefaultView, "New tabs open in", "Open new agent tabs in the terminal or the conversation", keywords: ["default", "terminal", "tab"], key: "conversationDefaultView", gate: .conversationEnabled),
+        ]),
+        SettingSection(nil, [
+            .captioned(.conversationShellCompletions, "Shell completions (tine)", "Suggests commands, flags and paths while you type after ! in the composer", keywords: ["tine", "autocomplete", "bash", "shell", "completion"], key: "conversationShellCompletions", gate: .conversationEnabled),
+        ]),
+        SettingSection("Text", footer: "Code blocks, inline code and shell lines use Review's font, size and colours (Settings > Review).", [
+            .row(.conversationStyle, "Style", "Presets that set the font, size, spacing and width together", keywords: ["preset", "clean", "spacious", "reading", "terminal"], gate: .conversationEnabled),
+            .row(.conversationBodyFont, "Font", "System, monospaced or a custom font for conversation text", keywords: ["typeface", "monospaced", "text"], key: "conversationBodyFont", gate: .conversationEnabled),
+            .row(.conversationBodyFamily, "Family", "The font family used when Font is Custom", keywords: ["font", "typeface", "custom"], key: "conversationBodyFamily", gate: .conversationBodyFont),
+            .row(.conversationBodySize, "Size", "Conversation text size in points", keywords: ["font size", "points", "bigger", "smaller"], key: "conversationBodySize", gate: .conversationEnabled),
+            .row(.conversationLineSpacing, "Line spacing", "Space between lines of conversation text", keywords: ["line height", "leading", "compact", "relaxed"], key: "conversationLineSpacing", gate: .conversationEnabled),
+            .row(.conversationMessageWidth, "Message width", "Narrow, normal or full width messages", keywords: ["column", "narrow", "wide", "full"], key: "conversationMessageWidth", gate: .conversationEnabled),
+        ]),
+        SettingSection(nil, [
+            .row(.resetConversationText, "Reset Text Settings", "Puts the conversation text settings back to their defaults", keywords: ["default", "restore"], gate: .conversationEnabled),
+        ]),
+    ])
+
+    static let review = SettingsPage(id: .review, title: "Review", symbol: "plusminus.circle", sections: [
+        SettingSection("Review", footer: "Experimental. Adds Review Changes (⇧⌘R) to agent sessions. Review the branch and uncommitted work and send line comments back to the agent.", [
+            .row(.reviewEnabled, "Review changes in Berth", "Adds Review Changes (⇧⌘R) with a diff of the branch and uncommitted work", keywords: ["diff", "changes", "code review", "experimental"], key: "reviewEnabled"),
+        ]),
+        SettingSection("Diff Style", [
+            .row(.reviewColorScheme, "Color Scheme", "Match the terminal theme or use One or GitHub colours", keywords: ["colour", "theme", "dark", "light", "github", "one dark"], key: "reviewColorScheme", gate: .reviewEnabled),
+            .captioned(.reviewSyntaxColors, "Syntax Colors", "Read from your active VS Code theme when Berth launches. Falls back to the terminal theme if it can’t be read or is light where the review is dark.", keywords: ["vscode", "vs code", "highlighting", "colour", "tokens"], key: "reviewSyntaxColors", gate: .reviewEnabled),
+            .row(.reviewFontFamily, "Font", "Monospaced font for diffs and code, or the terminal font", keywords: ["typeface", "monospaced", "code"], key: "reviewFontFamily", gate: .reviewEnabled),
+            .row(.reviewFontSize, "Size", "Diff font size in points", keywords: ["font size", "points", "bigger", "smaller"], key: "reviewFontSize", gate: .reviewEnabled),
+            .row(.reviewLineHeight, "Line Height", "Line height multiple for diffs", keywords: ["spacing", "leading"], key: "reviewLineHeight", gate: .reviewEnabled),
+            .row(.reviewShowsMinimap, "Show minimap", "Shows an overview of the whole diff beside it", keywords: ["overview", "scroll"], key: "reviewShowsMinimap", gate: .reviewEnabled),
+            .row(.reviewShowsBlame, "Show inline blame", "Shows Git blame on the caret line in the editor", keywords: ["git", "blame", "author", "annotate"], key: "reviewShowsBlame", gate: .reviewEnabled),
+            .row(.reviewWrapsLines, "Wrap lines", "Soft-wraps long lines instead of scrolling sideways (⌥⌘Z)", keywords: ["soft wrap", "wrap", "long lines"], key: "reviewWrapsLines", gate: .reviewEnabled),
+            .row(.reviewStylePreview, "Preview", "A sample diff in the chosen style", keywords: ["sample"], gate: .reviewEnabled),
+        ]),
+        SettingSection("Layout", [
+            .captioned(.reviewDiffLayout, "Diff layout", "Auto shows side by side from 760 pt of diff column", keywords: ["side by side", "split", "inline", "unified"], key: "reviewDiffLayout", gate: .reviewEnabled),
+            .captioned(.reviewTerminalBelow, "Terminal below the diff", "Puts the agent terminal under the diff instead of beside it", keywords: ["layout", "stack", "vertical", "pane"], key: "reviewTerminalBelow", gate: .reviewEnabled),
+            .captioned(.reviewChangesAsTree, "Show changes as a tree", "Lists changed files in a folder tree instead of a flat list", keywords: ["folders", "tree", "list", "files"], key: "reviewChangesAsTree", gate: .reviewEnabled),
+        ]),
+        SettingSection("Language Servers", footer: "Language servers add go to definition (⌘-click), hover and diagnostics. They and the build scripts they run execute the repository’s code. For a pull request that isn’t checked out, they run on a copy of its files kept in the cache and removed when the pull request closes.", [
+            .row(.languageServersEnabled, "Enable language servers", "Go to definition, hover and diagnostics in Review", keywords: ["lsp", "diagnostics", "definition", "hover", "intellisense"], key: "languageServersEnabled", gate: .reviewEnabled),
+            .row(.deletePullRequestCopies, "Pull request copies", "Deletes the cached copies of pull requests that language servers run on", keywords: ["cache", "disk", "delete", "storage"], gate: .reviewEnabled),
+        ]),
+        SettingSection("Servers", footer: "A server starts in the nearest folder above the file with one of its root markers, or the repository root when it has none. Commands resolve from that folder’s node_modules/.bin, then PATH.", [
+            .row(.languageServerList, "Servers", "SourceKit-LSP, rust-analyzer, TypeScript and the servers you add", keywords: ["lsp", "sourcekit", "rust-analyzer", "typescript", "linter"], key: "languageServers", gate: .addLanguageServer),
+            .row(.addLanguageServer, "Add Server", "Adds a language server or linter such as Biome, oxlint or ESLint", keywords: ["lsp", "linter", "biome", "eslint", "oxlint"], gate: .languageServersEnabled),
+        ]),
+    ])
+
+    static let github = SettingsPage(id: .github, title: "GitHub", symbol: "checklist", sections: [
+        SettingSection("GitHub Projects", footer: "Adds a Project scope to the launcher. Berth asks the GitHub CLI (gh) for your projects and never writes unless you allow it below.", [
+            .row(.projectsEnabled, "Show GitHub Projects", "Adds a Project scope to the launcher, grouped by Status", keywords: ["gh", "token", "auth", "permission", "scope", "read:project", "board", "kanban", "status"], key: "projectsEnabled"),
+        ]),
+        SettingSection("Projects", [
+            .row(.projectList, "Projects", "Choose the projects the launcher shows", keywords: ["gh", "token", "auth", "permission", "scope", "read:project", "board"], key: "projectsSelected", gate: .projectsEnabled),
+        ]),
+        SettingSection("Changes", footer: "Adds Move To Status to project items in the launcher. This needs the broader project permission.", [
+            .row(.projectsAllowsEditing, "Allow changing an item’s status", "Adds Move To Status to project items in the launcher", keywords: ["gh", "token", "auth", "permission", "scope", "project", "write", "edit", "move"], key: "projectsAllowsEditing", gate: .projectsEnabled),
+        ]),
+    ])
+
+    static let browser = SettingsPage(id: .browser, title: "Browser", symbol: "globe", sections: [
+        SettingSection(nil, footer: "Auto page appearance follows macOS, not Berth’s theme. The Browser pane (⇧⌘B) forgets cookies and logins when Berth quits. Keep website data so logins stick for tabs opened after you change it. Pull request and issue links to GitHub open inside Berth, other GitHub links in the Browser pane. Ask shows a prompt the first time each session’s agent uses the berth browser commands, and the answer lasts until Berth quits. Developer tools let you open Web Inspector from Page Actions or with ⌥⌘I.", [
+            .row(.browserSearchEngine, "Search with", "The search engine for the Browser pane’s address field", keywords: ["duckduckgo", "google", "bing", "kagi", "startpage", "engine"], key: "browserSearchEngine"),
+            .row(.browserAppearance, "Web page appearance", "Light, dark or auto pages in the Browser pane", keywords: ["dark mode", "prefers-color-scheme", "light"], key: "browserAppearance"),
+            .row(.browserKeepsWebsiteData, "Keep website data between launches", "Keeps cookies and logins for tabs opened afterwards", keywords: ["cookies", "login", "session", "persistent", "storage"], key: "browserKeepsWebsiteData"),
+            .row(.browserDeveloperTools, "Developer tools", "Web Inspector from Page Actions or ⌥⌘I", keywords: ["inspector", "devtools", "inspect element", "console"], key: "browserDeveloperTools"),
+            .row(.agentBrowserControl, "Agent browser control", "Whether agents may drive the Browser pane with berth browser", keywords: ["agent", "permission", "allow", "ask", "automation"], key: "agentBrowserControl"),
+        ]),
+        SettingSection("Extensions", footer: "Load an unpacked extension folder, a zip, a Chrome .crx file, or a Safari web extension from Applications. Each extension asks before it gets permissions.", [
+            .row(.browserExtensionsEnabled, "Extensions", "Loads web extensions into the Browser pane", keywords: ["chrome", "safari", "crx", "add-on", "plugin"], key: "browserExtensionsEnabled"),
+            .row(.browserExtensionList, "Installed extensions", "Turn installed extensions on or off and pin them to the toolbar", keywords: ["pin", "toolbar", "remove"], key: "browserExtensions", gate: .addBrowserExtension),
+            .row(.addBrowserExtension, "Add Extension", "Loads an extension folder, zip, .crx file or Safari web extension", keywords: ["install", "crx", "zip", "unpacked"], gate: .browserExtensionsEnabled),
+        ]),
+    ])
+
+    static let simulator = SettingsPage(id: .simulator, title: "Simulator", symbol: "iphone", sections: [
+        SettingSection(nil, footer: "The Simulator pane needs Xcode. Its bundled helper provides a live view and handles input. Install AXe with brew install axe for agent input and as a fallback for the pane. Ask shows a prompt the first time each session’s agent uses the berth sim commands, and the answer lasts until Berth quits.", [
+            .row(.simulatorEnabled, "Show Simulator in the pane switcher", "Adds the iOS Simulator pane (⇧⌘I)", keywords: ["ios", "iphone", "xcode", "simctl", "pane"], key: "simulatorEnabled"),
+            .row(.agentSimulatorControl, "Agent simulator control", "Whether agents may boot and drive simulators with berth sim", keywords: ["agent", "permission", "allow", "ask", "axe"], key: "agentSimulatorControl"),
+        ]),
+        SettingSection(nil, footer: "This caps how many simulators can be booted at once, counting every booted device on the Mac, because each booted iPhone simulator holds memory.", [
+            .row(.simulatorMaxRunning, "Maximum running simulators", "Caps how many simulators can be booted at once", keywords: ["limit", "memory", "boot"], key: "simulatorMaxRunning"),
+        ]),
+    ])
+
+    static let remote = SettingsPage(id: .remote, title: "Remote", symbol: "iphone.gen3.radiowaves.left.and.right", sections: [
+        SettingSection("Remote Control", footer: "Experimental. Regenerating the token disconnects every phone.", [
+            .row(.remoteEnabled, "Allow remote control", "Control sessions from Berth Remote on your phone", keywords: ["phone", "iphone", "mobile", "ios", "tailscale", "berth remote", "websocket"], key: "remoteEnabled"),
+            .row(.remoteToken, "Token", "The secret Berth Remote connects with", keywords: ["password", "secret", "auth"], key: "remoteToken", gate: .remoteEnabled),
+            .row(.pairIPhone, "Pair iPhone", "Shows a QR code that pairs Berth Remote", keywords: ["qr", "code", "scan", "connect"], gate: .remoteEnabled),
+            .row(.regenerateRemoteToken, "Regenerate Token", "Makes a new token and disconnects every phone", keywords: ["reset", "rotate", "revoke"], gate: .remoteEnabled),
+        ]),
+        SettingSection("Push Notifications", footer: "Needs an APNs auth key (.p8) from the Apple developer portal. Choose it yourself, since a secret can't ship in Berth. The key stays on this Mac, only its location is stored. Notifications carry the session title and status, never transcript text.", [
+            .row(.remotePushKeyFile, "Key File", "The APNs auth key (.p8) push notifications are signed with", keywords: ["apns", "p8", "push", "certificate"], key: "remotePushKeyPath", gate: .remoteEnabled),
+            .row(.remotePushKeyID, "Key ID", "The APNs auth key’s ID", keywords: ["apns", "push"], key: "remotePushKeyID", gate: .remoteEnabled),
+            .row(.remotePushTeamID, "Team ID", "Your Apple developer team ID", keywords: ["apns", "push", "apple developer"], key: "remotePushTeamID", gate: .remoteEnabled),
+            .row(.sendTestNotification, "Send Test Notification", "Sends a push notification to every registered phone", keywords: ["apns", "push", "test"], gate: .remoteEnabled),
+        ]),
+    ])
+
+    static let about = SettingsPage(id: .about, title: "About", symbol: "info.circle", sections: [
+        SettingSection(nil, [
+            .row(.checkForUpdates, "Check for Updates", "Looks for a newer version of Berth", keywords: ["update", "upgrade", "version", "release", "install"]),
+        ]),
+    ])
+}

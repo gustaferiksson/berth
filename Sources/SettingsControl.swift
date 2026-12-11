@@ -120,28 +120,7 @@ private extension FileManager {
     }
 }
 
-struct ControlInstallRows: View {
-    let installer: ControlInstaller
-    @State private var showsSkillSheet = false
-
-    var body: some View {
-        LabeledContent("berth command") {
-            Button(installer.isCLIInstalled ? "Reinstall" : "Install") { installer.installCLI() }
-        }
-        LabeledContent("Agent skill and hook") {
-            Button(installer.isSkillInstalled ? "Reinstall…" : "Install…") { showsSkillSheet = true }
-        }
-        if let failure = installer.failure {
-            Text(failure).foregroundStyle(.red)
-        }
-        Text(installer.isCLIInstalled ? "Linked at ~/.local/bin/berth." : "Links ~/.local/bin/berth to the tool inside Berth. Add that folder to your PATH if it isn’t there.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .sheet(isPresented: $showsSkillSheet) { ControlSkillSheet(installer: installer) }
-    }
-}
-
-private struct ControlSkillSheet: View {
+struct ControlSkillSheet: View {
     let installer: ControlInstaller
     @Environment(\.dismiss) private var dismiss
 
