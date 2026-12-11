@@ -102,10 +102,13 @@ extension Store {
     }
 
     private func openDocumentTab(_ document: ReviewDocument) -> Bool {
-        guard UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let session = sessionTab, let model = reviewModel else { return false }
+        guard UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let session = sessionTab else { return false }
+
+        showsReviewPanel = true
+        prepareReviewModel()
+        guard let model = reviewModel else { return false }
 
         sessionPanes[session.id] = nil
-        showsReviewPanel = true
         model.open(document)
         return true
     }
