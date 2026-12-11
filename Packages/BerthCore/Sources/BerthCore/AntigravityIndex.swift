@@ -14,10 +14,12 @@ public struct AntigravityIndex: SessionIndex {
         var newest: HistoryLine
         var firstPrompt: HistoryLine?
         var lastPrompt: Double?
+        var cleared: Double?
 
         mutating func record(_ line: HistoryLine) {
             if line.timestamp < oldest.timestamp { oldest = line }
             if line.timestamp >= newest.timestamp { newest = line }
+            if line.type == "slash_command", line.display == "/clear" { cleared = max(cleared ?? line.timestamp, line.timestamp) }
             guard line.type != "slash_command" else { return }
 
             if line.timestamp < firstPrompt?.timestamp ?? .infinity { firstPrompt = line }
@@ -107,7 +109,8 @@ public struct AntigravityIndex: SessionIndex {
                 context: titles[id]?.context,
                 agent: .antigravity,
                 startedAt: started,
-                titleIsDerived: titles[id]?.isTitleRecorded != true
+                titleIsDerived: titles[id]?.isTitleRecorded != true,
+                clearedAt: entry.cleared.map { Date(timeIntervalSince1970: $0 / 1000) }
             )
         }
     }

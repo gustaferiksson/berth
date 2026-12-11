@@ -308,7 +308,7 @@ final class ConversationModel {
         let sentAt = Date.now
         let images = sent.orderedFiles.filter(ConversationDraft.isImage).compactMap { try? Data(contentsOf: $0) }.compactMap { TranscriptImages.jpeg($0, maxPixel: 640, quality: 0.7) }
         let numbers = text.matches(of: PromptTextPart.imageToken).compactMap { Int($0.output.1) }
-        if !text.isEmpty { show(pending: text, sentAt: sentAt, images: images, imageNumbers: numbers.count == images.count ? numbers : nil, isSubmitting: true) }
+        if !text.isEmpty, text.split(whereSeparator: \.isWhitespace).first?.lowercased() != "/clear" { show(pending: text, sentAt: sentAt, images: images, imageNumbers: numbers.count == images.count ? numbers : nil, isSubmitting: true) }
 
         let outcome = if let sessionID { await store.submit(sent.text, files: sent.orderedFiles, to: sessionID) } else { await store.submit(sent.text, files: sent.orderedFiles, toUnclaimedTab: tabID) }
         guard case let .refused(message) = outcome else {

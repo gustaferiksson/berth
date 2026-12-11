@@ -410,7 +410,8 @@ public struct Turn: Identifiable, Sendable {
     }
 
     public static func turns(from allEntries: [RemoteEntry]) -> [Self] {
-        let entries = removingAbandonedBranches(from: allEntries)
+        let cleared = allEntries.lastIndex { $0.kind == .prompt && $0.command == "/clear" }.map { Array(allEntries[($0 + 1)...]) } ?? allEntries
+        let entries = removingAbandonedBranches(from: cleared)
         let hiddenScripts = scriptsWithInnerCalls(in: entries)
         let results = Dictionary(entries.filter { $0.kind == .toolResult }.compactMap { entry in entry.toolID.map { ($0, entry) } }) { _, last in last }
         var turns: [Self] = []
@@ -451,7 +452,7 @@ public struct Turn: Identifiable, Sendable {
 
     public static func continuing(_ turns: [Self], with entries: [RemoteEntry]) -> [Self]? {
         // Tool records can change earlier turns by resolving a result or revealing a script's inner calls.
-        guard entries.allSatisfy({ $0.kind == .prompt || $0.kind == .reply }) else { return nil }
+        guard entries.allSatisfy({ $0.kind == .prompt && $0.command != "/clear" || $0.kind == .reply }) else { return nil }
 
         // A prompt sharing a parent with an earlier prompt is a rewind or an edit, which can hide the branch it replaced.
         let parents = Set(turns.compactMap { $0.prompt?.parentID })
