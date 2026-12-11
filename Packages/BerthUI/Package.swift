@@ -46,5 +46,6 @@ let package = Package(
             ],
             swiftSettings: strict
         ),
+        .testTarget(name: "BerthUITests", dependencies: ["BerthUI", .product(name: "BerthCore", package: "BerthCore")], swiftSettings: strict),
     ]
 )
