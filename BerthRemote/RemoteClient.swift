@@ -1099,7 +1099,7 @@ final class RemoteClient {
         pendingAttachments[sessionID, default: [:]][date] = attachments
         if let index {
             pending[sessionID]?[index] = prompt
-        } else {
+        } else if prompt.isFailed || text.split(whereSeparator: \.isWhitespace).first?.lowercased() != "/clear" {
             pending[sessionID, default: []].append(prompt)
         }
         guard let task, !prompt.isFailed else { return false }
