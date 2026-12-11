@@ -133,7 +133,7 @@ So a keystroke re-runs the SwiftUI update for the whole Conversation (Conversati
 
 - One host, one run of 3 launches per scenario. The ranges are small, but there is no run on another machine.
 - The `working` typing is lower than the `quiet` typing because streaming keeps the process on performance cores (Step 0). The core split comes from Time Profiler samples, not from a run pinned to one core type.
-- The TextKit 1 composer was checked in snapshots (growth line by line, scrolling at the 8-line cap, paste, slash picker placement). Marked text from an input method and image attachment tags in it were not exercised.
+- The TextKit 1 composer was checked in snapshots (growth line by line, scrolling at the 8-line cap, paste, slash picker placement, an image tag with text typed after it). Marked text from an input method and accepting a shell completion were not exercised (the fake completion popup opened on neither build).
 - Main-thread time for toggles includes the 400 to 600 ms settle window, so it is an upper bound on the work of the transition, not a frame budget. Hitch counts per frame come from the Animation Hitches template, which is not run here.
 - Document tab rows come from a separate fixture (a small repo with Review documents), not from the 1000-session fixture.
 - The idle scenario's 60 s run is one per launch; streaming sessions are simulated by rewriting live status and transcript, not by real agents.
