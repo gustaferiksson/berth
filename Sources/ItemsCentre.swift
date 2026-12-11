@@ -10,7 +10,9 @@ struct ItemsCentre: View {
                 .frame(width: 400)
             ItemDetailColumn()
         }
-        .onChange(of: store.activeSessions.count) { store.itemLists.link(store.linkedAgents()) }
+        .onChange(of: [store.activeSessions.count, store.archivedSessions.count, store.pullRequests.count, store.linkedPullRequests.count], initial: true) {
+            store.itemLists.link(store.itemSessionIDs())
+        }
     }
 }
 
@@ -255,7 +257,7 @@ private struct ItemRowView: View, Equatable {
             }
             Spacer(minLength: 4)
             HStack(spacing: 8) {
-                if let agent = row.agent { HarnessGlyph(harness: agent.harness) }
+                if !row.sessionIDs.isEmpty { ItemSessionBadge(sessionIDs: row.sessionIDs) }
                 if let checks = item.checks { Image(systemName: checkSymbol(checks)).foregroundStyle(checkTint(checks)).accessibilityLabel("Checks \(checks.rawValue)") }
                 if item.commentCount > 0 {
                     Label("\(item.commentCount)", systemImage: "bubble")
@@ -322,6 +324,35 @@ private struct ItemRowView: View, Equatable {
         case .failed: theme.closed
         case .running: theme.needsYou
         }
+    }
+}
+
+struct ItemSessionBadge: View {
+    let sessionIDs: [String]
+    @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let states = sessionIDs.compactMap { store.rowState(of: store.liveBySession[$0]) }
+        let needsYou = states.contains { if case .needsYou = $0 { true } else { false } }
+        let working = states.contains { [.working, .compacting, .waitingOnTasks].contains($0) }
+        let status = needsYou ? "needs you" : working ? "working" : "idle"
+        HStack(spacing: 4) {
+            if let harness = sessionIDs.first.flatMap({ store.sessionsByID[$0] })?.agent.harness { HarnessGlyph(harness: harness) }
+            Text(sessionIDs.count, format: .number)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Circle()
+                .fill(needsYou ? theme.needsYou : working ? theme.working : Color.secondary.opacity(0.5))
+                .frame(width: 6, height: 6)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 18)
+        .background(theme.foreground.opacity(0.07), in: .capsule)
+        .animation(.easeOut(duration: 0.2), value: status)
+        .help("^[\(sessionIDs.count) session](inflect: true) on this item, \(status)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("^[\(sessionIDs.count) session](inflect: true), \(status)")
     }
 }
 

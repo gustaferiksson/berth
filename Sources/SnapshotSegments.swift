@@ -13,6 +13,7 @@ extension Snapshot {
     @MainActor
     static func prepareSegmentAndRemote(store: Store) {
         if UserDefaults.standard.bool(forKey: "snapshotRemote") { store.remote.update() }
+        itemPageSessions?.prepare(store: store)
         let target = segment ?? .sessions
         store.sidebarSegment = target
         guard let kind = target.itemKind, opensSegmentItem else { return }

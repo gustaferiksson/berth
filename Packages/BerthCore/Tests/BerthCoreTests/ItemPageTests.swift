@@ -77,6 +77,25 @@ struct ItemPageTests {
         #expect(page.timeline.map(\.kind) == [.event("renamed this from Drift to Totals drift"), .event("mentioned this in #42"), .event("closed this")])
     }
 
+    @Test func crossRepositoryMentionsKeepTheirRepository() throws {
+        let mention = { (repository: String) in
+            #"{"__typename":"CrossReferencedEvent","actor":{"login":"jules"},"createdAt":"2026-01-04T14:00:00Z","source":{"__typename":"PullRequest","number":26,"title":"Move to the new runtime","state":"OPEN","merged":false,"repository":{"nameWithOwner":"\#(repository)"}}}"#
+        }
+        let output = """
+        {"data":{"viewer":{"login":"nora"},"repository":{"nameWithOwner":"acme/ledger","issueOrPullRequest":{
+          "__typename":"Issue","number":7,"url":"https://github.com/acme/ledger/issues/7","title":"Upgrade the runtime","issueState":"OPEN",
+          "body":"","createdAt":"2026-01-04T12:00:00Z","updatedAt":"2026-01-05T12:00:00Z","author":null,"milestone":{"title":"Q1"},
+          "labels":{"nodes":[]},"assignees":{"nodes":[]},"comments":{"totalCount":0,"nodes":[]},
+          "timelineItems":{"nodes":[\(mention("acme/web")),\(mention("acme/api"))]}
+        }}}}
+        """
+        let page = try #require(ItemPageQuery.parse(Data(output.utf8)))
+        #expect(page.milestone == "Q1")
+        #expect(page.timeline.map(\.kind) == [.event("mentioned this in acme/web#26"), .event("mentioned this in acme/api#26")])
+        #expect(page.timeline.compactMap(\.reference?.repository) == ["acme/web", "acme/api"])
+        #expect(page.timeline.map(\.event) == [.referenced, .referenced])
+    }
+
     @Test func rejectsMalformedRepository() {
         #expect(ItemPageQuery.arguments(repository: "acme", number: 1, includesProjects: false) == nil)
         #expect(ItemPageQuery.arguments(repository: "acme/ledger; rm", number: 1, includesProjects: false) == nil)

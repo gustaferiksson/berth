@@ -1,0 +1,34 @@
+import BerthCore
+import Foundation
+
+extension Store {
+    func requestTabSave() {
+        guard persistsTabs, !isTabSavePending else { return }
+
+        isTabSavePending = true
+        DispatchQueue.main.async { [weak self] in self?.saveOpenTabs() }
+    }
+
+    func requestSeenSave() {
+        guard persistsTabs, !isSeenSavePending else { return }
+
+        isSeenSavePending = true
+        DispatchQueue.main.async { [weak self] in self?.saveSeenSessions() }
+    }
+
+    func saveSeenSessions() {
+        guard persistsTabs else { return }
+
+        isSeenSavePending = false
+        UserDefaults.standard.set(seenAt, forKey: "seenSessions")
+    }
+
+    func saveOpenTabs() {
+        guard persistsTabs else { return }
+
+        isTabSavePending = false
+
+        let saved = tabs.map { SavedTab(id: $0.id, kind: $0.kind, cwd: $0.folder, sessionID: $0.sessionID, isSelected: $0.id == selectedTabID, agent: $0.agent, parentID: $0.parentTabID, isTaskTerminal: $0.taskTitle == nil ? nil : true, showsConversation: isConversationEnabled && $0.kind == .claude ? conversationTabIDs.contains($0.id) : nil) }
+        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "openTabs")
+    }
+}

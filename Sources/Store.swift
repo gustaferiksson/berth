@@ -107,14 +107,20 @@ final class Store {
     var tabs = UniqueList<Tab>() {
         didSet {
             tabsBySessionID = Dictionary(tabs.compactMap { tab in tab.sessionID.map { ($0, tab) } }) { first, _ in first }
-            saveOpenTabs()
-            prepareReviewModel()
+            requestTabSave()
+            requestReviewModelPreparation()
             syncConversations()
+            syncSidebarRows()
         }
     }
 
     private var tabsBySessionID: [String: Tab] = [:]
     @ObservationIgnored private var isReviewPreparationPending = false
+    @ObservationIgnored var isTabSavePending = false
+    @ObservationIgnored var isSeenSavePending = false
+    @ObservationIgnored var sidebarRows: [SidebarItem: SidebarRowState] = [:]
+    @ObservationIgnored var selectedSidebarItems: Set<SidebarItem> = []
+    @ObservationIgnored var unreadSessionIDs: Set<String> = []
     var launcherFolders: [Launcher.Folder] = []
     @ObservationIgnored var launcherFoldersTask: Task<Void, Never>?
     @ObservationIgnored var checkoutsByFolder: [String: String] = [:]
@@ -129,9 +135,10 @@ final class Store {
                 refreshEditedRepositories()
                 if browser.extensions.isEnabled { browser.extensions.updateWindows(in: browser) }
             }
-            saveOpenTabs()
-            prepareReviewModel()
+            requestTabSave()
+            requestReviewModelPreparation()
             syncConversations()
+            syncSidebarRows()
         }
     }
 
@@ -151,7 +158,7 @@ final class Store {
 
     var conversationTabIDs: Set<Tab.ID> = [] {
         didSet {
-            saveOpenTabs()
+            requestTabSave()
             syncConversations()
         }
     }
@@ -176,8 +183,8 @@ final class Store {
     @ObservationIgnored var hostChildren: [Tab.ID: Int32] = [:]
     @ObservationIgnored var isProbingHosts = false
     @ObservationIgnored private var resumingOrphans: Set<String> = []
-    var sidebarCursor: SidebarItem?
-    var multiSelection: [SidebarItem] = []
+    var sidebarCursor: SidebarItem? { didSet { syncSidebarRows() } }
+    var multiSelection: [SidebarItem] = [] { didSet { syncSidebarRows() } }
     @ObservationIgnored private var multiSelectionAnchor: SidebarItem?
     var missingFolder: String?
     var pullRequestFailure: String?
@@ -356,7 +363,10 @@ final class Store {
     private(set) var turnStarts = TurnStarts()
     @ObservationIgnored var compactions = CompactionTracker()
     private(set) var seenAt = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
-        didSet { if persistsTabs { UserDefaults.standard.set(seenAt, forKey: "seenSessions") } }
+        didSet {
+            requestSeenSave()
+            syncSidebarRows()
+        }
     }
 
     @ObservationIgnored var pullRequestMemory = PullRequestMemory(storage: UserDefaults.standard.string(forKey: "sessionPullRequests")) {
@@ -377,6 +387,7 @@ final class Store {
 
     var isAppActive = true {
         didSet {
+            syncSidebarRows()
             guard oldValue, !isAppActive, let sessionID = tabs.first(where: { $0.id == selectedTabID })?.sessionID else { return }
 
             seenAt[sessionID] = .now
@@ -700,6 +711,7 @@ final class Store {
         let byID = archivedChanged || activeChanged ? Dictionary((split.active + split.archived).map { ($0.id, $0) }) { first, _ in first } : sessionsByID
         if archivedChanged || activeChanged {
             sessionsByID = byID
+            syncSidebarRows()
             refreshLauncherFolders()
         }
         let selected = multiSelection.filter { item in if case let .session(id) = item { byID[id] != nil } else { true } }
@@ -1154,6 +1166,7 @@ final class Store {
             if previous.mapValues(\.pid) != byID.mapValues(\.pid) || previous.mapValues(\.startedAt) != byID.mapValues(\.startedAt) { refreshPullRequestWatches() }
             refreshConversations()
             applyGroups()
+            syncSidebarRows()
         }
         resumeSuspendedConversations()
         // Claude reports `shell` only while idle; a turn shows `busy`, so keep the mark until it reports plain idle.
@@ -1260,7 +1273,8 @@ final class Store {
             guard let session = (activeSessions + archivedSessions).first(where: { $0.id == id }) else { return false }
 
             if archivedAt[id] != nil { unarchive(id) }
-            refreshLive()
+            // The projects watcher keeps a live session's entry current; only a missing one needs a fresh read before the checks below.
+            if tab(forSession: id) == nil || liveBySession[id] == nil { refreshLive() }
             if let tab = tab(forSession: id), session.agent.harness.liveSource == .sessionFiles, liveBySession[id] == nil, tab.opened.timeIntervalSinceNow < -10 {
                 close(tab.id)
             }
@@ -2241,19 +2255,6 @@ final class Store {
         }
     }
 
-    func hasUnseenActivity(_ session: SessionSummary) -> Bool {
-        guard let seen = seenAt[session.id] else { return false }
-
-        return session.lastActivity > seen
-    }
-
-    func isUnread(_ session: SessionSummary) -> Bool {
-        guard hasUnseenActivity(session) else { return false }
-
-        let isViewed = isAppActive && tabs.first { $0.id == selectedTabID }?.sessionID == session.id
-        return !isViewed && liveBySession[session.id]?.activity != .working
-    }
-
     func markRead(_ sessionID: String) {
         seenAt[sessionID] = .now
     }
@@ -2348,13 +2349,6 @@ final class Store {
         guard !isHarborShown else { return }
 
         focusSelected()
-    }
-
-    func saveOpenTabs() {
-        guard persistsTabs else { return }
-
-        let saved = tabs.map { SavedTab(id: $0.id, kind: $0.kind, cwd: $0.folder, sessionID: $0.sessionID, isSelected: $0.id == selectedTabID, agent: $0.agent, parentID: $0.parentTabID, isTaskTerminal: $0.taskTitle == nil ? nil : true, showsConversation: isConversationEnabled && $0.kind == .claude ? conversationTabIDs.contains($0.id) : nil) }
-        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "openTabs")
     }
 
     func reattach(id: UUID, kind: Tab.Kind, cwd: String, sessionID: String?, agent: Agent = .claude, parent: Tab.ID? = nil, taskTitle: String? = nil, showsConversation: Bool? = nil) {

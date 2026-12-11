@@ -23,16 +23,28 @@ public struct ItemPage: Sendable, Equatable {
             case event(String)
         }
 
+        public enum Event: Sendable, Equatable {
+            case closed, reopened, merged, labeled, unlabeled, assigned, renamed, referenced, reviewRequested, readyForReview, convertedToDraft, forcePushed
+        }
+
         public let id: Int
         public let author: String?
         public let date: Date?
         public let kind: Kind
+        public let avatarURL: URL?
+        public let event: Event?
+        public let label: ItemPreview.Label?
+        public let reference: ItemPreview.Related?
 
-        public init(id: Int, author: String?, date: Date?, kind: Kind) {
+        public init(id: Int, author: String?, date: Date?, kind: Kind, avatarURL: URL? = nil, event: Event? = nil, label: ItemPreview.Label? = nil, reference: ItemPreview.Related? = nil) {
             self.id = id
             self.author = author
             self.date = date
             self.kind = kind
+            self.avatarURL = avatarURL
+            self.event = event
+            self.label = label
+            self.reference = reference
         }
     }
 
@@ -93,6 +105,7 @@ public struct ItemPage: Sendable, Equatable {
     public let mergeState: MergeState
     public let pendingReviewID: String?
     public let commitCount: Int?
+    public let milestone: String?
 
     public var viewerIsAuthor: Bool {
         guard let viewer, let author = preview.author?.login else { return false }
@@ -111,7 +124,8 @@ public struct ItemPage: Sendable, Equatable {
         mergeMethods: [MergeMethod] = [],
         mergeState: MergeState = .unknown,
         pendingReviewID: String? = nil,
-        commitCount: Int? = nil
+        commitCount: Int? = nil,
+        milestone: String? = nil
     ) {
         self.preview = preview
         self.viewer = viewer
@@ -122,19 +136,23 @@ public struct ItemPage: Sendable, Equatable {
         self.mergeState = mergeState
         self.pendingReviewID = pendingReviewID
         self.commitCount = commitCount
+        self.milestone = milestone
     }
 }
 
 public enum ItemPageQuery {
     private static let events = """
-    ... on IssueComment { author { login } body createdAt }
+    ... on IssueComment { author { login avatarUrl(size: 64) } body createdAt }
     ... on ClosedEvent { actor { login } createdAt }
     ... on ReopenedEvent { actor { login } createdAt }
-    ... on LabeledEvent { actor { login } createdAt label { name } }
+    ... on LabeledEvent { actor { login } createdAt label { name color } }
     ... on UnlabeledEvent { actor { login } createdAt label { name } }
     ... on AssignedEvent { actor { login } createdAt assignee { ... on User { login } } }
     ... on RenamedTitleEvent { actor { login } createdAt previousTitle currentTitle }
-    ... on CrossReferencedEvent { actor { login } createdAt source { __typename ... on Issue { number } ... on PullRequest { number } } }
+    ... on CrossReferencedEvent {
+      actor { login } createdAt
+      source { __typename ... on Issue { number title state repository { nameWithOwner } } ... on PullRequest { number title state merged repository { nameWithOwner } } }
+    }
     """
 
     private static let projects = """
@@ -142,7 +160,7 @@ public enum ItemPageQuery {
     """
 
     private static let pullRequestFields = """
-    id mergeStateStatus
+    id mergeStateStatus milestone { title }
     commitCount: commits { totalCount }
     files(first: 100) { nodes { path additions deletions changeType } }
     pendingReviews: reviews(first: 20, states: [PENDING]) { nodes { id viewerDidAuthor } }
@@ -150,7 +168,7 @@ public enum ItemPageQuery {
       nodes {
         __typename
         \(events)
-        ... on PullRequestReview { author { login } state body createdAt }
+        ... on PullRequestReview { author { login avatarUrl(size: 64) } state body createdAt }
         ... on PullRequestCommit { commit { abbreviatedOid messageHeadline committedDate author { user { login } } } }
         ... on MergedEvent { actor { login } createdAt }
         ... on ReadyForReviewEvent { actor { login } createdAt }
@@ -162,6 +180,7 @@ public enum ItemPageQuery {
     """
 
     private static let issueFields = """
+    milestone { title }
     timelineItems(last: 100) { nodes { __typename \(events) } }
     """
 
@@ -196,8 +215,14 @@ public enum ItemPageQuery {
     }
 
     private struct Person: Decodable {
+        private enum CodingKeys: String, CodingKey {
+            case login, name
+            case avatarURL = "avatarUrl"
+        }
+
         let login: String?
         let name: String?
+        let avatarURL: URL?
     }
 
     private struct Connection<Element: Decodable>: Decodable {
@@ -236,7 +261,12 @@ public enum ItemPageQuery {
             let fieldValueByName: Value?
         }
 
+        struct Milestone: Decodable {
+            let title: String
+        }
+
         let mergeStateStatus: String?
+        let milestone: Milestone?
         let commitCount: Count?
         let files: Connection<File>?
         let pendingReviews: Connection<Pending>?
@@ -257,17 +287,32 @@ public enum ItemPageQuery {
         }
 
         struct Source: Decodable {
+            struct Repository: Decodable {
+                let nameWithOwner: String?
+            }
+
             let typeName: String?
             let number: Int?
+            let title: String?
+            let state: String?
+            let merged: Bool?
+            let repository: Repository?
 
             private enum CodingKeys: String, CodingKey {
                 case typeName = "__typename"
-                case number
+                case number, title, state, merged, repository
+            }
+
+            var related: ItemPreview.Related? {
+                guard let number, let repository = repository?.nameWithOwner else { return nil }
+
+                return .init(repository: repository, number: number, title: title ?? "", isPullRequest: typeName == "PullRequest", state: merged == true ? "MERGED" : state ?? "")
             }
         }
 
         struct Label: Decodable {
             let name: String
+            let color: String?
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -291,40 +336,47 @@ public enum ItemPageQuery {
 
         func entry(id: Int) -> ItemPage.TimelineEntry? {
             let login = actor?.login ?? author?.login
-            func event(_ text: String) -> ItemPage.TimelineEntry { .init(id: id, author: login, date: createdAt, kind: .event(text)) }
+            let shownLabel = label.map { ItemPreview.Label(name: $0.name, color: $0.color ?? "") }
+            func event(_ text: String, _ event: ItemPage.TimelineEntry.Event) -> ItemPage.TimelineEntry {
+                .init(id: id, author: login, date: createdAt, kind: .event(text), event: event, label: shownLabel, reference: source?.related)
+            }
             switch typeName {
-            case "IssueComment": return .init(id: id, author: login, date: createdAt, kind: .comment(body: body ?? ""))
+            case "IssueComment": return .init(id: id, author: login, date: createdAt, kind: .comment(body: body ?? ""), avatarURL: author?.avatarURL)
 
-            case "PullRequestReview": return .init(id: id, author: login, date: createdAt, kind: .review(state: state.flatMap(ItemPreview.Reviewer.State.init(rawValue:)), body: body ?? ""))
+            case "PullRequestReview":
+                return .init(id: id, author: login, date: createdAt, kind: .review(state: state.flatMap(ItemPreview.Reviewer.State.init(rawValue:)), body: body ?? ""), avatarURL: author?.avatarURL)
 
             case "PullRequestCommit":
                 guard let commit, let sha = commit.abbreviatedOid else { return nil }
 
                 return .init(id: id, author: commit.author?.user?.login, date: commit.committedDate, kind: .commit(sha: sha, headline: commit.messageHeadline ?? ""))
 
-            case "ClosedEvent": return event("closed this")
+            case "ClosedEvent": return event("closed this", .closed)
 
-            case "ReopenedEvent": return event("reopened this")
+            case "ReopenedEvent": return event("reopened this", .reopened)
 
-            case "MergedEvent": return event("merged this")
+            case "MergedEvent": return event("merged this", .merged)
 
-            case "ReadyForReviewEvent": return event("marked this ready for review")
+            case "ReadyForReviewEvent": return event("marked this ready for review", .readyForReview)
 
-            case "ConvertToDraftEvent": return event("converted this to a draft")
+            case "ConvertToDraftEvent": return event("converted this to a draft", .convertedToDraft)
 
-            case "HeadRefForcePushedEvent": return event("force-pushed the branch")
+            case "HeadRefForcePushedEvent": return event("force-pushed the branch", .forcePushed)
 
-            case "LabeledEvent": return label.map { event("added the label \($0.name)") }
+            case "LabeledEvent": return label.map { event("added the label \($0.name)", .labeled) }
 
-            case "UnlabeledEvent": return label.map { event("removed the label \($0.name)") }
+            case "UnlabeledEvent": return label.map { event("removed the label \($0.name)", .unlabeled) }
 
-            case "AssignedEvent": return assignee?.login.map { event("assigned \($0)") }
+            case "AssignedEvent": return assignee?.login.map { event("assigned \($0)", .assigned) }
 
-            case "ReviewRequestedEvent": return (requestedReviewer?.login ?? requestedReviewer?.name).map { event("requested a review from \($0)") }
+            case "ReviewRequestedEvent": return (requestedReviewer?.login ?? requestedReviewer?.name).map { event("requested a review from \($0)", .reviewRequested) }
 
-            case "RenamedTitleEvent": return previousTitle.flatMap { old in currentTitle.map { event("renamed this from \(old) to \($0)") } }
+            case "RenamedTitleEvent": return previousTitle.flatMap { old in currentTitle.map { event("renamed this from \(old) to \($0)", .renamed) } }
 
-            case "CrossReferencedEvent": return source?.number.map { event("mentioned this in #\($0)") }
+            case "CrossReferencedEvent":
+                guard let number = source?.number else { return nil }
+
+                return event("mentioned this in \(source?.repository?.nameWithOwner ?? "")#\(number)", .referenced)
 
             default: return nil
             }
@@ -350,7 +402,8 @@ public enum ItemPageQuery {
             mergeMethods: methods.filter { $0.1 == true }.map(\.0),
             mergeState: .init(node.mergeStateStatus),
             pendingReviewID: node.pendingReviews?.values.first { $0.viewerDidAuthor == true }?.id,
-            commitCount: node.commitCount?.totalCount
+            commitCount: node.commitCount?.totalCount,
+            milestone: node.milestone?.title
         )
     }
 }

@@ -16,6 +16,7 @@ extension Snapshot {
     static func captureHoverProbes(store: Store, window: NSWindow) async {
         if let target = sidebarHoverTarget { await captureSidebarHover(target: target, store: store, window: window) }
         if taskExpandHover { await captureTaskExpandHover(store: store, window: window) }
+        if taskSelection { await captureTaskSelection(store: store, window: window) }
     }
 
     static func captureSidebarHover(target: Tab.ID, store: Store, window: NSWindow) async {

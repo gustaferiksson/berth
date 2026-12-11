@@ -27,9 +27,11 @@ final class HoverCardPanel {
         return true
     }
 
-    func show(_ card: some View, owner: String, colorScheme: ColorScheme, anchoredTo anchor: NSView, in window: NSWindow, position: SidebarPosition) {
+    func show(_ card: some View, owner: String, colorScheme: ColorScheme, anchoredTo anchor: NSView, in window: NSWindow, position: SidebarPosition, besideColumn: NSView? = nil) {
         let row = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-        let column = if let document = anchor.enclosingScrollView?.documentView, !document.visibleRect.isEmpty {
+        let column = if let besideColumn {
+            window.convertToScreen(besideColumn.convert(besideColumn.bounds, to: nil))
+        } else if let document = anchor.enclosingScrollView?.documentView, !document.visibleRect.isEmpty {
             window.convertToScreen(document.convert(document.visibleRect, to: nil))
         } else {
             row
@@ -88,6 +90,7 @@ struct SessionHoverTrigger: ViewModifier {
     let context: SessionContext?
     let isNoticeShown: Bool
     let store: Store
+    var position: SidebarPosition?
     @State private var anchor: NSView?
     @State private var pending: Task<Void, Never>?
     @State private var isDismissed = false
@@ -127,7 +130,8 @@ struct SessionHoverTrigger: ViewModifier {
                         colorScheme: theme.isDark ? .dark : .light,
                         anchoredTo: anchor,
                         in: window,
-                        position: sidebarPosition
+                        position: position ?? sidebarPosition,
+                        besideColumn: position == nil ? nil : anchor
                     )
                 }
             }
