@@ -47,14 +47,14 @@ NAMES=() TILES=() RESPONDERS=() WIDTHS=() FLAGS=() DRIVES=()
 screen() {
   NAMES+=("$1") TILES+=("$2") RESPONDERS+=("$3") WIDTHS+=("$4") FLAGS+=("$5") DRIVES+=("${6:-}")
 }
-screen composer-empty .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle"
+screen composer-empty .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "createpr|focusprobe:create-pull-request|focusterminal|focusprobe:hidden-terminal"
 screen composer-long-draft .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "paste:$LONG_DRAFT|composerscroll:0|composerprobe:long|snap:gallery"
 screen composer-attachment .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "type:Compare the export with |dropfile:$FIX/diagram.png|composerprobe:attachment|snap:gallery"
 screen composer-shell .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationShellCompletions YES"
 screen composer-marked .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "type:Rename the ledger to |mark:にほんご|composerprobe:marked|snap:gallery"
 screen conversation-working .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus busy"
 screen conversation-approval .conversation.png "" $WIDTH "$CONV -snapshotConversationStatus waiting -snapshotConversationPending bash"
-screen conversation-questions .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus waiting -snapshotConversationPending questions"
+screen conversation-questions .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus waiting -snapshotConversationPending questions" "toggleview|focusprobe:questions-after-terminal"
 screen conversation-plan .conversation.png "" $WIDTH "$CONV -snapshotConversationStatus waiting -snapshotConversationPending plan"
 screen conversation-slash .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationSlashCommands YES"
 screen conversation-codex .conversation.png ComposerTextView $WIDTH "$CONV -codexEnabled YES -snapshotConversationAgent codex -snapshotConversationStatus idle"

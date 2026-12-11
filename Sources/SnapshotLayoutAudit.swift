@@ -21,6 +21,19 @@ extension Snapshot {
         print("audit responder \(name) \(name.contains(expected) ? "PASS" : "FAIL, expected \(expected)")")
     }
 
+    static func settle(until condition: () -> Bool) async {
+        let deadline = Date.now + 3
+        while !condition(), Date.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    static func settleExpectedResponder(in window: NSWindow) async {
+        guard let expected = expectedResponder else { return }
+
+        await settle { LayoutAudit.responderName(in: window).contains(expected) }
+    }
+
     private static func tableViews(in view: NSView) -> [NSTableView] {
         (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tableViews)
     }
