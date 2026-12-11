@@ -475,7 +475,7 @@ enum Snapshot {
                 pullRequests[PullRequestBranch(repository: project, branch: branch)] =
                     PullRequest(number: 9000 + index, url: url, title: "Scale fixture \(index)", state: .open, headRefName: branch, checks: .passed)
             }
-            return SessionSummary(id: "scale-\(index)", cwd: folder, title: "Scale fixture session \(index)", lastActivity: now - Double(60 * (index + 30)), branch: branch, agent: UserDefaults.standard.bool(forKey: "snapshotBusyHarnesses") ? Agent.allCases[index % Agent.allCases.count] : .claude)
+            return SessionSummary(id: "scale-\(index)", cwd: folder, title: "Scale fixture session \(index)", lastActivity: now - Double(60 * (index + 30)), branch: branch, pullRequests: UserDefaults.standard.bool(forKey: "snapshotBusyLinks") ? [PullRequestLink(repository: project, number: 9000 + index / 60)] : [], issueRefs: UserDefaults.standard.bool(forKey: "snapshotBusyLinks") && index.isMultiple(of: 4) ? [IssueRef(repository: project, number: index / 80 + 1)] : [], agent: UserDefaults.standard.bool(forKey: "snapshotBusyHarnesses") ? Agent.allCases[index % Agent.allCases.count] : .claude)
         }
         return BusySidebarFixture(sessions: busyWorktreeSessions(root: root, now: now, otherwise: sessions + scaled), repositories: repositories, pullRequests: pullRequests)
     }()

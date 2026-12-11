@@ -563,6 +563,7 @@ final class Store {
     @ObservationIgnored var statusCache = StatusCache()
     @ObservationIgnored var taskSessionInputs = 0
     @ObservationIgnored var taskSessionMemo: [String: (summary: SessionSummary, inputs: Int, value: TaskSession)] = [:]
+    @ObservationIgnored var taskSessionsVersion = 0
     @ObservationIgnored var repoStatusLoad: Task<Void, Never>?
     @ObservationIgnored var repoStatusSave: Task<Void, Never>?
     @ObservationIgnored var isFetchingPullRequests = false
@@ -761,9 +762,11 @@ final class Store {
         guard hasScanned else { return }
 
         let visible = grouping.visible(summaries)
-        let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession))
         let ids = Set(visible.map(\.id))
-        taskSessionMemo = taskSessionMemo.filter { ids.contains($0.key) }
+        let departed = taskSessionMemo.keys.filter { !ids.contains($0) }
+        for id in departed { taskSessionMemo[id] = nil }
+        if !departed.isEmpty { taskSessionsVersion += 1 }
+        let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession), version: taskSessionsVersion)
         if result.state != tasks { tasks = result.state }
         if result.shown != shownTasks { shownTasks = result.shown }
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
@@ -1054,7 +1057,9 @@ final class Store {
         refreshTask = Task {
             while isScanQueued {
                 isScanQueued = false
+                let started = ContinuousClock.now
                 await scan()
+                if isScanQueued { try? await Task.sleep(until: started + .seconds(1)) }
             }
             refreshTask = nil
         }

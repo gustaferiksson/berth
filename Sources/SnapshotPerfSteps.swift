@@ -15,7 +15,8 @@ extension Snapshot {
     static func perfStreamed(_ sessions: [SessionSummary]?) -> [SessionSummary]? {
         guard !perfStreamTicks.isEmpty else { return sessions }
 
-        return sessions?.map { session in
+        // A real scan returns TranscriptIndex's dictionary order, which changes on every refresh.
+        return sessions?.shuffled().map { session in
             guard let tick = perfStreamTicks[session.id] else { return session }
 
             var streamed = SessionSummary(id: session.id, cwd: session.cwd, title: session.title, lastActivity: .now, lastPrompt: session.lastPrompt, lastTypedPrompt: session.lastTypedPrompt, branch: session.branch, branches: session.branches, pullRequests: session.pullRequests, issueRefs: session.issueRefs, createdIssues: session.createdIssues, issueNumbers: session.issueNumbers, referencedPullRequests: session.referencedPullRequests, continuedIn: session.continuedIn, originalCwd: session.originalCwd, context: SessionContext(model: "fixture", tokens: 20_000 + tick * 400, window: 200_000), modelSettings: session.modelSettings, agent: session.agent, startedAt: session.startedAt, recap: session.recap, entrypoint: session.entrypoint, titleIsDerived: session.titleIsDerived)
@@ -39,7 +40,7 @@ extension Snapshot {
         values.sorted()[min(values.count - 1, Int((Double(values.count) * 0.95).rounded(.down)))]
     }
 
-    static func reportPerfRow(_ step: String, wall: [Double], main: [Double], stall: [Double] = [], counts: [(bodies: [String: Int], notifications: [String: Int])], actions: Int? = nil, seconds: Double? = nil) {
+    static func reportPerfRow(_ step: String, wall: [Double], main: [Double], process: Double? = nil, stall: [Double] = [], counts: [(bodies: [String: Int], notifications: [String: Int])], actions: Int? = nil, seconds: Double? = nil) {
         func perAction(_ rows: [[String: Int]]) -> [String: Double] {
             let totals = rows.reduce(into: [String: Int]()) { $0.merge($1, uniquingKeysWith: +) }
             return totals.mapValues { (Double($0) / Double(actions ?? rows.count) * 10).rounded() / 10 }
@@ -58,6 +59,7 @@ extension Snapshot {
         ]
         if !stall.isEmpty { row["stallMedianMs"] = median(stall) }
         if let seconds { row["windowSeconds"] = seconds }
+        if let process { row["processMs"] = process }
         let json = (try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         print("perf row \(json)")
     }
@@ -177,10 +179,11 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(2))
         _ = PerfCounters.drain()
         let mainStart = mainThreadMilliseconds()
+        let processStart = cpuMilliseconds()
         let start = ContinuousClock.now
         try? await Task.sleep(for: .seconds(seconds))
         let main = mainThreadMilliseconds() - mainStart
-        reportPerfRow(label, wall: [milliseconds(ContinuousClock.now - start)], main: [main], counts: [PerfCounters.drain()], seconds: Double(seconds))
+        reportPerfRow(label, wall: [milliseconds(ContinuousClock.now - start)], main: [main], process: cpuMilliseconds() - processStart, counts: [PerfCounters.drain()], seconds: Double(seconds))
     }
 }
 #endif
