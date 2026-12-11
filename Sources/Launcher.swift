@@ -17,7 +17,7 @@ enum LauncherMode {
 }
 
 struct Launcher: View {
-    private struct Folder: Hashable {
+    struct Folder: Hashable {
         let path: String
         let sessions: Int
         let lastActivity: Date?
@@ -346,14 +346,15 @@ struct Launcher: View {
             }
             if mode == .projects { store.projects.refresh() }
             if showsPullRequests || mode == .issues || mode == .projects { store.refreshLocalClones() }
+        }
+        .onChange(of: store.launcherFolders, initial: true) {
             guard mode == .newSession else { return }
 
-            let known = store.knownFolders
-            let current = RepositoryRoot.checkout(store.currentCwd)
-            let promoted = current == FileManager.default.homeDirectoryForCurrentUser.path ? [] : [known.first { $0.path == current } ?? (path: current, sessions: 0, lastActivity: .distantPast)]
-            folders = (promoted + known.filter { $0.path != promoted.first?.path })
-                .filter { FileManager.default.fileExists(atPath: $0.path) }
-                .map { Folder(path: $0.path, sessions: $0.sessions, lastActivity: $0.sessions > 0 ? $0.lastActivity : nil) }
+            let known = store.launcherFolders
+            let current = store.checkout(of: store.currentCwd)
+            let isPromoted = current != FileManager.default.homeDirectoryForCurrentUser.path && FileManager.default.fileExists(atPath: current)
+            let promoted = isPromoted ? [known.first { $0.path == current } ?? Folder(path: current, sessions: 0, lastActivity: nil)] : []
+            folders = promoted + known.filter { $0.path != promoted.first?.path }
             self.matches = rankedFolders()
         }
         .task(id: query) {

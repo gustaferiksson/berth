@@ -115,6 +115,9 @@ final class Store {
 
     private var tabsBySessionID: [String: Tab] = [:]
     @ObservationIgnored private var isReviewPreparationPending = false
+    var launcherFolders: [Launcher.Folder] = []
+    @ObservationIgnored var launcherFoldersTask: Task<Void, Never>?
+    @ObservationIgnored var checkoutsByFolder: [String: String] = [:]
 
     var selectedTabID: Tab.ID? {
         didSet {
@@ -695,7 +698,10 @@ final class Store {
         let activeChanged = split.active != activeSessions
         if activeChanged { activeSessions = split.active }
         let byID = archivedChanged || activeChanged ? Dictionary((split.active + split.archived).map { ($0.id, $0) }) { first, _ in first } : sessionsByID
-        if archivedChanged || activeChanged { sessionsByID = byID }
+        if archivedChanged || activeChanged {
+            sessionsByID = byID
+            refreshLauncherFolders()
+        }
         let selected = multiSelection.filter { item in if case let .session(id) = item { byID[id] != nil } else { true } }
         if selected != multiSelection { multiSelection = selected }
         let waiting = Set(liveBySession.values.filter { if case .needsInput = $0.activity { true } else { false } }.map(\.sessionId))
@@ -818,9 +824,7 @@ final class Store {
     }
 
     var knownFolders: [(path: String, sessions: Int, lastActivity: Date)] {
-        Dictionary(grouping: activeSessions + archivedSessions, by: \.checkout)
-            .map { (path: $0.key, sessions: $0.value.count, lastActivity: $0.value.map(\.lastActivity).max() ?? .distantPast) }
-            .sorted { $0.lastActivity > $1.lastActivity }
+        Self.folders(of: activeSessions + archivedSessions)
     }
 
     func refreshPlanUsage() async {
