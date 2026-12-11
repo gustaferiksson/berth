@@ -23,7 +23,10 @@ extension Snapshot {
 
     static func settle(until condition: () -> Bool) async {
         let deadline = Date.now + 3
-        while !condition(), Date.now < deadline {
+        var heldSince: Date?
+        while Date.now < deadline {
+            heldSince = condition() ? heldSince ?? .now : nil
+            if let heldSince, Date.now.timeIntervalSince(heldSince) >= 0.5 { return }
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
