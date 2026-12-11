@@ -66,6 +66,41 @@ Host: Apple M3 Pro, 12 cores, 36 GB, macOS 27.2.1, Xcode 27.2.
 | idle, 60 s with 8 streaming sessions | 16.5 s main thread, 4625 body evaluations | near zero body evaluations when nothing visible changes |
 | idle, 60 s with nothing streaming | 3.8 ms main thread, 0 body evaluations | stays at zero |
 
+## Step 0, checking the harness
+
+Measured on 558c64db with the fixture window at 1800 by 1100 pt. At the old 1100 pt width the conversation column was about 240 pt and the composer wrapped every 20 characters, so the rows here and below differ from the baseline table.
+
+- The 400-turn transcript is laid out: the scroll step evaluates ConversationTurnView 3.1 to 3.2 times per action, and the window saved after the steps shows the last turns and the composer.
+- Working typing is cheaper than quiet typing because of core placement, not less work. Time Profiler samples carry the core they ran on: the streaming latency run had 5901 of 6363 main-thread samples on performance cores, quiet typing 35 to 65 percent, and typing with the echo delayed 799 of 804 on efficiency cores. A process that streams stays busy enough to be kept on performance cores, so the same keystroke costs less CPU time there. Compare typing only within one scenario.
+- The 10.3 ms with the echo delayed is neither the forced flush nor text layout. Main thread per keystroke, quiet:
+
+| variant | main thread ms | wall ms |
+|---|---|---|
+| composer, forced flush (the table's row) | 13.8 | 12.5 |
+| composer, no forced flush | 10.7 | 1.0 |
+| composer, echo delayed, no flush | 9.8 | 2.7 |
+| bare NSTextView in a window of its own, no flush | 5.7 | 2.9 |
+| bare TextKit 2 text view in the composer's SwiftUI slot, no flush | 9.5 | 2.6 |
+| the same with TextKit 1 | 3.1 | 1.7 |
+
+  The trace names the cause. A TextKit 2 NSTextView swaps its viewport fragment subviews on every insert, `-[_NSConstraintBasedLayoutHostingView constraintsDidChangeInEngine:]` reaches `AppKitPlatformViewHost._layoutMetricsInvalidatedForHostedView`, and SwiftUI lays out the whole window again (`NSHostingView.layout` and `ViewGraphRootValueUpdater.render` hold most samples). TextKit 1 has no fragment views, so the host is never invalidated.
+- Keystroke latency (the `keylatency` step: a key every 40 ms posted from a background queue, from the event timestamp to the next Core Animation commit) is p50 18.2, p95 24.4, max 38.1 ms quiet and p50 15.5, p95 45.5, max 113 ms with 8 sessions streaming.
+
+## Composer
+
+The draft moved out of Store into a per-tab `ComposerDraft` whose text is not observed (only emptiness, the `!` prefix, attached files and external writes are), the composer uses TextKit 1, the bottom bar height lives in an observable read only by the modifiers that pad by it, and the composer body runs again only when its shape (expanded, field width and height) changes. A keystroke evaluates no SwiftUI body now. Before is a build of 558c64db, after is 752c6824 (408dffd6 for the echo row, which failed on 752c6824), both by `scripts/perf.sh` on this host with 3 launches; medians:
+
+| scenario | step | wall ms | wall p95 / max ms | main thread ms | body evals |
+|---|---|---|---|---|---|
+| typing | typing | 12.7 → 2.8 | 15.2 / 23.1 → 6 / 27.7 | 13.6 → 3.7 | 11 → 0.1 |
+| typing-store-echo-delayed | typing with the Store echo delayed 5000 ms | 9 → 3 | 11.2 / 18.2 → 4.8 / 14.3 | 9.7 → 3.4 | 0 → 0 |
+| working-typing | typing | 6.6 → 1 | 11.8 / 17.6 → 8.2 / 17.5 | 10.1 → 5.6 | 12.8 → 1.5 |
+| keylatency | keystroke to commit latency, key every 40 ms | 18.2 → 8.5 | 24.4 / 38.1 → 13.9 / 36.6 | 15.3 → 7.1 | 6.9 → 0 |
+| working-keylatency | keystroke to commit latency, key every 40 ms | 15.5 → 12 | 45.5 / 113.3 → 26.7 / 77.8 | 14.4 → 10.3 | 8.5 → 2 |
+| working-idle | idle with streaming sessions | 60032.5 → 60037.8 | 60032.5 / 60032.5 → 60037.8 / 60037.8 | 16056.6 → 15924.7 | 3953 → 3962 |
+
+Every other row moved less than 7 percent either way, inside the launch to launch range. Typing is still 3.7 ms against the 1.5 ms target. The keystroke p95 under streaming (26.7 ms) is now set by the streaming refresh, which still takes 15.9 s of 60 s of main thread.
+
 ## Recipe, xctrace
 
 The SwiftUI template does not record here. It attaches and runs, but the saved trace has no SwiftUI data ("Trace file had no SwiftUI data"), so use Time Profiler plus Hangs.
@@ -97,7 +132,8 @@ So a keystroke re-runs the SwiftUI update for the whole Conversation (Conversati
 ## Unverified or soft
 
 - One host, one run of 3 launches per scenario. The ranges are small, but there is no run on another machine.
-- The `working` typing is lower than the `quiet` typing (8.7 against 13.4 ms). I did not find why; the two scenarios differ in the fixture's streaming and conversation status, so compare typing only within one scenario.
+- The `working` typing is lower than the `quiet` typing because streaming keeps the process on performance cores (Step 0). The core split comes from Time Profiler samples, not from a run pinned to one core type.
+- The TextKit 1 composer was checked in snapshots (growth line by line, scrolling at the 8-line cap, paste, slash picker placement). Marked text from an input method and image attachment tags in it were not exercised.
 - Main-thread time for toggles includes the 400 to 600 ms settle window, so it is an upper bound on the work of the transition, not a frame budget. Hitch counts per frame come from the Animation Hitches template, which is not run here.
 - Document tab rows come from a separate fixture (a small repo with Review documents), not from the 1000-session fixture.
 - The idle scenario's 60 s run is one per launch; streaming sessions are simulated by rewriting live status and transcript, not by real agents.
