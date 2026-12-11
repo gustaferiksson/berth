@@ -1066,7 +1066,7 @@ struct ReviewFileList: View {
                         Text("Send \(commentCount) \(commentCount == 1 ? "Comment" : "Comments")")
                             .lineLimit(1)
                     }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.berthPrimary)
                     .controlSize(.large)
                     .layoutPriority(1)
                     .help("Paste every pending comment into the session (⌘↩ in a comment)")

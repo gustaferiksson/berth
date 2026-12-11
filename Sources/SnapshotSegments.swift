@@ -60,6 +60,52 @@ extension Snapshot {
     }
 
     @MainActor
+    static func segmentBackdropPasses(store: Store, window: NSWindow) async -> Bool {
+        guard UserDefaults.standard.bool(forKey: "snapshotSegmentBackdrop") else { return true }
+
+        func capture() async -> (image: CGImage, split: CGRect)? {
+            try? await Task.sleep(for: .seconds(1))
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            guard let image = image(of: window), let split = window.contentView.flatMap({ descendants($0).first { $0.identifier?.rawValue == "terminalSplit" } }) else { return nil }
+
+            return (image, split.convert(split.bounds, to: nil))
+        }
+        func color(of image: CGImage, at point: CGPoint) -> [UInt8] {
+            let scale = CGFloat(image.width) / window.frame.width
+            var pixel = [UInt8](repeating: 0, count: 4)
+            pixel.withUnsafeMutableBytes { buffer in
+                let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                context?.draw(image, in: CGRect(x: -(point.x * scale).rounded(.down), y: -(point.y * scale).rounded(.down), width: CGFloat(image.width), height: CGFloat(image.height)))
+            }
+            return pixel
+        }
+        let target = store.sidebarSegment
+        store.sidebarSegment = .sessions
+        let sessions = await capture()
+        store.sidebarSegment = target
+        guard let sessions, let items = await capture() else {
+            print("segment backdrop \(target.rawValue) FAIL no capture")
+            return false
+        }
+
+        let split = items.split
+        let title = CGPoint(x: split.midX, y: window.frame.height - 4)
+        let besideList = CGPoint(x: split.minX - 4, y: split.midY)
+        let listGap = CGPoint(x: split.minX + 404, y: split.midY)
+        let checks = [("title strip", title, title), ("beside list", besideList, besideList), ("list gap", listGap, besideList)].map { name, point, reference in
+            let expected = color(of: sessions.image, at: reference)
+            let shown = color(of: items.image, at: point)
+            let passes = zip(expected, shown).allSatisfy { abs(Int($0) - Int($1)) <= 2 }
+            let hex = { (pixel: [UInt8]) in pixel.map { String(format: "%02x", $0) }.joined() }
+            print("segment backdrop \(target.rawValue) \(name) at \(Int(point.x)),\(Int(window.frame.height - point.y)) sessions #\(hex(expected)) shown #\(hex(shown)) \(passes ? "PASS" : "FAIL")")
+            return passes
+        }
+        let passes = !checks.contains(false)
+        print("segment backdrop \(target.rawValue) \(passes ? "PASS" : "FAIL")")
+        return passes
+    }
+
+    @MainActor
     static func probeItemKeys(store: Store, window: NSWindow) async {
         func press(_ characters: String, keyCode: UInt16) {
             guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) else { return }

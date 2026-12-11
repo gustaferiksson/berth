@@ -128,7 +128,7 @@ struct UsageBar: View {
             ZStack {
                 ring(group.week, radius: 23.5, at: now)
                 ring(group.session, radius: 16, at: now)
-                logo(for: group.kind, size: 9)
+                logo(for: group.kind, size: 13)
             }
             .frame(width: 52, height: 52)
 

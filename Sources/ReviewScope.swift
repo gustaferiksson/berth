@@ -47,10 +47,6 @@ struct ReviewScopeBar: View {
     let scopes: [(scope: ReviewScope, count: Int?, isCapped: Bool)]
     let selection: ReviewScope
     let select: (ReviewScope) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var pressed: ReviewScope?
-    @State private var frames: [ReviewScope: CGRect] = [:]
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -59,105 +55,20 @@ struct ReviewScopeBar: View {
             bar(.iconCount)
             bar(.icons)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Review scope")
         .padding(.horizontal, ReviewInset.fill)
         .padding(.vertical, 4)
         .padding(.bottom, 2)
     }
 
-    private var spring: Animation {
-        reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.38, bounce: 0.22)
-    }
-
     private func bar(_ layout: ReviewScopeLayout) -> some View {
-        HStack(spacing: 0) {
-            ForEach(scopes, id: \.scope) { segment($0, layout: layout) }
+        PillPicker(title: "Review scope", values: scopes.map(\.scope), selection: Binding(get: { selection }, set: { select($0) }), pressEffect: .glassLens) { scope, isSelected in
+            let item = scopes.first { $0.scope == scope }
+            let count = item?.count.map { "\($0.formatted())\(item?.isCapped == true ? "+" : "")" }
+            PillSegmentLabel(symbol: layout.showsIcon ? scope.symbol : nil, title: layout.showsTitle ? scope.shortTitle : nil, count: layout.showsCount ? count : nil, isSelected: isSelected)
+                .help("\(scope.title) (⌃\(scope.shortcutNumber))")
+                .accessibilityLabel(scope.title)
+                .accessibilityValue(count ?? "")
         }
-        .padding(3)
-        .coordinateSpace(.named("scopeBar"))
-        .background { thumb }
-        .background {
-            Capsule().fill(Color.primary.opacity(colorScheme == .dark ? 0.1 : 0.07))
-        }
-    }
-
-    @ViewBuilder private var thumb: some View {
-        let target = pressed ?? selection
-        let isLens = pressed != nil
-        if let rect = frames[target] {
-            ZStack {
-                Capsule()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.3) : Color.white)
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 2, y: 1)
-                    .opacity(isLens ? 0 : 1)
-                if isLens {
-                    Color.clear
-                        .glassEffect(.clear, in: .capsule)
-                        .transition(.opacity)
-                }
-            }
-            .scaleEffect(x: isLens ? 1.1 : 1, y: isLens ? 1.22 : 1)
-            .frame(width: rect.width, height: rect.height)
-            .position(x: rect.midX, y: rect.midY)
-            .animation(spring, value: target)
-            .animation(spring, value: isLens)
-            .allowsHitTesting(false)
-        }
-    }
-
-    private func segment(_ item: (scope: ReviewScope, count: Int?, isCapped: Bool), layout: ReviewScopeLayout) -> some View {
-        let isSelected = item.scope == selection
-        let count = item.count.map { "\($0.formatted())\(item.isCapped ? "+" : "")" }
-        return Button {
-            select(item.scope)
-        } label: {
-            HStack(spacing: 5) {
-                if layout.showsIcon {
-                    Image(systemName: item.scope.symbol)
-                        .fontWeight(isSelected ? .semibold : .regular)
-                        .accessibilityHidden(true)
-                }
-                if layout.showsTitle {
-                    ZStack {
-                        Text(item.scope.shortTitle).fontWeight(.semibold).hidden()
-                        Text(item.scope.shortTitle).fontWeight(isSelected ? .semibold : .regular)
-                    }
-                }
-                if layout.showsCount, let count {
-                    Text(verbatim: count)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .lineLimit(1)
-            .fixedSize()
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity, minHeight: 29)
-            .contentShape(.capsule)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("scopeBar")) } action: { frames[item.scope] = $0 }
-        }
-        .buttonStyle(ScopePressStyle { isPressed in
-            if isPressed {
-                pressed = item.scope
-            } else if pressed == item.scope {
-                pressed = nil
-            }
-        })
-        .help("\(item.scope.title) (⌃\(item.scope.shortcutNumber))")
-        .accessibilityLabel(item.scope.title)
-        .accessibilityValue(count ?? "")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-private struct ScopePressStyle: ButtonStyle {
-    let onPressChange: (Bool) -> Void
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .onChange(of: configuration.isPressed) { _, isPressed in onPressChange(isPressed) }
     }
 }
 

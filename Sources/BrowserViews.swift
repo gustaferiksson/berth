@@ -87,9 +87,9 @@ private struct BrowserLoadErrorView: View {
             Text(error.explanation)
         } actions: {
             Button("Reload", action: reload)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.berthPrimary)
             Button("Copy Link") { copyToPasteboard(error.url.absoluteString) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.berth)
         }
     }
 }

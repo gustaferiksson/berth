@@ -50,7 +50,7 @@ struct ProjectColumnBar: View {
             .lineLimit(1)
             .padding(.horizontal, 10)
             .frame(height: 24)
-            .background(isSelected ? Color.accentColor.opacity(0.25) : theme.foreground.opacity(0.09), in: .capsule)
+            .background(theme.foreground.opacity(isSelected ? 0.22 : 0.09), in: .capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)

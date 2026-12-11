@@ -41,7 +41,7 @@ struct ConversationQuestionsForm: View {
                     isSending = true
                     send(steps)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.berthPrimary)
                 .controlSize(.large)
                 .disabled(steps == nil || isSending)
             }
@@ -66,7 +66,7 @@ struct ConversationQuestionsForm: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: symbol(isPicked: isPicked, isMultiSelect: question.isMultiSelect))
-                            .foregroundStyle(isPicked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(isPicked ? Color.primary : Color.secondary)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: option.label)
@@ -85,7 +85,7 @@ struct ConversationQuestionsForm: View {
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.roundedRectangle(radius: 10))
-                .tint(isPicked ? .accentColor : nil)
+                .tint(isPicked ? .primary : nil)
                 .accessibilityAddTraits(isPicked ? .isSelected : [])
                 .disabled(isSending)
             }
