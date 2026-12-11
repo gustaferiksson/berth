@@ -8,7 +8,6 @@ enum SidebarPosition: String {
     case right
 }
 
-// Reads only what changes the window's layout, so a tab switch that keeps the layout skips WindowLayout entirely.
 struct ContentView: View {
     @Environment(Store.self) private var store
 
@@ -414,7 +413,7 @@ private struct SelectedSessionWatchers: View {
     }
 }
 
-// Reads the split's width in its own view so a live resize doesn't re-evaluate ContentView on every frame.
+// Reads the split's width in its own view so a live resize doesn't re-evaluate WindowLayout on every frame.
 private struct SplitWidthSettled: View {
     let isActive: Bool
     let isTerminalBelow: Bool
