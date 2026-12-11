@@ -39,52 +39,40 @@ struct ConversationComposerField: NSViewRepresentable {
         weak var editor: ComposerTextView?
         var editorText: String?
         private var cached: (key: Key, height: CGFloat)?
-        private let storage = NSTextContentStorage()
-        private lazy var layout: NSTextLayoutManager = {
-            let layout = NSTextLayoutManager()
-            let container = NSTextContainer()
+        private let storage = NSTextStorage()
+        private let container = NSTextContainer()
+        private lazy var layout: NSLayoutManager = {
+            let layout = NSLayoutManager()
             container.lineFragmentPadding = 0
-            layout.textContainer = container
-            storage.addTextLayoutManager(layout)
+            layout.addTextContainer(container)
+            storage.addLayoutManager(layout)
             return layout
         }()
 
         func height(of text: String, font: NSFont, width: CGFloat, rendersImageTags: Bool) -> CGFloat {
             if let editor, editorText == text, editor.font == font, editor.rendersImageTags == rendersImageTags,
-               editor.textContainer?.size.width == width, !editor.hasMarkedText(), let layout = editor.textLayoutManager {
-                return editor.measure(in: layout, font: font).height
+               editor.textContainer?.size.width == width, !editor.hasMarkedText() {
+                return editor.measure(font: font).height
             }
 
             let key = Key(text: text, font: font, width: width, rendersImageTags: rendersImageTags)
             if let cached, cached.key == key { return cached.height }
 
             let size = NSSize(width: width, height: .greatestFiniteMagnitude)
-            if layout.textContainer?.size != size { layout.textContainer?.size = size }
-            let attributed = ComposerTextView.attributed(text, font: font, color: .textColor, rendersImageTags: rendersImageTags, displayScale: editor?.window?.backingScaleFactor)
-            storage.performEditingTransaction {
-                storage.textStorage?.setAttributedString(attributed)
-            }
+            if container.size != size { container.size = size }
+            storage.setAttributedString(ComposerTextView.attributed(text, font: font, color: .textColor, rendersImageTags: rendersImageTags, displayScale: editor?.window?.backingScaleFactor))
             let height = ConversationComposerField.measure(in: layout, text: text as NSString, font: font).height
             cached = (key, height)
             return height
         }
     }
 
-    fileprivate static func measure(in layout: NSTextLayoutManager, text: NSString, font: NSFont) -> (used: CGFloat, height: CGFloat) {
+    fileprivate static func measure(in layout: NSLayoutManager, text: NSString, font: NSFont) -> (used: CGFloat, height: CGFloat) {
         let lineHeight = ceil(fontMetrics.defaultLineHeight(for: font))
-        guard text.length > 0 else { return (lineHeight, lineHeight) }
+        guard text.length > 0, let container = layout.textContainers.first else { return (lineHeight, lineHeight) }
 
-        layout.ensureLayout(for: layout.documentRange)
-        var used = layout.usageBoundsForTextContainer.height
-        if text.rangeOfCharacter(from: .newlines, options: [], range: NSRange(location: text.length - 1, length: 1)).location != NSNotFound {
-            layout.enumerateTextLayoutFragments(from: nil, options: [.reverse, .ensuresLayout, .ensuresExtraLineFragment]) { fragment in
-                if let line = fragment.textLineFragments.last {
-                    let lineEnd = line.characterRange.length == 0 ? line.typographicBounds.minY : line.typographicBounds.maxY
-                    used = max(used, fragment.layoutFragmentFrame.maxY, fragment.layoutFragmentFrame.minY + lineEnd + lineHeight)
-                }
-                return false
-            }
-        }
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container).height
         return (used, min(max(ceil(used), lineHeight), lineHeight * maxLines))
     }
 
@@ -93,7 +81,8 @@ struct ConversationComposerField: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let textView = ComposerTextView(usingTextLayoutManager: true)
+        // TextKit 2 swaps viewport fragment views per keystroke, which relayouts the whole SwiftUI window.
+        let textView = ComposerTextView(usingTextLayoutManager: false)
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.allowsUndo = true
@@ -193,13 +182,13 @@ struct ConversationComposerField: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
-        guard let textView = nsView.documentView as? ComposerTextView, let layout = textView.textLayoutManager else { return nil }
+        guard let textView = nsView.documentView as? ComposerTextView else { return nil }
 
         let width = layoutWidth > 0 ? layoutWidth : proposal.width ?? 400
         if textView.frame.width != width { textView.frame.size.width = width }
         let containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-        if layout.textContainer?.size != containerSize { layout.textContainer?.size = containerSize }
-        let (used, height) = textView.measure(in: layout, font: font)
+        if textView.textContainer?.size != containerSize { textView.textContainer?.size = containerSize }
+        let (used, height) = textView.measure(font: font)
         let heightChanged = context.coordinator.height != height
         context.coordinator.height = height
         if heightChanged, textView.selectedRange().location == textView.textStorage?.length {
@@ -323,13 +312,14 @@ final class ComposerTextView: NSTextView {
         }
     }
 
-    func measure(in layout: NSTextLayoutManager, font: NSFont) -> (used: CGFloat, height: CGFloat) {
-        let size = layout.textContainer?.size
+    func measure(font: NSFont) -> (used: CGFloat, height: CGFloat) {
+        let size = textContainer?.size
         if let measured, measured.size == size, measured.font == font {
             return (measured.used, measured.height)
         }
+        guard let layoutManager else { return (0, 0) }
 
-        let (used, height) = ConversationComposerField.measure(in: layout, text: textStorage?.mutableString ?? string as NSString, font: font)
+        let (used, height) = ConversationComposerField.measure(in: layoutManager, text: textStorage?.mutableString ?? string as NSString, font: font)
         measured = (size, font, used, height)
         return (used, height)
     }
@@ -444,9 +434,9 @@ final class ComposerTextView: NSTextView {
     }
 
     override func scrollRangeToVisible(_ range: NSRange) {
-        guard let scrollView = enclosingScrollView, let layout = textLayoutManager, let font, NSMaxRange(range) == textStorage?.length else { return super.scrollRangeToVisible(range) }
+        guard let scrollView = enclosingScrollView, let font, NSMaxRange(range) == textStorage?.length else { return super.scrollRangeToVisible(range) }
 
-        let used = measure(in: layout, font: font).used
+        let used = measure(font: font).used
         let clip = scrollView.contentView
         clip.scroll(to: NSPoint(x: 0, y: max(0, used - clip.bounds.height)))
         scrollView.reflectScrolledClipView(clip)

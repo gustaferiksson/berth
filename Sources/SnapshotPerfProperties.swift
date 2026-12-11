@@ -12,7 +12,6 @@ extension Snapshot {
         ("backgroundTaskFixture", { _ = $0.backgroundTaskFixture }),
         ("conversationTabIDs", { _ = $0.conversationTabIDs }),
         ("conversationSuspended", { _ = $0.conversationSuspended }),
-        ("conversationDrafts", { _ = $0.conversationDrafts }),
         ("conversationModels", { _ = $0.conversationModels }),
         ("sideConversationModels", { _ = $0.sideConversationModels }),
         ("conversationFocusRequests", { _ = $0.conversationFocusRequests }),

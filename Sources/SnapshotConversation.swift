@@ -1091,7 +1091,7 @@ extension Snapshot {
                     if tick == 15 {
                         store.fakeLiveSessions = [LiveSession(pid: getpid(), sessionId: session, cwd: conversationFolder, status: "idle", statusUpdatedAt: Date.now.timeIntervalSince1970 * 1000, startedAt: Date.now.timeIntervalSince1970 * 1000, version: "2.1.332")]
                     }
-                    if store.conversationDrafts[id]?.text == argument {
+                    if store.composerDraft(for: id).value.text == argument {
                         landed = ContinuousClock.now - started
                         break
                     }
@@ -1397,6 +1397,8 @@ extension Snapshot {
         print("switch visibility: toolbar button \(store.canShowConversation), footer \(store.selectedStatusBarIsReachable)")
         if UserDefaults.standard.bool(forKey: "snapshotPerf") {
             await measureConversationPerformance(store: store, tab: tab, window: window, canStream: agent == .claude)
+            flushDisplay(window)
+            save("")
             ProcessAncestry.hangUpDescendants()
             print("conversation performance complete")
             exit(0)

@@ -157,7 +157,7 @@ final class Store {
     }
 
     @ObservationIgnored var conversationDialogTabs: Set<Tab.ID> = []
-    var conversationDrafts: [Tab.ID: ConversationDraft] = [:]
+    @ObservationIgnored var composerDrafts: [Tab.ID: ComposerDraft] = [:]
     @ObservationIgnored var conversationFiles: [String: [String]] = [:]
     @ObservationIgnored var conversationSlashCommands: [ConversationSlashPicker.Scope: [SlashCommand]] = [:]
     private(set) var conversationModels: [Tab.ID: ConversationModel] = [:]
@@ -2331,7 +2331,7 @@ final class Store {
         conversationTabIDs.remove(id)
         conversationSuspended.remove(id)
         conversationDialogTabs.remove(id)
-        conversationDrafts[id] = nil
+        composerDrafts[id] = nil
         if let closing = tabs.first(where: { $0.id == id && $0.kind == .claude }) { browser.release(BrowserModel.key(of: closing)) }
         sessionPanes[id] = nil
         filesModels[id] = nil
