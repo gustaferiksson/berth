@@ -465,7 +465,7 @@ enum Snapshot {
             return SessionSummary(id: "busy-\(row.id)", cwd: folder, title: row.title, lastActivity: now - Double(2 + index * index * index) * 60, branch: branch, issueRefs: issueRefs, context: context, recap: Self.busyRecaps[row.id])
         }
         let scaled = (0..<UserDefaults.standard.integer(forKey: "snapshotBusySessions")).map { index in
-            let project = "scale/repo-\(index % 30)"
+            let project = "scale/repo-\(index % busyRepositoryCount)"
             let folder = "\(root)/\(project)"
             try? FileManager.default.createDirectory(atPath: folder + "/.git", withIntermediateDirectories: true)
             repositories[RepositoryRoot.resolve(folder)] = project
@@ -475,7 +475,7 @@ enum Snapshot {
                 pullRequests[PullRequestBranch(repository: project, branch: branch)] =
                     PullRequest(number: 9000 + index, url: url, title: "Scale fixture \(index)", state: .open, headRefName: branch, checks: .passed)
             }
-            return SessionSummary(id: "scale-\(index)", cwd: folder, title: "Scale fixture session \(index)", lastActivity: now - Double(60 * (index + 30)), branch: branch)
+            return SessionSummary(id: "scale-\(index)", cwd: folder, title: "Scale fixture session \(index)", lastActivity: now - Double(60 * (index + 30)), branch: branch, agent: UserDefaults.standard.bool(forKey: "snapshotBusyHarnesses") ? Agent.allCases[index % Agent.allCases.count] : .claude)
         }
         return BusySidebarFixture(sessions: busyWorktreeSessions(root: root, now: now, otherwise: sessions + scaled), repositories: repositories, pullRequests: pullRequests)
     }()
@@ -492,7 +492,7 @@ enum Snapshot {
     static var fixtureSessions: [SessionSummary]? {
         if let controlTasksFixture { return [controlTasksFixture.parent] + [controlTasksChild].compactMap(\.self) }
 
-        return sidebarFixtureSessions
+        return perfStreamed(sidebarFixtureSessions)
     }
 
     private static let sidebarFixtureSessions: [SessionSummary]? = {
