@@ -4,7 +4,7 @@ Opt-in mode to review an agent's branch without leaving Berth, and to send line 
 back into the same Claude session. Strictly native (SwiftUI and TextKit, no web view).
 ## Model
 
-- Opt-in: Settings > General toggle, off by default (`@AppStorage` `reviewEnabled`). Off
+- Opt-in: Settings > Review toggle, off by default (`@AppStorage` `reviewEnabled`). Off
   means nothing exists: no menu item, palette action, toolbar control or shortcut, and
   every `ReviewModel` is dropped.
 - Review is a panel at the window edge the sessions sidebar doesn't use, plus a diff column
@@ -341,10 +341,10 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
 
 ## Language servers
 
-- Opt-in: Settings > General "Enable language servers", shown while Review is on, off by
+- Opt-in: Settings > Review > Language Servers "Enable language servers", off by
   default (`languageServersEnabled`). Language servers and the build scripts they run execute the
   repository's code. Off means no server process ever starts, and turning it off stops them.
-- Servers are entries in Settings > General > Language Servers (`languageServers`, a JSON string in
+- Servers are entries in Settings > Review > Language Servers (`languageServers`, a JSON string in
   UserDefaults, never read from a repository): name, command, arguments, languages (file extensions
   or language ids), root markers, optional settings (a JSON object answering the server's
   `workspace/configuration` requests by section and sent once as `didChangeConfiguration`), and
