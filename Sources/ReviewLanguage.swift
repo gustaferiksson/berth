@@ -21,12 +21,17 @@ final class ReviewLanguage {
     let root: String
     @ObservationIgnored var applyEdit: ((LanguageServerWorkspaceEdit) -> Bool)?
     private var published: [Key: [String: [LanguageServerDiagnostic]]] = [:]
+    private var started: Set<Key> = []
     @ObservationIgnored private var servers: [Key: Task<Running?, Never>] = [:]
     @ObservationIgnored private var sent: [Key: [String: String]] = [:]
     @ObservationIgnored private var generation = 0
 
     init(root: String) {
         self.root = root
+    }
+
+    var runningServers: [String] {
+        Set(started.map { URL(filePath: $0.server.command).lastPathComponent }).sorted()
     }
 
     func diagnostics(for path: String) -> [LanguageServerDiagnostic] {
@@ -43,6 +48,7 @@ final class ReviewLanguage {
             Task { await task?.value?.server.stop() }
             sent[key] = nil
             published[key] = nil
+            started.remove(key)
         }
 
         let keys = keys(for: path, among: configured)
@@ -108,6 +114,21 @@ final class ReviewLanguage {
         servers = [:]
         sent = [:]
         published = [:]
+        started = []
+    }
+
+    func restart(_ command: String? = nil) async {
+        let keys = servers.keys.filter { command == nil || URL(filePath: $0.server.command).lastPathComponent == command }
+        let documents = keys.reduce(into: [String: String]()) { documents, key in documents.merge(sent[key] ?? [:]) { current, _ in current } }
+        let stopping = keys.compactMap { servers.removeValue(forKey: $0) }
+        for key in keys {
+            sent[key] = nil
+            published[key] = nil
+            started.remove(key)
+        }
+
+        for task in stopping { await task.value?.server.stop() }
+        for (path, text) in documents { await sync(path, text: text) }
     }
 
     private func keys(for path: String, among configured: [LanguageServerEntry]) -> [Key] {
@@ -124,7 +145,7 @@ final class ReviewLanguage {
             let server = LanguageServer(command: command, root: key.folder, settings: key.server.settings)
             await server.setApplyEditHandler { @MainActor [weak self] edit in self?.applyEdit?(edit) ?? false }
             let isStarted = await (try? server.start()) != nil
-            guard isStarted, let self, self.generation == generation else {
+            guard isStarted, let self, self.generation == generation, servers[key] != nil else {
                 await server.stop()
                 if !isStarted, self?.generation == generation { self?.servers[key] = nil }
                 return nil
@@ -140,6 +161,7 @@ final class ReviewLanguage {
                 }
                 await self?.exited(server, key: key)
             }
+            started.insert(key)
             return Running(server: server, startedAt: .now)
         }
     }
@@ -149,6 +171,7 @@ final class ReviewLanguage {
 
         servers[key] = nil
         sent[key] = nil
+        started.remove(key)
     }
 
     private func send(_ path: String, text: String, to key: Key) async -> Running? {

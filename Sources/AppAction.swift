@@ -16,6 +16,7 @@ enum AppAction: Hashable {
     case findInReview, refreshReview, toggleReviewTree, toggleReviewComments, collapseAllComments, expandAllComments, clearReviewMarks, sendReviewComments, closeReviewTab, closeOtherReviewTabs, closeReviewPreview, revealReviewFile, copyReviewPath, copyReviewRelativePath, openReviewFile
     case stopBrowserLoading, copyBrowserURL, openInDefaultBrowser
     case toggleIgnoredFiles, clearFilesFilter, openSelectedFile, revealSelectedFile, openFileInDefaultApp, copyFilePath, copyRelativeFilePath
+    case restartLanguageServers, restartLanguageServer(String)
     case caret(CaretAction)
     case continueIn(Agent)
 
@@ -23,7 +24,7 @@ enum AppAction: Hashable {
     private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
-    static let palette = launcherActions + workspaceActions + reviewNavigationActions + [.caret(.quickFix)] + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
+    static let palette = launcherActions + workspaceActions + reviewNavigationActions + [.caret(.quickFix), .restartLanguageServers] + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
     static let browser: [Self] = [.openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage]
     static let simulatorScales = SimulatorScale.allCases.map(Self.simulatorScale)
     static let simulatorDeviceActions: [Self] = [.homeButton, .lockDevice, .siriButton, .saveSimulatorScreenshot, .toggleSimulatorAppearance]
@@ -147,6 +148,8 @@ enum AppAction: Hashable {
         case .openFileInDefaultApp: "Open File in Default App"
         case .copyFilePath: "Copy File Path"
         case .copyRelativeFilePath: "Copy Relative File Path"
+        case .restartLanguageServers: "Restart Language Servers"
+        case let .restartLanguageServer(command): "Restart \(command)"
         case let .caret(action): action.rawValue
         case let .continueIn(agent): "Continue in \(agent.name)"
         }
@@ -241,6 +244,7 @@ enum AppAction: Hashable {
         case .openFileInDefaultApp: "files external"
         case .copyFilePath: "files clipboard absolute path"
         case .copyRelativeFilePath: "files clipboard path"
+        case .restartLanguageServers, .restartLanguageServer: "lsp typescript tsserver tsconfig diagnostics stale reload"
         default: ""
         }
     }
@@ -348,6 +352,7 @@ enum AppAction: Hashable {
         case .openFileInDefaultApp: "arrow.up.forward.app"
         case .copyFilePath: "doc.on.doc"
         case .copyRelativeFilePath: "doc.on.doc"
+        case .restartLanguageServers, .restartLanguageServer: "arrow.clockwise.circle"
         case .caret: "character.cursor.ibeam"
         }
     }
@@ -440,7 +445,7 @@ enum AppAction: Hashable {
         case .stopConversation, .closeSubagentConversation, .showTerminal: [.conversation]
         case .continueIn: [.conversation, .terminal]
         case .newSession: [.conversation, .session]
-        case .findInReview, .refreshReview, .toggleReviewTree, .toggleReviewComments, .collapseAllComments, .expandAllComments, .clearReviewMarks, .sendReviewComments, .closeReviewTab, .closeOtherReviewTabs, .closeReviewPreview, .revealReviewFile, .copyReviewPath, .copyReviewRelativePath, .openReviewFile, .goBack, .goForward, .previousChange, .nextChange, .save, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showSideBySide, .showInline: [.review, .files]
+        case .findInReview, .refreshReview, .toggleReviewTree, .toggleReviewComments, .collapseAllComments, .expandAllComments, .clearReviewMarks, .sendReviewComments, .closeReviewTab, .closeOtherReviewTabs, .closeReviewPreview, .revealReviewFile, .copyReviewPath, .copyReviewRelativePath, .openReviewFile, .goBack, .goForward, .previousChange, .nextChange, .save, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showSideBySide, .showInline, .restartLanguageServers, .restartLanguageServer: [.review, .files]
         case .stopBrowserLoading, .copyBrowserURL, .openInDefaultBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage: [.browser]
         case .toggleIgnoredFiles, .clearFilesFilter, .openSelectedFile, .revealSelectedFile, .openFileInDefaultApp, .copyFilePath, .copyRelativeFilePath: [.files]
         case .findInTerminal, .clearTerminal, .showConversation: [.terminal]
@@ -525,6 +530,10 @@ enum AppAction: Hashable {
 
         case .previousChange, .nextChange: canNavigateReview(in: store) && store.reviewModel?.selectedDocument?.compare != nil
 
+        case .restartLanguageServers: UserDefaults.standard.bool(forKey: GeneralSettings.languageServersKey) && store.reviewModel?.language?.runningServers.isEmpty == false
+
+        case let .restartLanguageServer(command): Self.restartLanguageServers.isAvailable(in: store) && store.reviewModel?.language?.runningServers.contains(command) == true
+
         case .caret: store.isReviewTextFocused || self == .caret(.quickFix) && store.launcherMode == .palette && (store.paletteResponder as? ReviewTextView)?.onCodeActions != nil
 
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .searchSessions, .newTerminal, .switchTerminal,
@@ -573,9 +582,7 @@ enum AppAction: Hashable {
 
         case .newGroup: store.editingGroup = CustomGroup(name: "", rules: [])
 
-        case .collapseAllGroups: store.setGroupsExpanded(false)
-
-        case .expandAllGroups: store.setGroupsExpanded(true)
+        case .collapseAllGroups, .expandAllGroups: store.setGroupsExpanded(self == .expandAllGroups)
 
         case .showStats: store.isStatsRequested = true
 
@@ -620,6 +627,8 @@ enum AppAction: Hashable {
 
         case .previousChange, .nextChange: if isAvailable(in: store) { store.reviewModel?.changeStep = self == .nextChange ? 1 : -1 }
 
+        case .restartLanguageServers, .restartLanguageServer: restartLanguageServers(in: store)
+
         case let .caret(action): ((store.launcherMode == .palette ? store.paletteResponder : NSApp.keyWindow?.firstResponder) as? ReviewTextView)?.performCaretAction(action)
 
         default: performInContext(on: store)
@@ -635,6 +644,13 @@ enum AppAction: Hashable {
             store.launcherQuery = ""
             store.launcherMode = .palette
         }
+    }
+
+    private func restartLanguageServers(in store: Store) {
+        guard isAvailable(in: store), let language = store.reviewModel?.language else { return }
+
+        let command: String? = if case let .restartLanguageServer(command) = self { command } else { nil }
+        Task { await language.restart(command) }
     }
 
     private func openTerminalForSession(in store: Store) {
