@@ -33,6 +33,7 @@ struct Launcher: View {
     @State private var highlighted = 0
     @State private var actionsAnchor = NSView()
     @State private var folders: [Folder] = []
+    @State private var matches: [Folder] = []
     @State private var hits: [SearchHit] = []
     @State private var searchedQuery = ""
     @State private var resultsHeight = 0.0
@@ -225,6 +226,7 @@ struct Launcher: View {
                 .onChange(of: query) {
                     highlighted = 0
                     selectedIssue = nil
+                    self.matches = rankedFolders()
                     #if DEBUG
                     store.probeLauncherQuery = query
                     #endif
@@ -352,6 +354,7 @@ struct Launcher: View {
             folders = (promoted + known.filter { $0.path != promoted.first?.path })
                 .filter { FileManager.default.fileExists(atPath: $0.path) }
                 .map { Folder(path: $0.path, sessions: $0.sessions, lastActivity: $0.sessions > 0 ? $0.lastActivity : nil) }
+            self.matches = rankedFolders()
         }
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(100))
@@ -739,7 +742,7 @@ struct Launcher: View {
         }
     }
 
-    private var matches: [Folder] {
+    private func rankedFolders() -> [Folder] {
         let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
         let ranked = folders.enumerated()
             .compactMap { index, folder in FuzzyMatch.score(typed, name: URL(filePath: folder.path).lastPathComponent, path: folder.path).map { (index, $0, folder) } }
