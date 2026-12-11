@@ -7,6 +7,7 @@ import Foundation
 enum ItemPageProbe {
     static var frames: [ItemPageMetric: CGRect] = [:]
     static var values: [String: [String]] = [:]
+    static var pendingMarkdown: Set<String> = []
 }
 
 extension Snapshot {
@@ -113,9 +114,7 @@ extension Snapshot {
         report("main column", main > 0 && main <= ItemPageLayout.mainMaxWidth + 0.5, "\(Int(main)) pt, maximum \(Int(ItemPageLayout.mainMaxWidth)) pt")
         let development = values["development"] ?? []
         report("development rows distinct", Set(development).count == development.count, "\(development.count) rows")
-        if let description = frames[.description] {
-            report("description rendered", description.height > 120, "\(Int(description.height)) pt tall")
-        }
+        report("markdown rendered", ItemPageProbe.pendingMarkdown.isEmpty, "\(ItemPageProbe.pendingMarkdown.count) pending")
         guard let fixture = itemPageSessions else { return }
 
         let shown = values["sessions"] ?? []

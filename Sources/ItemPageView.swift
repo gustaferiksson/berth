@@ -15,7 +15,7 @@ enum ItemPageLayout {
 }
 
 enum ItemPageMetric: Hashable {
-    case page, content, main, sessionsCard, description
+    case page, content, main, sessionsCard
     case sessionRow(String)
 }
 
@@ -25,6 +25,15 @@ extension View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             if Snapshot.output != nil { ItemPageProbe.frames[metric] = frame }
         }
+        #else
+        self
+        #endif
+    }
+
+    func itemPageProbe(pendingMarkdown source: String) -> some View {
+        #if DEBUG
+        onAppear { if Snapshot.output != nil { ItemPageProbe.pendingMarkdown.insert(source) } }
+            .onDisappear { ItemPageProbe.pendingMarkdown.remove(source) }
         #else
         self
         #endif
@@ -271,7 +280,6 @@ struct ItemPageActions: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("More")
         }
     }
 }
@@ -282,7 +290,6 @@ struct ItemDescriptionBox: View {
     var body: some View {
         let preview = page.preview
         ItemCommentBox(author: preview.author?.login, avatarURL: preview.author?.avatarURL, verb: "opened", date: preview.createdAt, text: preview.body, badge: "Author")
-            .itemPageProbe(.description)
     }
 }
 
@@ -464,6 +471,7 @@ struct ItemMarkdownView: View {
                     .foregroundStyle(.secondary)
             } else {
                 Color.clear.frame(height: 16)
+                    .itemPageProbe(pendingMarkdown: source)
             }
         }
         .task(id: source) {
