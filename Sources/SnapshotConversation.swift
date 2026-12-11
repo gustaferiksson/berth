@@ -1065,6 +1065,8 @@ extension Snapshot {
 
             case "attach": store.conversationModels[tab.id]?.append([URL(fileURLWithPath: argument)])
 
+            case "segment": store.sidebarSegment = argument == "prs" ? .pullRequests : SidebarSegment(rawValue: argument) ?? .sessions
+
             case "remove": store.conversationModels[tab.id]?.remove(URL(fileURLWithPath: argument))
 
             case "send":
