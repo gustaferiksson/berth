@@ -323,8 +323,14 @@ final class ComposerTextView: NSTextView {
 
             let types = dropTypes
             unregisterDraggedTypes()
-            if isInShownConversation { registerForDraggedTypes(types) }
+            if isInShownConversation { registerForDraggedTypes(types) } else { DispatchQueue.main.async { [weak self] in self?.resignIfHidden() } }
         }
+    }
+
+    private func resignIfHidden() {
+        guard !isInShownConversation, let window, window.firstResponder === self else { return }
+
+        window.makeFirstResponder(nil)
     }
 
     override var canBecomeKeyView: Bool {

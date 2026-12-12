@@ -404,7 +404,12 @@ struct ConversationView: View {
             .onChange(of: find == nil) { if find == nil { selection.endFind() } }
             .onChange(of: model.turns.map(\.id)) { if find != nil { runFind(keepingCurrent: true) } }
             .onChange(of: expansion.keys) { if find != nil { runFind(keepingCurrent: true) } }
-            .onChange(of: isShown) { if !isShown { store.conversationFind = nil } }
+            .onChange(of: isShown) {
+                guard !isShown else { return }
+
+                store.conversationFind = nil
+                isFocused = false
+            }
             .onDisappear { if isShown { store.conversationFind = nil } }
     }
 
