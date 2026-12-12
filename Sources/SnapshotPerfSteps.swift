@@ -169,7 +169,7 @@ extension Snapshot {
                 }
                 if let data = try? conversationRecord(id: "perf-live-record-\(tick)", type: blocks.0, date: .now, blocks: blocks.1) {
                     try? handle.write(contentsOf: data)
-                    if !model.isWatchingTranscript { model.refresh() }
+                    if !model.isWatchingTranscript, Store.shared.conversationModels.values.contains(where: { $0 === model }) { model.refresh() }
                 }
                 try? await Task.sleep(for: interval)
             }
