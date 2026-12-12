@@ -12,12 +12,17 @@ struct ConversationView: View {
         let statusUpdatedAt: Double?
     }
 
+    private final class ShownLive {
+        var value: LiveSession?
+    }
+
     let model: ConversationModel
     let tab: Tab
 
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conversationIsShown) private var isShown
     @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var scrollEpoch = 0
@@ -32,6 +37,7 @@ struct ConversationView: View {
     @State private var selection: ConversationSelection
     @State private var expansion: ConversationExpansion
     @State private var revealing: Task<Void, Never>?
+    @State private var shownLive = ShownLive()
 
     init(model: ConversationModel, tab: Tab) {
         self.model = model
@@ -46,7 +52,7 @@ struct ConversationView: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let harness = tab.agent.harness
-        let live = tab.sessionID.flatMap { store.liveBySession[$0] }
+        let live = isShown ? tab.sessionID.flatMap { store.liveBySession[$0] } : shownLive.value
         let isWorking = model.isWorking(with: live)
         let isBusy = isWorking || !model.queued.isEmpty
         let waitingFor: String?? = if case let .needsInput(reason)? = live?.activity { .some(reason) } else { nil }
@@ -58,23 +64,29 @@ struct ConversationView: View {
         let unresolvedWait = resolvedApproval == .loading ? live.map { UnresolvedWait(sessionID: $0.sessionId, statusUpdatedAt: $0.statusUpdatedAt) } : nil
         let detailObservedAt = detailObservation?.wait == unresolvedWait ? detailObservation?.date : nil
         let terminalReason = (harness.liveSource == .sessionFiles || live != nil) && model.hasLoaded ? ConversationFallback.terminalReason(live: live, approval: resolvedApproval, tabAge: now.timeIntervalSince(tab.opened), detailObservedAt: detailObservedAt, now: now) : nil
-        let needsTerminal = terminalReason != nil
+        let needsTerminal = isShown && terminalReason != nil
 
         let canDeny = harness.approvalKeys.deny == .escape || approval?.isPermission == true
         let denial = canDeny ? waiting : nil
 
         findable(keyboard(transcript(isWorking: isWorking, showsStatus: isBusy, waitingFor: waitingFor, since: since), approval: approval, waiting: waiting))
             .onChange(of: needsTerminal, initial: true) {
-                guard let terminalReason else { return }
+                guard needsTerminal, let terminalReason else { return }
 
                 conversationLog.notice("showing the terminal, \(terminalReason, privacy: .public)")
                 store.suspendConversation(tab.id)
             }
-            .task(id: live?.statusUpdatedAt) {
+            .task(id: isShown ? live?.statusUpdatedAt : nil) {
+                guard isShown else { return }
+
                 now = .now
                 try? await Task.sleep(for: .seconds(4.5))
+                guard !Task.isCancelled else { return }
+
                 now = .now
                 try? await Task.sleep(for: .seconds(5.5))
+                guard !Task.isCancelled else { return }
+
                 now = .now
             }
             .onChange(of: unresolvedWait, initial: true) {
@@ -89,7 +101,8 @@ struct ConversationView: View {
 
                 now = .now
             }
-            .onChange(of: live?.status) { model.refresh() }
+            .onChange(of: live, initial: true) { if isShown { shownLive.value = live } }
+            .onChange(of: live?.status) { if isShown { model.refresh() } }
             .overlay {
                 ZStack {
                     if !model.hasLoaded {
@@ -110,6 +123,7 @@ struct ConversationView: View {
                 ConversationBottomBar(
                     model: model,
                     tab: tab,
+                    live: live,
                     harness: harness,
                     canAttach: tab.agent.harness.supports(.attachments),
                     since: since,
@@ -161,7 +175,7 @@ struct ConversationView: View {
             .environment(\.conversationAdvisorModel, model.advisorModel)
             .environment(\.conversationToolOutput, ConversationToolOutput { [model] in await model.toolOutput(of: $0) })
             .environment(\.conversationForeground, model.foreground)
-            .environment(\.conversationBackgroundTasks, store.backgroundTasks)
+            .environment(\.conversationBackgroundTasks, isShown ? store.backgroundTasks : [])
             .environment(\.openURL, store.linkOpeningAction)
             .environment(\.promptImageLoader, PromptImageLoader { [model] entryID, index in await model.promptImage(entryID: entryID, index: index) })
             .accessibilityLabel("Conversation")
@@ -285,10 +299,14 @@ struct ConversationView: View {
         #if DEBUG
         .onChange(of: visibleTranscriptRows.count, initial: true) { ConversationProbe.visibleRows = visibleTranscriptRows.count }
         .onDisappear {
+            guard isShown else { return }
+
             ConversationProbe.scrollMetrics = nil
             ConversationProbe.visibleRows = 0
         }
-        .onAppear {
+        .onChange(of: isShown, initial: true) {
+            guard isShown else { return }
+
             ConversationProbe.loadEarlier = { await loadEarlier() }
             ConversationProbe.scrollToTop = { position.scrollTo(edge: .top) }
         }
@@ -307,7 +325,7 @@ struct ConversationView: View {
             .focused($isFocused)
             .focusEffectDisabled()
             .onChange(of: isFocused) { store.isConversationTranscriptFocused = isFocused }
-            .onDisappear { store.isConversationTranscriptFocused = false }
+            .onDisappear { if isShown { store.isConversationTranscriptFocused = false } }
             .onKeyPress(.end) { scrollToLatest() }
             .onKeyPress(.home) {
                 position.scrollTo(edge: .top)
@@ -323,33 +341,33 @@ struct ConversationView: View {
             }
             .onKeyPress(phases: [.down, .repeat]) { press in
                 let scalars = press.characters.unicodeScalars
-                guard press.modifiers.isSubset(of: .shift), !scalars.isEmpty, scalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) else { return .ignored }
+                guard isShown, press.modifiers.isSubset(of: .shift), !scalars.isEmpty, scalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) else { return .ignored }
 
                 model.draft.text += press.characters
                 composerFocus += 1
                 return .handled
             }
-            .onChange(of: store.conversationFocusRequests, initial: true) {
-                guard store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
+            .onChange(of: isShown ? store.conversationFocusRequests : nil, initial: true) {
+                guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
 
                 if isActionable, isDraftEmpty, !isQuestionSet { isFocused = true } else { composerFocus += 1 }
             }
             .onChange(of: isActionable) {
-                guard store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
+                guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
 
                 if isActionable, isDraftEmpty, !isQuestionSet { isFocused = true } else { composerFocus += 1 }
             }
     }
 
     private func answer(_ key: RemoteKey, _ waiting: (waitingFor: String?, since: Double?)?) -> KeyPress.Result {
-        guard let waiting else { return .ignored }
+        guard isShown, let waiting else { return .ignored }
 
         model.answer(key, waitingFor: waiting.waitingFor, since: waiting.since)
         return .handled
     }
 
     private func deny(_ waiting: (waitingFor: String?, since: Double?)?) -> KeyPress.Result {
-        guard let waiting else { return .ignored }
+        guard isShown, let waiting else { return .ignored }
 
         model.answer(.escape, waitingFor: waiting.waitingFor, since: waiting.since)
         composerFocus += 1
@@ -372,23 +390,31 @@ struct ConversationView: View {
     }
 
     private func findable(_ content: some View) -> some View {
-        content
+        let find = isShown ? store.conversationFind : nil
+
+        return content
             .safeAreaInset(edge: .top, spacing: 0) {
-                if store.conversationFind != nil, model.openSubagent == nil {
+                if find != nil, model.openSubagent == nil {
                     ConversationFindBar()
                         .padding(.vertical, 8)
                 }
             }
-            .onChange(of: store.conversationFind?.query) { runFind() }
-            .onChange(of: store.conversationFind?.steps) { old, new in if let old, let new { runFind(steps: new - old) } }
-            .onChange(of: store.conversationFind == nil) { if store.conversationFind == nil { selection.endFind() } }
-            .onChange(of: model.turns.map(\.id)) { if store.conversationFind != nil { runFind(keepingCurrent: true) } }
-            .onChange(of: expansion.keys) { if store.conversationFind != nil { runFind(keepingCurrent: true) } }
-            .onDisappear { store.conversationFind = nil }
+            .onChange(of: find?.query) { runFind() }
+            .onChange(of: find?.steps) { old, new in if let old, let new { runFind(steps: new - old) } }
+            .onChange(of: find == nil) { if find == nil { selection.endFind() } }
+            .onChange(of: model.turns.map(\.id)) { if find != nil { runFind(keepingCurrent: true) } }
+            .onChange(of: expansion.keys) { if find != nil { runFind(keepingCurrent: true) } }
+            .onChange(of: isShown) {
+                guard !isShown else { return }
+
+                store.conversationFind = nil
+                isFocused = false
+            }
+            .onDisappear { if isShown { store.conversationFind = nil } }
     }
 
     private func runFind(steps: Int = 0, keepingCurrent: Bool = false) {
-        guard let find = store.conversationFind else { return }
+        guard isShown, let find = store.conversationFind else { return }
 
         if steps > 0 {
             let selected = (0..<steps).reduce(find.selected) { _, _ in selection.stepFind(backwards: find.isBackwards) }
@@ -993,6 +1019,7 @@ private struct ConversationBarInset: ViewModifier {
 private struct ConversationBottomBar: View {
     let model: ConversationModel
     let tab: Tab
+    let live: LiveSession?
     let harness: Harness
     let canAttach: Bool
     let since: Date?
@@ -1012,6 +1039,7 @@ private struct ConversationBottomBar: View {
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conversationIsShown) private var isShown
     @State private var branch: ReviewBranchSummary?
     @State private var showsTasks = conversationShowsTasksExpanded
 
@@ -1039,8 +1067,8 @@ private struct ConversationBottomBar: View {
             #if DEBUG
             .onAppear { ConversationProbe.expandTasks = { setShowsTasks(true) } }
             #endif
-            .task(id: [tab.folder, String(isWorking)]) {
-                while !Task.isCancelled {
+            .task(id: isShown ? [tab.folder, String(isWorking)] : nil) {
+                while isShown, !Task.isCancelled {
                     let summary = await ReviewGit.branchSummary(in: tab.folder)
                     guard !Task.isCancelled else { return }
 
@@ -1071,7 +1099,7 @@ private struct ConversationBottomBar: View {
                 )
                 .transition(.blurReplace)
             }
-            if waiting == nil, model.isTurnOpen, harness.readApproval != nil || !harness.supports(.approvals) {
+            if isShown, waiting == nil, model.isTurnOpen, harness.readApproval != nil || !harness.supports(.approvals) {
                 TimelineView(.periodic(from: .now, by: 5)) { timeline in
                     if timeline.date.timeIntervalSince(model.lastChange) > 20 {
                         HStack {
@@ -1093,8 +1121,8 @@ private struct ConversationBottomBar: View {
                 .transition(.blurReplace)
             }
             VStack(spacing: 2) {
-                ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, waiting: denial, focusRequest: composerFocus)
-                SessionStatusBar(model: model, tab: tab, harness: harness, isShell: isShell, isWorking: isWorking, isWaiting: waiting != nil, summary: branch)
+                ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, blocksSending: model.blocksSending(with: live), waiting: denial, focusRequest: composerFocus)
+                SessionStatusBar(model: model, tab: tab, live: live, harness: harness, isShell: isShell, isWorking: isWorking, isWaiting: waiting != nil, summary: branch)
             }
         }
         .frame(maxWidth: theme.messageWidth)

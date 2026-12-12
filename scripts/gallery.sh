@@ -58,7 +58,7 @@ screen conversation-slash .conversation.png ComposerTextView $WIDTH "$CONV -snap
 screen conversation-codex .conversation.png ComposerTextView $WIDTH "$CONV -codexEnabled YES -snapshotConversationAgent codex -snapshotConversationStatus idle"
 screen conversation-narrow .conversation.png ComposerTextView $NARROW "$CONV -snapshotConversationStatus idle"
 screen sessions-task "" ComposerTextView $WIDTH "$TASKS -reviewEnabled NO"
-screen sessions-busy "" TerminalArea $WIDTH "-snapshotBusySidebar YES -snapshotSelectSession busy-web-needs"
+screen sessions-busy "" VisibleDropTerminalView $WIDTH "-snapshotBusySidebar YES -snapshotSelectSession busy-web-needs"
 screen terminals "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment terminals"
 screen issues "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment issues -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen prs "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment prs -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
@@ -71,7 +71,7 @@ screen launcher "" AppKitTextField $WIDTH "$TASKS -reviewEnabled NO -snapshotLau
 screen launcher-cmd-n .conversation.png "" $WIDTH "$CONV -snapshotLauncherFocus YES"
 screen palette "" "" $WIDTH "-snapshotPalette review"
 screen usage "" "" $WIDTH "$TASKS -reviewEnabled NO -showsPlanUsage YES -snapshotPlanUsage YES -codexEnabled YES -snapshotCodexUsage YES -antigravityEnabled YES -snapshotAntigravityUsage YES"
-screen terminal-shell "" TerminalArea $WIDTH "-snapshotShell YES"
+screen terminal-shell "" VisibleDropTerminalView $WIDTH "-snapshotShell YES"
 screen settings-general "" "" $WIDTH "-settingsTab general"
 
 run() {

@@ -4,6 +4,7 @@ import Observation
 @Observable
 final class TabPresentation {
     var showsSurface = false
+    var showsConversation = false
     var conversation: ConversationModel?
 }
 
@@ -22,10 +23,12 @@ extension Store {
         let open = Set(tabs.map(\.id))
         tabPresentations = tabPresentations.filter { open.contains($0.key) }
         for (id, presentation) in tabPresentations {
-            let conversation = id == shown && isConversationEnabled ? conversationModels[id] : nil
+            let conversation = isConversationEnabled ? recentConversationModels[id]?.model : nil
+            let showsConversation = id == shown && conversationModels[id] != nil
             // Observation notifies on every write of an optional class, so only a real change is written.
             if presentation.conversation !== conversation { presentation.conversation = conversation }
-            presentation.showsSurface = id == shown && conversation == nil
+            presentation.showsConversation = showsConversation
+            presentation.showsSurface = id == shown && !showsConversation
         }
     }
 }

@@ -4,6 +4,11 @@ import GhosttyTerminal
 // AppKit picks a drag destination by registered types and ignores opacity, so a hidden tab stacked above the visible one would take the drop.
 final class VisibleDropTerminalView: AppTerminalView {
     private lazy var dropTypes = registeredDraggedTypes
+    private var isShownSurface = true
+
+    override var canBecomeKeyView: Bool {
+        isShownSurface && super.canBecomeKeyView
+    }
 
     override func becomeFirstResponder() -> Bool {
         guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else {
@@ -25,6 +30,7 @@ final class VisibleDropTerminalView: AppTerminalView {
 
     override func setSurfaceVisible(_ visible: Bool) {
         super.setSurfaceVisible(visible)
+        isShownSurface = visible
         let types = dropTypes
         unregisterDraggedTypes()
         if visible { registerForDraggedTypes(types) }

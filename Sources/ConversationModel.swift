@@ -202,10 +202,8 @@ final class ConversationModel {
 
     private var sessionID: String? { store.tabs.first { $0.id == tabID }?.sessionID }
 
-    var blocksSending: Bool {
-        let tab = store.tabs.first { $0.id == tabID }
-        let live = store.liveBySession[tab?.sessionID ?? ""]
-        if tab?.agent.harness.supports(.sendsWhileWorking) == false { return live?.status == "busy" }
+    func blocksSending(with live: LiveSession?) -> Bool {
+        if harness?.supports(.sendsWhileWorking) == false { return live?.status == "busy" }
 
         return isTurnOpen && !(live?.reportsWaiting ?? false)
     }
@@ -364,7 +362,7 @@ final class ConversationModel {
     }
 
     private var workingRefusal: String? {
-        guard blocksSending else { return nil }
+        guard blocksSending(with: sessionID.flatMap { store.liveBySession[$0] }) else { return nil }
 
         let name = store.tabs.first { $0.id == tabID }?.agent.harness.name ?? "Agent"
         return "\(name) is working, so the message wasn’t sent. Stop it or wait for it to finish."

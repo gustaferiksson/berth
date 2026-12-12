@@ -11,6 +11,7 @@ struct ConversationWorking: View {
     @Environment(\.conversationBackgroundWait) private var wait
     @Environment(\.conversationIsCompacting) private var isCompacting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conversationIsShown) private var isShown
 
     private static let claudeFrames = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"]
     private static let codexFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
@@ -44,7 +45,7 @@ struct ConversationWorking: View {
         let frames = isClaude ? Self.claudeFrames : Self.codexFrames
         let interval = isClaude ? 0.12 : 0.08
 
-        return TimelineView(.animation(minimumInterval: interval, paused: reduceMotion)) { timeline in
+        return TimelineView(.animation(minimumInterval: interval, paused: reduceMotion || !isShown)) { timeline in
             let frame = reduceMotion ? (isClaude ? 4 : 0) : Int(timeline.date.timeIntervalSinceReferenceDate / interval) % frames.count
 
             ZStack {
@@ -65,7 +66,7 @@ struct ConversationWorking: View {
     }
 
     private var label: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !isShown)) { timeline in
             let sweep = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
 
             Text(verbatim: workingLabel)

@@ -169,11 +169,43 @@ extension Snapshot {
                 }
                 if let data = try? conversationRecord(id: "perf-live-record-\(tick)", type: blocks.0, date: .now, blocks: blocks.1) {
                     try? handle.write(contentsOf: data)
-                    if !model.isWatchingTranscript { model.refresh() }
+                    if !model.isWatchingTranscript, Store.shared.conversationModels.values.contains(where: { $0 === model }) { model.refresh() }
                 }
                 try? await Task.sleep(for: interval)
             }
         }
+    }
+
+    @MainActor
+    static func openPerfConversationTabs(store: Store, count: Int) async -> [Tab.ID] {
+        let source = conversationTranscript.resolvingSymlinksInPath()
+        guard let transcript = try? String(contentsOf: source, encoding: .utf8) else { return [] }
+
+        let sessionIDs = (1...count).map { "perf-conversation-\($0)" }
+        for sessionID in sessionIDs {
+            let copy = transcript.replacing(#""sessionId":"\#(conversationSession)""#, with: #""sessionId":"\#(sessionID)""#)
+            try? copy.write(to: source.deletingLastPathComponent().appending(path: "\(sessionID).jsonl"), atomically: true, encoding: .utf8)
+        }
+        store.refresh()
+        let deadline = Date.now.addingTimeInterval(10)
+        while Date.now < deadline, sessionIDs.contains(where: { store.sessionIndex(for: .claude).url(ofSession: $0) == nil }) {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+
+        let now = Date.now.timeIntervalSince1970 * 1000
+        let status = UserDefaults.standard.integer(forKey: "snapshotPerfStreaming") > 0 ? "busy" : "idle"
+        let selected = store.selectedTabID
+        let ids = sessionIDs.filter { store.sessionIndex(for: .claude).url(ofSession: $0) != nil }.map { sessionID in
+            let id = UUID()
+            store.openShell(cwd: conversationFolder, id: id)
+            store.tabs.replaceAll(store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: conversationFolder, sessionID: sessionID, agent: .claude, terminal: $0.terminal) : $0 })
+            store.conversationTabIDs.insert(id)
+            store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: sessionID, cwd: conversationFolder, status: status, statusUpdatedAt: now, startedAt: now))
+            return id
+        }
+        store.refreshLive()
+        if let selected { store.activate(.tab(selected)) }
+        return ids
     }
 
     @MainActor

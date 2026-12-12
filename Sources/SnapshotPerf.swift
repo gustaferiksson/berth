@@ -416,18 +416,44 @@ extension Snapshot {
                 await toggle("switch shell to Claude tab", rounds * 12, prepare: showShell, check: { shownTabProblem(store: store, window: window) }, { _ in store.activate(.tab(conversationTabID)) })
             }
         }
+        if steps.contains("recent"), let conversationTabID {
+            let ids = await [conversationTabID] + openPerfConversationTabs(store: store, count: 3)
+            for id in ids {
+                store.activate(.tab(id))
+                try? await Task.sleep(for: .seconds(1))
+            }
+            await toggle("select recent conversation tab", rounds * 12, check: { shownTabProblem(store: store, window: window) }, { store.activate(.tab(ids[$0 % ids.count])) })
+            store.isHarborShown = true
+            try? await Task.sleep(for: .seconds(1))
+            print("perf harbor over a focused conversation, hidden first responder \(hiddenResponder(in: window).map { "\($0) FAIL" } ?? "none PASS")")
+            store.isHarborShown = false
+            try? await Task.sleep(for: .seconds(1))
+            let memory = memory()
+            print("perf memory with \(ids.count) conversation tabs visited: footprint \(memory.footprint / 1_048_576) MB, resident \(memory.resident / 1_048_576) MB")
+            await measureIdle(window: window, label: "idle after visiting \(ids.count) conversation tabs", seconds: 20)
+        }
     }
 
-    // The main tab shows exactly one of its terminal surface or its conversation, and no other tab shows its surface (#898).
+    // The main tab shows exactly one of its terminal surface or its conversation, and no other tab shows either (#898).
     static func shownTabProblem(store: Store, window: NSWindow) -> String? {
         let views = sequence(first: [window.contentView].compactMap(\.self)) { level in
             let next = level.flatMap(\.subviews)
             return next.isEmpty ? nil : next
         }.joined()
-        let composers = views.count { $0 is ComposerTextView }
+        let composers = views.count { view in view is ComposerTextView && sequence(first: view, next: \.superview).allSatisfy { $0.alphaValue > 0 } }
         let surfaces = store.tabs.filter { $0.parentTabID == nil && $0.terminal.isSurfaceVisible }.map(\.id)
-        let showsOne = (composers == 1 && surfaces.isEmpty) || (composers == 0 && surfaces == [store.mainTabID])
-        return showsOne ? nil : "main tab \(store.mainTabID?.uuidString ?? "none") has \(composers) composers, visible surfaces \(surfaces.map { $0 == store.mainTabID ? "main" : "other" })"
+        let shownConversations = store.tabPresentations.filter(\.value.showsConversation).map(\.key)
+        let showsOne = (composers == 1 && surfaces.isEmpty && shownConversations == [store.mainTabID]) || (composers == 0 && surfaces == [store.mainTabID] && shownConversations.isEmpty)
+        let responder = hiddenResponder(in: window)
+        guard !showsOne || responder != nil else { return nil }
+
+        return "main tab \(store.mainTabID?.uuidString ?? "none") has \(composers) visible composers, shown conversations \(shownConversations.map { $0 == store.mainTabID ? "main" : "other" }), visible surfaces \(surfaces.map { $0 == store.mainTabID ? "main" : "other" }), hidden first responder \(responder ?? "none")"
+    }
+
+    static func hiddenResponder(in window: NSWindow) -> String? {
+        guard let view = window.firstResponder as? NSView, sequence(first: view, next: \.superview).contains(where: { $0.alphaValue == 0 }) else { return nil }
+
+        return String(describing: type(of: view))
     }
 
     static func runPerfSetup(store: Store, window: NSWindow) async {
@@ -593,6 +619,8 @@ extension Snapshot {
     }
 
     private static func composer(in view: NSView) -> NSTextView? {
+        guard view.alphaValue > 0 else { return nil }
+
         if let found = view as? ComposerTextView { return found }
 
         for subview in view.subviews {

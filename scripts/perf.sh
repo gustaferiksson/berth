@@ -31,7 +31,7 @@ QUIET="-snapshotConversationStatus idle"
 WORKING="-snapshotPerfStreaming 8"
 SCENARIOS=(
   "quiet-idle|$QUIET|idle"
-  "quiet|$QUIET|launcher,flip,select,sidebar,panel,scroll"
+  "quiet|$QUIET|launcher,flip,select,recent,sidebar,panel,scroll"
   "segments|$QUIET|segments"
   "panes|$QUIET|panes"
   "typing|$QUIET|typing"
@@ -39,7 +39,7 @@ SCENARIOS=(
   "working-typing|$WORKING|typing"
   "keylatency|$QUIET|keylatency"
   "working-keylatency|$WORKING|keylatency"
-  "working|$WORKING|select,flip,livescroll"
+  "working|$WORKING|select,recent,flip,livescroll"
   "working-idle|$WORKING -snapshotPerfIdleSeconds 60|idle60"
   "working-idle-tasks|$WORKING -snapshotBusyLinks YES -snapshotPerfIdleSeconds 60|idle60"
 )

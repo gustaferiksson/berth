@@ -175,7 +175,7 @@ final class Store {
     @ObservationIgnored var conversationSlashCommands: [ConversationSlashPicker.Scope: [SlashCommand]] = [:]
     private(set) var conversationModels: [Tab.ID: ConversationModel] = [:]
     var sideConversationModels: [Tab.ID: ConversationModel] = [:]
-    @ObservationIgnored private var recentConversationModels: [Tab.ID: (model: ConversationModel, sessionID: String?, agent: Agent, shownAt: ContinuousClock.Instant)] = [:]
+    @ObservationIgnored private(set) var recentConversationModels: [Tab.ID: (model: ConversationModel, sessionID: String?, agent: Agent, shownAt: ContinuousClock.Instant)] = [:]
     var conversationFocusRequests = 0
     var launcherFocusRequests = 0
     var isConversationTranscriptFocused = false

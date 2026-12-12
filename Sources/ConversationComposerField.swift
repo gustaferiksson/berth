@@ -119,6 +119,7 @@ struct ConversationComposerField: NSViewRepresentable {
         guard let textView = scrollView.documentView as? ComposerTextView else { return }
 
         context.coordinator.parent = self
+        textView.isInShownConversation = context.environment.conversationIsShown
         let hasMarkedText = textView.hasMarkedText()
         if textView.placeholder != placeholder {
             textView.placeholder = placeholder
@@ -314,8 +315,30 @@ final class ComposerTextView: NSTextView {
     private var isHandlingKey = false
     // A focus request can land before a remounted composer joins its window.
     var wantsFocus = false
+    private lazy var dropTypes = registeredDraggedTypes
+    // AppKit picks a drag destination by registered types and ignores opacity, so a hidden conversation stacked above would take the drop.
+    var isInShownConversation = true {
+        didSet {
+            guard isInShownConversation != oldValue else { return }
+
+            let types = dropTypes
+            unregisterDraggedTypes()
+            if isInShownConversation { registerForDraggedTypes(types) } else { DispatchQueue.main.async { [weak self] in self?.resignIfHidden() } }
+        }
+    }
+
+    private func resignIfHidden() {
+        guard !isInShownConversation, let window, window.firstResponder === self else { return }
+
+        window.makeFirstResponder(nil)
+    }
+
+    override var canBecomeKeyView: Bool {
+        isInShownConversation && super.canBecomeKeyView
+    }
 
     override func becomeFirstResponder() -> Bool {
+        guard isInShownConversation else { return false }
         guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else {
             Store.shared.launcherFocusRequests += 1
             return false
@@ -591,14 +614,16 @@ struct ConversationDropTarget: NSViewRepresentable {
     let drop: ([URL]) -> Void
 
     func makeNSView(context _: Context) -> DropView {
-        let view = DropView()
-        view.registerForDraggedTypes([.fileURL])
-        return view
+        DropView()
     }
 
-    func updateNSView(_ view: DropView, context _: Context) {
+    func updateNSView(_ view: DropView, context: Context) {
         view.onTarget = { isTargeted = $0 }
         view.onDrop = drop
+        let isShown = context.environment.conversationIsShown
+        guard view.registeredDraggedTypes.isEmpty == isShown else { return }
+
+        if isShown { view.registerForDraggedTypes([.fileURL]) } else { view.unregisterDraggedTypes() }
     }
 
     final class DropView: NSView {

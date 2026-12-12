@@ -165,6 +165,30 @@ Three builds on the `quiet` fixture, `select` and `segments` steps, 5 interleave
 - The rest is layout: `NSHostingView.layout` is 55 to 58% of busy main-thread samples on a tab switch, and the shell to Claude switch is mostly the conversation's own rebuild (`ConversationNSTextView.measuredHeight`). The 8 ms target is not met.
 - `sidebarSegmentDidChange` (item list activation, linking and the count refresh, whose fetches are already detached) is about 1% of the segment switch samples, so it stays on the main thread.
 
+## Recent conversations kept mounted, 2026-12-12
+
+The Conversation views of the last four shown tabs stay mounted under the shown one (`Store.recentConversationModels`), hidden with opacity 0, frozen at their last size and with their timelines, live reads, focus and drop types off. Before is main (efdd0e5f) plus the `recent` step, after is this change; 5 interleaved launches each of `ONLY=quiet,working scripts/perf.sh`, medians. The machine was not quiet: load average 2.3 to 4.4, the installed Berth, Claude Code sessions and Teams (174% CPU before one launch) were running.
+
+| scenario | step | main thread ms | wall ms | longest stall ms | body evals |
+|---|---|---|---|---|---|
+| quiet | select tab | 72.8 → 74.3 | 53.2 → 51.6 | 8.2 → 8.0 | 18.5 → 17.1 |
+| quiet | select session row | 67.6 → 68.8 | 53.4 → 53.2 | 6.4 → 7.0 | 13.7 → 13.7 |
+| quiet | switch shell to Claude tab | 180.2 → 134.8 | 162.8 → 118.8 | 9.3 → 9.6 | 42.7 → 27 |
+| quiet | select recent conversation tab | 132.2 → 78.6 | 112.6 → 68.6 | 12.1 → 9.4 | 44.5 → 29.3 |
+| quiet | toggle conversation | 169.5 → 192.4 | 46.6 → 39.3 | 7.2 → 6.7 | 9 → 8.6 |
+| working | select tab | 81.2 → 83.6 | 28.7 → 27.6 | 11.5 → 10.0 | 47.2 → 38.7 |
+| working | select session row | 73.3 → 73.7 | 25.1 → 25.9 | 7.5 → 7.7 | 38 → 37.3 |
+| working | switch shell to Claude tab | 807.7 → 228.9 | 326.9 → 86.3 | 189.7 → 12.1 | 354 → 61.7 |
+| working | select recent conversation tab | 585.3 → 249.3 | 196.4 → 57.7 | 92.8 → 18.8 | 229.9 → 65.4 |
+| working | idle 20 s after visiting four conversation tabs | 10010 → 6699 | | | 889 → 820 |
+
+Memory after visiting four conversation tabs, footprint / resident MB: quiet 466 / 709 → 362 / 462, working 588 / 787 → 384 / 545. Keeping four views alive costs less than rebuilding them on every switch; why the rebuilds leave more memory behind was not traced.
+
+- The win is the switch back to a recently shown conversation: no transcript layout, so the streaming stall drops from 190 ms to 12 ms. Plain tab and session row switches do not change.
+- Toggling the conversation off and on costs about 20 ms more main thread in `quiet` (wall is lower); the hidden view now stays mounted and updates once when shown.
+- Hidden views must not observe `Store.liveBySession`, `backgroundTasks` or `conversationFind`: each refresh rewrites them, and a hidden reader re-evaluates its whole subtree. The view keeps the last live session it saw while shown.
+- AppKit's key view loop ignores opacity, so hidden composers and hidden terminal surfaces leave it (`canBecomeKeyView`); otherwise the window's first key view lands on a hidden tab and `SelectsOnFocus` switches to it.
+
 ## Unverified or soft
 
 - One host, one run of 3 launches per scenario. The ranges are small, but there is no run on another machine.
