@@ -948,7 +948,7 @@ extension Snapshot {
     }
 
     private static var conversationComposer: ComposerTextView? {
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func descendants(_ view: NSView) -> [NSView] { view.alphaValue > 0 ? [view] + view.subviews.flatMap(descendants) : [] }
         return NSApp.windows.lazy.compactMap(\.contentView).flatMap(descendants).compactMap { $0 as? ComposerTextView }.first
     }
 
@@ -1077,7 +1077,7 @@ extension Snapshot {
 
     // swiftlint:disable:next cyclomatic_complexity
     private static func driveConversation(_ script: String, store: Store, tab: Tab, rawLog: String?, save: (String) -> Void) async -> Bool {
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func descendants(_ view: NSView) -> [NSView] { view.alphaValue > 0 ? [view] + view.subviews.flatMap(descendants) : [] }
         var passed = true
         var shown = store.liveBySession[conversationSession].map { (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) }
         let state = {
@@ -1405,7 +1405,7 @@ extension Snapshot {
     }
 
     private static func driveEarlier(_ argument: String, store: Store, tab: Tab, save: (String) -> Void) async {
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func descendants(_ view: NSView) -> [NSView] { view.alphaValue > 0 ? [view] + view.subviews.flatMap(descendants) : [] }
         let model = store.conversationModels[tab.id]
         let windowHeight = { NSApp.windows.first?.contentView?.bounds.height ?? 0 }
         let texts = { NSApp.windows.lazy.compactMap(\.contentView).flatMap(descendants).compactMap { $0 as? NSTextView }.filter { view in ["Prompt ", "Reply ", "Done "].contains { view.string.hasPrefix($0) } } }
