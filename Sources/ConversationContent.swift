@@ -779,6 +779,7 @@ private struct ConversationToolHeader: View {
 
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conversationIsShown) private var isShown
     @State private var isHovered = false
 
     var body: some View {
@@ -804,7 +805,7 @@ private struct ConversationToolHeader: View {
     private func marker(isError: Bool) -> some View {
         let color = isError ? theme.closed : state == .waiting ? theme.needsYou : theme.working
         if state == .running, !reduceMotion {
-            TimelineView(.periodic(from: .now, by: 0.6)) { context in
+            TimelineView(.every(0.6, paused: !isShown)) { context in
                 Text(verbatim: "●")
                     .opacity(Int(context.date.timeIntervalSinceReferenceDate / 0.6).isMultiple(of: 2) ? 1 : 0.35)
             }
@@ -883,6 +884,7 @@ struct ConversationTaskRow: View {
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conversationBackgroundTasks) private var backgroundTasks
+    @Environment(\.conversationIsShown) private var isShown
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -958,7 +960,7 @@ struct ConversationTaskRow: View {
         if isStopped {
             Text(verbatim: "Stopped · \(type)")
         } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.every(1, paused: !isShown)) { context in
                 let elapsed = task.map { Duration.seconds(max(0, context.date.timeIntervalSince($0.started)).rounded(.down)) } ?? foreground.map { Duration.seconds($0.rounded()) }
                 let parts = [
                     type,

@@ -16,15 +16,32 @@ public extension EnvironmentValues {
     @Entry var conversationIsShown = true
 }
 
+public struct PausablePeriodicSchedule: TimelineSchedule {
+    let interval: TimeInterval
+    let paused: Bool
+
+    public func entries(from startDate: Date, mode _: TimelineScheduleMode) -> UnfoldFirstSequence<Date> {
+        sequence(first: startDate) { paused ? nil : $0.addingTimeInterval(interval) }
+    }
+}
+
+public extension TimelineSchedule where Self == PausablePeriodicSchedule {
+    static func every(_ interval: TimeInterval, paused: Bool) -> PausablePeriodicSchedule {
+        PausablePeriodicSchedule(interval: interval, paused: paused)
+    }
+}
+
 public struct ConversationElapsed: View {
     let since: Date
+
+    @Environment(\.conversationIsShown) private var isShown
 
     public init(since: Date) {
         self.since = since
     }
 
     public var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.every(1, paused: !isShown)) { context in
             Text(Duration.seconds(max(0, context.date.timeIntervalSince(since)).rounded(.down)).formatted(elapsedFormat))
                 .monospacedDigit()
         }
@@ -61,10 +78,12 @@ public enum ConversationToolState {
 }
 
 public struct ConversationSpinner: View {
+    @Environment(\.conversationIsShown) private var isShown
+
     public init() {}
 
     public var body: some View {
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(paused: !isShown)) { timeline in
             Circle()
                 .trim(from: 0, to: 0.75)
                 .stroke(.foreground, style: StrokeStyle(lineWidth: 2, lineCap: .round))
