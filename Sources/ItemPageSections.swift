@@ -262,10 +262,13 @@ struct ItemMergeBox: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if isNarrow { accessory().padding(.top, 6) }
             }
             .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            accessory()
+            if !isNarrow {
+                Spacer(minLength: 4)
+                accessory()
+            }
         }
         .font(.callout)
         .padding(12)
