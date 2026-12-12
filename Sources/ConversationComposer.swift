@@ -11,6 +11,7 @@ struct ConversationComposer: View {
     let canAttach: Bool
     let isShell: Bool
     let isWorking: Bool
+    let blocksSending: Bool
     let waiting: (waitingFor: String?, since: Double?)?
     let focusRequest: Int
 
@@ -49,7 +50,7 @@ struct ConversationComposer: View {
         let fieldHeight = field.fieldHeight
         let animatesHeight = abs(fieldHeight - settledHeight) > controlSize * 1.5
         let shape = RoundedRectangle(cornerRadius: controlSize / 2 + inset)
-        let placeholder = hidesBang ? "Run a shell command" : model.blocksSending ? "Wait for \(harness.name) to finish, or stop it" : waiting != nil ? "Decline with a message…" : isWorking ? "Queue for after this turn…" : "Message \(harness.name)"
+        let placeholder = hidesBang ? "Run a shell command" : blocksSending ? "Wait for \(harness.name) to finish, or stop it" : waiting != nil ? "Decline with a message…" : isWorking ? "Queue for after this turn…" : "Message \(harness.name)"
         let slashScope = isShell || slashPicker.query == nil ? nil : ConversationSlashPicker.Scope(folder: folder, agent: harness.agent)
         let fileScope = isShell || filePicker.query == nil ? nil : folder
 

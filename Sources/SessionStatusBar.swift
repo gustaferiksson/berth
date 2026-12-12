@@ -5,6 +5,7 @@ import SwiftUI
 struct SessionStatusBar: View {
     let model: ConversationModel
     let tab: Tab
+    let live: LiveSession?
     let harness: Harness
     let isShell: Bool
     let isWorking: Bool
@@ -17,7 +18,6 @@ struct SessionStatusBar: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let context = model.context
-        let live = tab.sessionID.flatMap { store.liveBySession[$0] }
 
         HStack(spacing: 14) {
             HStack(spacing: 14) {

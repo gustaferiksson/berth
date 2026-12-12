@@ -12,6 +12,10 @@ public func copyToPasteboard(_ text: String) {
     NSPasteboard.general.setString(text, forType: .string)
 }
 
+public extension EnvironmentValues {
+    @Entry var conversationIsShown = true
+}
+
 public struct ConversationElapsed: View {
     let since: Date
 

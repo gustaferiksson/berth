@@ -725,9 +725,17 @@ private struct TerminalAreaTab: View {
         .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
         .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
         if let model = presentation.conversation {
-            ConversationView(model: model, tab: tab)
-                .hotReloadable()
-                .conversationTypography()
+            let showsConversation = presentation.showsConversation
+            FrozenWhenHidden(isShown: showsConversation) {
+                ConversationView(model: model, tab: tab)
+                    .hotReloadable()
+                    .conversationTypography()
+            }
+            .environment(\.conversationIsShown, showsConversation)
+            .opacity(showsConversation ? 1 : 0)
+            .allowsHitTesting(showsConversation)
+            .accessibilityHidden(!showsConversation)
+            .id(ObjectIdentifier(model))
         }
     }
 }
