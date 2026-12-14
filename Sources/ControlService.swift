@@ -29,7 +29,7 @@ final class ControlService {
     @ObservationIgnored var pendingTurns: [UUID: Date] = [:]
     @ObservationIgnored var delegates: [UUID: DelegateRecord] = [:]
     @ObservationIgnored var delegateWatchers: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored var wakeQueues: [UUID: [String]] = [:]
+    @ObservationIgnored var wakeQueues: [UUID: [(child: UUID, message: String)]] = [:]
     @ObservationIgnored var wakeDeliveries: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var deferredBrowserSelections: [String: (tab: BrowserTab.ID, visible: BrowserTab.ID?)] = [:]
 

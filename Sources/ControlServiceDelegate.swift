@@ -209,8 +209,17 @@ extension ControlService {
     }
 
     private func reporting(_ result: ControlDelegate, _ id: Tab.ID) -> ControlDelegate {
-        if result.status == .idle || result.status == .failed || result.status == .cancelled { delegates[id]?.isReported = true }
+        guard result.status == .idle || result.status == .failed || result.status == .cancelled else { return result }
+
+        delegates[id]?.isReported = true
+        archiveDelivered(id)
         return result
+    }
+
+    private func archiveDelivered(_ id: Tab.ID) {
+        guard let session = store.tabs.first(where: { $0.id == id })?.sessionID else { return }
+
+        store.archive(session)
     }
 
     private func settled(_ id: Tab.ID, within seconds: Double) async -> ControlDelegate {
@@ -253,6 +262,7 @@ extension ControlService {
                 try? await Task.sleep(for: .milliseconds(400))
             }
             store.close(id, stopsTask: true)
+            if let session = tab.sessionID { store.archive(session) }
         }
         openedBy[id] = nil
         delegates[id]?.lastStatus = .cancelled
@@ -286,7 +296,7 @@ extension ControlService {
         let result = await snapshot(of: id)
         guard result.status.isSettled, result.status != .waiting, delegates[id]?.isReported == false, delegates[id]?.isCancelled == false else { return }
 
-        wakeQueues[record.parent, default: []].append(DelegatePolicy.wakeMessage(for: result))
+        wakeQueues[record.parent, default: []].append((id, DelegatePolicy.wakeMessage(for: result)))
         guard wakeDeliveries[record.parent] == nil else { return }
 
         wakeDeliveries[record.parent] = Task { [weak self] in await self?.deliverWakes(to: record.parent) }
@@ -301,11 +311,12 @@ extension ControlService {
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }
-            guard case .sent = await store.submit(queued.joined(separator: "\n\n"), files: [], to: session) else {
+            guard case .sent = await store.submit(queued.map(\.message).joined(separator: "\n\n"), files: [], to: session) else {
                 try? await Task.sleep(for: .seconds(2))
                 continue
             }
 
+            for child in queued.map(\.child) { archiveDelivered(child) }
             wakeQueues[parent] = Array((wakeQueues[parent] ?? []).dropFirst(queued.count))
             try? await Task.sleep(for: .seconds(3))
         }
