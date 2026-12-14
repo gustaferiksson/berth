@@ -848,7 +848,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         } else {
             tops.lastIndex { $0 < anchor - 1 }
         }
-        if next == nil { NSSound.beep() }
+        if next == nil, Snapshot.output == nil { NSSound.beep() }
 
         let index = next ?? (direction > 0 ? 0 : starts.count - 1)
         scrollVertically(to: tops[index] - clip.bounds.height / 3)

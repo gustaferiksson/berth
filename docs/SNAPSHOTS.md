@@ -16,6 +16,8 @@ The app derives its colours from the Ghostty theme, so a snapshot needs both the
 
 Snapshot without touching the screen (Debug build only): `.build/Build/Products/Debug/Berth.app/Contents/MacOS/Berth -snapshot /abs/out.png` plus `-AppleInterfaceStyle Dark`, `-snapshotShell YES` (two terminals in the Terminals group, the second showing a fake `npm run dev` title and working dots; add `-snapshotShellCd "<args>"` to type `cd <args>` into the first one), `-snapshotClaudeTab YES` (a shell-backed claude tab with no transcript yet), or `-snapshotClaude /abs/dir` (launches real `claude` without `-w` whatever the setting, shows its trust prompt), or `-snapshotResume <sessionId>` (the sidebar click path, `claude --resume`).
 
+Snapshot runs never play the alert sound: the snapshot window swallows keys and commands nothing handles, the key monitor hands a plain key typed into an open launcher to the window (offscreen, `NSApp` beeps at it instead of delivering it), and Review skips its explicit beeps.
+
 Use `-windowBackground theme|glass|darker` to select the detail background through the argument domain. For example, pass `-windowBackground darker` to show the cards' theme background colour in the gaps. System glass requires an on-screen window to render. `-matchesSidebarBackground YES` fills the sidebar and Review panel with the theme background.
 
 ## Sidebar fixtures

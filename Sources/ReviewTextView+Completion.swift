@@ -123,7 +123,10 @@ extension ReviewTextView {
         completion.task = Task { [weak self] in
             let actions = await onCodeActions(range, overlapping)
             guard !Task.isCancelled, let self, string == text, selectedRange() == selection else { return }
-            guard !actions.isEmpty else { return NSSound.beep() }
+            guard !actions.isEmpty else {
+                if Snapshot.output == nil { NSSound.beep() }
+                return
+            }
 
             showPopup(rows: actions.map { ReviewPopupList.Row(symbol: $0.action.isPreferred ? "lightbulb.fill" : "lightbulb", title: $0.action.title, detail: nil) }, label: "Quick fixes", at: selection.location)
             completion.actions = actions

@@ -153,9 +153,9 @@ enum Snapshot {
     static var launcherScrollOffset = 0.0
     static var launcherSelection = 0
 
-    // Offscreen there is no real key window, so NSApp beeps at a plain key the app's monitor passes on instead of delivering it.
+    // Offscreen there is no real key window, so NSApp beeps at a plain key the app's monitor passes to the launcher instead of delivering it.
     static func deliverPlainKey(_ event: NSEvent?) -> NSEvent? {
-        guard output != nil, let event, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), let window = event.window else { return event }
+        guard output != nil, Store.shared.launcherMode != nil, let event, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), let window = event.window else { return event }
 
         window.sendEvent(event)
         return nil

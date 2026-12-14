@@ -384,11 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
-        #if DEBUG
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { Snapshot.deliverPlainKey(routeKey($0)) }
-        #else
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: routeKey)
-        #endif
         for key in ProcessInfo.processInfo.environment.keys where key == "CLAUDECODE" || key.hasPrefix("CLAUDE_CODE_") {
             unsetenv(key)
         }
