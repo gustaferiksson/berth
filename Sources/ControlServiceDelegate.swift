@@ -219,7 +219,7 @@ extension ControlService {
     private func archiveDelivered(_ id: Tab.ID) {
         guard let session = store.tabs.first(where: { $0.id == id })?.sessionID else { return }
 
-        store.archive(session)
+        store.archiveKeepingTab(session)
     }
 
     private func settled(_ id: Tab.ID, within seconds: Double) async -> ControlDelegate {

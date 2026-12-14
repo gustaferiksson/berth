@@ -2224,6 +2224,11 @@ final class Store {
         browser.discard(sessionID)
     }
 
+    func archiveKeepingTab(_ sessionID: String) {
+        archivedAt[sessionID] = .now
+        applyGroups()
+    }
+
     func unarchive(_ sessionID: String) {
         archivedAt[sessionID] = nil
         applyGroups()
