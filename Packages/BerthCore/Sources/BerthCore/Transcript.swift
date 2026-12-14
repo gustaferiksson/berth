@@ -161,6 +161,7 @@ public enum Transcript {
     struct Mark: Sendable, Equatable {
         let end: Int
         let preceding: Data
+        let windowedEnd: Int
     }
 
     static let markBytes = 128
@@ -174,15 +175,16 @@ public enum Transcript {
               preceding.count == size - start, preceding.last == UInt8(ascii: "\n")
         else { return nil }
 
-        return Mark(end: size, preceding: preceding)
+        return Mark(end: size, preceding: preceding, windowedEnd: size)
     }
 
-    // Nil on a rewrite (the bytes before the mark changed) or when new lines carry a title or move the folder, which only the windowed read resolves
+    // Nil on a rewrite (the bytes before the mark changed), when new lines carry a title or move the folder, or once a tail window has been folded,
+    // so the windowed read still runs at least once per tail window and drops what left the tail
     static func summary(of url: URL, appendingTo previous: SessionSummary, after mark: Mark, size: Int, modified: Date) -> (summary: SessionSummary, mark: Mark)? {
         // Issue creation pairs a call with its result line, which can sit before the mark, so that scan reaches back one tail window
         let start = max(0, mark.end - tailBytes)
         let markOffset = mark.end - start
-        guard size > mark.end, size - mark.end <= maxTailBytes, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard size > mark.end, size - mark.windowedEnd <= tailBytes, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
 
         defer { try? handle.close() }
         guard (try? handle.seek(toOffset: UInt64(start))) != nil, let data = try? handle.read(upToCount: size - start), data.count > markOffset,
@@ -192,13 +194,9 @@ public enum Transcript {
         ScanStats.record(bytesRead: data.count)
         let end = lastNewline + 1
         let appended = Data(data[markOffset..<end])
-        let next = Mark(end: start + end, preceding: Data(data[max(0, end - markBytes)..<end]))
+        let next = Mark(end: start + end, preceding: Data(data[max(0, end - markBytes)..<end]), windowedEnd: mark.windowedEnd)
         let records = records(in: appended, dropFirst: false, dropLast: false)
-        let resolvesInWindow = records.contains { record in
-            record.customTitle != nil || record.aiTitle != nil || record.summary != nil || record.agentName != nil
-                || record.relocatedCwd != nil || record.type == "worktree-state" || record.worktreeSession != nil || record.cwd.map { $0 != previous.cwd } == true
-        }
-        guard !resolvesInWindow else { return nil }
+        guard !records.contains(where: { $0.customTitle != nil || $0.aiTitle != nil || $0.summary != nil || $0.agentName != nil }) else { return nil }
 
         let summary = summary(
             id: previous.id,
@@ -219,7 +217,7 @@ public enum Transcript {
             earlierContext: previous.context,
             previous: previous
         )
-        return summary.map { ($0, next) }
+        return summary.flatMap { $0.cwd == previous.cwd ? ($0, next) : nil }
     }
 
     static func summary(id: String, folder: String, modified: Date, head: [Record], tail: [Record], earlierPrompt: Date? = nil, earlierOutput: Date? = nil, earlierBranches: [String] = [], earlierPullRequests: [PullRequestLink] = [], earlierIssueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], earlierCreatedIssues: [IssueRef] = [], earlierIssueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], earlierReferencedPullRequests: [PullRequestLink] = [], earlierContext: SessionContext? = nil, previous: SessionSummary? = nil) -> SessionSummary? {

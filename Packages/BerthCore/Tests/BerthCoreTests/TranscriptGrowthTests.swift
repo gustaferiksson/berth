@@ -193,4 +193,57 @@ struct TranscriptGrowthTests {
         #expect(previous?.cwd == "/Users/example/Repos/delta-export")
         #expect(previous?.originalCwd == "/Users/example/Repos/delta")
     }
+
+    private func corruptFirstPrompt(of url: URL) throws {
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seek(toOffset: UInt64(#require(Data(Self.lines[0].utf8).range(of: Data("Export".utf8))).lowerBound))
+        try handle.write(contentsOf: Data("Xxport".utf8))
+        try handle.close()
+    }
+
+    private static func reply(_ index: Int, cwd: String = cwd) -> String {
+        #"{"type":"assistant","cwd":"\#(cwd)","gitBranch":"main","timestamp":"2026-10-29T10:\#(String(format: "%02d:%02d", index / 60 % 60, index % 60)).000Z","message":{"content":[{"type":"text","text":"\#(String(repeating: "Checked the next ledger batch. ", count: 16))"}]}}"#
+    }
+
+    @Test func aTailWindowOfFoldedLinesTakesTheWindowedReadAgain() throws {
+        let (root, url) = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try append(Data((Self.lines.prefix(2).joined(separator: "\n") + "\n").utf8), to: url)
+        var index = TranscriptIndex(root: root)
+        var previous = index.refresh().first
+        let windowed = try size(of: url)
+        var previousSize = windowed
+        try corruptFirstPrompt(of: url)
+
+        var step = 0
+        while try size(of: url) + Self.reply(step).utf8.count + 1 - windowed <= Transcript.tailBytes {
+            try append(Data((Self.reply(step) + "\n").utf8), to: url)
+            step += 1
+            previous = index.refresh().first
+            previousSize = try size(of: url)
+            #expect(previous?.title == "Export the ledger for acme/web#3")
+        }
+
+        try append(Data((Self.reply(step) + "\n").utf8), to: url)
+        let expected = fullRead(url, after: previous, size: previousSize)
+        let summaries = index.refresh()
+        #expect(summaries == [expected].compactMap(\.self))
+        #expect(summaries.map(\.title) == ["Xxport the ledger for acme/web#3"])
+    }
+
+    @Test func aCwdThatNeverWinsTheFolderRuleKeepsFolding() throws {
+        let (root, url) = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try append(Data((Self.lines.prefix(2).joined(separator: "\n") + "\n").utf8), to: url)
+        var index = TranscriptIndex(root: root)
+        _ = index.refresh()
+        try corruptFirstPrompt(of: url)
+
+        for step in 0..<3 {
+            try append(Data((Self.reply(step, cwd: "/private/var/empty/elsewhere") + "\n").utf8), to: url)
+            let summary = try #require(index.refresh().first)
+            #expect(summary.title == "Export the ledger for acme/web#3")
+            #expect(summary.cwd == Self.cwd)
+        }
+    }
 }
