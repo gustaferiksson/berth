@@ -11,6 +11,7 @@ struct DelegateState: Equatable {
     var status: DelegateStatus
     var pendingQuestion: String?
     var latestReply: String?
+    var settledAt: Date?
 }
 
 extension Store {

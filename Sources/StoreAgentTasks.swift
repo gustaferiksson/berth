@@ -48,6 +48,14 @@ extension Store {
         tabs.first { $0.id.uuidString.lowercased().hasPrefix(delegateID.lowercased()) }?.sessionID
     }
 
+    func sessionID(ofDelegate delegate: ControlDelegate, parent: String?) -> String? {
+        if let session = sessionID(ofDelegate: delegate.delegateId) { return session }
+        guard let parent, let title = delegate.title else { return nil }
+
+        let children = parentLinks.keys.filter { parentLinks[$0] == parent && sessionsByID[$0]?.title == title }
+        return children.count == 1 ? children.first : nil
+    }
+
     func stopChildren(of parent: String) {
         for child in runningChildren(of: parent) where liveBySession[child] != nil {
             stoppedChildren.insert(child)

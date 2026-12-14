@@ -14,7 +14,7 @@ let conversationExpandsAll = false
 let conversationShowsTasksExpanded = false
 #endif
 
-private let markerWidth = 16.0
+let markerWidth = 16.0
 private let collapsedDiffRows = 14
 
 extension EnvironmentValues {
@@ -60,12 +60,24 @@ struct ConversationPrompt: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.conversationFolder) private var folder
     @Environment(\.conversationExpansion) private var expansion
+    @Environment(\.conversationDelegates) private var delegates
     @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
         let results = DelegatePolicy.results(in: entry.text)
         if !results.isEmpty {
-            VStack(alignment: .trailing, spacing: 8) { ForEach(results, id: \.delegateId) { ConversationDelegateResultCard(result: $0) } }
+            VStack(alignment: .trailing, spacing: 8) {
+                ForEach(results, id: \.delegateId) { result in
+                    if delegates.hasCard(for: result) {
+                        Label(DelegatePolicy.returnedCaption(result), systemImage: "arrow.turn.down.left")
+                            .font(.caption)
+                            .foregroundStyle(theme.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    } else {
+                        ConversationDelegateResultCard(result: result)
+                    }
+                }
+            }
         } else if entry.name == "bash" {
             shell
         } else {

@@ -136,6 +136,7 @@ extension ControlService {
             if status != .waiting { store.setDelegate(id, \.pendingQuestion, to: nil) }
         }
         store.setDelegate(id, \.status, to: status)
+        store.setDelegate(id, \.settledAt, to: status.isRunning ? nil : store.delegateStates[id]?.settledAt ?? .now)
         if status == .working { delegates[id]?.hasLanded = true }
         if status == .idle, !record.hasLanded {
             guard await promptLanded(tab, since: record.sentAt) else { return Date.now.timeIntervalSince(record.sentAt) < 180 ? .working : .failed }

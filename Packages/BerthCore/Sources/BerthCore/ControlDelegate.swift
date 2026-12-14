@@ -16,6 +16,17 @@ public enum DelegateStatus: String, Codable, Sendable {
     public var isSettled: Bool { self != .starting && self != .working }
 
     public var isRunning: Bool { self == .starting || self == .working || self == .waiting }
+
+    public var label: String {
+        switch self {
+        case .starting: "Starting"
+        case .working: "Working"
+        case .waiting: "Waiting"
+        case .idle: "Done"
+        case .failed: "Failed"
+        case .cancelled: "Cancelled"
+        }
+    }
 }
 
 public struct DelegateRefusal: Error, Equatable {
@@ -197,6 +208,10 @@ public enum DelegatePolicy {
             rest = rest[close.upperBound...].drop(while: \.isWhitespace)
         }
         return results
+    }
+
+    public static func returnedCaption(_ result: ControlDelegate) -> String {
+        "Result of \u{201C}\(result.title ?? "the delegated task")\u{201D} returned to this session"
     }
 
     public static func readable(_ prompt: String) -> String {
