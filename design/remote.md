@@ -79,3 +79,7 @@ What Apple requires, none of which can be checked in the simulator or offscreen:
 - The phone shows the Mac's session only if it is connected to that Mac's remote server; otherwise the id doesn't exist there and the session view stays empty.
 
 DEBUG proof: `-snapshotContinueSession <id>` feeds a synthetic activity into each side's handler (docs/SNAPSHOTS.md).
+
+## Transcript list
+
+Berth Remote's transcript is a plain `VStack`: a `LazyVStack` re-placed its items forever (main thread at 100%) when the keyboard came up or a turn expanded while scrolled up.
