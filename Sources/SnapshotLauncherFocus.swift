@@ -11,7 +11,14 @@ extension Snapshot {
         let name = { (responder: NSResponder?) in responder.map { "\(type(of: $0))" } ?? "nil" }
         let isField = { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         let rounds = max(UserDefaults.standard.integer(forKey: "snapshotLauncherDeleteRounds"), 1)
-        let keys: [(characters: String, keyCode: UInt16)] = [("a", 0), ("b", 11), ("c", 8), ("\u{7F}", 51)]
+        let codes: [Character: UInt16] = ["a": 0, "b": 11, "c": 8, "t": 17, "\u{7F}": 51]
+        let type = { (text: String) in
+            for character in text {
+                guard let code = codes[character], let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: String(character), charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: code) else { continue }
+
+                NSApp.sendEvent(event)
+            }
+        }
         let shortcut = { (characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags) in
             _ = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode).map(NSApp.sendEvent)
         }
@@ -19,28 +26,39 @@ extension Snapshot {
             ("terminal", store.tabs.first { $0.id == store.selectedTabID }?.terminal.attachedPlatformView),
             ("review diff", reviewTextView(in: window.contentView)),
         ]
-        let opens: [(label: String, open: () async -> Void)] = [
-            ("new session by shortcut", { shortcut("n", 45, .command) }),
-            ("new session then diff takes focus", {
+        let opens: [(label: String, typed: String, open: () async -> Void)] = [
+            ("new session by shortcut", "", { shortcut("n", 45, .command) }),
+            ("new session with keys queued behind it", "ct", {
+                shortcut("n", 45, .command)
+                type("ct")
+            }),
+            ("new session then diff takes focus", "", {
                 shortcut("n", 45, .command)
                 try? await Task.sleep(for: .milliseconds(300))
                 store.reviewModel?.focusesEditor = true
             }),
-            ("search", { AppAction.searchSessions.perform(on: store) }),
-            ("search by shortcut", { shortcut("f", 3, [.command, .shift]) }),
-            ("search from palette", {
+            ("search", "", { AppAction.searchSessions.perform(on: store) }),
+            ("search by shortcut", "", { shortcut("f", 3, [.command, .shift]) }),
+            ("search from palette", "", {
                 AppAction.commandPalette.perform(on: store)
                 try? await Task.sleep(for: .milliseconds(300))
                 AppAction.searchSessions.perform(on: store)
             }),
-            ("search then diff takes focus", {
+            ("search then diff takes focus", "", {
                 AppAction.searchSessions.perform(on: store)
                 try? await Task.sleep(for: .milliseconds(300))
                 store.reviewModel?.focusesEditor = true
             }),
-            ("pull requests", { AppAction.pullRequests.perform(on: store) }),
-            ("issues", { store.launcherMode = .issues }),
-            ("palette by shortcut", { shortcut("k", 40, .command) }),
+            ("search, typing, then diff takes focus", "ab", {
+                AppAction.searchSessions.perform(on: store)
+                try? await Task.sleep(for: .milliseconds(300))
+                type("ab")
+                store.reviewModel?.focusesEditor = true
+                try? await Task.sleep(for: .milliseconds(300))
+            }),
+            ("pull requests", "", { AppAction.pullRequests.perform(on: store) }),
+            ("issues", "", { store.launcherMode = .issues }),
+            ("palette by shortcut", "", { shortcut("k", 40, .command) }),
         ]
         var failures = 0
         var cases = 0
@@ -66,16 +84,12 @@ extension Snapshot {
 
                     await entry.open()
                     try? await Task.sleep(for: .milliseconds(150))
-                    for key in keys {
-                        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.keyCode) else { continue }
-
-                        NSApp.sendEvent(event)
-                        try? await Task.sleep(for: .milliseconds(15))
-                    }
-                    await settle { isField() && store.probeLauncherQuery == "ab" }
-                    let passed = isField() && store.probeLauncherQuery == "ab"
+                    type("abc\u{7F}")
+                    let expected = entry.typed + "ab"
+                    await settle { isField() && store.probeLauncherQuery == expected }
+                    let passed = isField() && store.probeLauncherQuery == expected
                     passes += passed ? 1 : 0
-                    if !passed { print("launcher delete FAIL \(entry.label) from \(target.label): before \(before), launcher \(store.launcherMode.map { "\($0)" } ?? "closed"), first responder \(name(window.firstResponder)), query \(store.probeLauncherQuery.debugDescription), pending \(store.launcherQuery.debugDescription)") }
+                    if !passed { print("launcher delete FAIL \(entry.label) from \(target.label): before \(before), launcher \(store.launcherMode.map { "\($0)" } ?? "closed"), first responder \(name(window.firstResponder)), query \(store.probeLauncherQuery.debugDescription) for \(expected.debugDescription), pending \(store.launcherQuery.debugDescription)") }
                 }
                 failures += rounds - passes
                 print("launcher delete \(passes == rounds ? "PASS" : "FAIL") \(entry.label) from \(target.label): \(passes) of \(rounds)")

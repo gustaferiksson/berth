@@ -284,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.lastKeyInput = .now
             let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
             if store.launcherMode != nil, store.launcherField?.currentEditor() == nil {
-                if let field = store.launcherField { field.window?.makeFirstResponder(field) }
+                store.launcherField?.holdFocus()
                 // Keys queued behind ⌘N arrive before the launcher field can take focus, so they would reach the session view.
                 let isPending = store.launcherField?.currentEditor() == nil
                 if isPending, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
