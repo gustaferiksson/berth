@@ -22,7 +22,7 @@ struct ConversationDelegates: Equatable {
                 for call in calls where call.kind == .delegate {
                     if let id = call.delegate?.delegateId {
                         calledIDs.insert(id)
-                    } else if call.result?.text.isEmpty != false {
+                    } else if call.result?.isError != true {
                         calledTitles.insert(call.cardTitle)
                     }
                 }
@@ -39,8 +39,31 @@ extension EnvironmentValues {
     @Entry var conversationDelegates = ConversationDelegates()
 }
 
+struct ConversationDelegateWake: View {
+    let results: [ControlDelegate]
+
+    @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.conversationDelegates) private var delegates
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            ForEach(results, id: \.delegateId) { result in
+                if delegates.hasCard(for: result) {
+                    Label(DelegatePolicy.returnedCaption(result), systemImage: "arrow.turn.down.left")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                } else {
+                    ConversationDelegateResultCard(result: result)
+                }
+            }
+        }
+    }
+}
+
 struct ConversationDelegateCard: View {
     let call: ToolCall
+    let isOpen: Bool
 
     @Environment(\.conversationDelegates) private var delegates
     @Environment(Store.self) private var store
@@ -49,7 +72,7 @@ struct ConversationDelegateCard: View {
         let decoded = call.delegate
         let live = liveState(delegateID: decoded?.delegateId)
         if let id = decoded?.delegateId ?? live?.state.delegateID, let result = delegates.results[id] {
-            ConversationDelegateResultCard(result: result, model: live?.state.model ?? input["model"] as? String)
+            ConversationDelegateResultCard(result: result, model: live?.state.model ?? model)
         } else if let live {
             let state = live.state
             ConversationDelegateCardContent(title: state.title, harness: state.agent.harness, harnessName: state.agent.harness.name, model: state.model, status: state.status, startedAt: state.startedAt, settledAt: state.settledAt, question: state.pendingQuestion, reply: state.latestReply) { open(live.tab) }
@@ -58,27 +81,31 @@ struct ConversationDelegateCard: View {
         }
     }
 
-    private var input: [String: Any] {
-        (try? JSONSerialization.jsonObject(with: Data(call.use.text.utf8))) as? [String: Any] ?? [:]
+    private var harness: String? {
+        call.use.text.firstMatch(of: /"harness":"([a-z]+)"/).map { String($0.1) }
+    }
+
+    private var model: String? {
+        call.use.text.firstMatch(of: /"model":"([^"\\]+)"/).map { String($0.1) }
     }
 
     private func liveState(delegateID: String?) -> (tab: Tab.ID, state: DelegateState)? {
         if let delegateID {
             return store.delegateStates.first { $0.value.delegateID == delegateID }.map { ($0.key, $0.value) }
         }
-        guard call.result?.text.isEmpty != false, let parent = delegates.tabID else { return nil }
+        guard call.result?.isError != true, let parent = delegates.tabID else { return nil }
 
-        let harness = input["harness"] as? String
+        let harness = harness
         return store.delegateStates.first { _, state in
             state.parentTab == parent && state.title == call.cardTitle && (harness == nil || state.agent.rawValue == harness)
         }.map { ($0.key, $0.value) }
     }
 
     private func recorded(_ decoded: ControlDelegate?) -> some View {
-        let input = input
-        let agent = Agent(rawValue: decoded?.harness ?? input["harness"] as? String ?? "")
-        let isFailed = call.result?.isError == true || decoded == nil && call.result?.text.isEmpty == false
-        let status: DelegateStatus? = call.result == nil ? .starting : isFailed ? .failed : decoded.flatMap { $0.status.isRunning ? nil : $0.status }
+        let agent = Agent(rawValue: decoded?.harness ?? harness ?? "")
+        let isFailed = call.result?.isError == true
+        let isStarting = call.result == nil && isOpen
+        let status: DelegateStatus? = isStarting ? .starting : isFailed ? .failed : decoded.flatMap { $0.status.isRunning ? nil : $0.status }
         let tab = decoded.flatMap { delegate in store.tabs.first { $0.id.uuidString.lowercased().hasPrefix(delegate.delegateId.lowercased()) } }
         let session = decoded.flatMap { store.sessionID(ofDelegate: $0, parent: delegates.sessionID) }
         let open: (() -> Void)? = if let tab { { open(tab.id) } } else if let session { { store.reveal(.agent(session)) } } else { nil }
@@ -86,9 +113,9 @@ struct ConversationDelegateCard: View {
             title: decoded?.title ?? call.cardTitle,
             harness: agent?.harness,
             harnessName: agent?.harness.name ?? decoded?.harness ?? "Delegate",
-            model: input["model"] as? String,
+            model: model,
             status: status,
-            startedAt: call.result == nil ? call.use.date : nil,
+            startedAt: isStarting ? call.use.date : nil,
             settledAt: nil,
             question: decoded?.pendingQuestion,
             reply: isFailed ? call.result?.text : decoded?.summary,

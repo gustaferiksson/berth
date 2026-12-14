@@ -698,7 +698,7 @@ private struct ConversationPartView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(calls) { call in
                     if call.kind == .delegate {
-                        ConversationDelegateCard(call: call)
+                        ConversationDelegateCard(call: call, isOpen: call.id == openCall?.id)
                             .padding(.leading, markerWidth)
                     } else {
                         ConversationTaskRow(call: call, task: tasks.first { $0.id == call.use.toolID || ($0.toolUseID != nil && $0.toolUseID == call.use.toolID) || (call.use.date != nil && $0.started == call.use.date && $0.title == call.cardTitle) })

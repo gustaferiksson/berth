@@ -72,6 +72,7 @@ struct DelegateCallTests {
         let call = try card(in: #require(AntigravityTranscript.read(url, after: nil, queue: [])).entries)
 
         #expect(call.use.name == "mcp__berth__delegate_task")
+        #expect(call.use.text == #"{"harness":"claude","prompt":"Recount the invoices","title":"Check the totals"}"#)
         #expect(call.kind == .delegate)
         #expect(call.cardTitle == "Check the totals")
         #expect(call.result?.text == delegate)

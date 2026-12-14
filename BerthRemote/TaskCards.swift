@@ -43,7 +43,7 @@ struct TaskCard: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if call.kind == .delegate {
-                    let text = call.result?.text ?? "Delegating"
+                    let text = call.result.map { $0.text.isEmpty || $0.text.hasPrefix("{") ? "Delegated" : $0.text } ?? "Delegating"
                     let prefix = call.cardTitle + " · "
                     Text(text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text)
                         .font(.caption)
