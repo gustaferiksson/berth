@@ -164,6 +164,7 @@ public final class VSCodeTheme: Equatable {
     }
 
     private static func json(_ url: URL) -> [String: Any]? {
+        // swiftlint:disable:next blocking_io - one-time lazy load behind the static active
         (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0, options: .json5Allowed) } as? [String: Any]
     }
 

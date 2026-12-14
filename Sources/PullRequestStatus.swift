@@ -152,7 +152,7 @@ nonisolated enum PullRequestStatus {
 
     private static let batchSize = 8
 
-    static func fetch(_ branches: Set<PullRequestBranch>, linked: Set<PullRequestLink>) async -> (branches: [PullRequestBranch: PullRequest?], linked: [PullRequestLink: PullRequest]) {
+    @concurrent static func fetch(_ branches: Set<PullRequestBranch>, linked: Set<PullRequestLink>) async -> (branches: [PullRequestBranch: PullRequest?], linked: [PullRequestLink: PullRequest]) {
         guard let gh else { return ([:], [:]) }
 
         let repositories = Set(branches.map(\.repository) + linked.map(\.repository)).sorted()
@@ -483,6 +483,7 @@ nonisolated enum PullRequestStatus {
         } else {
             output = (pipe.fileHandleForReading.readDataToEndOfFile(), Data())
         }
+        // swiftlint:disable:next blocking_io - every caller is a Task.detached or the @concurrent fetch
         process.waitUntilExit()
         return (output.stdout, output.stderr, process.terminationStatus == 0)
     }

@@ -957,7 +957,7 @@ extension ReviewDiffViews.Coordinator {
 
             let file = landing.location.url.resolvingSymlinksInPath().path
             let path = file.hasPrefix(root) ? String(file.dropFirst(root.count)) : file
-            texts[path] = texts[path] ?? (try? String(contentsOfFile: file, encoding: .utf8))
+            if texts[path] == nil { texts[path] = await Task.detached { try? String(contentsOfFile: file, encoding: .utf8) }.value }
             references.append(ReviewReference(path: path, location: landing.location, text: texts[path] ?? "", isBase: false))
         }
 

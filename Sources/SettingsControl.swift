@@ -18,6 +18,7 @@ final class ControlInstaller {
     }
 
     static func refreshAntigravityMCP() {
+        // swiftlint:disable:next blocking_io - tiny agent config file, read on the Settings page or a user-clicked install
         guard let tool = ControlService.cliTool?.path, let existing = try? Data(contentsOf: antigravityMCPFile), let command = ControlInstall.mcpCommand(in: existing), command != tool else { return }
 
         try? ControlInstall.mcpConfig(adding: existing, command: tool).write(to: antigravityMCPFile, options: .atomic)
@@ -59,7 +60,9 @@ final class ControlInstaller {
     }
 
     private static func isInstalled(_ agent: Agent) -> Bool {
+        // swiftlint:disable:next blocking_io - tiny agent config file, read on the Settings page or a user-clicked install
         FileManager.default.fileExists(atPath: skillFile(for: agent).path) && ControlInstall.hasHook(in: try? Data(contentsOf: hooksFile(for: agent)), agent: agent)
+            // swiftlint:disable:next blocking_io - tiny agent config file, read on the Settings page or a user-clicked install
             && (agent != .antigravity || ControlInstall.mcpCommand(in: try? Data(contentsOf: antigravityMCPFile)) != nil)
     }
 
@@ -80,6 +83,7 @@ final class ControlInstaller {
     private func install(_ agent: Agent) throws {
         let skillFile = Self.skillFile(for: agent)
         let hooksFile = Self.hooksFile(for: agent)
+        // swiftlint:disable:next blocking_io - tiny agent config file, read on the Settings page or a user-clicked install
         let existing = try? Data(contentsOf: hooksFile)
         let merged = try ControlInstall.settings(adding: existing, agent: agent)
         try FileManager.default.createDirectory(at: skillFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -101,6 +105,7 @@ private extension ControlInstaller {
         guard let tool = ControlService.cliTool?.path else { throw ControlInstall.SettingsError(message: "This build of Berth has no berth-cli tool") }
 
         let file = Self.antigravityMCPFile
+        // swiftlint:disable:next blocking_io - tiny agent config file, read on the Settings page or a user-clicked install
         let existing = try? Data(contentsOf: file)
         let merged = try ControlInstall.mcpConfig(adding: existing, command: tool)
         guard merged != existing else { return }

@@ -82,6 +82,7 @@ private final nonisolated class SimctlProcess: @unchecked Sendable {
             kill(pid, SIGKILL)
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(Int(timeout.components.seconds)), execute: timer)
+        // swiftlint:disable:next blocking_io - only called from the Task.detached in SimctlRunner.run
         process.waitUntilExit()
         timer.cancel()
         // A daemon the tool started can keep the pipes open after the tool exits.

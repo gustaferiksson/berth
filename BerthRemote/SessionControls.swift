@@ -507,6 +507,7 @@ private struct Composer: View {
         .task {
             guard let path = UserDefaults.standard.string(forKey: "snapshotPasteboardImage") else { return }
 
+            // swiftlint:disable:next blocking_io - DEBUG-only snapshot hook
             UIPasteboard.general.image = UIImage(contentsOfFile: path)
         }
         .task { await attachForSnapshot() }
@@ -761,7 +762,7 @@ private struct Composer: View {
         for url in urls {
             let isScoped = url.startAccessingSecurityScopedResource()
             defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= RemoteUpload.maxBytes, let data = try? Data(contentsOf: url) else {
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= RemoteUpload.maxBytes, let data = await Task.detached(operation: { try? Data(contentsOf: url) }).value else {
                 client.notice = "\(url.lastPathComponent) is over \(RemoteUpload.maxBytes >> 20) MB or couldn’t be read"
                 continue
             }

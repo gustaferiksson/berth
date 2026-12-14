@@ -56,7 +56,7 @@ struct BrowserSettings: View {
                 }
                 .disabled(!areExtensionsEnabled)
             } else if id == .addBrowserExtension {
-                Button(SettingsIndex.entry(id).title + "…") { addExtension() }
+                Button(SettingsIndex.entry(id).title + "…") { Task { await addExtension() } }
                     .disabled(!areExtensionsEnabled)
                     .settingRow(id)
                 ForEach(safari.filter { source in !extensions.entries.contains { $0.source == source } }, id: \.path) { source in
@@ -77,14 +77,14 @@ struct BrowserSettings: View {
         }
     }
 
-    private func addExtension() {
+    private func addExtension() async {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.allowedContentTypes = [.zip, .folder] + [UTType(filenameExtension: "crx")].compactMap(\.self)
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         do {
-            try store.browser.extensions.add(contentsOf: url)
+            try await store.browser.extensions.add(contentsOf: url)
         } catch {
             NSAlert(error: error).runModal()
         }

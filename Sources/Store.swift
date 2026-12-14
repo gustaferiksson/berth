@@ -96,6 +96,7 @@ final class Store {
 
     let updater = AppUpdater()
     @ObservationIgnored var permissionModeCycle: PermissionModeCycle = {
+        // swiftlint:disable:next blocking_io - tiny settings.json read once when Store is created
         let settings = try? Data(contentsOf: Store.claudeDirectory.appending(path: "settings.json"))
         return PermissionModeCycle(available: settings.map(PermissionModeCycle.available(settings:)) ?? [])
     }()

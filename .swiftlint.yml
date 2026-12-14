@@ -267,6 +267,15 @@ custom_rules:
     regex: '\.repeatForever\('
     message: 'Gate it on accessibilityReduceMotion, or drive it from a TimelineView that pauses.'
 
+  # SwiftUI performance
+  blocking_io:
+    name: Blocking I/O
+    regex: '(?:Data\(contentsOf:|String\(contentsOf:|contentsOfFile:|\.waitUntilExit\(\))(?<!(?:Task\.detached|onBlockingThread)[^\n]{0,120})'
+    message: 'Synchronous file reads and process waits stall the main thread. Read in a detached task or with async APIs, and await terminationHandler instead of waitUntilExit.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    severity: error
+
   # SwiftUI modernisation
   navigation_view:
     name: NavigationView

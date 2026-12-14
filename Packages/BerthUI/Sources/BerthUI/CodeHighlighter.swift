@@ -31,6 +31,7 @@ public enum CodeHighlighter {
                 let name = (query.file as NSString).deletingPathExtension
                 return Bundle.main.url(forResource: query.bundle, withExtension: "bundle").flatMap(Bundle.init(url:))?.url(forResource: name, withExtension: "scm", subdirectory: "queries")
             } + berthQueries.compactMap { Bundle.main.url(forResource: $0, withExtension: "scm") }
+            // swiftlint:disable:next blocking_io - one-time lazy load of bundled query files
             let sources = urls.compactMap { try? Data(contentsOf: $0) }
             guard sources.count == queries.count + berthQueries.count, let highlights = try? Query(language: Language(language), data: Data(sources.joined(separator: Data("\n".utf8)))) else { return nil }
 

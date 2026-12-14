@@ -262,6 +262,7 @@ final class RemotePush {
         let identity = [path, keyID, teamID].joined(separator: "|")
         if let cachedJWT, cachedJWT.identity == identity, Date.now.timeIntervalSince(cachedJWT.issuedAt) < APNs.jwtLifetime { return cachedJWT.value }
 
+        // swiftlint:disable:next blocking_io - key file read at most once per JWT lifetime, cached in cachedJWT
         let pem = try String(contentsOfFile: path, encoding: .utf8)
         let value = try APNs.jwt(keyID: keyID, teamID: teamID, privateKeyPEM: pem, issuedAt: .now)
 

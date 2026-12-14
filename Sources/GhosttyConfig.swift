@@ -49,6 +49,7 @@ enum GhosttyConfig {
         return controller
     }()
 
+    // swiftlint:disable:next blocking_io - small local config read synchronously to build the terminal controller before the first frame
     static var overrideText: String { (try? String(contentsOfFile: overrideFile, encoding: .utf8)) ?? "" }
 
     static var appliedValues: [String: String] {
@@ -106,6 +107,7 @@ enum GhosttyConfig {
         let themeOverride: String? = nil
         #endif
         let userConfig = themeOverride ?? configFiles
+            // swiftlint:disable:next blocking_io - small local config read synchronously to build the terminal controller before the first frame
             .compactMap { try? String(contentsOfFile: $0, encoding: .utf8) }
             .joined(separator: "\n")
         let lines = (userConfig + "\n" + overrides).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -130,6 +132,7 @@ enum GhosttyConfig {
     }
 
     static var themeName: String? {
+        // swiftlint:disable:next blocking_io - the Terminal settings page shows the theme from the user's small config, which can change while it is open
         let lines = (configFiles.compactMap { try? String(contentsOfFile: $0, encoding: .utf8) } + [overrideIssue == nil ? overrideText : ""])
             .flatMap { $0.split(separator: "\n").map(String.init) }
         return settings(in: lines).last { $0.key == "theme" }?.value
@@ -160,6 +163,7 @@ enum GhosttyConfig {
         #endif
         return ["\(home)/.config/ghostty/themes/\(name)", "/Applications/Ghostty.app/Contents/Resources/ghostty/themes/\(name)"]
             .lazy
+            // swiftlint:disable:next blocking_io - small local config read synchronously to build the terminal controller before the first frame
             .compactMap { try? String(contentsOfFile: $0, encoding: .utf8) }
             .first
     }

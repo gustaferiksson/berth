@@ -355,6 +355,7 @@ final class RemoteClient {
         }
         if let file = Self.demoSectionsFile {
             do {
+                // swiftlint:disable:next blocking_io - DEBUG-only demo fixture
                 groups = try JSONDecoder().decode([RemoteGroup].self, from: Data(contentsOf: URL(filePath: file)))
             } catch {
                 print("Could not load demo sections from \(file): \(error)")
