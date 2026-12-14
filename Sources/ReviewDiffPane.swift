@@ -315,6 +315,10 @@ private struct ReviewDiffViews: NSViewRepresentable {
             textView.textContentStorage?.delegate = textView
             if let manager = textView.textLayoutManager, !(manager is ReviewTextLayoutManager) { object_setClass(manager, ReviewTextLayoutManager.self) }
             textView.textLayoutManager?.renderingAttributesValidator = { [weak textView] _, fragment in textView?.colorSyntax(in: fragment) }
+            textView.onLayoutComplete = { [weak self] in
+                self?.fitWidths()
+                self?.documentsDidResize()
+            }
             textView.isEditable = false
             textView.isRichText = false
             textView.usesRuler = false
@@ -325,7 +329,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
             textView.isAutomaticDashSubstitutionEnabled = false
             textView.isAutomaticTextReplacementEnabled = false
             textView.isAutomaticSpellingCorrectionEnabled = false
-            textView.isContinuousSpellCheckingEnabled = false
+            if textView.isContinuousSpellCheckingEnabled { textView.isContinuousSpellCheckingEnabled = false }
             textView.isAutomaticTextCompletionEnabled = false
             textView.writingToolsBehavior = .none
             textView.isHorizontallyResizable = true
@@ -502,6 +506,8 @@ private struct ReviewDiffViews: NSViewRepresentable {
         }
 
         @objc private func clipViewDidScroll(_ notification: Notification) {
+            left.layOutVisible()
+            right.layOutVisible()
             left.dismissHover()
             right.dismissHover()
             left.gutter?.needsDisplay = true
@@ -536,6 +542,8 @@ private struct ReviewDiffViews: NSViewRepresentable {
         }
 
         @objc private func clipViewDidResize(_: Notification) {
+            left.layOutVisible()
+            right.layOutVisible()
             if right.wrapsLines, [left, right].map({ $0.fitWrapWidth() }).contains(true) { realign() }
             minimap.needsDisplay = true
             ruler.needsDisplay = true
@@ -560,17 +568,21 @@ private struct ReviewDiffViews: NSViewRepresentable {
             right.resetWrap()
             left.refresh()
             right.refresh()
-            right.minimumWidth = right.unifiedOriginal == nil || right.wrapsLines ? 0 : (left.textLayoutManager?.usageBoundsForTextContainer.width ?? 0) + 2 * left.textContainerInset.width
-            right.setFrameSize(NSSize(width: (right.textLayoutManager?.usageBoundsForTextContainer.width ?? 0) + 2 * right.textContainerInset.width, height: right.frame.height))
+            fitWidths()
             right.needsDisplay = true
             right.gutter?.needsDisplay = true
             realign()
             documentsDidResize()
         }
 
+        private func fitWidths() {
+            right.minimumWidth = right.unifiedOriginal == nil || right.wrapsLines ? 0 : left.documentSize.width
+            right.setFrameSize(NSSize(width: right.documentSize.width, height: right.frame.height))
+        }
+
         private func documentsDidResize() {
             for (textView, partner) in [(left, right), (right, left)] where textView.isAbsent {
-                textView.minimumHeight = (partner.textLayoutManager?.usageBoundsForTextContainer.height ?? 0) + 2 * partner.textContainerInset.height
+                textView.minimumHeight = partner.documentSize.height
                 textView.setFrameSize(NSSize(width: textView.frame.width, height: textView.minSize.height))
             }
             minimap.invalidate()

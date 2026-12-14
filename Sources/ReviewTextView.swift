@@ -2,7 +2,7 @@ import AppKit
 import BerthCore
 import BerthUI
 
-// TextKit 2's viewport layout flushes fragments outside the viewport: they come back at estimated positions (rows off `top(ofRow:)`), and NSTextView's `textContainerOrigin` lays out the whole document again on the next pass.
+// TextKit 2's viewport layout flushes fragments outside the viewport, and they come back at estimated positions (rows off `top(ofRow:)`).
 final nonisolated class ReviewTextLayoutManager: NSTextLayoutManager {
     @objc(flushTextLayoutFragmentsFromLocation:direction:) func keepTextLayoutFragments(from _: any NSTextLocation, direction _: Int) {}
 }
@@ -98,6 +98,10 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     private var rowPadding: CGFloat = 0
     private var paragraphStyle = NSParagraphStyle()
     private var isStale = false
+    private var laidLines = 0
+    private var pinnedSize: NSSize?
+    private var layoutTask: Task<Void, Never>?
+    var onLayoutComplete: (() -> Void)?
     private var coloredParagraphs = IndexSet()
     private var diagnosticSegments: [(rect: NSRect, baseline: CGFloat, diagnostic: LanguageServerDiagnostic)] = []
     private var taggedRanges: [NSRange: Set<LanguageServerDiagnostic.Tag>] = [:]
@@ -128,11 +132,20 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         return nil
     }
 
+    // NSTextView's getter lays out the whole document; with lineFragmentPadding 0 the origin is the inset.
+    override var textContainerOrigin: NSPoint {
+        NSPoint(x: textContainerInset.width, y: textContainerInset.height)
+    }
+
+    var documentSize: NSSize {
+        pinnedSize ?? textLayoutManager.map { NSSize(width: $0.usageBoundsForTextContainer.width + 2 * textContainerInset.width, height: $0.usageBoundsForTextContainer.height + 2 * textContainerInset.height) } ?? .zero
+    }
+
     // NSTextView's text checking controller copies the viewport and every rendering attribute run here after each layout, even with every checking type off.
     @objc(annotatedSubstringForProposedRange:actualRange:) func annotatedSubstring(forProposedRange _: NSRange, actualRange _: NSRangePointer?) -> NSAttributedString? { nil }
 
     override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: max(newSize.width, enclosingScrollView?.contentSize.width ?? 0, minimumWidth), height: max(newSize.height, minimumHeight)))
+        super.setFrameSize(NSSize(width: max(pinnedSize?.width ?? newSize.width, enclosingScrollView?.contentSize.width ?? 0, minimumWidth), height: max(pinnedSize?.height ?? newSize.height, minimumHeight)))
     }
 
     // NSTextView scrolls back to the insertion point when a live resize ends, dropping the reader's horizontal scroll.
@@ -145,6 +158,10 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     override func didChangeText() {
         isStale = true
         countLines()
+        if pinnedSize != nil {
+            laidLines = 0
+            layOut(throughLine: lineStarts.count)
+        }
         dismissHover()
         restartBlameDelay()
         link = nil
@@ -719,10 +736,10 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         isStale = false
         coloredParagraphs = IndexSet()
         manager.invalidateRenderingAttributes(for: manager.documentRange)
-        manager.ensureLayout(for: manager.documentRange)
-        setFrameSize(NSSize(width: frame.width, height: manager.usageBoundsForTextContainer.height + 2 * textContainerInset.height))
-        if let caretTop, let top = caret.flatMap(fragmentTop) {
-            scroll(NSPoint(x: visibleRect.minX, y: top - caretTop))
+        layOutVisibleRows()
+        if let caret, let caretTop {
+            layOut(throughLine: lineStarts.partitioningIndex { $0 > caret } - 1)
+            if let top = fragmentTop(atOffset: caret) { scroll(NSPoint(x: visibleRect.minX, y: top - caretTop)) }
         }
 
         gutter?.thickness = (CGFloat(String(max(lineStarts.count, unifiedOriginal?.lineStarts.count ?? 0)).count) * digitWidth + 20).rounded(.up) + (marks.isEmpty ? 0 : markSlot)
@@ -1096,13 +1113,74 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     func fitHeight() {
-        guard let manager = textLayoutManager else { return }
-
         fitLeadingExclusion()
-        manager.ensureLayout(for: manager.documentRange)
-        setFrameSize(NSSize(width: frame.width, height: manager.usageBoundsForTextContainer.height + 2 * textContainerInset.height))
+        layOutVisibleRows()
         needsDisplay = true
         gutter?.needsDisplay = true
+    }
+
+    private var rowModelHeight: CGFloat? {
+        guard !wrapsLines else { return nil }
+        guard let side else { return CGFloat(lineStarts.count) * rowHeight - rowPadding + 2 * textContainerInset.height }
+        guard side.lineCount == lineStarts.count, let last = side.rows.last else { return nil }
+
+        return top(ofRow: last) + rowHeight - rowPadding + textContainerInset.height
+    }
+
+    private var widestLineWidth: CGFloat {
+        guard let textStorage else { return 0 }
+
+        let ranges = lineStarts.indices.map { line in NSRange(location: lineStarts[line], length: (line + 1 < lineStarts.count ? lineStarts[line + 1] - 1 : textStorage.length) - lineStarts[line]) }
+        return ranges.sorted { $0.length > $1.length }.prefix(8).map { textStorage.attributedSubstring(from: $0).size().width }.max() ?? 0
+    }
+
+    func layOutVisibleRows() {
+        guard let manager = textLayoutManager else { return }
+
+        layoutTask?.cancel()
+        laidLines = 0
+        guard let height = rowModelHeight else {
+            pinnedSize = nil
+            manager.ensureLayout(for: manager.documentRange)
+            laidLines = lineStarts.count
+            return setFrameSize(NSSize(width: frame.width, height: manager.usageBoundsForTextContainer.height + 2 * textContainerInset.height))
+        }
+
+        pinnedSize = NSSize(width: widestLineWidth + 2 * textContainerInset.width, height: height)
+        setFrameSize(frame.size)
+        layOutVisible()
+        layoutTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(1))
+                guard let self, pinnedSize != nil else { return }
+
+                layOut(throughLine: laidLines + 32)
+            }
+        }
+    }
+
+    func layOutVisible() {
+        guard pinnedSize != nil, let clip = enclosingScrollView?.contentView.bounds else { return }
+
+        layOut(throughLine: Int(((clip.maxY + clip.height / 4 - textContainerOrigin.y) / rowHeight).rounded(.up)))
+    }
+
+    func layOut(throughLine line: Int) {
+        let end = min(line + 1, lineStarts.count)
+        guard end > laidLines, let storage = textContentStorage, let manager = textLayoutManager,
+              let from = storage.location(storage.documentRange.location, offsetBy: lineStarts[laidLines]),
+              let to = end < lineStarts.count ? storage.location(storage.documentRange.location, offsetBy: lineStarts[end]) : storage.documentRange.endLocation,
+              let range = NSTextRange(location: from, end: to)
+        else { return }
+
+        manager.ensureLayout(for: range)
+        laidLines = end
+        if !diagnostics.isEmpty { placeDiagnostics() }
+        guard end == lineStarts.count, let pinned = pinnedSize else { return }
+
+        pinnedSize = nil
+        setFrameSize(documentSize)
+        if abs(frame.width - pinned.width) >= 1 || abs(frame.height - pinned.height) >= 1 { onLayoutComplete?() }
     }
 
     func replaceContents(with text: String) {
