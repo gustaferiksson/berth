@@ -197,6 +197,12 @@ private struct WindowLayout: View, Equatable {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in store.isAppActive = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if (notification.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { store.mainWindowBecameKey() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+            if (notification.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { store.closeSeparateWindows() }
+        }
         .task { for agent in Store.enabledAgents { await store.loadLaunchModels(agent) } }
         .onChange(of: showsColumn) {
             guard !showsColumn else { return }
@@ -683,18 +689,24 @@ private struct TerminalArea: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         ZStack {
-            ForEach(store.tabs.filter { $0.parentTabID == nil }) { tab in
+            ForEach(store.tabs.filter { $0.parentTabID == nil && store.separateWindows[$0.id] == nil }) { tab in
                 TerminalAreaTab(store: store, tab: tab, presentation: store.presentation(of: tab.id))
             }
             if store.isHarborShown {
                 Harbor()
+            } else if let main = store.mainTabID, store.separateWindows[main] != nil {
+                ContentUnavailableView {
+                    Label("In a Separate Window", systemImage: "macwindow.on.rectangle")
+                } actions: {
+                    Button("Show Window") { store.showSeparateWindow(main) }
+                }
             } else if store.tabs.isEmpty {
                 ContentUnavailableView("No Open Session", systemImage: "terminal", description: Text("Pick a session in the sidebar, or start one with ⌘N."))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topTrailing) {
-            if store.terminalSearch != nil, !store.isSearchingPaneTerminal {
+            if let search = store.terminalSearch, !store.isSearchingPaneTerminal, !store.tabs.contains(where: { $0.terminal === search.terminal && store.separateWindows[$0.id] != nil }) {
                 TerminalFindBar()
                     .padding(12)
             }
@@ -707,7 +719,7 @@ private struct TerminalArea: View {
     }
 }
 
-private struct TerminalAreaTab: View {
+struct TerminalAreaTab: View {
     let store: Store
     let tab: Tab
     let presentation: TabPresentation
@@ -776,7 +788,7 @@ private struct FrozenLayout: Layout {
     }
 }
 
-private struct TabTitle: View {
+struct TabTitle: View {
     let tab: Tab
     @ObservedObject var terminal: TerminalViewState
     let sessionTitle: String?
