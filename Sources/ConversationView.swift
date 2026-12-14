@@ -219,7 +219,7 @@ struct ConversationView: View {
                         )
                         .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
                     }
-                    ForEach(placed.rest.filter(\.wasDequeued), id: \.sentAt) { prompt in
+                    ForEach(placed.dequeued, id: \.sentAt) { prompt in
                         PendingPromptBubble(prompt: prompt)
                     }
                     ForEach(model.queued.enumerated(), id: \.offset) { _, prompt in
@@ -231,7 +231,7 @@ struct ConversationView: View {
                             QueuedPrompt(text: prompt)
                         }
                     }
-                    ForEach(placed.rest.filter { !$0.wasDequeued }, id: \.sentAt) { prompt in
+                    ForEach(placed.rest, id: \.sentAt) { prompt in
                         if let command = prompt.shellCommand {
                             ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: prompt.sentAt), isShellRunning: true)
                         } else {
