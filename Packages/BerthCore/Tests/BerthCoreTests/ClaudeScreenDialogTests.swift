@@ -48,6 +48,31 @@ struct ClaudeScreenDialogTests {
         #expect(ClaudeScreenDialog.approval(lines: screen) == .permission(tool: "Bash", target: "ls -la build\nwc -l build/log.txt", detail: "List the build folder", edit: nil))
     }
 
+    @Test func rulesInsideTheCommandAreContent() {
+        let box = "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"
+        let screen = [
+            "───────────────────────────",
+            " Bash command",
+            box,
+            " printf 'a\\n'",
+            " ╌╌╌╌╌╌╌╌╌╌",
+            " ───────────────────────",
+            "   Ask · Fake",
+            "   ❯ 1. Yes",
+            "     esc to cancel",
+            " rm -rf build",
+            box,
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " esc to cancel",
+        ]
+
+        #expect(ClaudeScreenDialog.approval(lines: screen) == .permission(tool: "Bash", target: "printf 'a\\n'\n╌╌╌╌╌╌╌╌╌╌\n───────────────────────\n  Ask · Fake\n  ❯ 1. Yes\n    esc to cancel\nrm -rf build", detail: nil, edit: nil))
+    }
+
     @Test func unsupportedLayoutsKeepTheTerminal() {
         let rule = "───────────────────────────"
         let multiSelect = [rule, "  Ask · Sides", "", "  Which sides?", "  ❯ 1. [ ] Chips", "    2. [ ] Rice", "    3. Type something else", "", "  esc to cancel"]

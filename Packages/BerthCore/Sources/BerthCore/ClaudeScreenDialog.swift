@@ -13,8 +13,9 @@ public enum ClaudeScreenDialog {
         guard let rule = lines.lastIndex(where: { isRule($0, "─") }) else { return .unrepresentable(reason: "screen without a dialog") }
 
         let dialog = Array(lines[(rule + 1)...])
+        let afterBox = (dialog.lastIndex { isRule($0, "╌") } ?? -1) + 1
         guard dialog.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ").contains("esc to cancel"),
-              let firstOption = dialog.firstIndex(where: { $0.firstMatch(of: option) != nil }),
+              let firstOption = dialog[afterBox...].firstIndex(where: { $0.firstMatch(of: option) != nil }),
               let titleIndex = dialog.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
               titleIndex < firstOption
         else { return .unrepresentable(reason: "screen dialog not recognised") }
@@ -23,15 +24,17 @@ public enum ClaudeScreenDialog {
         guard rows.map(\.number) == Array(1...max(rows.count, 1)) else { return .unrepresentable(reason: "screen dialog options not numbered 1 to \(rows.count)") }
 
         let title = dialog[titleIndex].trimmingCharacters(in: .whitespaces)
-        let body = dialog[(titleIndex + 1)..<firstOption].map { $0.trimmingCharacters(in: .whitespaces) }
-        if body.contains(where: { $0.hasPrefix("Do you want to") }) { return permission(title: title, body: body, rows: rows) }
+        let body = Array(dialog[(titleIndex + 1)..<firstOption])
+        let boxRules = body.indices.filter { isRule(body[$0], "╌") }
+        if let top = boxRules.first, let bottom = boxRules.last, top < bottom { return permission(title: title, body: body, box: top...bottom, rows: rows) }
 
-        return question(title: title, body: body, rows: rows)
+        return question(title: title, body: body.map { $0.trimmingCharacters(in: .whitespaces) }, rows: rows)
     }
 
+    // Claude draws dialog and box rules from column 0 and indents everything inside, so an indented rule is content
     private static func isRule(_ line: String, _ character: Character) -> Bool {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        return trimmed.count >= 8 && trimmed.allSatisfy { $0 == character }
+        let rule = line.trimmingCharacters(in: .whitespaces)
+        return line.first == character && rule.count >= 8 && rule.allSatisfy { $0 == character }
     }
 
     private static func rows(in lines: ArraySlice<String>) -> [Row] {
@@ -62,14 +65,14 @@ public enum ClaudeScreenDialog {
         return .question(text, rows.dropLast().map { PendingApproval.Option(label: $0.label, detail: $0.detail.isEmpty ? nil : $0.detail.joined(separator: " ")) })
     }
 
-    private static func permission(title: String, body: [String], rows: [Row]) -> PendingApproval {
+    private static func permission(title: String, body: [String], box: ClosedRange<Int>, rows: [Row]) -> PendingApproval {
         guard rows.first?.label.hasPrefix("Yes") == true, rows.last?.label.hasPrefix("No") == true else { return .unrepresentable(reason: "screen permission without Yes and No") }
 
-        let rules = body.indices.filter { isRule(body[$0], "╌") }
-        guard rules.count >= 2 else { return .unrepresentable(reason: "screen permission without a boxed target") }
-
-        let target = body[(rules[0] + 1)..<rules[1]].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        let detail = body[..<rules[0]].filter { !$0.isEmpty }.joined(separator: " ")
+        let target = body[(box.lowerBound + 1)..<box.upperBound]
+            .map { String($0.hasPrefix(" ") ? $0.dropFirst() : Substring($0)).replacing(/\s+$/, with: "") }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .newlines)
+        let detail = body[..<box.lowerBound].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
         let tool = title.hasSuffix(" command") ? String(title.dropLast(" command".count)) : title
         return .permission(tool: tool, target: target, detail: detail.isEmpty ? nil : detail, edit: nil)
     }

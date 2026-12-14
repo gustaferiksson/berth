@@ -83,7 +83,7 @@ final class ConversationModel {
     private var processShells: [RemoteTask] = []
     private(set) var foreground: ProcessShells.Foreground?
     private var rolloutApproval: (live: LiveSession, approval: PendingApproval)?
-    private var screenApproval: (live: LiveSession, approval: PendingApproval)?
+    private var screenApproval: (sessionID: String, since: Double?, approval: PendingApproval)?
     private var reportedContext: RemoteContext?
     private(set) var isTurnOpen = false
     private(set) var permissionMode: String?
@@ -192,7 +192,7 @@ final class ConversationModel {
         guard let live, live.status == "waiting" else { return nil }
         guard harness.readApproval != nil else {
             let resolved = PendingApproval.resolve(waitingFor: live.waitingFor, call: turns.last?.openCall)
-            guard resolved == .loading, let screenApproval, screenApproval.live == live else { return resolved }
+            guard resolved == .loading, let screenApproval, screenApproval.sessionID == live.sessionId, screenApproval.since == live.statusUpdatedAt else { return resolved }
 
             return screenApproval.approval
         }
@@ -688,7 +688,7 @@ final class ConversationModel {
         }
         guard !Task.isCancelled, store.liveBySession[live.sessionId] == live else { return }
 
-        screenApproval = (live, approval)
+        screenApproval = (live.sessionId, live.statusUpdatedAt, approval)
     }
 
     private func refreshForeground() async {
