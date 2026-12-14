@@ -338,11 +338,7 @@ final class ComposerTextView: NSTextView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        guard isInShownConversation else { return false }
-        guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else {
-            Store.shared.launcherFocusRequests += 1
-            return false
-        }
+        guard isInShownConversation, Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else { return false }
 
         return super.becomeFirstResponder()
     }

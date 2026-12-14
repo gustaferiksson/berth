@@ -39,8 +39,6 @@ struct LauncherPanel<SearchField: View, Results: View, Footer: View>: View {
                         .accessibilityHidden(true)
                 }
                 searchField
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 22))
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 16)

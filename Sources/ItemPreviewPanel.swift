@@ -193,6 +193,17 @@ final class ItemPreviewPanel {
         show(reference: reference, owner: row.key, store: store, beside: anchor, theme: theme, presentation: .immediate)
     }
 
+    func toggleInLauncher(url: URL?, store: Store, theme: GhosttyTheme) -> Bool {
+        guard UserDefaults.standard.bool(forKey: ItemPreviewSetting.key), let url, let reference = ItemReference(url: url) else { return false }
+
+        if shownReference == reference {
+            hide()
+        } else {
+            showInLauncher(reference: reference, store: store, theme: theme)
+        }
+        return true
+    }
+
     var showsLauncherPreview: Bool { isShowing && request?.placement == .launcher }
     var shownReference: ItemReference? { isShowing ? request?.reference : nil }
 
@@ -381,7 +392,6 @@ struct ItemPreviewTrigger: ViewModifier {
 struct LauncherItemPreview: ViewModifier {
     let url: URL?
     let highlighted: Int
-    let query: String
     let store: Store
     @AppStorage(ItemPreviewSetting.key) private var richPreviews = false
     @Environment(\.ghosttyTheme) private var theme
@@ -389,17 +399,6 @@ struct LauncherItemPreview: ViewModifier {
     func body(content: Content) -> some View {
         if richPreviews {
             content
-                .onKeyPress(.space) {
-                    guard query.isEmpty, let url, let reference = ItemReference(url: url) else { return .ignored }
-
-                    let panel = ItemPreviewPanel.shared
-                    if panel.shownReference == reference {
-                        panel.hide()
-                    } else {
-                        panel.showInLauncher(reference: reference, store: store, theme: theme)
-                    }
-                    return .handled
-                }
                 .onChange(of: highlighted) {
                     let panel = ItemPreviewPanel.shared
                     guard panel.showsLauncherPreview else { return }

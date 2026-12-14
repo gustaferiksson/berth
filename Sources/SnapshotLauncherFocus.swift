@@ -24,8 +24,6 @@ extension Snapshot {
             ("search from palette", {
                 AppAction.commandPalette.perform(on: store)
                 try? await Task.sleep(for: .milliseconds(300))
-                store.launcherFocusRequests += 1
-                try? await Task.sleep(for: .milliseconds(300))
                 AppAction.searchSessions.perform(on: store)
             }),
             ("search then diff takes focus", {
@@ -35,8 +33,6 @@ extension Snapshot {
             }),
             ("palette", {
                 AppAction.commandPalette.perform(on: store)
-                try? await Task.sleep(for: .milliseconds(300))
-                store.launcherFocusRequests += 1
             }),
         ]
         var failures = 0
@@ -53,7 +49,7 @@ extension Snapshot {
 
             for entry in opens {
                 var passes = 0
-                for _ in 0 ..< rounds {
+                for _ in 0..<rounds {
                     cases += 1
                     store.launcherMode = nil
                     try? await Task.sleep(for: .milliseconds(300))
