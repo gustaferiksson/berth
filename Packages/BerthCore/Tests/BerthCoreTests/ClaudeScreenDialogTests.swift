@@ -1,0 +1,63 @@
+@testable import BerthCore
+import Testing
+
+struct ClaudeScreenDialogTests {
+    private let prompt = ["❯ Ask me which lunch to", "  order. 1. Soup is fine.", "", "⏺ Working · 3s…", ""]
+
+    @Test func narrowQuestionKeepsNumberedOptionsAndDropsTheTypeSomethingRow() {
+        let screen = prompt + [
+            "───────────────────────────",
+            "  Ask · Lunch",
+            "",
+            "  Which lunch should we",
+            "  order today?",
+            "  ❯ 1. Soup",
+            "       Hot tomato soup with",
+            "       bread",
+            "    2. Salad",
+            "    3. Type something ",
+            "       else",
+            "",
+            "  esc to cancel",
+        ]
+
+        #expect(ClaudeScreenDialog.approval(lines: screen) == .question("Which lunch should we order today?", [.init(label: "Soup", detail: "Hot tomato soup with bread"), .init(label: "Salad", detail: nil)]))
+    }
+
+    @Test func wideBashPermissionKeepsTheCommandRowsAsRead() {
+        let screen = prompt + [
+            "──────────────────────────────────────────────────",
+            " Bash command",
+            " List the build folder",
+            "",
+            "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            " ls -la build",
+            " wc -l build/log.txt",
+            "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "",
+            " Rule Bash from shared project settings overrides auto mode.",
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " tab to amend · esc to",
+            " cancel",
+        ]
+
+        #expect(ClaudeScreenDialog.approval(lines: screen) == .permission(tool: "Bash", target: "ls -la build\nwc -l build/log.txt", detail: "List the build folder", edit: nil))
+    }
+
+    @Test func unsupportedLayoutsKeepTheTerminal() {
+        let rule = "───────────────────────────"
+        let multiSelect = [rule, "  Ask · Sides", "", "  Which sides?", "  ❯ 1. [ ] Chips", "    2. [ ] Rice", "    3. Type something else", "", "  esc to cancel"]
+        let tabs = [rule, "  ←  ☐ Lunch  ☐ Drink  ✔ Submit  →", "", "  Which lunch?", "  ❯ 1. Soup", "    2. Type something else", "", "  esc to cancel"]
+        let alwaysFirst = [rule, " Bash command", "╌╌╌╌╌╌╌╌╌╌", " ls", "╌╌╌╌╌╌╌╌╌╌", " Do you want to proceed?", " ❯ 1. Always", "   2. No", " esc to cancel"]
+
+        #expect(ClaudeScreenDialog.approval(lines: prompt + [rule, "❯ ", rule, "  lunch │ ctx 27K"]) == .unrepresentable(reason: "screen dialog not recognised"))
+        #expect(ClaudeScreenDialog.approval(lines: prompt) == .unrepresentable(reason: "screen without a dialog"))
+        #expect(ClaudeScreenDialog.approval(lines: multiSelect) == .unrepresentable(reason: "screen question with multi-select"))
+        #expect(ClaudeScreenDialog.approval(lines: tabs) == .unrepresentable(reason: "screen question with tabs"))
+        #expect(ClaudeScreenDialog.approval(lines: alwaysFirst) == .unrepresentable(reason: "screen permission without Yes and No"))
+    }
+}
