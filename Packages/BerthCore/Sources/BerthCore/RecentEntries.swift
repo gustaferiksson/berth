@@ -1,6 +1,8 @@
 import Foundation
 
 public struct RecentEntries: Sendable {
+    static let maxEntries = 2000
+
     public let url: URL
     public private(set) var entries: [RemoteEntry] = []
     private var end: Int?
@@ -24,7 +26,7 @@ public struct RecentEntries: Sendable {
             start -= 1
             if combined[start].kind == .prompt { prompts += 1 }
         }
-        entries = Array(combined[start...])
+        entries = Array(combined[max(start, combined.count - Self.maxEntries)...])
         end = chunk.end
         queue = chunk.queue
     }
