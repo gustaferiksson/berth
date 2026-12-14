@@ -1166,3 +1166,5 @@ struct Launcher: View {
         store.launcherMode = nil
     }
 }
+
+let scratchDebugOnly = Snapshot.showsWatching
