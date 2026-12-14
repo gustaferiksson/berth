@@ -142,7 +142,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: max(newSize.width, pinnedSize?.width ?? 0, enclosingScrollView?.contentSize.width ?? 0, minimumWidth), height: max(pinnedSize?.height ?? newSize.height, minimumHeight)))
+        super.setFrameSize(NSSize(width: max(pinnedSize?.width ?? newSize.width, enclosingScrollView?.contentSize.width ?? 0, minimumWidth), height: max(pinnedSize?.height ?? newSize.height, minimumHeight)))
     }
 
     // NSTextView scrolls back to the insertion point when a live resize ends, dropping the reader's horizontal scroll.
