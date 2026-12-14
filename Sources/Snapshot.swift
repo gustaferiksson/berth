@@ -603,11 +603,9 @@ enum Snapshot {
     static let forcedHover: Set<String> = Set((UserDefaults.standard.string(forKey: "snapshotHover") ?? "").split(separator: "|").map(String.init))
         .union(terminalCloseClickTarget.map { [$0.uuidString] } ?? [])
     static let expandedGroups: Set<String> = Set((UserDefaults.standard.string(forKey: "snapshotExpandedGroups") ?? "").split(separator: "|").map(String.init))
-    static let delegateChildStyle = UserDefaults.standard.string(forKey: "snapshotDelegateChildStyle").flatMap(DelegateChildStyle.init) ?? .rows
     #else
     static let forcedHover: Set<String> = []
     static let expandedGroups: Set<String> = []
-    static let delegateChildStyle = DelegateChildStyle.rows
     #endif
 
     #if DEBUG

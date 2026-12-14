@@ -240,7 +240,6 @@ private struct SidebarList: View, Equatable {
     @AppStorage("archivedExpanded") private var isArchiveExpanded = false
     @AppStorage("snoozedExpanded") private var isSnoozedExpanded = false
     @State private var expandedGroups = Snapshot.expandedGroups
-    @State private var expandedChildren: Set<String> = []
     @State private var renaming: CustomGroup?
     @State private var renamingTask: SessionTask?
     @State private var taskName = ""
@@ -264,14 +263,12 @@ private struct SidebarList: View, Equatable {
         case member(String)
         case child(String)
         case delegate(Tab.ID)
-        case childToggle(String)
 
         var item: SidebarItem? {
             switch self {
             case let .session(id), let .member(id), let .child(id): .session(id)
             case let .task(id): .task(id)
             case let .delegate(id): .tab(id)
-            case .childToggle: nil
             }
         }
     }
@@ -316,12 +313,7 @@ private struct SidebarList: View, Equatable {
     }
 
     private func children(of id: String) -> [Row] {
-        let rows = (layout.childIDs[id] ?? []).flatMap { [Row.child($0)] + children(of: $0) } + (layout.delegateTabIDs[id] ?? []).map(Row.delegate)
-        if rows.isEmpty || Snapshot.delegateChildStyle == .badge { return [] }
-        if Snapshot.delegateChildStyle == .rows { return rows }
-
-        let isShown = expandedChildren.contains(id) || rows.contains { $0.item.map { store.rowState(of: $0).isSelected } == true }
-        return [.childToggle(id)] + (isShown ? rows : [])
+        (layout.childIDs[id] ?? []).flatMap { [Row.child($0)] + children(of: $0) } + (layout.delegateTabIDs[id] ?? []).map(Row.delegate)
     }
 
     @ViewBuilder
@@ -334,12 +326,6 @@ private struct SidebarList: View, Equatable {
         case let .delegate(id):
             TabItem(id: id, style: .child, select: select)
                 .id(SidebarItem.tab(id))
-
-        case let .childToggle(id):
-            let isExpanded = expandedChildren.contains(id)
-            ChildDisclosureRow(count: (layout.childIDs[id]?.count ?? 0) + (layout.delegateTabIDs[id]?.count ?? 0), isExpanded: isExpanded) {
-                if isExpanded { expandedChildren.remove(id) } else { expandedChildren.insert(id) }
-            }
 
         default:
             EmptyView()
@@ -667,7 +653,7 @@ private struct SidebarList: View, Equatable {
                 SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, select: select)
                     .id(SidebarItem.session(id))
 
-            case .child, .delegate, .childToggle:
+            case .child, .delegate:
                 childItem(row)
             }
         }
@@ -819,12 +805,6 @@ enum SidebarRowStyle {
     case child
 }
 
-enum DelegateChildStyle: String {
-    case rows
-    case disclosure
-    case badge
-}
-
 private struct TabItem: View {
     let id: Tab.ID
     var style = SidebarRowStyle.row
@@ -927,7 +907,6 @@ private struct SessionItem: View {
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
                         waitingChildren: store.waitingChildCount(of: id),
-                        runningChildren: Snapshot.delegateChildStyle == .badge ? store.runningChildren(of: id).count - store.waitingChildCount(of: id) : 0,
                         showsLockedNotice: store.lockedSessionID == id
                     )
                     .padding(.leading, presentation != nil && isTaskMember ? (isDelegatedChild(of: task) ? 24 : 12) : 0)
