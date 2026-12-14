@@ -12,8 +12,7 @@ public struct WorkingDots: View {
     }
 
     public var body: some View {
-        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: offset), by: 0.4)) { context in
-            let phase = Int((context.date.timeIntervalSinceReferenceDate - offset) / 0.4) % 3
+        let frames = (0..<3).map { phase in
             HStack(spacing: 2) {
                 ForEach(0..<3) { index in
                     Circle()
@@ -22,8 +21,9 @@ public struct WorkingDots: View {
                 }
             }
         }
-        .help(label)
-        .accessibilityLabel(label)
+        FrameCycle(frames: frames, interval: 0.4, phase: offset)
+            .help(label)
+            .accessibilityLabel(label)
     }
 }
 
