@@ -90,6 +90,8 @@ targets:
           destination: executables
       - package: GhosttyKit
         product: GhosttyTerminal
+      - package: GhosttyKit
+        product: GhosttyKit
       - package: SwiftTreeSitter
       - package: TreeSitterSwift
       - package: TreeSitterTypeScript
