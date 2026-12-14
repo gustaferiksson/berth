@@ -44,7 +44,7 @@ enum LayoutAudit {
         let visible = table.rows(in: table.visibleRect)
         let samples = (visible.lowerBound..<visible.upperBound).compactMap { row -> (row: Int, color: [Int])? in
             let rect = table.convert(table.rect(ofRow: row), to: nil)
-            let point = CGPoint(x: rect.minX + 14, y: rect.midY)
+            let point = CGPoint(x: rect.minX + 10, y: rect.midY)
             guard root.hitTest(root.superview?.convert(point, from: nil) ?? point)?.isDescendant(of: table) == true else { return nil }
 
             return (row: row, color: pixel(of: image, at: CGPoint(x: point.x * scale, y: (window.frame.height - point.y) * scale)))
