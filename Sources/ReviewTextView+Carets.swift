@@ -95,6 +95,7 @@ extension ReviewTextView {
     override func scrollRangeToVisible(_ range: NSRange) {
         guard !carets.isFanningOut else { return }
 
+        layOut(throughLine: lineStarts.partitioningIndex { $0 > NSMaxRange(range) } - 1)
         super.scrollRangeToVisible(range)
     }
 
