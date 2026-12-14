@@ -2,7 +2,7 @@ import BerthCore
 import BerthUI
 import Foundation
 
-typealias WaitActivities = [String: (url: URL, activity: TranscriptActivity)]
+typealias WaitActivities = [String: (activity: TranscriptActivity, recent: RecentEntries)]
 
 struct WaitScanState {
     var activities = WaitActivities()
@@ -45,16 +45,19 @@ extension Store {
         var activities = WaitActivities()
         var waits: [String: BackgroundWait] = [:]
         for session in sessions {
-            guard let url = index.url(ofSession: session.sessionId), let entries = TranscriptTail.read(url, after: nil)?.entries else { continue }
+            guard let url = index.url(ofSession: session.sessionId) else { continue }
 
-            var activity = cache[session.sessionId].flatMap { $0.url == url ? $0.activity : nil } ?? TranscriptActivity(keepsTaskHistory: true)
+            let cached = cache[session.sessionId].flatMap { $0.recent.url == url ? $0 : nil }
+            var recent = cached?.recent ?? RecentEntries(url: url)
+            recent.read()
+            var activity = cached?.activity ?? TranscriptActivity(keepsTaskHistory: true)
             let pid: Int32? = session.pid > 1 ? session.pid : nil
             let tasks = { () -> [SessionBackgroundTask] in
                 activity.read(url)
                 return activity.backgroundTasks(of: session, in: url, isProcessGone: { output in pid.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false })
             }
-            waits[session.sessionId] = BackgroundWait(entries: entries, tasks: tasks)
-            activities[session.sessionId] = (url, activity)
+            waits[session.sessionId] = BackgroundWait(entries: recent.entries, tasks: tasks)
+            activities[session.sessionId] = (activity, recent)
         }
         return (activities, waits)
     }

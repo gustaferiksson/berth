@@ -1,0 +1,31 @@
+import Foundation
+
+public struct RecentEntries: Sendable {
+    public let url: URL
+    public private(set) var entries: [RemoteEntry] = []
+    private var end: Int?
+    private var queue: [String] = []
+
+    public init(url: URL) {
+        self.url = url
+    }
+
+    // Trims to where a fresh tail read stops (readWindow's entry and prompt minimums), which always holds a trailing wait streak whole
+    public mutating func read() {
+        guard let chunk = TranscriptTail.read(url, after: end, queue: queue) else {
+            self = Self(url: url)
+            return
+        }
+
+        let combined = chunk.isContinuation ? entries + chunk.entries : chunk.entries
+        var start = combined.endIndex
+        var prompts = 0
+        while start > combined.startIndex, prompts < TranscriptTail.minPrompts || combined.count - start < TranscriptTail.minEntries {
+            start -= 1
+            if combined[start].kind == .prompt { prompts += 1 }
+        }
+        entries = Array(combined[start...])
+        end = chunk.end
+        queue = chunk.queue
+    }
+}
