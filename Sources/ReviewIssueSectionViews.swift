@@ -10,6 +10,7 @@ struct ReviewRepositorySource {
     let model: ReviewModel
     let pullRequests: [PullRequest]
 
+    // swiftlint:disable:next view_computed_collection_transform - a plain value type that lives in a View file, not a view; at most a repository's open pull requests
     var openPullRequests: [PullRequest] { pullRequests.filter { [.open, .draft].contains($0.state) } }
 
     func link(of pullRequest: PullRequest) -> PullRequestLink {
@@ -131,7 +132,12 @@ extension ReviewFileList {
                     }
                 }
                 .modifier(ReviewIssueCardChrome())
-                ForEach((layout.sections.map(\.issue) + layout.withoutPullRequests).filter { $0 != task.issue }, id: \.key) { ReviewCompactIssueCard(issue: $0, known: known[$0]) }
+                ForEach(layout.sections, id: \.issue.key) { section in
+                    if section.issue != task.issue { ReviewCompactIssueCard(issue: section.issue, known: known[section.issue]) }
+                }
+                ForEach(layout.withoutPullRequests, id: \.key) { issue in
+                    if issue != task.issue { ReviewCompactIssueCard(issue: issue, known: known[issue]) }
+                }
             }
         }
         .padding(.horizontal, ReviewInset.fill)
@@ -142,6 +148,7 @@ extension ReviewFileList {
         Binding(get: { store.expandedReviewTasks.contains(key) }, set: { if $0 { store.expandedReviewTasks.insert(key) } else { store.expandedReviewTasks.remove(key) } })
     }
 
+    // swiftlint:disable:next view_computed_collection_transform - follow-up: dedupes the store's and every repository model's pull requests, so it needs a Store-level memo
     var groupedPullRequestEntries: [(entry: ReviewPullRequest, owner: Int)] {
         let sources = repositorySources
         let fromRepositories = sources.enumerated().flatMap { index, source in

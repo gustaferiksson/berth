@@ -275,6 +275,20 @@ custom_rules:
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
     excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
     severity: error
+  foreach_inline_transform:
+    name: Inline ForEach Transform
+    regex: 'ForEach\([^{\n]*\.(?:filter|sorted|map|compactMap|reversed)\b'
+    message: 'The transform reruns on every body evaluation. Compute the collection once in the model, a stored property or @State updated on change.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    severity: error
+  view_computed_collection_transform:
+    name: View Computed Collection Transform
+    regex: '^    (?:(?:private|fileprivate) )?var \w+: \[[^\n=]*\] \{(?:[^\n]*|\n(?:(?!    \}\n)[^\n]*\n)*?[^\n]*)\.(?:filter|sorted)\b'
+    message: 'A view property that filters or sorts reruns on every body evaluation. Compute it once in the model, or keep it in @State updated on change.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/[^/]*View[^/]*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    severity: error
 
   # SwiftUI modernisation
   navigation_view:

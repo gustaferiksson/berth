@@ -15,6 +15,16 @@ struct DeviceChromeArt: Sendable {
         let image: CGImage
         let layout: DeviceChromeLayout
         let buttons: [ButtonLayer]
+        let aboveScreenButtons: [Int]
+        let behindBodyButtons: [Int]
+
+        nonisolated init(image: CGImage, layout: DeviceChromeLayout, buttons: [ButtonLayer]) {
+            self.image = image
+            self.layout = layout
+            self.buttons = buttons
+            aboveScreenButtons = buttons.indices.filter { buttons[$0].input.onTop }
+            behindBodyButtons = buttons.indices.filter { !buttons[$0].input.onTop }
+        }
     }
 
     let display: DeviceDisplayProfile
@@ -195,9 +205,9 @@ struct SimulatorDeviceFrame<Screen: View>: View {
 
     @ViewBuilder
     private func buttons(on plane: ButtonPlane, fit: CGRect, scale: CGFloat) -> some View {
-        if let layers = art?.bezel?.buttons, scale > 0 {
-            ForEach(layers.indices.filter { layers[$0].input.onTop == (plane == .aboveScreen) }, id: \.self) { index in
-                let layer = layers[index]
+        if let bezel = art?.bezel, scale > 0 {
+            ForEach(plane == .aboveScreen ? bezel.aboveScreenButtons : bezel.behindBodyButtons, id: \.self) { index in
+                let layer = bezel.buttons[index]
                 let backend: (any SimulatorInputBackend, String)? = if let input, let udid, let usagePage = layer.input.usagePage, let usage = layer.input.usage,
                                                                        input.supportsButton(usagePage: usagePage, usage: usage) {
                     (input, udid)

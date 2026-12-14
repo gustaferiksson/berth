@@ -250,6 +250,7 @@ struct ReviewFileList: View {
         return filesTree.flatMap { leaves(of: $0, compare: nil, root: nil, in: model) }
     }
 
+    // swiftlint:disable:next view_computed_collection_transform - transforms only while searching, when each keystroke changes the result; otherwise it returns model.tree
     private var filesTree: [ReviewFileTree] {
         isFiltering ? ReviewFileTree.compactNodes(model.tree.flatMap(\.filePaths).filter { $0.localizedStandardContains(filterQuery) }) : model.tree
     }
@@ -328,6 +329,7 @@ struct ReviewFileList: View {
     @ViewBuilder
     func changeRows(_ files: [ReviewFile], compare: ReviewCompare, changes: ReviewChanges, in model: ReviewModel, root: String?) -> some View {
         if changesAsTree {
+            // swiftlint:disable:next foreach_inline_transform - follow-up: a stored tree on ReviewChanges, shared with the search-filtered rows of ReviewFileFilter
             ForEach(ReviewFileTree.compactNodes(files.map(\.path))) { node in
                 ReviewFileNode(node: node, compare: compare, changes: changes, model: model, root: root)
             }
@@ -361,6 +363,7 @@ struct ReviewFileList: View {
         }
     }
 
+    // swiftlint:disable:next view_computed_collection_transform - filters a session's few extra repositories by their file counts
     var extras: [(repository: ReviewRepository, model: ReviewModel)] {
         allExtras.filter { extra in
             guard extra.repository.isEdited, let fileCount = extra.model.fileCount else { return true }
@@ -371,6 +374,7 @@ struct ReviewFileList: View {
 
     var sessionFilesModel: ReviewModel? { store.reviewModels[Store.reviewKey(sessionID, root: Store.sessionFilesRoot)] }
 
+    // swiftlint:disable:next view_computed_collection_transform - follow-up: joins store.editedFiles with every repository's changes, so it needs a Store-level memo
     var allSessionFiles: [String] {
         guard sessionFilesModel != nil else { return [] }
 
@@ -380,6 +384,7 @@ struct ReviewFileList: View {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    // swiftlint:disable:next view_computed_collection_transform - filters only while searching, when each keystroke changes the result
     var sessionFiles: [String] {
         isFiltering ? allSessionFiles.filter { $0.localizedStandardContains(filterQuery) } : allSessionFiles
     }
@@ -426,7 +431,8 @@ struct ReviewFileList: View {
     var isStacked: Bool { store.task(containing: sessionID) != nil || !extras.isEmpty }
 
     private var extraStates: [String] {
-        loadedRoots.sorted() + extras.map { "\($0.repository.root)|\($0.model.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.branch).map { "\($0.number)\($0.baseRefName ?? "")" })" }
+        let loaded = loadedRoots
+        return extras.map { "\($0.repository.root)|\($0.model.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.branch).map { "\($0.number)\($0.baseRefName ?? "")" })|\(loaded.contains($0.repository.root))" }
     }
 
     private var loadedRoots: Set<String> {
@@ -792,6 +798,7 @@ struct ReviewFileList: View {
         }
     }
 
+    // swiftlint:disable:next view_computed_collection_transform - filters the 5 ReviewScope cases by two flags; storing it would add more state than it saves
     private var availableScopes: [ReviewScope] {
         ReviewScope.allCases.filter { scope in
             if scope == .commits || scope == .files { return hasOwnRepository }

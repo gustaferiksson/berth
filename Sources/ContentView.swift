@@ -692,8 +692,10 @@ private struct TerminalArea: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         ZStack {
-            ForEach(store.tabs.filter { $0.parentTabID == nil && store.separateWindows[$0.id] == nil }) { tab in
-                TerminalAreaTab(store: store, tab: tab, presentation: store.presentation(of: tab.id))
+            ForEach(store.tabs) { tab in
+                if tab.parentTabID == nil, store.separateWindows[tab.id] == nil {
+                    TerminalAreaTab(store: store, tab: tab, presentation: store.presentation(of: tab.id))
+                }
             }
             if store.isHarborShown {
                 Harbor()

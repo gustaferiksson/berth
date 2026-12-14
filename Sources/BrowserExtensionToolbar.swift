@@ -14,9 +14,11 @@ struct BrowserExtensionActions: View {
         let actions = browser.extensions.actions(for: tab)
         if !actions.isEmpty {
             HStack(spacing: 0) {
-                ForEach(actions.filter { $0.entry.isPinned == true }, id: \.entry.id) { item in
-                    PinnedExtensionButton(browser: browser, tab: tab, entry: item.entry, manage: manage)
-                    BrowserHeader.actionDivider
+                ForEach(actions, id: \.entry.id) { item in
+                    if item.entry.isPinned == true {
+                        PinnedExtensionButton(browser: browser, tab: tab, entry: item.entry, manage: manage)
+                        BrowserHeader.actionDivider
+                    }
                 }
                 Button { isMenuOpen.toggle() } label: { BrowserHeader.controlIcon("puzzlepiece.extension") }
                     .background(PopupAnchorView(anchor: anchor))

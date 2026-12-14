@@ -132,8 +132,10 @@ struct SessionListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Filter", systemImage: status == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
                         Picker("Filter", selection: $status) {
-                            ForEach(SessionStatusFilter.allCases.filter { $0 != .flagged || client.features.contains(RemoteTriageFeature.name) }) { filter in
-                                Label(filter.title, systemImage: filter.symbol).tag(filter)
+                            ForEach(SessionStatusFilter.allCases) { filter in
+                                if filter != .flagged || client.features.contains(RemoteTriageFeature.name) {
+                                    Label(filter.title, systemImage: filter.symbol).tag(filter)
+                                }
                             }
                         }
                     }
@@ -216,6 +218,7 @@ struct SessionListView: View {
 
     private var isFiltering: Bool { !query.isEmpty || status != .all }
 
+    // swiftlint:disable:next view_computed_collection_transform - filters by the search text and status pill, which are view state; unfiltered it only drops empty groups from a handful
     private var visibleGroups: [RemoteGroup] {
         guard isFiltering else { return client.groups.filter { !$0.sessions.isEmpty } }
 

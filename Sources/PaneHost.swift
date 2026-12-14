@@ -182,6 +182,7 @@ private struct TerminalList: View {
         let shown = session.flatMap { store.paneTerminal(of: $0.id) }
         List {
             Section {
+                // swiftlint:disable:next foreach_inline_transform - a List needs a fixed row count per element, and a session owns a few of the window's tabs
                 ForEach(session.map { session in store.tabs.filter { $0.parentTabID == session.id } } ?? []) { tab in
                     TerminalListRow(tab: tab, terminal: tab.terminal, isSelected: tab.id == shown?.id)
                 }
@@ -251,15 +252,17 @@ struct PaneTerminals: View {
         let area = column.isEmpty ? CGRect(origin: .zero, size: size) : CGRect(x: column.minX, y: column.minY + TerminalPathBar.height + 1, width: column.width, height: max(column.height - TerminalPathBar.height - 1, 1))
         ZStack(alignment: .topLeading) {
             ZStack {
-                ForEach(store.tabs.filter { $0.parentTabID != nil }) { tab in
-                    let isShown = tab.id == shown?.id
-                    TerminalSurfaceView(context: tab.terminal)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .opacity(isShown ? 1 : 0)
-                        .allowsHitTesting(isShown)
-                        .onChange(of: isShown, initial: true) { tab.terminal.isSurfaceVisible = isShown }
-                        .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
+                ForEach(store.tabs) { tab in
+                    if tab.parentTabID != nil {
+                        let isShown = tab.id == shown?.id
+                        TerminalSurfaceView(context: tab.terminal)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .opacity(isShown ? 1 : 0)
+                            .allowsHitTesting(isShown)
+                            .onChange(of: isShown, initial: true) { tab.terminal.isSurfaceVisible = isShown }
+                            .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
+                    }
                 }
             }
             .frame(width: area.width, height: area.height)

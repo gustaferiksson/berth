@@ -185,7 +185,11 @@ final class SimulatorModel {
     }
 
     private(set) var hasSimctl = false
-    private(set) var devices: [SimulatorDevice] = []
+    private(set) var devices: [SimulatorDevice] = [] {
+        didSet { runtimes = Dictionary(grouping: devices, by: \.runtimeName).sorted { $0.key > $1.key }.map { (name: $0.key, devices: $0.value) } }
+    }
+
+    private(set) var runtimes: [(name: String, devices: [SimulatorDevice])] = []
     private(set) var allDevices: [SimulatorDevice] = []
     private(set) var ownership = SimulatorOwnership()
     private(set) var transitions: [String: String] = [:]

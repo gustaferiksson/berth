@@ -100,7 +100,9 @@ struct TurnView: View {
             if let folded {
                 DisclosureGroup(isExpanded: $showsWork) {
                     VStack(alignment: .leading, spacing: 16) {
-                        ForEach(folded.filter { !$0.isCards }) { TurnPartView(sessionID: sessionID, part: $0, liveCall: nil) }
+                        ForEach(folded) { part in
+                            if !part.isCards { TurnPartView(sessionID: sessionID, part: part, liveCall: nil) }
+                        }
                     }
                     .padding(.leading, 14)
                     .overlay(alignment: .leading) {

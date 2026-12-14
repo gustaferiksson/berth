@@ -137,6 +137,7 @@ struct QuestionSheet: View {
         List {
             ForEach(questions) { question in
                 Section(question.header ?? question.text) {
+                    // swiftlint:disable:next foreach_inline_transform - a List needs a fixed row count per element, and picked holds a few option indexes
                     ForEach(answers[question.id].picked.sorted(), id: \.self) { index in
                         Label(question.options[index].label, systemImage: "checkmark")
                     }

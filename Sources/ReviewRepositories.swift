@@ -293,6 +293,13 @@ extension ReviewPullRequest {
 nonisolated struct ReviewPullRequestFiles: Sendable {
     let compare: ReviewCompare
     let files: [ReviewFile]
+    let tree: [ReviewFileTree]
+
+    init(compare: ReviewCompare, files: [ReviewFile]) {
+        self.compare = compare
+        self.files = files
+        tree = ReviewFileTree.compactNodes(files.map(\.path))
+    }
 }
 
 extension ReviewModel {
@@ -391,7 +398,7 @@ struct ReviewOtherPullRequests: View {
                 } else if let loaded = model.pullRequestFiles[entry.location], !loaded.files.isEmpty {
                     if changesAsTree {
                         let files = Dictionary(loaded.files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-                        ForEach(ReviewFileTree.compactNodes(loaded.files.map(\.path))) { node in
+                        ForEach(loaded.tree) { node in
                             ReviewPullRequestFileNode(node: node, files: files, entry: entry, compare: loaded.compare, model: model)
                         }
                     } else {
@@ -582,8 +589,8 @@ struct ReviewRepositoryAccessory: View {
                 if let files {
                     Text(files).foregroundStyle(theme.secondary)
                 }
-                ForEach(shown.filter { $0.state != .merged }, id: \.number) { pullRequest in
-                    PullRequestTag(pullRequest: pullRequest)
+                ForEach(shown, id: \.number) { pullRequest in
+                    if pullRequest.state != .merged { PullRequestTag(pullRequest: pullRequest) }
                 }
                 if !merged.isEmpty {
                     Text("\(merged.count) merged").foregroundStyle(theme.merged)

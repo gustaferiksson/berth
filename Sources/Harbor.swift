@@ -62,10 +62,12 @@ struct Harbor: View {
                 Canvas { context, size in
                     draw(piers: piers, boats: boats.filter { $0.mooring.bob == 0 }, in: context, size: size)
                 }
-                ForEach(boats.filter { $0.mooring.bob > 0 }) { boat in
-                    Bobbing(boat: boat, theme: theme)
-                        .frame(width: 96, height: 72)
-                        .position(x: boat.point.x, y: boat.point.y - 16)
+                ForEach(boats) { boat in
+                    if boat.mooring.bob > 0 {
+                        Bobbing(boat: boat, theme: theme)
+                            .frame(width: 96, height: 72)
+                            .position(x: boat.point.x, y: boat.point.y - 16)
+                    }
                 }
                 ForEach(Array(piers.enumerated()), id: \.offset) { _, pier in
                     Text(pier.title)
