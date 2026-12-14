@@ -53,8 +53,8 @@ nonisolated struct SessionScan: Sendable {
         let unchecked = Set((fixtures ?? refreshed).map(\.cwd)).filter { checkouts[$0] == nil && FileManager.default.fileExists(atPath: $0) }
         let checkouts = checkouts.merging(unchecked.map { ($0, RepositoryRoot.checkout($0)) }) { $1 }
         let missing = Set(refreshed.filter { $0.agent.harness.supports(.contextSize) && $0.context?.window == nil }.compactMap(\.context?.model)).subtracting(knownModels.keys)
-        // swiftlint:disable:next blocking_io - runs inside SessionScan's @concurrent run()
-        let catalogs = missing.isEmpty ? [] : ((try? FileManager.default.contentsOfDirectory(at: catalogDirectory, includingPropertiesForKeys: nil)) ?? []).compactMap { try? Data(contentsOf: $0) }
+        let catalogFiles = missing.isEmpty ? [] : (try? FileManager.default.contentsOfDirectory(at: catalogDirectory, includingPropertiesForKeys: nil)) ?? []
+        let catalogs = assertingOffMain { catalogFiles.compactMap { try? Data(contentsOf: $0) } }
         let catalog = knownModels.merging(missing.map { ($0, TranscriptActivity.catalogModel($0, catalogs: catalogs)) }) { $1 }
         let summaries = (fixtures ?? refreshed).map { summary in
             var summary = summary

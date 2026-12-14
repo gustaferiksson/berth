@@ -35,8 +35,7 @@ enum TailscaleDetection {
 
         DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if process.isRunning { process.terminate() } }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        // swiftlint:disable:next blocking_io - runs inside the Task.detached in detect
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         return process.terminationStatus == 0 ? data : nil
     }
 }

@@ -35,11 +35,9 @@ struct DeviceChromeArt: Sendable {
 nonisolated enum DeviceChromeLoader {
     static func load(profileBundle: String, developerDirectory: String) -> [DeviceChromeArt] {
         let resources = URL(filePath: profileBundle).appending(path: "Contents/Resources")
-        // swiftlint:disable:next blocking_io - runs inside the Task.detached in SimulatorModel.loadChrome
-        guard let profile = try? Data(contentsOf: resources.appending(path: "profile.plist")) else { return [] }
+        guard let profile = assertingOffMain({ try? Data(contentsOf: resources.appending(path: "profile.plist")) }) else { return [] }
 
-        // swiftlint:disable:next blocking_io - runs inside the Task.detached in SimulatorModel.loadChrome
-        let capabilities = try? Data(contentsOf: resources.appending(path: "capabilities.plist"))
+        let capabilities = assertingOffMain { try? Data(contentsOf: resources.appending(path: "capabilities.plist")) }
         return DeviceProfile.displays(profile: profile, capabilities: capabilities).map { display in
             DeviceChromeArt(
                 display: display,
@@ -56,8 +54,7 @@ nonisolated enum DeviceChromeLoader {
         let roots = platforms.map { "\(developerDirectory)/Platforms/\($0)/Library/Developer/DeviceKit/Chrome" } + ["/Library/Developer/DeviceKit/Chrome"]
         let resources = roots.map { URL(filePath: $0).appending(path: "\(name)/Contents/Resources") }.first { FileManager.default.fileExists(atPath: $0.path) }
         guard let resources,
-              // swiftlint:disable:next blocking_io - runs inside the Task.detached in SimulatorModel.loadChrome
-              let json = try? Data(contentsOf: resources.appending(path: "chrome.json")),
+              let json = assertingOffMain({ try? Data(contentsOf: resources.appending(path: "chrome.json")) }),
               let spec = DeviceChromeSpec.parse(json)
         else { return nil }
 

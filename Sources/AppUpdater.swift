@@ -1,4 +1,5 @@
 import AppKit
+import BerthCore
 import BerthUI
 import Observation
 
@@ -310,8 +311,7 @@ final class AppUpdater {
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return false }
 
-        // swiftlint:disable:next blocking_io - only called from the @concurrent downloadVerified
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         return process.terminationStatus == 0
     }
 

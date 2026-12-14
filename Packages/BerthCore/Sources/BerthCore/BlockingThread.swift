@@ -7,3 +7,10 @@ public func onBlockingThread<T: Sendable, Failure: Error>(_ work: @escaping @Sen
     }
     return try result.get()
 }
+
+public func assertingOffMain<T>(_ work: () throws -> T) rethrows -> T {
+    #if DEBUG
+    dispatchPrecondition(condition: .notOnQueue(.main))
+    #endif
+    return try work()
+}

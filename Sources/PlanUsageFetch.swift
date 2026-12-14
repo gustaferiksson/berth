@@ -26,8 +26,7 @@ nonisolated enum PlanUsageFetch {
         guard (try? process.run()) != nil else { return nil }
 
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        // swiftlint:disable:next blocking_io - runs inside onBlockingThread from fetch
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         guard process.terminationStatus == 0,
               let credentials = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let oauth = credentials["claudeAiOauth"] as? [String: Any],

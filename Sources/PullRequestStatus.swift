@@ -483,8 +483,7 @@ nonisolated enum PullRequestStatus {
         } else {
             output = (pipe.fileHandleForReading.readDataToEndOfFile(), Data())
         }
-        // swiftlint:disable:next blocking_io - every caller is a Task.detached or the @concurrent fetch
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         return (output.stdout, output.stderr, process.terminationStatus == 0)
     }
 }

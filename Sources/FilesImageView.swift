@@ -44,8 +44,7 @@ nonisolated func downsampledImage(contentsOf url: URL, maxPixelSize: CGFloat) ->
               kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
           ] as CFDictionary)
     else {
-        // swiftlint:disable:next blocking_io - icons, animations and SVGs keep NSImage's decoding, read inside the detached task
-        return (try? Data(contentsOf: url)).flatMap(NSImage.init(data:))
+        return assertingOffMain { (try? Data(contentsOf: url)).flatMap(NSImage.init(data:)) }
     }
 
     return NSImage(cgImage: cgImage, size: .zero)
