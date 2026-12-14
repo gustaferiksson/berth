@@ -822,37 +822,27 @@ private struct ConversationToolHeader: View {
 }
 
 struct ConversationDiff: View {
+    private struct Input: Equatable {
+        let rows: [ToolDiffRow]
+        let language: String?
+        let style: ReviewStyle
+    }
+
     let rows: [ToolDiffRow]
     let language: String?
     let isExpanded: Bool
 
     @Environment(\.ghosttyTheme) private var theme
     @State private var showsAll = false
-    @State private var highlighted: [AttributedString] = []
+    @State private var highlighted: (input: Input, lines: [NSAttributedString?])?
 
     var body: some View {
         let limit = isExpanded || showsAll ? rows.count : collapsedDiffRows
-        let shown = rows.prefix(limit)
+        let input = Input(rows: rows, language: language, style: theme.code)
+        let lines = highlighted.flatMap { $0.input == input ? $0.lines : nil }
 
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(shown) { row in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let number = row.number {
-                        Text(verbatim: String(number))
-                            .foregroundStyle(theme.secondary.opacity(0.6))
-                            .frame(minWidth: 28, alignment: .trailing)
-                    }
-                    Text(verbatim: row.kind == .added ? "+" : row.kind == .removed ? "−" : " ")
-                        .foregroundStyle(row.kind == .added ? theme.working : row.kind == .removed ? theme.closed : theme.secondary)
-                        .frame(width: 10)
-                    Text(highlighted.indices.contains(row.id) ? highlighted[row.id] : AttributedString(row.text.isEmpty ? " " : row.text))
-                        .foregroundStyle(row.kind == .context ? theme.secondary : theme.foreground)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 1)
-                .background { Rectangle().fill(row.kind == .added ? theme.working.opacity(0.16) : row.kind == .removed ? theme.closed.opacity(0.16) : .clear) }
-            }
+            ConversationTextView(text: rendered(rows.prefix(limit), highlighted: lines), content: .diff)
             if rows.count > limit {
                 Button("Show \(rows.count - limit) more lines") { showsAll = true }
                     .buttonStyle(.borderless)
@@ -863,15 +853,71 @@ struct ConversationDiff: View {
                     .padding(.vertical, 6)
             }
         }
-        .font(Font(theme.conversationCodeNSFont(-1)))
-        .textSelection(.enabled)
-        .task(id: ["\(rows.count)", language ?? "", "\(theme.foreground)"]) {
-            let input = rows.map { (old: $0.kind != .added, new: $0.kind != .removed, text: $0.text) }
-            highlighted = await ConversationHighlighting.diffLines(input, language: language, theme: theme)
+        .task(id: input) {
+            let lines = await ConversationHighlighting.diffLines(rows, language: language, style: input.style)
+            guard !Task.isCancelled, lines.contains(where: { $0 != nil }) else { return }
+
+            highlighted = (input, lines)
         }
         .background(theme.foreground.opacity(0.04), in: .rect(cornerRadius: 10))
         .clipShape(.rect(cornerRadius: 10))
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(theme.foreground.opacity(0.1)) }
+    }
+
+    private func rendered(_ shown: ArraySlice<ToolDiffRow>, highlighted: [NSAttributedString?]?) -> NSAttributedString {
+        let text = NSMutableAttributedString()
+        let font = theme.conversationCodeNSFont(-1)
+        let numberColor = NSColor(theme.secondary.opacity(0.6))
+        let foreground = NSColor(theme.foreground)
+        let secondary = NSColor(theme.secondary)
+        let added = NSColor(theme.working)
+        let removed = NSColor(theme.closed)
+        var paragraphs: [CGFloat: NSParagraphStyle] = [:]
+
+        for index in shown.indices {
+            let row = shown[index]
+            let number = row.number.map(String.init)
+            let marker = row.kind == .added ? "+" : row.kind == .removed ? "−" : " "
+            let markerColor = row.kind == .added ? added : row.kind == .removed ? removed : secondary
+            let numberWidth = number.map { max(28, ceil(($0 as NSString).size(withAttributes: [.font: font]).width)) } ?? 0
+            if paragraphs[numberWidth] == nil {
+                let markerCenter = numberWidth == 0 ? 15 : 23 + numberWidth
+                let codeStart = markerCenter + 13
+                let paragraph = NSMutableParagraphStyle()
+                let numberTab = numberWidth == 0 ? [] : [NSTextTab(textAlignment: .right, location: 10 + numberWidth)]
+                let codeTabs = NSParagraphStyle.default.tabStops.map { NSTextTab(textAlignment: .left, location: codeStart + $0.location) }
+                paragraph.tabStops = numberTab + [NSTextTab(textAlignment: .center, location: markerCenter), NSTextTab(textAlignment: .left, location: codeStart)] + codeTabs
+                paragraph.baseWritingDirection = .leftToRight
+                paragraph.headIndent = codeStart
+                paragraph.tailIndent = -10
+                paragraph.paragraphSpacingBefore = 1
+                paragraph.paragraphSpacing = 1
+                paragraphs[numberWidth] = paragraph
+            }
+
+            let numberPrefix = number.map { "\t\($0)" } ?? ""
+            let prefix = "\(numberPrefix)\t\(marker)\t"
+            let content = row.text.isEmpty ? " " : row.text
+            let terminator = index == shown.index(before: shown.endIndex) ? "" : "\n"
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: row.kind == .context ? secondary : foreground]
+            attributes[.paragraphStyle] = paragraphs[numberWidth]
+            if row.kind != .context { attributes[.conversationDiffBackground] = markerColor.withAlphaComponent(markerColor.alphaComponent * 0.16) }
+
+            let line = NSMutableAttributedString(string: prefix + content + terminator, attributes: attributes)
+            if let number { line.addAttribute(.foregroundColor, value: numberColor, range: NSRange(location: 1, length: number.utf16.count)) }
+            line.addAttribute(.foregroundColor, value: markerColor, range: NSRange(location: numberPrefix.utf16.count + 1, length: 1))
+            line.addAttribute(.conversationCopyText, value: "", range: NSRange(location: 0, length: prefix.utf16.count))
+            if let colored = highlighted?[index] {
+                colored.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: colored.length)) { color, range, _ in
+                    guard let color else { return }
+
+                    line.addAttribute(.foregroundColor, value: color, range: NSRange(location: prefix.utf16.count + range.location, length: range.length))
+                }
+            }
+            text.append(line)
+        }
+
+        return text
     }
 }
 

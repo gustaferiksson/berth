@@ -23,20 +23,19 @@ enum ConversationHighlighting {
         return colored
     }
 
-    static func diffLines(_ rows: [(old: Bool, new: Bool, text: String)], language: String?, theme: GhosttyTheme) async -> [AttributedString] {
-        let style = ReviewStyle.stored(ghostty: theme)
-        var result = rows.map { AttributedString($0.text) }
+    static func diffLines(_ rows: [ToolDiffRow], language: String?, style: ReviewStyle) async -> [NSAttributedString?] {
+        var result = [NSAttributedString?](repeating: nil, count: rows.count)
         for side in [false, true] {
-            let indices = rows.indices.filter { side ? rows[$0].new : rows[$0].old }
+            let indices = rows.indices.filter { side ? rows[$0].kind != .removed : rows[$0].kind != .added }
             guard let colored = await colored(indices.map { rows[$0].text }.joined(separator: "\n"), language: language, style: style) else { continue }
 
             var offset = 0
             for index in indices {
                 let range = NSRange(location: offset, length: rows[index].text.utf16.count)
                 offset = NSMaxRange(range) + 1
-                guard side || !rows[index].new, let line = try? AttributedString(colored.attributedSubstring(from: range), including: \.appKit) else { continue }
+                guard side || rows[index].kind == .removed else { continue }
 
-                result[index] = line
+                result[index] = colored.attributedSubstring(from: range)
             }
         }
         return result
