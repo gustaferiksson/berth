@@ -595,6 +595,8 @@ enum Snapshot {
     static let launcherQuery: String = issueQuery ?? UserDefaults.standard.string(forKey: "snapshotLauncher") ?? UserDefaults.standard.string(forKey: "snapshotSearch") ?? UserDefaults.standard.string(forKey: "snapshotPalette") ?? UserDefaults.standard.string(forKey: "snapshotPullRequests") ?? issueInboxQuery ?? ""
     #else
     static let launcherQuery = ""
+
+    static func deliverPlainKey(_ event: NSEvent?) -> NSEvent? { event }
     #endif
 
     #if DEBUG
