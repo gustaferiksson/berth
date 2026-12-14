@@ -112,12 +112,8 @@ for run in $(seq "$RUNS"); do
   for scenario in "${SCENARIOS[@]}"; do
     IFS='|' read -r name flags steps <<< "$scenario"
     [[ -z "$ONLY" || ",$ONLY," == *",$name,"* ]] || continue
-    home="$(mktemp -d "$OUT/home.XXXXXX")"
-    mkdir -p "$home/.claude"
-    log="$OUT/$name-$run.log"
     # shellcheck disable=SC2086
-    env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" "$APP" -snapshot "$OUT/$name-$run.png" $FIXTURE $flags -snapshotPerfSteps "$steps" > "$log" 2>&1 || echo "run $run $name failed, see $log" >&2
-    grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
+    launch "$name" "$run" $FIXTURE $flags -snapshotPerfSteps "$steps"
   done
 
   for scenario in "${RENDER_SCENARIOS[@]}"; do
@@ -132,12 +128,8 @@ for run in $(seq "$RUNS"); do
   fi
 
   [[ -z "$ONLY" || ",$ONLY," == *",document-tabs,"* ]] || continue
-  home="$(mktemp -d "$OUT/home.XXXXXX")"
-  mkdir -p "$home/.claude"
-  log="$OUT/document-tabs-$run.log"
   # shellcheck disable=SC2086
-  env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" "$APP" -snapshot "$OUT/document-tabs-$run.png" $TABS > "$log" 2>&1 || echo "run $run document-tabs failed, see $log" >&2
-  grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario document-tabs --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
+  launch document-tabs "$run" $TABS
 done
 
 { report "$OUT/rows.jsonl"; echo; report_frames "$OUT/rows.jsonl"; } | tee "$OUT/report.md"
