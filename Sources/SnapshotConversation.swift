@@ -13,6 +13,7 @@ enum ConversationProbe {
     static var scrollToTurnBottom: ((String) -> Void)?
     static var loadEarlier: (() async -> Void)?
     static var scrollToTop: (() -> Void)?
+    static var scrollToLatest: (() -> Void)?
     static var pausesAutoLoad = false
     static var clickAgent: (() -> Void)?
     static var expandTasks: (() -> Void)?
@@ -186,9 +187,9 @@ extension Snapshot {
                     print("perf conversation fixture: cloned \(source)")
                     return
                 }
-                let data = try heavyConversationFixture(turns: heavyConversationTurns)
+                let data = try showsStressConversation ? stressConversationFixture(turns: heavyConversationTurns) : heavyConversationFixture(turns: heavyConversationTurns)
                 try data.write(to: transcript, options: .atomic)
-                print("perf conversation fixture: generated \(heavyConversationTurns) turns, \(data.count) bytes")
+                print("perf conversation fixture: generated \(heavyConversationTurns) \(showsStressConversation ? "stress " : "")turns, \(data.count) bytes")
             } catch {
                 conversationPerfFailure("could not seed fixture: \(error)")
             }
