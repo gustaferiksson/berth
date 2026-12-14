@@ -116,6 +116,7 @@ struct BackgroundTaskPane: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(theme.foreground)
+        .environment(\.conversationCodeForeground, theme.foreground)
         .background(theme.background ?? Color(nsColor: .textBackgroundColor))
         .overlay { CardBorder() }
     }

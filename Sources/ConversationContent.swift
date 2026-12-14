@@ -581,8 +581,6 @@ struct ConversationCodeBlock: View {
             }
             ScrollView(maxHeight.isFinite ? [.horizontal, .vertical] : .horizontal) {
                 HighlightedConversationText(text: text, language: syntax ?? language)
-                    .font(Font(theme.conversationCodeNSFont(-1)))
-                    .textSelection(.enabled)
                     .padding(12)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
