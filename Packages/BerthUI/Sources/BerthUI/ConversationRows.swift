@@ -21,7 +21,7 @@ public struct PausablePeriodicSchedule: TimelineSchedule {
     let paused: Bool
 
     public func entries(from startDate: Date, mode _: TimelineScheduleMode) -> UnfoldFirstSequence<Date> {
-        sequence(first: startDate) { paused ? nil : $0.addingTimeInterval(interval) }
+        sequence(first: startDate) { paused ? nil : Date(timeIntervalSinceReferenceDate: (($0.timeIntervalSinceReferenceDate / interval).rounded(.down) + 1) * interval) }
     }
 }
 
