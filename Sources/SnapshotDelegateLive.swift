@@ -266,9 +266,9 @@ extension Snapshot {
             if name == "question", shown {
                 store.conversationModels[parent.id]?.answer(.digit1, waitingFor: current?.waitingFor, since: current?.statusUpdatedAt)
                 let answered = await eventually(120) {
-                    guard idle(parent.session, store: store) else { return false }
-
-                    return await turns(of: store.tabs.first { $0.id == parent.id }!, store: store).last?.reply.localizedCaseInsensitiveContains("apple") == true
+                    let entries = await Task.detached { url.flatMap { Agent.claude.harness.readTranscript?($0, nil, [])?.entries } ?? [] }.value
+                    let ask = entries.last { $0.kind == .toolUse && $0.name == "AskUserQuestion" }
+                    return ask != nil && entries.contains { $0.kind == .toolResult && $0.toolID == ask?.toolID && $0.text.contains("Apple") }
                 }
                 report("question answer reached Claude", answered != nil, answered.map { "after \(Int($0)) s" } ?? "state \(store.liveBySession[parent.session]?.controlState ?? "unknown")")
             }
