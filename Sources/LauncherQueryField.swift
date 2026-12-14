@@ -93,6 +93,7 @@ final class LauncherQueryTextField: NSTextField {
         guard let window, Store.shared.launcherField === self, Store.shared.launcherMode != nil, currentEditor() == nil else { return }
 
         window.makeFirstResponder(self)
+        currentEditor()?.selectedRange = NSRange(location: stringValue.utf16.count, length: 0)
     }
 }
 

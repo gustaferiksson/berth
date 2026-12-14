@@ -12,15 +12,23 @@ extension Snapshot {
         let isField = { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         let rounds = max(UserDefaults.standard.integer(forKey: "snapshotLauncherDeleteRounds"), 1)
         let keys: [(characters: String, keyCode: UInt16)] = [("a", 0), ("b", 11), ("c", 8), ("\u{7F}", 51)]
+        let shortcut = { (characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags) in
+            _ = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode).map(NSApp.sendEvent)
+        }
         let responderText = { (window.firstResponder as? NSTextView)?.string }
-        let searchShortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)
         let targets: [(label: String, view: NSView?)] = [
             ("terminal", store.tabs.first { $0.id == store.selectedTabID }?.terminal.attachedPlatformView),
             ("review diff", reviewTextView(in: window.contentView)),
         ]
         let opens: [(label: String, open: () async -> Void)] = [
+            ("new session by shortcut", { shortcut("n", 45, .command) }),
+            ("new session then diff takes focus", {
+                shortcut("n", 45, .command)
+                try? await Task.sleep(for: .milliseconds(300))
+                store.reviewModel?.focusesEditor = true
+            }),
             ("search", { AppAction.searchSessions.perform(on: store) }),
-            ("search by shortcut", { searchShortcut.map(NSApp.sendEvent) }),
+            ("search by shortcut", { shortcut("f", 3, [.command, .shift]) }),
             ("search from palette", {
                 AppAction.commandPalette.perform(on: store)
                 try? await Task.sleep(for: .milliseconds(300))
@@ -31,9 +39,9 @@ extension Snapshot {
                 try? await Task.sleep(for: .milliseconds(300))
                 store.reviewModel?.focusesEditor = true
             }),
-            ("palette", {
-                AppAction.commandPalette.perform(on: store)
-            }),
+            ("pull requests", { AppAction.pullRequests.perform(on: store) }),
+            ("issues", { store.launcherMode = .issues }),
+            ("palette by shortcut", { shortcut("k", 40, .command) }),
         ]
         var failures = 0
         var cases = 0
