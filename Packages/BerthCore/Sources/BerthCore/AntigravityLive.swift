@@ -30,7 +30,7 @@ public enum AntigravityLive {
                 cwd: tab.cwd,
                 kind: "tab",
                 status: status,
-                waitingFor: status == "waiting" ? PendingApproval.permissionPrompt : nil,
+                waitingFor: status == "waiting" ? WaitingReason.permissionPrompt : nil,
                 statusUpdatedAt: (file?.modified ?? tab.opened).timeIntervalSince1970 * 1000 + Double(waitingIndex ?? 0),
                 startedAt: tab.opened.timeIntervalSince1970 * 1000,
                 observesWaiting: step != nil

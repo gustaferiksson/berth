@@ -1610,7 +1610,7 @@ extension Snapshot {
             if showsAntigravityApproval {
                 let now = Date.now.timeIntervalSince1970 * 1000
                 store.fakeLiveSessions = [
-                    LiveSession(pid: 0, sessionId: sessionID, cwd: conversationFolder, kind: "tab", status: "waiting", waitingFor: PendingApproval.permissionPrompt, statusUpdatedAt: now, startedAt: now, observesWaiting: true),
+                    LiveSession(pid: 0, sessionId: sessionID, cwd: conversationFolder, kind: "tab", status: "waiting", waitingFor: WaitingReason.permissionPrompt, statusUpdatedAt: now, startedAt: now, observesWaiting: true),
                 ]
             }
             store.refresh()

@@ -158,7 +158,7 @@ Decided from the mock (`place` groups, `row` nested, `keep` move, `sugg` inline)
 
 ## Issue page
 
-An issue's page (`IssuePageBody`, opened by `Store.reveal(.issue)`, docs/adr/0014) keeps the gathering the issue cards had: its linked pull requests (GitHub's plus the ones Berth linked, `Store.issueLinks`) and the sessions working on it (`Store.sessions(workingOn:)`), each opening through the same reveal path. Start Session on the page or in a launcher row's menu uses the issue session plan. The launcher has no issue detail of its own.
+An issue's page (`IssuePageBody`, opened by `Store.reveal(.issue)`) keeps the gathering the issue cards had: its linked pull requests (GitHub's plus the ones Berth linked, `Store.issueLinks`) and the sessions working on it (`Store.sessions(workingOn:)`), each opening through the same reveal path. Start Session on the page or in a launcher row's menu uses the issue session plan. The launcher has no issue detail of its own.
 
 ## Review: task card and stacked repos
 

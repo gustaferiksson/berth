@@ -1,6 +1,6 @@
 # Antigravity
 
-Antigravity is the opt-in `Harness.antigravity` descriptor in BerthCore `Harness.swift` (docs/adr/0007). It uses `.tabSignals`, `AntigravityLive.sessions` and an `AntigravityLaunch` claim. Its capabilities are `.conversation`, `.needsYou`, `.approvals`, `.idleUnload`, `.remote`, `.sendsWhileWorking`, `.permissionModes`, `.attachments` (a pasted image path attaches as media), `.bashMode` (`!` activates bash mode), `.pullRequestLinks`, `.backgroundTasks` and `.worktrees`.
+Antigravity is the opt-in `Harness.antigravity` descriptor in BerthCore `Harness.swift`. It uses `.tabSignals`, `AntigravityLive.sessions` and an `AntigravityLaunch` claim. Its capabilities are `.conversation`, `.needsYou`, `.approvals`, `.idleUnload`, `.remote`, `.sendsWhileWorking`, `.permissionModes`, `.attachments` (a pasted image path attaches as media), `.bashMode` (`!` activates bash mode), `.pullRequestLinks`, `.backgroundTasks` and `.worktrees`.
 
 `AntigravityIndex` reads `~/.gemini/antigravity-cli/history.jsonl`, `annotations/<uuid>.pbtxt` and `brain/<uuid>/.system_generated/logs/transcript_full.jsonl`. The watcher refreshes the index on changes to history, annotations, brain or conversations. The live reader queries one SQLite table in read-only mode.
 

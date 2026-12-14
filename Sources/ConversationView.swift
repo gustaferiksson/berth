@@ -92,6 +92,11 @@ struct ConversationView: View {
             .onChange(of: unresolvedWait, initial: true) {
                 detailObservation = unresolvedWait.map { (wait: $0, date: Date.now) }
             }
+            .task(id: harness.readApproval == nil ? unresolvedWait : nil) {
+                guard harness.readApproval == nil, unresolvedWait != nil, let live else { return }
+
+                await model.readScreenApproval(for: live)
+            }
             .task(id: detailObservedAt) {
                 guard let detailObservedAt else { return }
 

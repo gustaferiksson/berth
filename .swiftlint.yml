@@ -209,7 +209,7 @@ custom_rules:
   line_fragment_padding:
     name: Line Fragment Padding
     regex: 'lineFragmentPadding\s*=\s*(?!0\b|\s)'
-    message: 'TextKit 2 puts the container origin at -lineFragmentPadding, so a live resize re-anchors the scroll by the padding. Keep it 0 (docs/adr/0003).'
+    message: 'TextKit 2 puts the container origin at -lineFragmentPadding, so a live resize re-anchors the scroll by the padding. Keep it 0 (design/review-implementation.md).'
   tine_default_launch:
     name: Tine Default Launch
     regex: 'TineClient\(\)|TineClient\.launchApp'

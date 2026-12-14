@@ -24,7 +24,7 @@ The header's "→ base" is a plain-style `Menu` with an inline `Picker` ('ref ·
 
 ## Review list and history
 
-The branch header and comments bar sit above and below one `List`. The accordions use `SidebarSection`. Expansion state is stored in `collapsedReviewSections`. Snapshots keep overrides on `ReviewModel.expansionOverrides`.
+The branch header and comments bar sit above and below one `List`. The accordions use `SidebarSection` (one `Button` with its own chevron: the system `Section(isExpanded:)` header ignored clicks on screen). Expansion state is stored in `collapsedReviewSections`. Snapshots keep overrides on `ReviewModel.expansionOverrides`.
 
 `movePersistedPanelTab` applies an older `reviewPanelTab` once. `preview` opens Preview, `comments` opens the comments list, `files` opens Files and `graph` opens Commits and History.
 
@@ -96,11 +96,11 @@ Syntax and changed words are rendering attributes set in `renderingAttributesVal
 
 Indent guides (`ReviewTextView.drawIndentGuides`, `ReviewStyle.indentGuide`) are 1 pt lines drawn after the row fills over visible rows only, one per `indentUnit` (2 or 4, picked per file; a tab is 4 columns), blank lines taking the lesser neighbouring indent, none on unified removed rows. Fira Code's ligatures render with the default attributes, so no feature is set. SwiftTreeSitter sorts spans by node depth first and the last covering span wins, so a deeper node's capture beats an ancestor's (the regex's closing `/` needs its own pattern); a missing or broken query turns highlighting off for that language silently.
 
-## TextKit 2 layout (see docs/adr/0003)
+## TextKit 2 layout
 
 Both sides lay out fully (`ensureLayout`, ~70 ms per 5,000 lines) and then take that layout's height, so their heights match and scroll sync is the clip view's y. The layout must stay whole: TextKit 2's `layoutViewport` flushes fragments outside the viewport, which come back at estimated positions off `top(ofRow:)`, and NSTextView's `textContainerOrigin` getter (also through `super`) then lays out the whole document again (the old 0.45 s per side scroll stall on a 29k-line file). `makeSide` therefore switches each text view's layout manager to `ReviewTextLayoutManager` (`object_setClass`), whose no-op override of the private `flushTextLayoutFragmentsFromLocation:direction:` keeps every fragment; if a macOS release renames that selector the stalls return (a `-snapshotReview` wheel scroll through package-lock shows it).
 
-Overriding the getter or pinning the frame instead left jumps and the document end at estimated positions (see docs/adr/0003-textkit2-flush-override.md). `ReviewTextView.layoutManager` returns nil: reading it on an NSTextView silently switches to TextKit 1. The gutter is a sibling view, not an `NSRulerView` (on macOS 26 the ruler overlays the clip view instead of tiling beside it), and fills `bounds`, not `dirtyRect` (views don't clip to bounds, so a dirty rect fill painted over the whole screen). Gutter, minimap and ruler forward `scrollWheel` to the scroll view.
+Overriding the getter or pinning the frame instead left jumps and the document end at estimated positions. `ReviewTextView.layoutManager` returns nil: reading it on an NSTextView silently switches to TextKit 1. The gutter is a sibling view, not an `NSRulerView` (on macOS 26 the ruler overlays the clip view instead of tiling beside it), and fills `bounds`, not `dirtyRect` (views don't clip to bounds, so a dirty rect fill painted over the whole screen). Gutter, minimap and ruler forward `scrollWheel` to the scroll view.
 
 The gutter draws no separator of its own: the diff column is a bordered card, and a unified-mode gutter line once doubled its boundary line.
 

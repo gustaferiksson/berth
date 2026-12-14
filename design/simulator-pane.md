@@ -4,7 +4,7 @@ An opt-in pane (`simulatorEnabled`, Settings > Simulator, off by default) that s
 
 ## What shipped
 
-- Pane: `SimulatorPane` and `SimulatorSidebar` (device list, New Device, Boot, Shut Down) in the pane switcher (⇧⌘I), driven by `SimulatorModel` (one per `Store`). Pane modes are in docs/adr/0010.
+- Pane: `SimulatorPane` and `SimulatorSidebar` (device list, New Device, Boot, Shut Down) in the pane switcher (⇧⌘I), driven by `SimulatorModel` (one per `Store`). Pane modes are in design/flows-review.md.
 - Agent path: `berth sim *` goes CLI, control socket, `ControlService.handle`, then `ControlServiceSimulator`. `BrowserAccess(subject: .simulator)` asks once per Claude session (setting `agentSimulatorControl`, separate from the browser's).
 - Every command acts on the caller's session device only. The caller is the Claude tab or a terminal it opened, as for `berth browser`.
 - Spawns use argument arrays and only udids that came from `simctl list`. `SimctlRunner` runs them off the main thread with a 30 s timeout; `AxeRunner` runs AXe.

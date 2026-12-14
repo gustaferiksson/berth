@@ -129,7 +129,7 @@ public nonisolated struct LiveActivityTracker: Sendable {
             switch source.status {
             case "busy": phase = .working
             case "shell": phase = .shell
-            case "waiting": phase = source.waitingFor == "needs input" ? .input : .approval
+            case "waiting": phase = ["input needed", "needs input"].contains(source.waitingFor) ? .input : .approval
             default: return nil
             }
             let previous = lastActive[source.id]
