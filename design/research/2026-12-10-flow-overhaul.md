@@ -85,7 +85,7 @@ Takeaway: Claude desktop keeps PR as a status chip on the session (no native PR 
 
 Three stacked navigation levels today:
 
-1. Mode (`PaneHost.swift:5`, `ModeSwitcher`): Changes, Files, Browser, Terminal, Tasks, Simulator. Each mode swaps the sidebar and the diff column together (docs/adr/0010-pane-host.md). Clicking the active mode hides the panel (`Store.selectPane`, `Store.swift:1529`).
+1. Mode (`PaneHost.swift:5`, `ModeSwitcher`): Changes, Files, Browser, Terminal, Tasks, Simulator. Each mode swaps the sidebar and the diff column together. Clicking the active mode hides the panel (`Store.selectPane`, `Store.swift:1529`).
 2. Review scope inside Changes: Changes, PRs, Commits, Files, Edited (`ReviewScope.swift`).
 3. Diff tabs in the column: preview and kept tabs, PR diff tabs, PR details tabs, commit tabs (`ReviewView.swift:1994`, `ReviewModel.swift:405`).
 
@@ -142,7 +142,7 @@ No approve, request-changes, submit-review, merge, issue comment or close action
 | 14 | Related items always leave | "Closes", "Closed by", linked issue in PR details open GitHub even when the PR is in Review (`ItemPreviewView.swift:316-325`, `ReviewPullRequestDetails.swift:66`). |
 | 15 | Link setting forks every link | `githubLinksOpenInBerth` (default off, `Browser.swift:603`) decides Berth Browser pane vs `NSWorkspace.open` for every `openURL` (`Store.swift:1588-1602`, `ContentView.swift:183,664`, `PaneHost.swift:47`). Conversation links use a second setting (`ConversationView.swift:163`). |
 | 16 | Modifier-only paths | Cmd-click means GitHub in PR rows (`ReviewPullRequests.swift:293`), working file in change rows, double-click means keep (`ReviewView.swift:1341,1347`). None shown in UI. |
-| 17 | Duplicate navigation | Files tree exists in Files mode and in Review's Files scope; In code `SessionPanel` maps Browser to `ReviewPanel` (`PaneHost.swift:87-91`) but ADR 0010 says Browser hides the mode sidebar, so treat that as dead or latent. |
+| 17 | Duplicate navigation | Files tree exists in Files mode and in Review's Files scope; In code `SessionPanel` maps Browser to `ReviewPanel` (`PaneHost.swift:87-91`) but the mode design says Browser hides the mode sidebar, so treat that as dead or latent. |
 | 18 | Remote is view-only | Remote requests are `pullRequest`, `pullRequestFiles`, `pullRequestDiff`, `pullRequestCommits`, `changes`, `changeDiff`, `editedFile` (`RemoteProtocol.swift:966-975`); none comments, approves or checks out. |
 
 External exits to github.com today: PR and issue buttons (`Sidebar.swift:1256,1430`, `ReviewPullRequests.swift:19,67,294,433`, `ReviewExtraIssues.swift:29,61`, `ReviewPullRequestDetails.swift:28,66`, `ReviewRepositories.swift:908`), Launcher (`Launcher.swift:1134-1140`), hover card (`ItemPreviewPanel.swift:421-429`), blame hover, Browser pane link clicks (`Browser.swift:354`).
@@ -204,14 +204,14 @@ Rules (the whole contract):
 |---|---|
 | Strip | One tab strip replaces the mode switcher, Review scopes and the diff-tab strip. |
 | Fixed tabs (first, not closable) | Changes (uncommitted, committed, commits, branch card, edited-by-session as a section for non-git sessions), Files. |
-| Openable tabs | File or diff (preview italic, kept on double-click, as today), Commit, PR #n, Issue #n, Browser (one tab, its internal page tabs per ADR 0011 stay), Terminal (the session's owned shells), Simulator, Tasks (background shells), Agents (children, D5). Tasks and Agents appear only when there is something to show (Claude desktop does the same). |
+| Openable tabs | File or diff (preview italic, kept on double-click, as today), Commit, PR #n, Issue #n, Browser (one tab, its internal page tabs stay), Terminal (the session's owned shells), Simulator, Tasks (background shells), Agents (children, D5). Tasks and Agents appear only when there is something to show (Claude desktop does the same). |
 | What opens a tab | Rule 1, `berth show-pr` and MCP tools, and later an opt-in proactive open when a turn finishes (T3). Never while the user is typing in the panel. |
 | Closing | Drag to reorder, close, close others, close to right, reopen closed (T3). Fixed tabs cannot close. "Kept" replaces pinning. |
 | Scope | Per selected context (session, or window set for PR, issue, terminal). Persisted behind `persistsTabs` as a list of tabs per context id. Today's `ReviewModel` per session already holds tabs, so that is the seed. |
 | Layout | Single column with the strip on top; Changes tab shows the file list, opening a file switches to a diff tab. A "Show list" toggle keeps today's list + document two-column layout when the pane is wide (document needs 440 pt, design/review-panel.md). |
 | Toolbar | One toggle shows or hides the panel (`showsReviewPanel`); mode segments disappear. Shortcuts for Changes, Files, Browser, Terminal stay and focus or open the tab. |
 
-Supersedes in part: docs/adr/0010 (modes switch sidebar and column together), docs/adr/0011 (Browser keeps its own Safari-style header with pinned and session tabs; in the strip Browser is ONE tab that keeps that header inside, never a second strip nested in the first), the layout section of design/review-panel.md. Terminal surfaces stay mounted outside the strip (ADR 0002 and 0010: owned shells float over the split); the Terminal tab is a frame the floating surfaces align to, as the Terminal pane does today.
+Supersedes in part: the pane-mode and Browser-tab designs (modes switch sidebar and column together; Browser keeps its own Safari-style header with pinned and session tabs; in the strip Browser is ONE tab that keeps that header inside, never a second strip nested in the first), the layout section of design/review-panel.md. Terminal surfaces stay mounted outside the strip (owned shells float over the split); the Terminal tab is a frame the floating surfaces align to, as the Terminal pane does today.
 
 ### D3. Left sidebar: Terminals / Sessions / Issues / PRs
 
@@ -246,14 +246,14 @@ Issue tab: title, state, description, labels, assignees, project status, comment
 
 | Aspect | Proposal |
 |---|---|
-| Transport | `berth mcp`: stdio MCP server, a subcommand of the existing `berth-cli`, speaking the existing Unix socket (ADR 0008). Identity comes from `BERTH_TAB_ID` and the per-launch token, as for every `berth` call. stdio is the common denominator across Claude, Codex and agy; no port, no OAuth. T3's HTTP injection would need a localhost listener plus a per-session header; Berth only listens for Remote today. |
+| Transport | `berth mcp`: stdio MCP server, a subcommand of the existing `berth-cli`, speaking the existing Unix socket. Identity comes from `BERTH_TAB_ID` and the per-launch token, as for every `berth` call. stdio is the common denominator across Claude, Codex and agy; no port, no OAuth. T3's HTTP injection would need a localhost listener plus a per-session header; Berth only listens for Remote today. |
 | Registration | Same pattern as the skill: installed only on click in Settings > General > Agent control. Claude `claude mcp add --scope user berth -- berth mcp`, Codex `codex mcp add berth -- berth mcp` (both syntaxes unverified), agy (unverified: find its MCP config before building). Codex and others may not forward `BERTH_TAB_ID` to MCP children, so use the config's env forwarding list (unverified). Fallback if a harness cannot: bake the tab id into the launch line (Berth already builds it: `ClaudeLaunch`, `CodexLaunch`, `AntigravityLaunch`). |
 | Tools | `berth_capabilities` (enabled harnesses, models via `Harness.launchModels`, permission modes, worktree support), `delegate_task`, `delegate_status`, `delegate_wait` (until settled, capped per call), `delegate_send` (follow-up), `delegate_cancel`, `delegate_list`, `berth_link` (open an issue or PR as a tab beside the session). Names avoid collision with Berth's Task. Browser, simulator, terminal, review and show-pr stay in the CLI skill; later they can become MCP tools the same way (T3 does `preview_*`). |
 | delegate_task args | `prompt` (required; child sees nothing else), `harness` (claude, codex, antigravity; default same as parent), `model`, `effort`, `title`, `isolation` shared or worktree (reuse `startsInWorktree` and `wt`), `cwd` (optional; T3 has none), `permission` inherit by default and never broader than the parent (T3's clamp, using `Harness.permissionModes`), `mode` async (default) or wait with `timeoutSec` (timeout does not cancel). |
 | Result | `delegateId` (the child tab id), `status` (starting, working, waiting, idle, failed, cancelled), `summary` (child's last assistant message from `Harness.readTranscript`, bounded), `pendingQuestion` when waiting. Same shape for all harnesses. |
 | Wake | On child settle (idle or waiting), Berth queues a message to the parent: a `<berth_delegate_result>` block (stripped from the bubble like `<berth_handoff>`, `Handoff.message(in:)`), delivered with `Store.submit` when the parent is idle and held while it is busy or waiting (prompts are refused while `waiting`, design/remote.md). Needs a per-harness check that a submitted prompt starts a turn: handoff proves paste works for Claude and Codex, agy uses the Alt+Enter paste path (design/antigravity.md). Tool result tells the parent not to poll. A child waiting on the user gets no wake; it surfaces in Needs Attention. |
 | Cancel | `delegate_cancel` interrupts then closes the child tab (existing Store stop and close paths); Stop on the parent cascades to its running children (new). Closing a parent asks about running children. |
-| Limits | T3 has no depth cap; Berth must cap since each child is a live pty kept mounted (ADR 0002). Proposal: 4 running children per parent, depth 2, child prompt prefix says do the work yourself (decision E7). |
+| Limits | T3 has no depth cap; Berth must cap since each child is a live pty kept mounted. Proposal: 4 running children per parent, depth 2, child prompt prefix says do the work yourself (decision E7). |
 | Children render | Real session tabs with `parentLink` (exists: `StoreAgentTasks.swift`), nested under the parent row; Agents tab on the parent's right side (rows: harness icon, title, status, elapsed, result preview, Open, Stop); a result card in the parent's Conversation (extends `ConversationSubagentView`); children still join the parent's task. Opening a child selects its tab in the centre (the pty lives there); Cmd-click opens its Conversation in a right-side tab. |
 | Native subagents | Stay as is (Claude Task tool, read-only inline view). Rule copied from T3: native for same harness and short work, delegate_task for another harness, a worktree, or independent long work. |
 | Replaces | Skill section "Delegating to a sub-session" (`ControlInstall.swift:66-76`) and the CLI path `open-session --background`, `wait`, `read`, `send`, `close` for delegation. The `openedBy` ownership rule (`ControlService.swift:142`) moves to the MCP layer. The `-snapshotHandoffLive delegate:` probes move to MCP. |
@@ -287,7 +287,7 @@ Not removed: Conversation view, handoff (design/handoff.md, still the way to mov
 | 3 | Tab strip: fold modes, scopes and diff tabs into one strip, per-context persistence; Agents tab | mode switcher, PRs, Edited and Files scopes | `-snapshotReviewSurfaces` (terminals survive), tab persistence round trip |
 | 4 | Left sidebar sections Issues and PRs, Needs Attention across kinds, nested children, task overview tab | Launcher issue detail, task toggle-only click | `-snapshotRowHeights`, multi-select, keyboard walk |
 | 5 | Child polish: approvals bubble to the parent card, result cards in Conversation, Stop cascade, concurrency cap; Remote and iOS parity for PR, issue and children views | `openedBy` special cases | Remote snapshot, iOS build |
-| 6 | Clean-up PR: dead code, ADR 0010 and 0011 superseded, docs (flows-review, flows-sidebar, flows-tasks, SETTINGS) and a new ADR for the object contract | all leftovers | lint and tests |
+| 6 | Clean-up PR: dead code, pane-mode docs superseded, docs (flows-review, flows-sidebar, flows-tasks, SETTINGS) | all leftovers | lint and tests |
 
 Layers 1 and 2 are independent tracks. If one goes first after layer 0, take 2: the delegation gap is the largest functional hole and needs no UI.
 
@@ -317,7 +317,7 @@ Layers 1 and 2 are independent tracks. If one goes first after layer 0, take 2: 
 |---|---|---|
 | Tab scope (1) | Per session | As recommended. A PR or issue opened with no session gets a window-level set. |
 | List and document (2) | Keep two columns | Overrides (c). The change list stays beside the document; no single-column mode. |
-| Opening a child (11) | Right tab, like T3 | Overrides (a). The parent stays in the centre and the child opens as a right-side tab. The child's terminal must stay mounted (ADR 0002), so the right tab hosts the child's Conversation or terminal without tearing the pty down. |
+| Opening a child (11) | Right tab, like T3 | Overrides (a). The parent stays in the centre and the child opens as a right-side tab. The child's terminal must stay mounted, so the right tab hosts the child's Conversation or terminal without tearing the pty down. |
 | Removals (D6) | Delete all, or list them for a pick | Nothing is deleted until the user has seen the list (sent 2026-12-10). Keep the issue card behaviour the user likes: an issue gathers its folders (worktrees) and PRs under it. Whatever replaces the launcher issue view and task rows must keep that. Each removal is listed in its layer's PR so the user can veto one. |
 | Sidebar (3, 15) | Linked in the sidebar, full lists as pages | (c) of decision 15: sections show the issues and PRs sessions touch; a footer bar opens full Issues and PRs pages. |
 | PR or issue with no session (4) | Start-session prompt | As recommended. |

@@ -1,6 +1,6 @@
 # Files mode
 
-The Files mode of the right side (ADR 0010). It needs Review enabled, because the pane is Review's editor.
+The Files mode of the right side. It needs Review enabled, because the pane is Review's editor.
 
 - Sidebar: `FilesPanel` lists the session's worktree root lazily. `FilesModel` (one per Claude tab, `Store.filesModels`) lists a folder only when it is expanded, hides `.git`, and hides ignored entries unless the eye toggle is on (`ReviewGit.ignored`, one `git check-ignore --stdin` per folder). Status letters come from `ReviewModel.changes.uncommitted`, folders with changes get a dot.
 - Filter: a substring match over `ReviewGit.files` (tracked and untracked, never ignored), shown as a flat list with each file's folder.
