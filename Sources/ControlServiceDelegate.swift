@@ -155,7 +155,8 @@ extension ControlService {
     private func isTrusted(_ folder: String) -> Bool {
         guard let config = try? String(contentsOf: Store.codexDirectory.appending(path: "config.toml"), encoding: .utf8) else { return false }
 
-        return CodexTrust.isTrusted(folder, repositoryRoot: RepositoryRoot.resolve(folder), config: config)
+        let resolved = URL(filePath: folder).resolvingSymlinksInPath().path
+        return CodexTrust.isTrusted(resolved, repositoryRoot: RepositoryRoot.resolve(resolved), config: config)
     }
 
     private func refreshLatestReply(of id: Tab.ID) async {
