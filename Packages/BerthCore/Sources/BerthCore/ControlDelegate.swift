@@ -16,6 +16,17 @@ public enum DelegateStatus: String, Codable, Sendable {
     public var isSettled: Bool { self != .starting && self != .working }
 
     public var isRunning: Bool { self == .starting || self == .working || self == .waiting }
+
+    public var label: String {
+        switch self {
+        case .starting: "Starting"
+        case .working: "Working"
+        case .waiting: "Waiting"
+        case .idle: "Done"
+        case .failed: "Failed"
+        case .cancelled: "Cancelled"
+        }
+    }
 }
 
 public struct DelegateRefusal: Error, Equatable {
@@ -122,6 +133,9 @@ public enum DelegatePolicy {
     public static let maxDepth = 2
     public static let maxWaitSeconds = 45.0
     public static let summaryCharacters = 4000
+    public static let trustPromptSeconds = 3.0
+    public static let unstartedSeconds = 30.0
+    public static let titleCharacters = 120
     public static let openTag = "<berth_delegate>"
     public static let closeTag = "</berth_delegate>"
     public static let resultOpenTag = "<berth_delegate_result>"
@@ -147,6 +161,23 @@ public enum DelegatePolicy {
             "",
             prompt,
         ].joined(separator: "\n")
+    }
+
+    public static func unstarted(harnessName: String, folder: String, age: TimeInterval, blockedOnTrust: Bool) -> (status: DelegateStatus, pendingQuestion: String?) {
+        if blockedOnTrust, age >= trustPromptSeconds {
+            return (.waiting, "\(harnessName) asks whether to trust \(URL(filePath: folder).lastPathComponent). Answer it in the delegate's tab and it starts.")
+        }
+        if age >= unstartedSeconds {
+            return (.waiting, "\(harnessName) hasn't started after \(Int(unstartedSeconds)) s. It may be asking something in its terminal, so open it to answer.")
+        }
+        return (.starting, nil)
+    }
+
+    public static func childTitle(title: String?, prompt: String) -> String {
+        if let title, !title.isEmpty { return title }
+
+        let line = Handoff.message(in: prompt).split(whereSeparator: \.isNewline).first { $0.contains { !$0.isWhitespace } } ?? ""
+        return String(line.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(titleCharacters))
     }
 
     public static func summary(of reply: String) -> String? {
@@ -179,13 +210,42 @@ public enum DelegatePolicy {
         return results
     }
 
-    public static func readable(_ prompt: String) -> String {
+    public static func returnedCaption(_ result: ControlDelegate) -> String {
+        "Result of \u{201C}\(result.title ?? "the delegated task")\u{201D} returned to this session"
+    }
+
+    public static func readableCard(title: String, harness: String, model: String?, status: DelegateStatus?, minutes: Int?, pendingQuestion: String?, latestReply: String?) -> String {
+        let head = [title, ([harness] + [model].compactMap(\.self)).joined(separator: " "), status?.label ?? "Started", minutes.map { $0 < 1 ? "under a minute" : "\($0) min" }].compactMap(\.self).joined(separator: " · ")
+        let question = status == .waiting ? pendingQuestion.map { "Needs an answer. \($0)" } : nil
+        let reply = latestReply.map { String($0.split(whereSeparator: \.isNewline).prefix(3).joined(separator: "\n").prefix(280)) }
+        return [head, question ?? reply].compactMap(\.self).joined(separator: "\n\n")
+    }
+
+    public static func readable(_ prompt: String, called: Set<String> = []) -> String {
         let results = results(in: prompt)
         guard !results.isEmpty else { return prompt }
 
         return results.map { result in
+            guard !called.contains(result.delegateId) else { return returnedCaption(result) }
+
             let name = result.title ?? result.delegateId
             return ["Delegated task \"\(name)\" (\(result.harness)) is \(result.status.rawValue).", result.summary].compactMap(\.self).joined(separator: "\n\n")
         }.joined(separator: "\n\n")
+    }
+}
+
+public extension ControlDelegate {
+    init?(resultText text: String) {
+        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end, let delegate = try? JSONDecoder().decode(Self.self, from: Data(text[start...end].utf8)) else { return nil }
+
+        self = delegate
+    }
+}
+
+public extension ToolCall {
+    var delegate: ControlDelegate? {
+        guard kind == .delegate, let result else { return nil }
+
+        return ControlDelegate(resultText: result.text)
     }
 }

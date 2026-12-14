@@ -14,7 +14,7 @@ let conversationExpandsAll = false
 let conversationShowsTasksExpanded = false
 #endif
 
-private let markerWidth = 16.0
+let markerWidth = 16.0
 private let collapsedDiffRows = 14
 
 extension EnvironmentValues {
@@ -65,7 +65,7 @@ struct ConversationPrompt: View {
     var body: some View {
         let results = DelegatePolicy.results(in: entry.text)
         if !results.isEmpty {
-            VStack(alignment: .trailing, spacing: 8) { ForEach(results, id: \.delegateId) { ConversationDelegateResultCard(result: $0) } }
+            ConversationDelegateWake(results: results)
         } else if entry.name == "bash" {
             shell
         } else {

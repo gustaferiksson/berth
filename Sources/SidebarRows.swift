@@ -294,7 +294,8 @@ struct TabRow: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let state = store.rowState(of: live)
+        let delegate = store.delegateStates[tab.id]
+        let state = store.rowState(of: live) ?? (delegate?.status == .waiting ? .needsYou(delegate?.pendingQuestion) : nil)
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))

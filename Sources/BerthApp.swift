@@ -107,6 +107,9 @@ struct BerthApp: App {
                 Button("Select Last \(tabNoun)") { isBrowser ? appDelegate.store.browser.selectTab(number: 9) : appDelegate.store.selectTab(number: 9) }
                     .keyboardShortcut("9")
                 Divider()
+                AppAction.openInSeparateWindow.menuButton(appDelegate.store)
+                    .disabled(!AppAction.openInSeparateWindow.isAvailable(in: appDelegate.store))
+                Divider()
             }
             CommandGroup(after: .sidebar) {
                 AppAction.commandPalette.menuButton(appDelegate.store)
@@ -279,11 +282,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "segment \(store.sidebarSegment.rawValue) tab \(store.tabs.first { $0.id == store.selectedTabID }.map { "\($0.kind)" } ?? "none") pane \(store.shownPane.map { "\($0)" } ?? "none") launcher \(store.launcherMode.map { "\($0)" } ?? "closed")"
         }
         let routeKey = { [store] (event: NSEvent) -> NSEvent? in
-            guard event.window?.identifier?.rawValue.hasPrefix("main") == true else { return event }
+            guard let window = event.window, window.identifier?.rawValue.hasPrefix("main") == true || window is SeparateTabWindow else { return event }
 
             store.lastKeyInput = .now
             let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
-            if store.launcherMode != nil, store.launcherField?.currentEditor() == nil {
+            if window is SeparateTabWindow, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
+                window.performClose(nil)
+                return nil
+            }
+            if store.launcherMode != nil, !(window is SeparateTabWindow), store.launcherField?.currentEditor() == nil {
                 store.launcherField?.holdFocus()
                 // Keys queued behind ⌘N arrive before the launcher field can take focus, so they would reach the session view.
                 let isPending = store.launcherField?.currentEditor() == nil

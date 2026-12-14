@@ -1,5 +1,7 @@
 # 0002 Keep every terminal surface mounted
 
+Amended by 0016: a surface can move to a separate window and back without being recreated.
+
 ## Context
 
 Removing a `TerminalSurfaceView` tears down its shell. Tabs switch constantly, and Review's split and orientation changes move views around.

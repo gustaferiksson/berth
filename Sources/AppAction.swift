@@ -8,7 +8,7 @@ enum AppAction: Hashable {
     case groupBy(GroupingMode)
     case simulatorScale(SimulatorScale)
     case homeButton, lockDevice, siriButton, saveSimulatorScreenshot, toggleSimulatorAppearance
-    case newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
+    case newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, openInSeparateWindow, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
     case goBack, goForward, previousChange, nextChange
     case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, showBrowserHistory, reloadPage, browserBack, browserForward, showWebInspector, findInPage, findNextInPage, findPreviousInPage
     case closeTerminal, copyTerminal, pasteTerminal, selectAllInTerminal, nextTab, previousTab
@@ -22,7 +22,7 @@ enum AppAction: Hashable {
     case continueIn(Agent)
 
     private static let launcherActions: [Self] = [.filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
-    private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
+    private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .openInSeparateWindow, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
     static let palette = launcherActions + workspaceActions + reviewNavigationActions + [.caret(.quickFix), .restartLanguageServers] + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
@@ -56,6 +56,7 @@ enum AppAction: Hashable {
         case .expandAllGroups: "Expand All Groups"
         case .showStats: "Show Stats"
         case .harbor: "Harbor"
+        case .openInSeparateWindow: "Open in Separate Window"
         case .showChanges: "Show Changes"
         case .hideChanges: "Hide Changes"
         case .showChangesPane: "Show Changes Pane"
@@ -172,6 +173,7 @@ enum AppAction: Hashable {
         case .groupBy: "sidebar"
         case .showStats: "usage tokens charts activity"
         case .harbor: "ambient boats piers overview"
+        case .openInSeparateWindow: "float detach pop out window session terminal"
         case .showChanges, .hideChanges: "review diff branch changes comments panel"
         case .showChangesPane: "review diff pane column"
         case .showFilesPane: "files folder tree explorer pane column"
@@ -270,6 +272,7 @@ enum AppAction: Hashable {
         case .expandAllGroups: "rectangle.expand.vertical"
         case .showStats: "chart.bar.xaxis"
         case .harbor: "sailboat"
+        case .openInSeparateWindow: "macwindow.on.rectangle"
         case .showChanges, .hideChanges, .showChangesPane: "plus.forwardslash.minus"
         case .showFilesPane: "folder"
         case .showTasksPane: "list.bullet.rectangle"
@@ -379,6 +382,7 @@ enum AppAction: Hashable {
         case .clearTerminal: KeyboardShortcut("k", modifiers: [.command, .option])
         case let .groupBy(mode): KeyboardShortcut(KeyEquivalent(Character("\((GroupingMode.allCases.firstIndex(of: mode) ?? 0) + 1)")), modifiers: [.control, .command])
         case .showStats: KeyboardShortcut("s", modifiers: [.command, .shift])
+        case .openInSeparateWindow: KeyboardShortcut("n", modifiers: [.command, .option])
         case .showChanges, .hideChanges: KeyboardShortcut("r", modifiers: [.command, .shift])
         case .showChangesPane: KeyboardShortcut("d", modifiers: [.command, .shift])
         case .showFilesPane: KeyboardShortcut("e", modifiers: [.command, .shift])
@@ -538,6 +542,8 @@ enum AppAction: Hashable {
 
         case .caret: store.isReviewTextFocused || self == .caret(.quickFix) && store.launcherMode == .palette && (store.paletteResponder as? ReviewTextView)?.onCodeActions != nil
 
+        case .openInSeparateWindow: store.mainTabID != nil && !store.isHarborShown
+
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .searchSessions, .newTerminal, .switchTerminal,
              .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .settings, .checkForUpdates: true
 
@@ -545,6 +551,7 @@ enum AppAction: Hashable {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     func perform(on store: Store) {
         switch self {
         case .commandPalette: togglePalette(in: store)
@@ -589,6 +596,8 @@ enum AppAction: Hashable {
         case .showStats: store.isStatsRequested = true
 
         case .harbor: store.isHarborShown.toggle()
+
+        case .openInSeparateWindow: if isAvailable(in: store), let id = store.mainTabID { store.openInSeparateWindow(.tab(id)) }
 
         case .showChanges, .showChangesPane, .showFilesPane: store.showReviewPane(self == .showFilesPane ? .files : .changes)
 

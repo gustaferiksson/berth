@@ -147,6 +147,13 @@ extension Store {
             )
         }
         let terminalIDs = terminals.filter(matchesTab).map(\.id)
+        let unclaimedDelegates = tabs.filter { $0.sessionID == nil && delegateStates[$0.id] != nil && matchesTab($0) }
+        let attentionTabIDs = unclaimedDelegates.filter { delegateStates[$0.id]?.status == .waiting }.map(\.id)
+        let delegateTabIDs = unclaimedDelegates.filter { delegateStates[$0.id]?.status != .waiting }.reduce(into: [String: [Tab.ID]]()) { nested, child in
+            guard let parentTab = delegateStates[child.id]?.parentTab, let parent = tabs.first(where: { $0.id == parentTab })?.sessionID else { return }
+
+            nested[parent, default: []].append(child.id)
+        }
         let liveIDs = activeLiveIDs
         let pinnedIDs = pinnedSessions.filter { !liveIDs.contains($0.id) && !attention.contains($0.id) && matchesSession($0) }.map(\.id)
         let archivedIDs = archivedSessions.filter(matchesSession).map(\.id)
@@ -156,6 +163,8 @@ extension Store {
         return SidebarLayout(
             terminalIDs: terminalIDs,
             attentionIDs: attentionIDs,
+            attentionTabIDs: attentionTabIDs,
+            delegateTabIDs: delegateTabIDs,
             pinnedIDs: pinnedIDs,
             active: sidebarGroups.first { $0.source.kind == .active },
             groups: sidebarGroups.filter { $0.source.kind != .active },
@@ -164,7 +173,7 @@ extension Store {
             isEmpty: isEmpty,
             filter: filter,
             status: status,
-            hasNoMatches: isFiltering && terminalIDs.isEmpty && attentionIDs.isEmpty && pinnedIDs.isEmpty && sidebarGroups.isEmpty && snoozedIDs.isEmpty && archivedIDs.isEmpty
+            hasNoMatches: isFiltering && terminalIDs.isEmpty && attentionIDs.isEmpty && attentionTabIDs.isEmpty && pinnedIDs.isEmpty && sidebarGroups.isEmpty && snoozedIDs.isEmpty && archivedIDs.isEmpty
         )
     }
 }

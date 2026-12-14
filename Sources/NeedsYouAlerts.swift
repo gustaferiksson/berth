@@ -15,8 +15,8 @@ enum NeedsYouAlerts {
         store.remote.push.syncActivities()
         let turns = NeedsYou.finished(previousBusy: busy, live: live, inBerth: Set(store.tabs.compactMap(\.sessionID)))
         busy = turns.busy
-        let selectedSession = store.tabs.first { $0.id == store.selectedTabID }?.sessionID
-        let isUnattended = { (session: LiveSession) in !(NSApp.isActive && session.sessionId == selectedSession) }
+        let shownSessions = Set(store.tabs.filter { $0.id == store.selectedTabID || store.separateWindows[$0.id] != nil }.compactMap(\.sessionID))
+        let isUnattended = { (session: LiveSession) in !(NSApp.isActive && shownSessions.contains(session.sessionId)) }
         let pushes = entered.map { ($0, PushAlert.needsYou) } + turns.finished.map { ($0, PushAlert.finished) }
         for (session, alert) in pushes where isUnattended(session) {
             let summary = store.sessionsByID[session.sessionId]

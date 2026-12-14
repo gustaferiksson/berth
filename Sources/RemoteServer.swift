@@ -48,6 +48,7 @@ final class RemoteServer {
         var agentLogs: [String: AgentLog] = [:]
         var sentActivity: RemoteActivity?
         var sentErrorIDs: Set<String> = []
+        var delegateCalls = DelegateCalls()
         var readingSessionID: String?
         var isReadingEarlier = false
         var needsRead = false
@@ -504,7 +505,20 @@ final class RemoteServer {
         }
 
         imageLines[sessionID] = (imageLines[sessionID] ?? [:]).merging(chunk.imageLines) { $1 }
-        send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: chunk.entries.readingDelegateResults(), start: chunk.start > 0 ? chunk.start : nil)), to: current.connection, as: "earlier \(sessionID)")
+        var calls = current.delegateCalls
+        calls.record(chunk.entries)
+        clients[id]?.delegateCalls = calls
+        send(try? JSONEncoder().encode(RemoteServerMessage.earlier(sessionID: sessionID, before: before, entries: chunk.entries.readingDelegateResults(calls: calls, card: delegateCardText), start: chunk.start > 0 ? chunk.start : nil)), to: current.connection, as: "earlier \(sessionID)")
+    }
+
+    private func delegateCardText(_ delegate: ControlDelegate) -> String {
+        guard let state = store.delegateStates.values.first(where: { $0.delegateID == delegate.delegateId }) else {
+            let harness = Agent(rawValue: delegate.harness)?.harness.name ?? delegate.harness
+            return DelegatePolicy.readableCard(title: delegate.title ?? "Delegated task", harness: harness, model: nil, status: delegate.status.isRunning ? nil : delegate.status, minutes: nil, pendingQuestion: delegate.pendingQuestion, latestReply: delegate.summary)
+        }
+
+        let minutes = Int((state.settledAt ?? .now).timeIntervalSince(state.startedAt) / 60)
+        return DelegatePolicy.readableCard(title: state.title, harness: state.agent.harness.name, model: state.model, status: state.status, minutes: minutes, pendingQuestion: state.pendingQuestion, latestReply: state.latestReply)
     }
 
     private func sendImage(_ imageID: String, variant: RemoteImageVariant, in sessionID: String, to connection: NWConnection) async {
@@ -1121,8 +1135,11 @@ final class RemoteServer {
             let isError = { (entry: RemoteEntry) in entry.isError && entry.kind == .reply }
             let entries = chunk.isContinuation ? chunk.entries.filter { !isError($0) || !current.sentErrorIDs.contains($0.id) } : chunk.entries
             clients[id]?.sentErrorIDs = (chunk.isContinuation ? current.sentErrorIDs : []).union(entries.filter(isError).map(\.id))
+            var calls = chunk.isContinuation ? current.delegateCalls : DelegateCalls()
+            calls.record(entries)
+            clients[id]?.delegateCalls = calls
             if !chunk.isContinuation || !entries.isEmpty || chunk.queue != current.queue || report != nil && report != current.sentActivity {
-                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: entries.readingDelegateResults(), isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
+                send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: entries.readingDelegateResults(calls: calls, card: delegateCardText), isContinuation: chunk.isContinuation, queued: chunk.queuedPrompts, dequeued: chunk.dequeuedPrompts, activity: report, earlierStart: chunk.isContinuation || chunk.start == 0 ? nil : chunk.start)), to: current.connection, as: "transcript \(sessionID)")
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }

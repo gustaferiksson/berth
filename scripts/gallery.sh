@@ -56,6 +56,7 @@ screen conversation-questions .conversation.png ComposerTextView $WIDTH "$CONV -
 screen conversation-plan .gallery.png "" $WIDTH "$CONV -snapshotConversationStatus busy -snapshotConversationPending plan" "type:Keep the CSV header order|focusterminal|status:waiting/permission prompt|wait:1500|focusprobe:plan|snap:gallery"
 screen conversation-slash .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationSlashCommands YES"
 screen conversation-codex .conversation.png ComposerTextView $WIDTH "$CONV -codexEnabled YES -snapshotConversationAgent codex -snapshotConversationStatus idle"
+screen conversation-delegates .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle -groupingMode tasks -snapshotConversationDelegates YES"
 screen conversation-narrow .conversation.png ComposerTextView $NARROW "$CONV -snapshotConversationStatus idle"
 screen sessions-task "" ComposerTextView $WIDTH "$TASKS -reviewEnabled NO"
 screen sessions-busy "" VisibleDropTerminalView $WIDTH "-snapshotBusySidebar YES -snapshotSelectSession busy-web-needs"
@@ -72,6 +73,7 @@ screen launcher-cmd-n .conversation.png "" $WIDTH "$CONV -snapshotLauncherFocus 
 screen palette "" "" $WIDTH "-snapshotPalette review"
 screen usage "" "" $WIDTH "$TASKS -reviewEnabled NO -showsPlanUsage YES -snapshotPlanUsage YES -codexEnabled YES -snapshotCodexUsage YES -antigravityEnabled YES -snapshotAntigravityUsage YES"
 screen terminal-shell "" VisibleDropTerminalView $WIDTH "-snapshotShell YES"
+screen separate-window .both.png "" $WIDTH "$CONV -snapshotConversationStatus idle -snapshotSeparateWindow YES"
 screen settings-general "" "" $WIDTH "-settingsTab general"
 
 run() {

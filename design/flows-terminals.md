@@ -63,6 +63,8 @@ Decision: a terminal that a session owns lives with that session (Terminal mode 
 | + in the Terminal list | Terminal mode | New owned terminal in the session folder, shown and focused |
 | Terminal in the toolbar's mode switcher | a session | Terminal mode on, as ⌘J; clicking it again hides the sidebar and column |
 | ⌘W | a terminal | Ghostty closes the surface; the row goes away |
+| Double-click a row, ⌥⌘N, Open in Separate Window | a session or terminal | Moves the tab into its own floating window (below) |
+| ⌘W | a separate window | Closes the window; the tab moves back into the main window |
 
 Current folder: the selected terminal's folder, else the selected Claude tab's session
 folder, else home.
@@ -96,6 +98,16 @@ folder, else home.
 - ⌘J with the Terminals list collapsed: the terminal is selected and shown; the group
   stays collapsed (its count still shows), the same as a Claude tab in a collapsed group.
 - Update when idle treats any terminal running a command as busy.
+
+## Separate windows
+
+Double-clicking a session or terminal row, Window ▸ Open in Separate Window (⌥⌘N) or the row's Open in Separate Window menu item moves that tab into its own window. The single click on the way still selects it, so double-click adds no delay. The same terminal or Conversation moves; nothing relaunches (docs/adr/0016).
+
+- The window floats above other apps and joins every Space by default. Its toolbar's pin button toggles Float on Top. Frame and float state are remembered per session id (`separateWindows`, docs/SETTINGS.md).
+- The tab's sidebar row stays where it was. Selecting it in the main window shows "In a Separate Window" with Show Window, which brings the window forward.
+- The separate window becoming key selects its tab, so Review's panel, the palette and every shortcut act on it. The main window becoming key returns to its previous tab, unless its session column is open: then it keeps the moved session, so Review shows its changes. ⌘N or ⌘K from the separate window opens the launcher in the main window and brings it forward.
+- A tab in a separate window counts as shown: it is marked read, never raises Needs Attention while the app is active and is never unloaded when idle.
+- Closing the window, or ⌘W in it, moves the tab back into the main window. Closing the tab closes its window. Quitting behaves as before.
 
 ## Implementation notes
 

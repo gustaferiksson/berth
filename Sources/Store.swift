@@ -547,6 +547,7 @@ final class Store {
     }
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
+    var delegateStates: [Tab.ID: DelegateState] = [:]
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
     var parentLinks: [String: String] = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") } }
@@ -584,7 +585,15 @@ final class Store {
     @ObservationIgnored private var tabTouches: [Tab.ID: Date] = [:]
     @ObservationIgnored private var restoredTabIDs: Set<Tab.ID> = []
     @ObservationIgnored var isTerminating = false
-    @ObservationIgnored private var recentTabIDs: [Tab.ID] = []
+    @ObservationIgnored private(set) var recentTabIDs: [Tab.ID] = []
+    @ObservationIgnored var mainWindowReturnTabID: Tab.ID?
+
+    var separateWindows: [Tab.ID: SeparateWindow] = [:] {
+        didSet {
+            syncConversations()
+            syncSidebarRows()
+        }
+    }
 
     #if DEBUG
     @ObservationIgnored var fakeWaiting: Bool?
@@ -1212,7 +1221,7 @@ final class Store {
         refreshLive()
         let threshold = GeneralSettings.unloadIdleThreshold
         let lastClaude = recentTabIDs.first { id in tabs.contains { $0.id == id && $0.kind == .claude && $0.agent.harness.supports(.idleUnload) } }
-        let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
+        let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude && separateWindows[$0.id] == nil }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
         let lastActivity = Dictionary(activeSessions.map { ($0.id, $0.lastActivity) }) { first, _ in first }
         for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil { close(id) }
     }
@@ -1232,9 +1241,9 @@ final class Store {
     }
 
     func sessionTitle(of tab: Tab) -> String? {
-        guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title }
+        guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title ?? delegateStates[tab.id]?.title }
 
-        return activeSessions.first { $0.id == id }?.title ?? handoffLinks[id]?.title
+        return activeSessions.first { $0.id == id }?.title ?? handoffLinks[id]?.title ?? delegateStates[tab.id]?.title
     }
 
     func tab(forSession id: String) -> Tab? {
@@ -1421,6 +1430,10 @@ final class Store {
     func focusSelected() {
         guard launcherMode == nil, let tab = tabs.first(where: { $0.id == selectedTabID }) else { return }
 
+        if let separate = separateWindows[tab.id] {
+            NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeFirstResponder(nil)
+            separate.show()
+        }
         if showsConversation(tab) { conversationFocusRequests += 1 } else { tab.terminal.requestFocus() }
     }
 
@@ -1438,28 +1451,6 @@ final class Store {
 
         conversationSuspended.subtract(resumable)
         DispatchQueue.main.async { [weak self] in self?.focusSelected() }
-    }
-
-    func syncConversations() {
-        defer { syncTabPresentations() }
-        let shown = tabs.first { $0.id == mainTabID && !isHarborShown && showsConversation($0) }
-        recentConversationModels = recentConversationModels.filter { id, recent in
-            tabs.contains { $0.id == id && $0.sessionID == recent.sessionID && $0.agent == recent.agent }
-        }
-        for id in conversationModels.keys where id != shown?.id || recentConversationModels[id] == nil {
-            conversationModels[id]?.stop()
-            conversationModels[id] = nil
-        }
-        guard let shown, conversationModels[shown.id] == nil else { return }
-
-        let model = recentConversationModels[shown.id]?.model ?? ConversationModel(tabID: shown.id, store: self)
-        recentConversationModels[shown.id] = (model, shown.sessionID, shown.agent, .now)
-        if recentConversationModels.count > 4,
-           let oldest = recentConversationModels.min(by: { $0.value.shownAt < $1.value.shownAt }) {
-            recentConversationModels[oldest.key] = nil
-        }
-        conversationModels[shown.id] = model
-        model.start()
     }
 
     func refreshConversations() {
@@ -2009,7 +2000,7 @@ final class Store {
 
     private var unlistedClaudeTabs: [Tab] {
         let listed = Set(activeSessions.map(\.id))
-        return tabs.filter { $0.kind == .claude && !($0.sessionID.map(listed.contains) ?? false) }
+        return tabs.filter { $0.kind == .claude && delegateStates[$0.id] == nil && !($0.sessionID.map(listed.contains) ?? false) }
     }
 
     var sidebarGroups: [SidebarSource] {
@@ -2035,9 +2026,9 @@ final class Store {
                 case let .session(id): [id]
                 case let .task(_, memberIDs, _): memberIDs
                 }
-            }.compactMap { self.tab(forSession: $0) }
+            }.flatMap { id in [self.tab(forSession: id)].compactMap(\.self) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] } }
         }
-        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
+        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
             + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap { tab(forSession: $0) }
             + layout.groups.flatMap(groupTabs)
     }
@@ -2183,7 +2174,8 @@ final class Store {
 
     private func terminal(id: UUID, cwd: String, command: String?, environment: [String: String] = [:], onClose: @escaping () -> Void) -> TerminalViewState {
         let terminal = TerminalViewState(controller: GhosttyConfig.controller)
-        terminal.makePlatformView = { VisibleDropTerminalView(frame: .zero) }
+        // A tab moving between windows must get its existing view back: a new view starts a new shell.
+        terminal.makePlatformView = { [weak terminal] in terminal?.attachedPlatformView ?? VisibleDropTerminalView(frame: .zero) }
         terminal.configuration = TerminalSurfaceOptions(
             backend: .exec,
             workingDirectory: cwd,
@@ -2297,7 +2289,12 @@ final class Store {
     }
 
     func close(_ id: Tab.ID, stopsTask: Bool = false) {
+        delegateStates[id] = nil
         for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id) }
+        if let window = separateWindows.removeValue(forKey: id) {
+            window.unmount()
+            window.window.close()
+        }
         let closingTab = tabs.first { $0.id == id }
         let parent = closingTab?.parentTabID
         if let closingTab, let parent, let title = closingTab.taskTitle {
@@ -2428,6 +2425,29 @@ final class Store {
 }
 
 extension Store {
+    func syncConversations() {
+        defer { syncTabPresentations() }
+        let shown = tabs.filter { ($0.id == mainTabID && !isHarborShown || separateWindows[$0.id] != nil) && showsConversation($0) }
+        let shownIDs = Set(shown.map(\.id))
+        recentConversationModels = recentConversationModels.filter { id, recent in
+            tabs.contains { $0.id == id && $0.sessionID == recent.sessionID && $0.agent == recent.agent }
+        }
+        for id in conversationModels.keys where !shownIDs.contains(id) || recentConversationModels[id] == nil {
+            conversationModels[id]?.stop()
+            conversationModels[id] = nil
+        }
+        for tab in shown where conversationModels[tab.id] == nil {
+            let model = recentConversationModels[tab.id]?.model ?? ConversationModel(tabID: tab.id, store: self)
+            recentConversationModels[tab.id] = (model, tab.sessionID, tab.agent, .now)
+            if recentConversationModels.count > 4,
+               let oldest = recentConversationModels.filter({ !shownIDs.contains($0.key) }).min(by: { $0.value.shownAt < $1.value.shownAt }) {
+                recentConversationModels[oldest.key] = nil
+            }
+            conversationModels[tab.id] = model
+            model.start()
+        }
+    }
+
     var shownPane: SessionPane? {
         if isHarborShown { return nil }
         if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }

@@ -21,7 +21,7 @@ extension Store {
     }
 
     func waitingChildCount(of parent: String) -> Int {
-        parentLinks.count { $0.value == parent && isWaitingOnUser(liveBySession[$0.key]) }
+        parentLinks.count { $0.value == parent && isWaitingOnUser(liveBySession[$0.key]) } + stalledDelegateCount(of: parent)
     }
 
     private func isWaitingOnUser(_ live: LiveSession?) -> Bool {
@@ -46,6 +46,14 @@ extension Store {
 
     func sessionID(ofDelegate delegateID: String) -> String? {
         tabs.first { $0.id.uuidString.lowercased().hasPrefix(delegateID.lowercased()) }?.sessionID
+    }
+
+    func sessionID(ofDelegate delegate: ControlDelegate, parent: String?) -> String? {
+        if let session = sessionID(ofDelegate: delegate.delegateId) { return session }
+        guard let parent, let title = delegate.title else { return nil }
+
+        let children = parentLinks.keys.filter { parentLinks[$0] == parent && sessionsByID[$0]?.title == title }
+        return children.count == 1 ? children.first : nil
     }
 
     func stopChildren(of parent: String) {

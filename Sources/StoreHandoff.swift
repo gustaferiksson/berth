@@ -107,8 +107,8 @@ extension Store {
         applyGroups()
     }
 
-    func deliver(_ prompt: String, to id: Tab.ID) async {
-        let deadline = Date.now + 60
+    func deliver(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval = 60) async {
+        let deadline = Date.now + seconds
         while let tab = tabs.first(where: { $0.id == id }) {
             if let sessionID = tab.sessionID {
                 if case .refused = await submit(prompt, files: [], to: sessionID) { draftPrompt(prompt, in: id) }
