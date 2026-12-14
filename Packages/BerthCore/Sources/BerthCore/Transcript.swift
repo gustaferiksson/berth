@@ -196,7 +196,11 @@ public enum Transcript {
         let appended = Data(data[markOffset..<end])
         let next = Mark(end: start + end, preceding: Data(data[max(0, end - markBytes)..<end]), windowedEnd: mark.windowedEnd)
         let records = records(in: appended, dropFirst: false, dropLast: false)
-        guard !records.contains(where: { $0.customTitle != nil || $0.aiTitle != nil || $0.summary != nil || $0.agentName != nil }) else { return nil }
+        let resolvesInWindow = records.contains { record in
+            record.customTitle != nil || record.aiTitle != nil || record.summary != nil || record.agentName != nil
+                || record.relocatedCwd != nil || record.type == "worktree-state" || record.worktreeSession != nil
+        }
+        guard !resolvesInWindow else { return nil }
 
         let summary = summary(
             id: previous.id,

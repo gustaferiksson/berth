@@ -180,6 +180,7 @@ struct TranscriptGrowthTests {
             #"{"type":"ai-title","aiTitle":"Export the ledger"}"#,
             #"{"type":"user","cwd":"/Users/example/Repos/delta/tools","gitBranch":"main","timestamp":"2026-10-29T09:05:00.000Z","message":{"content":"Run the tool"}}"#,
             #"{"type":"worktree-state","worktreeSession":{"originalCwd":"/Users/example/Repos/delta","worktreePath":"/Users/example/Repos/delta-export"}}"#,
+            #"{"type":"worktree-state","worktreeSession":null}"# + "\n" + #"{"type":"user","cwd":"/Users/example/Repos/delta-export","gitBranch":"main","timestamp":"2026-10-29T09:06:00.000Z","message":{"content":"Back out"}}"#,
         ]
         for line in appends {
             try append(Data((line + "\n").utf8), to: url)
@@ -192,6 +193,7 @@ struct TranscriptGrowthTests {
         #expect(previous?.title == "Ledger export")
         #expect(previous?.cwd == "/Users/example/Repos/delta-export")
         #expect(previous?.originalCwd == "/Users/example/Repos/delta")
+        #expect([previous].compactMap(\.self) == cold(root))
     }
 
     private func corruptFirstPrompt(of url: URL) throws {
