@@ -8,7 +8,7 @@ Which requests that stop a session ("waiting" live status) Berth can answer in t
 | File edit or write | in-app | in-app (apply_patch, verified 0.174) | in-app (outside-workspace create and edit prompts, verified 1.5.26) |
 | MCP tool | in-app (generic permission, raw arguments) | terminal fallback (no decoder, unprobed) | terminal fallback (unprobed) |
 | Web fetch or network | in-app (WebFetch) | in-app (it is the command dialog with an escalation justification, verified 0.174) | terminal fallback (unprobed) |
-| Plan approval | in-app (ExitPlanMode with a plan under 64 KB; Claude Code 2.1.346 calls it with an empty input, which falls back) | terminal fallback (unprobed) | terminal fallback (unprobed) |
+| Plan approval | in-app (ExitPlanMode with a plan under 64 KB) | terminal fallback (unprobed) | terminal fallback (unprobed) |
 | Single-choice question | in-app | in-app (request_user_input, Plan mode only; the TUI's extra None of the above row is not shown) | not detected (unprobed) |
 | Multi-question or multi-select | in-app | terminal fallback (one question only) | not detected (unprobed) |
 | Free-text answer (Other) | terminal fallback (card sends option digits only) | terminal fallback | not detected (unprobed) |
