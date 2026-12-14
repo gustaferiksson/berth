@@ -105,6 +105,9 @@ struct CommandPaletteView: View {
                 }
                 .onChange(of: query) {
                     highlighted = 0
+                    #if DEBUG
+                    store.probeLauncherQuery = query
+                    #endif
                     if isBlank { proxy.scrollTo("launcherResultsTop", anchor: .top) } else if !rows.isEmpty { proxy.scrollTo(0, anchor: .top) }
                 }
             }

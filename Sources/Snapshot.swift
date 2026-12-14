@@ -2279,7 +2279,10 @@ enum Snapshot {
     }
 
     private static func captureLauncher(store: Store, window: NSWindow) async {
-        guard showsLauncherActions || launcherKeys != nil else { return await probeLauncherFocus(store: store, window: window) }
+        guard showsLauncherActions || launcherKeys != nil else {
+            await probeLauncherDelete(store: store, window: window)
+            return await probeLauncherFocus(store: store, window: window)
+        }
 
         if launcherKeys != nil {
             let keyWindow: @convention(block) (NSApplication) -> NSWindow? = { _ in window }

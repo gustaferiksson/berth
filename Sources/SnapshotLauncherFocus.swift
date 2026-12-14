@@ -5,6 +5,92 @@ import Foundation
 import GhosttyTerminal
 
 extension Snapshot {
+    static func probeLauncherDelete(store: Store, window: NSWindow) async {
+        guard UserDefaults.standard.bool(forKey: "snapshotLauncherDelete") else { return }
+
+        let name = { (responder: NSResponder?) in responder.map { "\(type(of: $0))" } ?? "nil" }
+        let isField = { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let rounds = max(UserDefaults.standard.integer(forKey: "snapshotLauncherDeleteRounds"), 1)
+        let keys: [(characters: String, keyCode: UInt16)] = [("a", 0), ("b", 11), ("c", 8), ("\u{7F}", 51)]
+        let responderText = { (window.firstResponder as? NSTextView)?.string }
+        let searchShortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)
+        let targets: [(label: String, view: NSView?)] = [
+            ("terminal", store.tabs.first { $0.id == store.selectedTabID }?.terminal.attachedPlatformView),
+            ("review diff", reviewTextView(in: window.contentView)),
+        ]
+        let opens: [(label: String, open: () async -> Void)] = [
+            ("search", { AppAction.searchSessions.perform(on: store) }),
+            ("search by shortcut", { searchShortcut.map(NSApp.sendEvent) }),
+            ("search from palette", {
+                AppAction.commandPalette.perform(on: store)
+                try? await Task.sleep(for: .milliseconds(300))
+                store.launcherFocusRequests += 1
+                try? await Task.sleep(for: .milliseconds(300))
+                AppAction.searchSessions.perform(on: store)
+            }),
+            ("search then diff takes focus", {
+                AppAction.searchSessions.perform(on: store)
+                try? await Task.sleep(for: .milliseconds(300))
+                store.reviewModel?.focusesEditor = true
+            }),
+            ("palette", {
+                AppAction.commandPalette.perform(on: store)
+                try? await Task.sleep(for: .milliseconds(300))
+                store.launcherFocusRequests += 1
+            }),
+        ]
+        var failures = 0
+        var cases = 0
+        forceKeyWindow(window)
+        window.identifier = NSUserInterfaceItemIdentifier("main-snapshot")
+
+        try? await Task.sleep(for: .seconds(1))
+        for target in targets {
+            guard let view = target.view else {
+                print("launcher delete SKIP \(target.label): no view")
+                continue
+            }
+
+            for entry in opens {
+                var passes = 0
+                for _ in 0 ..< rounds {
+                    cases += 1
+                    store.launcherMode = nil
+                    try? await Task.sleep(for: .milliseconds(300))
+                    window.makeFirstResponder(view)
+                    store.probeLauncherQuery = ""
+                    let before = name(window.firstResponder)
+
+                    await entry.open()
+                    try? await Task.sleep(for: .milliseconds(150))
+                    for key in keys {
+                        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.keyCode) else { continue }
+
+                        let pending = (query: store.launcherQuery, text: responderText())
+                        NSApp.sendEvent(event)
+                        if store.launcherQuery == pending.query, responderText() == pending.text { window.sendEvent(event) }
+                        try? await Task.sleep(for: .milliseconds(15))
+                    }
+                    await settle { isField() && store.probeLauncherQuery == "ab" }
+                    let passed = isField() && store.probeLauncherQuery == "ab"
+                    passes += passed ? 1 : 0
+                    if !passed { print("launcher delete FAIL \(entry.label) from \(target.label): before \(before), launcher \(store.launcherMode.map { "\($0)" } ?? "closed"), first responder \(name(window.firstResponder)), query \(store.probeLauncherQuery.debugDescription), pending \(store.launcherQuery.debugDescription)") }
+                }
+                failures += rounds - passes
+                print("launcher delete \(passes == rounds ? "PASS" : "FAIL") \(entry.label) from \(target.label): \(passes) of \(rounds)")
+            }
+        }
+        store.launcherMode = nil
+        try? await Task.sleep(for: .milliseconds(300))
+        print("launcher delete probe \(failures == 0 ? "PASS" : "FAIL"): \(failures) failures in \(cases) opens")
+    }
+
+    private static func reviewTextView(in view: NSView?) -> ReviewTextView? {
+        guard let view else { return nil }
+
+        return view as? ReviewTextView ?? view.subviews.lazy.compactMap { reviewTextView(in: $0) }.first
+    }
+
     static func probeLauncherFocus(store: Store, window: NSWindow) async {
         guard UserDefaults.standard.bool(forKey: "snapshotLauncherFocus") else { return }
 
