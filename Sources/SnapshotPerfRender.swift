@@ -154,7 +154,7 @@ extension Snapshot {
         var views = window.contentView.map { [$0] } ?? []
         var widest: CGFloat = 0
         while let view = views.popLast() {
-            if view is ConversationNSTextView { widest = max(widest, view.frame.width) }
+            if let text = view as? ConversationNSTextView, text.content == .markdown { widest = max(widest, view.frame.width) }
             views.append(contentsOf: view.subviews)
         }
         return widest
