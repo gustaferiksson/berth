@@ -260,6 +260,14 @@ struct AntigravityTranscript: Equatable, Sendable {
             let detail = [call.args?.durationSeconds.map { "in \($0)s" }, values["Prompt"]].compactMap(\.self).joined(separator: " ")
             return RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, date: date, detail: detail.isEmpty ? nil : String(detail.prefix(TranscriptTail.maxDetail)))
 
+        case "call_mcp_tool":
+            let unquoted = { (key: String) in values[key]?.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) ?? "" }
+            let tool = "mcp__\(unquoted("ServerName"))__\(unquoted("ToolName"))"
+            let arguments = values["Arguments"] ?? ""
+            let input = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
+            let raw = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? arguments
+            return RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: toolID, name: String(tool.prefix(TranscriptTail.maxText)), date: date, detail: TranscriptTail.toolDetail(name: tool, input: input).map { String($0.prefix(TranscriptTail.maxDetail)) })
+
         default:
             let detail = call.name == "search_web" ? values["query"] : values.sorted { $0.key < $1.key }.first { !$0.value.allSatisfy(\.isWhitespace) }?.value
             return RemoteEntry(id: id, kind: .toolUse, text: "", toolID: toolID, name: name, date: date, detail: detail.map { String($0.prefix(TranscriptTail.maxDetail)) })

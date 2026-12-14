@@ -44,6 +44,8 @@ struct SidebarLayout: Equatable {
 
     let terminalIDs: [Tab.ID]
     let attentionIDs: [String]
+    let attentionTabIDs: [Tab.ID]
+    let delegateTabIDs: [String: [Tab.ID]]
     let pinnedIDs: [String]
     let active: Group?
     let groups: [Group]
@@ -258,11 +260,13 @@ private struct SidebarList: View, Equatable {
         case session(String)
         case task(String)
         case member(String)
+        case delegate(Tab.ID)
 
         var item: SidebarItem? {
             switch self {
             case let .session(id), let .member(id): .session(id)
             case let .task(id): .task(id)
+            case let .delegate(id): .tab(id)
             }
         }
     }
@@ -287,7 +291,7 @@ private struct SidebarList: View, Equatable {
     }
 
     private func rows(of entries: [SidebarLayout.Entry], kind: SessionGroup.Kind) -> [Row] {
-        entries.flatMap { entry -> [Row] in
+        let rows = entries.flatMap { entry -> [Row] in
             guard case let .task(id, memberIDs, activeIDs) = entry else { return [.session(entry.id)] }
 
             if !isFiltering, collapsedTasks.split(separator: "\n").contains(Substring(id)) { return [.task(id)] }
@@ -296,6 +300,13 @@ private struct SidebarList: View, Equatable {
 
             let ordered = kind == .tasks ? memberIDs : active + memberIDs.filter { !activeIDs.contains($0) }
             return [.task(id)] + ordered.map(Row.member)
+        }
+
+        return rows.flatMap { row -> [Row] in
+            switch row {
+            case let .session(id), let .member(id): [row] + (layout.delegateTabIDs[id] ?? []).map(Row.delegate)
+            case .task, .delegate: [row]
+            }
         }
     }
 
@@ -308,7 +319,9 @@ private struct SidebarList: View, Equatable {
     private var items: [SidebarItem] {
         guard segment == .sessions else { return (isCollapsed(Sidebar.terminalsID) ? [] : layout.terminalIDs).map(SidebarItem.tab) }
 
-        return (isCollapsed(Sidebar.attentionID) ? [] : layout.attentionIDs).map(SidebarItem.session)
+        let isAttentionCollapsed = isCollapsed(Sidebar.attentionID)
+        return (isAttentionCollapsed ? [] : layout.attentionTabIDs).map(SidebarItem.tab)
+            + (isAttentionCollapsed ? [] : layout.attentionIDs).map(SidebarItem.session)
             + activeItems
             + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
             + groups.filter { $0.isHeaderless || !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).compactMap(\.item) }
@@ -323,8 +336,12 @@ private struct SidebarList: View, Equatable {
             if segment == .terminals {
                 terminalsSection
             }
-            if segment == .sessions, !layout.attentionIDs.isEmpty {
-                SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
+            if segment == .sessions, !layout.attentionIDs.isEmpty || !layout.attentionTabIDs.isEmpty {
+                SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionTabIDs.count + layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
+                    ForEach(layout.attentionTabIDs, id: \.self) { id in
+                        TabItem(id: id, select: select)
+                            .id(SidebarItem.tab(id))
+                    }
                     ForEach(layout.attentionIDs, id: \.self) { id in
                         SessionItem(id: id, place: .attention, select: select)
                             .id(SidebarItem.session(id))
@@ -505,6 +522,10 @@ private struct SidebarList: View, Equatable {
             expansion(of: Sidebar.attentionID).wrappedValue = expanded
             return .handled
         }
+        if case let .tab(id) = item, layout.attentionTabIDs.contains(id) {
+            expansion(of: Sidebar.attentionID).wrappedValue = expanded
+            return .handled
+        }
         if case let .session(id) = item, layout.pinnedIDs.contains(id) {
             expansion(of: Sidebar.pinnedID).wrappedValue = expanded
             return .handled
@@ -606,6 +627,10 @@ private struct SidebarList: View, Equatable {
             case let .member(id):
                 SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, select: select)
                     .id(SidebarItem.session(id))
+
+            case let .delegate(id):
+                TabItem(id: id, leadingInset: store.usesTaskRows ? 24 : 0, select: select)
+                    .id(SidebarItem.tab(id))
             }
         }
         if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
@@ -753,6 +778,7 @@ private struct SidebarList: View, Equatable {
 
 private struct TabItem: View {
     let id: Tab.ID
+    var leadingInset: CGFloat = 0
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
@@ -767,6 +793,7 @@ private struct TabItem: View {
                         .help((tab.folder as NSString).abbreviatingWithTildeInPath)
                 } else if let tab {
                     TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, terminal: tab.terminal)
+                        .padding(.leading, leadingInset)
                 }
             }
             .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))

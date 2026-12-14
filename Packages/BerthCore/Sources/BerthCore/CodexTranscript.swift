@@ -426,6 +426,19 @@ public enum CodexTranscript {
                 entries.append(result)
                 continue
             }
+            if record.type == "event_msg", type == "item_completed", item?.type == "McpToolCall" {
+                let call = ((try? JSONSerialization.jsonObject(with: line)) as? [String: Any]).flatMap { ($0["payload"] as? [String: Any])?["item"] as? [String: Any] } ?? [:]
+                let name = "mcp__\(call["server"] as? String ?? "")__\(call["tool"] as? String ?? "")"
+                let arguments = call["arguments"] as? [String: Any] ?? [:]
+                let raw = String(decoding: (try? JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
+                entries.append(RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: callID, name: String(name.prefix(TranscriptTail.maxText)), date: date, detail: TranscriptTail.toolDetail(name: name, input: arguments).map { String($0.prefix(TranscriptTail.maxDetail)) }))
+                let outcome = call["result"] as? [String: Any]
+                let output = (outcome?["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+                var result = RemoteEntry(id: callID.map { "\($0)-result" } ?? "\(record.timestamp)-1", kind: .toolResult, text: String(output.prefix(textLimit)), toolID: callID, isError: outcome?["isError"] as? Bool == true || item?.status == "failed", date: date)
+                result.markCut(full: output, limit: textLimit)
+                entries.append(result)
+                continue
+            }
             if record.type == "event_msg", type == "item_completed", item?.type == "Extension", let item, item.kind == "web.search" || item.kind == "image_gen.generation" {
                 if item.kind == "web.search" {
                     let raw = String(decoding: (try? encoder.encode(["query": item.query ?? ""])) ?? Data(), as: UTF8.self)

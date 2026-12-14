@@ -47,6 +47,14 @@ extension Snapshot {
     private static var showsNotices: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationNotices") }
     private static var showsShellCompletions: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellCompletions") }
     private static var showsShellFileCompletion: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellFile") }
+    private static var showsDelegates: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationDelegates") }
+    private static var showsDelegateTrust: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationDelegatesTrust") }
+    private static let delegateTabs: [(id: UUID, agent: Agent)] = [
+        (UUID(uuidString: "C0DE0001-0000-4000-8000-000000000001") ?? UUID(), .codex),
+        (UUID(uuidString: "A6A60002-0000-4000-8000-000000000002") ?? UUID(), .antigravity),
+        (UUID(uuidString: "C1A0D003-0000-4000-8000-000000000003") ?? UUID(), .claude),
+    ]
+    private static let delegateTitles = ["Recount the invoice totals", "Check the export in the browser", "Review the CSV column docs"]
 
     private nonisolated(unsafe) static var tineStub: TineStubServer?
     private nonisolated(unsafe) static var processShell: Process?
@@ -636,6 +644,91 @@ extension Snapshot {
         return [base("user", 4, ["role": "user", "content": wake]), base("assistant", 3, ["role": "assistant", "content": [["type": "text", "text": "Codex found the cause and the browser check failed to start, so I will rerun that one."]]])]
     }
 
+    private static func delegateRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any], assistant: (TimeInterval, [[String: Any]]) -> [String: Any], use: (String, String, [String: Any]) -> [String: Any], result: (String, String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard showsDelegates else { return [] }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let started = delegateTabs.enumerated().map { index, child in
+            ControlDelegate(delegateId: ControlService.shortID(child.id), status: .starting, harness: child.agent.rawValue, title: delegateTitles[index], note: "Running in the background.")
+        }
+        let json = { (index: Int) in String(decoding: (try? encoder.encode(started[index])) ?? Data(), as: UTF8.self) }
+        let input = { (index: Int, model: String, prompt: String) -> [String: Any] in ["harness": started[index].harness, "model": model, "title": delegateTitles[index], "prompt": prompt] }
+        let virtualResult = ((try? JSONSerialization.jsonObject(with: Data(json(1).utf8))) as? [String: Any]) ?? [:]
+        let finished = ControlDelegate(delegateId: started[2].delegateId, status: .idle, harness: "claude", title: delegateTitles[2], summary: "Two column descriptions still miss the plan name, and the CSV header table lists the columns in the old order. Both are fixed in docs/columns.md.")
+        return [
+            base("user", 6, ["role": "user", "content": "Split the export checks. Codex recounts the totals, Antigravity checks the export in the browser and Claude reviews the column docs."]),
+            assistant(3, [["type": "text", "text": "I'll hand each check to its own delegate and keep going here."]]),
+            assistant(2, [use("d1", "mcp__berth__delegate_task", input(0, "gpt-6-luna", "Recount the invoice totals in exports/march.csv against the ledger."))]),
+            result("d1", json(0), 1, [:]),
+            assistant(1, [use("d2", "REPL", ["code": "await mcp__berth__delegate_task({ harness: 'antigravity' })", "description": "Delegate the browser check"])]),
+            result("d2", "Delegated the browser check", 1, [:]),
+            assistant(0, [use("repl_delegate", "mcp__berth__delegate_task", input(1, "gemini-4-neon-high", "Open the staging export page and check that the CSV downloads."))]).merging(["isVirtual": true]) { $1 },
+            result("repl_delegate", "", 0, ["toolUseResult": virtualResult, "isVirtual": true]),
+            assistant(1, [use("d3", "mcp__berth__delegate_task", input(2, "claude-sonnet-4-5", "Read docs/columns.md and list what the plan name column changes."))]),
+            result("d3", json(2), 1, [:]),
+            assistant(2, [["type": "text", "text": "All three are running. I will pick up their results as they land."]]),
+            base("user", 40, ["role": "user", "content": DelegatePolicy.wakeMessage(for: finished)]),
+            assistant(3, [["type": "text", "text": "The docs review is back and the column docs are fixed. Codex and Antigravity are still on theirs."]]),
+        ]
+    }
+
+    private static func seedDelegates(store: Store) {
+        guard showsDelegates, let parent = store.selectedTabID else { return }
+
+        for child in delegateTabs {
+            store.openShell(cwd: conversationFolder, command: "/bin/sh -c 'exec /bin/sleep 600'", id: child.id)
+        }
+        let agents = Dictionary(uniqueKeysWithValues: delegateTabs.map { ($0.id, $0.agent) })
+        store.tabs.replaceAll(store.tabs.map { tab in agents[tab.id].map { Tab(id: tab.id, kind: .claude, cwd: tab.cwd, sessionID: nil, agent: $0, terminal: tab.terminal) } ?? tab })
+        store.activate(.tab(parent))
+        let state = { (index: Int, model: String, age: TimeInterval, status: DelegateStatus) in
+            DelegateState(delegateID: ControlService.shortID(delegateTabs[index].id), parentTab: parent, agent: delegateTabs[index].agent, model: model, title: delegateTitles[index], startedAt: .now - age, status: status)
+        }
+        var codex = state(0, "gpt-6-luna", 187, .working)
+        codex.latestReply = "March has 412 rows and the ledger 414. The two missing invoices have no currency code, so the export skips them. Checking whether that is on purpose before I change anything."
+        if showsDelegateTrust {
+            let unstarted = DelegatePolicy.unstarted(harnessName: Agent.codex.harness.name, folder: conversationFolder, age: 187, blockedOnTrust: true)
+            codex.status = unstarted.status
+            codex.pendingQuestion = unstarted.pendingQuestion
+            codex.latestReply = nil
+        }
+        var antigravity = state(1, "gemini-4-neon-high", 95, .waiting)
+        antigravity.pendingQuestion = "Antigravity wants to open https://staging.example.com/exports in the browser. Allow it in the delegate's tab?"
+        var claude = state(2, "claude-sonnet-4-5", 300, .idle)
+        claude.settledAt = .now - 60
+        store.delegateStates = [delegateTabs[0].id: codex, delegateTabs[1].id: antigravity, delegateTabs[2].id: claude]
+    }
+
+    private static func probeDelegates(store: Store, tab: Tab) {
+        guard showsDelegates else { return }
+
+        let children = delegateTabs.map(\.id)
+        let layout = store.sidebarLayout(filter: "", status: .all)
+        let topLevel = layout.terminalIDs + ((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.tabIDs)
+        let grouping = "\(store.groupingMode.rawValue) grouping"
+        print("delegate child top-level \(store.delegateStates.count == 3 && !topLevel.contains(where: children.contains) ? "PASS" : "FAIL") (\(topLevel.count) top-level tab rows, \(grouping))")
+        let waiting = children.filter { store.delegateStates[$0]?.status == .waiting }
+        let nested = children.filter { !waiting.contains($0) }
+        let listed = store.sidebarOrderedTabs.map(\.id)
+        let parentIndex = listed.firstIndex(of: tab.id) ?? listed.endIndex
+        let following = Array(listed.dropFirst(parentIndex + 1).prefix(nested.count))
+        let isNested = !nested.isEmpty && Set(following) == Set(nested) && tab.sessionID.flatMap { layout.delegateTabIDs[$0] }.map(Set.init) == Set(nested)
+        print("delegate child nested \(isNested ? "PASS" : "FAIL") (\(nested.count) children after the parent at \(parentIndex) of \(listed.count), \(grouping))")
+        let codexWaits = !showsDelegateTrust || waiting.contains(delegateTabs[0].id) && store.delegateStates[delegateTabs[0].id]?.pendingQuestion != nil
+        let inAttention = !waiting.isEmpty && codexWaits && Set(layout.attentionTabIDs) == Set(waiting)
+        print("delegate child needs attention \(inAttention ? "PASS" : "FAIL") (\(layout.attentionTabIDs.count) of \(waiting.count) waiting children in Needs Attention, \(grouping))")
+        let turns = store.conversationModels[tab.id]?.turns ?? []
+        let calls = turns.flatMap(\.parts).flatMap { part -> [ToolCall] in
+            guard case let .cards(calls) = part else { return [] }
+
+            return calls.filter { $0.kind == .delegate }
+        }
+        let delegates = ConversationDelegates(turns: turns, tab: tab)
+        let inPlace = calls.compactMap(\.delegate).count(where: { delegates.results[$0.delegateId] != nil })
+        print("delegate card count \(calls.count == 3 && inPlace == 1 ? "PASS" : "FAIL") (\(calls.count) delegate cards, \(inPlace) settled in place)")
+    }
+
     private static func apiErrorRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
         guard showsApiError else { return [] }
 
@@ -828,7 +921,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + delegateResultRecords(base: base) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + stoppedAgentRecords(base: base, assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + delegateResultRecords(base: base) + delegateRecords(base: base, assistant: assistant, use: use, result: result) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + stoppedAgentRecords(base: base, assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 
@@ -1525,6 +1618,7 @@ extension Snapshot {
             store.fakeLiveSessions = fakeConversationLive(status: status, waitingFor: status == "waiting" ? waitingFor : nil, updatedSecondsAgo: 20).map { [$0] } ?? []
         }
         store.refreshLive()
+        seedDelegates(store: store)
         guard let tab = store.tabs.first(where: { $0.id == store.selectedTabID }) else { exit(1) }
 
         let surface = { (label: String) in
@@ -1641,6 +1735,7 @@ extension Snapshot {
             }
             try? await Task.sleep(for: .seconds(1))
         }
+        probeDelegates(store: store, tab: tab)
         if UserDefaults.standard.bool(forKey: "snapshotConversationSubagentTab") { await probeSubagentTab(store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotAgentChrome") { await driveAgentChrome(mode, store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }

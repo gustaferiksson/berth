@@ -169,6 +169,7 @@ struct ConversationView: View {
             }
             .environment(\.openAgentConversation, OpenAgentConversation(open: model.openAgent))
             .environment(\.conversationFolder, tab.cwd)
+            .environment(\.conversationDelegates, ConversationDelegates(turns: model.turns, tab: tab))
             .environment(\.conversationWorkingLabel, model.workingLabel)
             .environment(\.conversationIsCompacting, live?.isCompacting == true)
             .environment(\.conversationBackgroundWait, model.backgroundWait(with: live))
@@ -696,7 +697,12 @@ private struct ConversationPartView: View {
         case let .cards(calls):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(calls) { call in
-                    ConversationTaskRow(call: call, task: tasks.first { $0.id == call.use.toolID || ($0.toolUseID != nil && $0.toolUseID == call.use.toolID) || (call.use.date != nil && $0.started == call.use.date && $0.title == call.cardTitle) })
+                    if call.kind == .delegate {
+                        ConversationDelegateCard(call: call, isOpen: call.id == openCall?.id)
+                            .padding(.leading, markerWidth)
+                    } else {
+                        ConversationTaskRow(call: call, task: tasks.first { $0.id == call.use.toolID || ($0.toolUseID != nil && $0.toolUseID == call.use.toolID) || (call.use.date != nil && $0.started == call.use.date && $0.title == call.cardTitle) })
+                    }
                 }
             }
         }

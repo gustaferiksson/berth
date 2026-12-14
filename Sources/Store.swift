@@ -547,6 +547,7 @@ final class Store {
     }
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
+    var delegateStates: [Tab.ID: DelegateState] = [:]
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
     var parentLinks: [String: String] = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
         didSet { if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") } }
@@ -1232,9 +1233,9 @@ final class Store {
     }
 
     func sessionTitle(of tab: Tab) -> String? {
-        guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title }
+        guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title ?? delegateStates[tab.id]?.title }
 
-        return activeSessions.first { $0.id == id }?.title ?? handoffLinks[id]?.title
+        return activeSessions.first { $0.id == id }?.title ?? handoffLinks[id]?.title ?? delegateStates[tab.id]?.title
     }
 
     func tab(forSession id: String) -> Tab? {
@@ -2009,7 +2010,7 @@ final class Store {
 
     private var unlistedClaudeTabs: [Tab] {
         let listed = Set(activeSessions.map(\.id))
-        return tabs.filter { $0.kind == .claude && !($0.sessionID.map(listed.contains) ?? false) }
+        return tabs.filter { $0.kind == .claude && delegateStates[$0.id] == nil && !($0.sessionID.map(listed.contains) ?? false) }
     }
 
     var sidebarGroups: [SidebarSource] {
@@ -2035,9 +2036,9 @@ final class Store {
                 case let .session(id): [id]
                 case let .task(_, memberIDs, _): memberIDs
                 }
-            }.compactMap { self.tab(forSession: $0) }
+            }.flatMap { id in [self.tab(forSession: id)].compactMap(\.self) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] } }
         }
-        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
+        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
             + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap { tab(forSession: $0) }
             + layout.groups.flatMap(groupTabs)
     }
@@ -2297,6 +2298,7 @@ final class Store {
     }
 
     func close(_ id: Tab.ID, stopsTask: Bool = false) {
+        delegateStates[id] = nil
         for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id) }
         let closingTab = tabs.first { $0.id == id }
         let parent = closingTab?.parentTabID
