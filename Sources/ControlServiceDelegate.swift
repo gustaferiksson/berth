@@ -136,7 +136,7 @@ extension ControlService {
         store.refreshLive()
         let status: DelegateStatus
         if tab.sessionID == nil {
-            let unstarted = unstartedState(of: tab, since: record.sentAt)
+            let unstarted = await unstartedState(of: tab, since: record.sentAt)
             status = unstarted.status
             store.setDelegate(id, \.pendingQuestion, to: unstarted.pendingQuestion)
         } else {
@@ -153,14 +153,15 @@ extension ControlService {
         return status
     }
 
-    private func unstartedState(of tab: Tab, since sentAt: Date) -> (status: DelegateStatus, pendingQuestion: String?) {
+    private func unstartedState(of tab: Tab, since sentAt: Date) async -> (status: DelegateStatus, pendingQuestion: String?) {
         let age = Date.now.timeIntervalSince(sentAt)
-        let isBlocked = tab.agent == .codex && age >= DelegatePolicy.trustPromptSeconds && !isTrusted(tab.cwd)
+        let isBlocked = tab.agent == .codex && age >= DelegatePolicy.trustPromptSeconds ? await !isTrusted(tab.cwd) : false
         return DelegatePolicy.unstarted(harnessName: tab.agent.harness.name, folder: tab.cwd, age: age, blockedOnTrust: isBlocked)
     }
 
-    private func isTrusted(_ folder: String) -> Bool {
-        guard let config = try? String(contentsOf: Store.codexDirectory.appending(path: "config.toml"), encoding: .utf8) else { return false }
+    private func isTrusted(_ folder: String) async -> Bool {
+        let configFile = Store.codexDirectory.appending(path: "config.toml")
+        guard let config = await Task.detached(operation: { try? String(contentsOf: configFile, encoding: .utf8) }).value else { return false }
 
         let resolved = URL(filePath: folder).resolvingSymlinksInPath().path
         return CodexTrust.isTrusted(resolved, repositoryRoot: RepositoryRoot.resolve(resolved), config: config)

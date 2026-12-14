@@ -327,7 +327,8 @@ final class ConversationModel {
 
         let text = sent.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sentAt = Date.now
-        let images = sent.orderedFiles.filter(ConversationDraft.isImage).compactMap { try? Data(contentsOf: $0) }.compactMap { TranscriptImages.jpeg($0, maxPixel: 640, quality: 0.7) }
+        let imageFiles = sent.orderedFiles.filter(ConversationDraft.isImage)
+        let images = await Task.detached { imageFiles.compactMap { try? Data(contentsOf: $0) }.compactMap { TranscriptImages.jpeg($0, maxPixel: 640, quality: 0.7) } }.value
         let numbers = text.matches(of: PromptTextPart.imageToken).compactMap { Int($0.output.1) }
         if !text.isEmpty, text.split(whereSeparator: \.isWhitespace).first?.lowercased() != "/clear" { show(pending: text, sentAt: sentAt, images: images, imageNumbers: numbers.count == images.count ? numbers : nil, isSubmitting: true) }
 
