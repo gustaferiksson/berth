@@ -15,7 +15,7 @@ Which requests that stop a session ("waiting" live status) Berth can answer in t
 | Elicitation | terminal fallback if a waiting status is reported, else not detected (unprobed) | not detected without an Action Required title (unprobed) | not detected (unprobed) |
 | Subagent or tool permission | in-app (top-level Task, Agent, Skill); sidechain calls terminal fallback | terminal fallback (unprobed) | not detected (unprobed) |
 | waitingFor other than permission prompt, or input needed for a tool other than AskUserQuestion and ExitPlanMode | terminal fallback | n/a | n/a |
-| Question or permission inside a Code Mode script | terminal fallback (the script already has its dispatched result and its inner calls are written when it ends, so there is no open call) | n/a | n/a |
+| Question or permission inside a Code Mode script | in-app for a single-select question and a permission with a boxed target and Yes/No rows (read off the hidden terminal, `ClaudeScreenDialog`); multi-select, question tabs and other dialogs fall back. The script already has its dispatched result and its inner calls are written when it ends, so there is no open call | n/a | n/a |
 | Trust folder, login, hooks, rate limits | not detected without a live waiting record | not detected without an Action Required title | not detected |
 | Codex approvals_reviewer auto_review | n/a | no dialog, no waiting status | n/a |
 
@@ -29,7 +29,7 @@ Which requests that stop a session ("waiting" live status) Berth can answer in t
 
 ## Where
 
-- Resolution and fallback: `Packages/BerthCore/Sources/BerthCore/ConversationApproval.swift`, `Sources/ConversationView.swift`, `Sources/ConversationApprovalCard.swift`.
+- Resolution and fallback: `Packages/BerthCore/Sources/BerthCore/ConversationApproval.swift`, `ClaudeScreenDialog.swift` (Code Mode dialogs from the screen, `Sources/TerminalScreen.swift`), `Sources/ConversationView.swift`, `Sources/ConversationApprovalCard.swift`.
 - Claude questions: `Packages/BerthCore/Sources/BerthCore/RemoteQuestions.swift`. Codex: `CodexApproval.swift`, `CodexLive.swift`, design/codex.md. Antigravity: `AntigravityApproval.swift`, `AntigravityLive.swift`, design/antigravity.md.
 - Keys per harness: `Harness.approvalKeys`, `Store.press` in `Sources/StoreInput.swift`.
 - Remote: `Sources/RemoteServer.swift` (approvals need `.remote` and a transcript adapter).

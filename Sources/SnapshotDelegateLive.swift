@@ -230,7 +230,7 @@ extension Snapshot {
     private static func runQuestion(folder: String, store: Store, window: NSWindow, output: URL) async -> Never {
         window.setContentSize(NSSize(width: 1100, height: 900))
         let cases = [
-            ("question", options(for: .claude), "Call the AskUserQuestion tool now with one question, Pick a fruit, and exactly two options, Apple and Pear. Call no other tool. When the answer arrives, reply with only the picked option."),
+            ("question", options(for: .claude), "Call the AskUserQuestion tool now (from a REPL script if you have the REPL tool) with one question, Pick a fruit, and exactly two options, Apple and Pear. Call no other tool. When the answer arrives, reply with only the picked option."),
             ("plan", LaunchOptions(model: "haiku", startsInPlan: true), "Call the ExitPlanMode tool now with the plan Create probe.txt. Call no other tool."),
             ("permission", options(for: .claude), "Run the Bash command touch probe.txt now. Call no other tool."),
         ]
@@ -263,12 +263,20 @@ extension Snapshot {
             let shown = store.selectedShowsConversation && !store.conversationSuspended.contains(parent.id) && kind == name
             report("\(name) card in the Conversation", shown, "approval \(approval.map { "\($0)".prefix(50) } ?? "none"), suspended \(store.conversationSuspended.contains(parent.id))")
             if let image = image(of: window) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + ".\(name).png")) }
+            let probeFile = URL(filePath: folder).appending(path: "probe.txt")
+            if name == "permission", shown {
+                try? FileManager.default.removeItem(at: probeFile)
+                store.conversationModels[parent.id]?.answer(.digit1, waitingFor: current?.waitingFor, since: current?.statusUpdatedAt)
+                let created = await eventually(60) { FileManager.default.fileExists(atPath: probeFile.path) }
+                report("permission allow ran the command", created != nil, created.map { "after \(Int($0)) s" } ?? "no probe.txt")
+            }
             if name == "question", shown {
                 store.conversationModels[parent.id]?.answer(.digit1, waitingFor: current?.waitingFor, since: current?.statusUpdatedAt)
                 let answered = await eventually(120) {
                     let entries = await Task.detached { url.flatMap { Agent.claude.harness.readTranscript?($0, nil, [])?.entries } ?? [] }.value
-                    let ask = entries.last { $0.kind == .toolUse && $0.name == "AskUserQuestion" }
-                    return ask != nil && entries.contains { $0.kind == .toolResult && $0.toolID == ask?.toolID && $0.text.contains("Apple") }
+                    guard let ask = entries.lastIndex(where: { $0.kind == .toolUse && $0.name == "AskUserQuestion" }) else { return false }
+
+                    return entries[ask...].contains { $0.kind != .toolUse && $0.text.contains("Apple") }
                 }
                 report("question answer reached Claude", answered != nil, answered.map { "after \(Int($0)) s" } ?? "state \(store.liveBySession[parent.session]?.controlState ?? "unknown")")
             }

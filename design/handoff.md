@@ -16,6 +16,6 @@ The new session inherits the source's state (`Store.inheritState`, applied once 
 
 Handing back is the same action from the new session and sends the full bounded history again. Sending only what changed since the last handoff is not built.
 
-Verified against the real CLIs with `-snapshotHandoffLive handoff|delegate:<from>><to>` (docs/SNAPSHOTS.md): every pair among Claude, Codex and Antigravity claims its new session, fills the Conversation view, shares the task and shows Review. Codex asks to trust a folder it has not seen, and until that is answered the Ready title never arrives, so a handoff prompt to Codex lands in the new tab’s draft after 60 s (delegate_task waits 30 minutes and reports the child as waiting with a trust question, docs/adr/0012). Unverified: how Claude Code and Codex display a 64 KB paste.
+Verified against the real CLIs with `-snapshotHandoffLive handoff|delegate:<from>><to>` (docs/SNAPSHOTS.md): every pair among Claude, Codex and Antigravity claims its new session, fills the Conversation view, shares the task and shows Review. Codex asks to trust a folder it has not seen, and until that is answered the Ready title never arrives, so a handoff prompt to Codex lands in the new tab’s draft after 60 s (delegate_task waits 30 minutes and reports the child as waiting with a trust question). Unverified: how Claude Code and Codex display a 64 KB paste.
 
 Snapshots: `-snapshotHandoff pending|divider|send:<message>|sendWithoutPending:<message>` (docs/SNAPSHOTS.md).
