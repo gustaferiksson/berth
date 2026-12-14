@@ -41,7 +41,6 @@ struct CommandPaletteView: View {
     @State private var query: String
     @State private var highlighted = 0
     @State private var resultsHeight = 0.0
-    @FocusState private var isQueryFocused: Bool
 
     init(query: String) {
         _query = State(initialValue: query)
@@ -60,13 +59,16 @@ struct CommandPaletteView: View {
         let selectedRow = rows.indices.contains(selection) ? rows[selection] : nil
         let scopeGlyph = LauncherGlyph.symbol(AppAction.commandPalette.symbol)
         LauncherPanel(searchGlyph: scopeGlyph) {
-            TextField("Type a command", text: $query)
-                .focused($isQueryFocused)
-                .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, count: rows.count) }
-                .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, count: rows.count) }
-                .onSubmit {
-                    if let selectedRow, let action = byTitle[selectedRow.id] { run(action) }
+            LauncherQueryField(text: $query, prompt: "Type a command") { key in
+                switch key {
+                case .down: return move(by: 1, count: rows.count)
+                case .up: return move(by: -1, count: rows.count)
+                case .tab, .space: return false
+                case .escape: store.launcherMode = nil
+                case .submit: if let selectedRow, let action = byTitle[selectedRow.id] { run(action) }
                 }
+                return true
+            }
         } results: {
             Divider()
             ScrollViewReader { proxy in
@@ -105,16 +107,14 @@ struct CommandPaletteView: View {
                 }
                 .onChange(of: query) {
                     highlighted = 0
+                    #if DEBUG
+                    store.probeLauncherQuery = query
+                    #endif
                     if isBlank { proxy.scrollTo("launcherResultsTop", anchor: .top) } else if !rows.isEmpty { proxy.scrollTo(0, anchor: .top) }
                 }
             }
         } footer: {
             LauncherCommandFooter(scopeGlyph: scopeGlyph, title: selectedRow?.title, primaryTitle: "Run")
-        }
-        .onExitCommand { store.launcherMode = nil }
-        .onChange(of: store.launcherFocusRequests) {
-            isQueryFocused = false
-            Task { isQueryFocused = true }
         }
         .onChange(of: store.launcherQuery) {
             guard store.launcherMode == .palette, !store.launcherQuery.isEmpty else { return }
@@ -122,17 +122,14 @@ struct CommandPaletteView: View {
             query += store.launcherQuery
             store.launcherQuery = ""
         }
-        .onAppear {
-            store.launcherQuery = ""
-            if Snapshot.output == nil || Snapshot.launcherKeys != nil { isQueryFocused = true }
-        }
+        .onAppear { store.launcherQuery = "" }
     }
 
-    private func move(by offset: Int, count: Int) -> KeyPress.Result {
-        guard count > 0 else { return .ignored }
+    private func move(by offset: Int, count: Int) -> Bool {
+        guard count > 0 else { return false }
 
         highlighted = min(max(min(highlighted, count - 1) + offset, 0), count - 1)
-        return .handled
+        return true
     }
 
     private func run(_ action: AppAction) {

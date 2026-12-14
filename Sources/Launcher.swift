@@ -47,7 +47,6 @@ struct Launcher: View {
     @State private var opensEachPullRequest = false
     @State private var issueLookup: (reference: IssueReference, result: Result<[LinkedPullRequest], IssuePullRequests.LookupError>)?
     @State private var issueOpenFailures: Set<PullRequestLink> = []
-    @FocusState private var isQueryFocused: Bool
     @Binding private var previousScope: LauncherMode?
 
     init(mode: LauncherMode, query: String, previousScope: Binding<LauncherMode?>) {
@@ -207,43 +206,44 @@ struct Launcher: View {
         default: 0
         }
         LauncherPanel(searchGlyph: mode.hasItemActions ? nil : scopeGlyph) {
-            TextField("Query", text: $query, prompt: Text([LauncherMode.newSession: "Search folders or type a path", .pullRequests: "Search pull requests or paste an issue", .showPullRequestInReview: "Search pull requests or paste a PR URL", .issues: "Search or paste an issue", .projects: "Search project items"][mode] ?? "Search all sessions"))
-                .focused($isQueryFocused)
-                .onChange(of: store.launcherFocusRequests) {
-                    isQueryFocused = false
-                    Task { isQueryFocused = true }
+            LauncherQueryField(text: $query, prompt: [LauncherMode.newSession: "Search folders or type a path", .pullRequests: "Search pull requests or paste an issue", .showPullRequestInReview: "Search pull requests or paste a PR URL", .issues: "Search or paste an issue", .projects: "Search project items"][mode] ?? "Search all sessions") { key in
+                switch key {
+                case .down: return move(by: 1, in: count)
+                case .up: return move(by: -1, in: count)
+                case .tab: return cycleScope()
+                case .space: return ItemPreviewPanel.shared.toggleInLauncher(url: pullRequest?.url ?? issueRow?.url, store: store, theme: theme)
+                case .escape: exit()
+                case let .submit(flags):
+                    if !submitShortcut(flags, pullRequest: pullRequest) { submit() }
                 }
-                .onChange(of: store.launcherQuery) {
-                    guard store.launcherMode == mode, !store.launcherQuery.isEmpty else { return }
+                return true
+            }
+            .onChange(of: store.launcherQuery) {
+                guard store.launcherMode == mode, !store.launcherQuery.isEmpty else { return }
 
-                    query += store.launcherQuery
-                    store.launcherQuery = ""
-                }
-                .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(by: 1, in: count) }
-                .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(by: -1, in: count) }
-                .modifier(LauncherItemPreview(url: pullRequest?.url ?? issueRow?.url, highlighted: highlighted, query: query, store: store))
-                .onKeyPress(.tab, action: cycleScope)
-                .onKeyPress(.return, phases: .down) { submitShortcut($0, pullRequest: pullRequest) }
-                .onSubmit(submit)
-                .onChange(of: store.projects.columnSteps) { old, new in
-                    let columns = [nil] + projectSections.map { Optional($0.name) }
-                    let index = columns.firstIndex(of: store.projects.launcherColumn) ?? 0
-                    store.projects.launcherColumn = columns[((index + new - old) % columns.count + columns.count) % columns.count]
-                    highlighted = 0
-                }
-                .onChange(of: query) {
-                    highlighted = 0
-                    selectedIssue = nil
-                    self.matches = rankedFolders()
-                    #if DEBUG
-                    store.probeLauncherQuery = query
-                    #endif
-                    guard mode == .newSession, query.hasPrefix("#") else { return }
+                query += store.launcherQuery
+                store.launcherQuery = ""
+            }
+            .modifier(LauncherItemPreview(url: pullRequest?.url ?? issueRow?.url, highlighted: highlighted, store: store))
+            .onChange(of: store.projects.columnSteps) { old, new in
+                let columns = [nil] + projectSections.map { Optional($0.name) }
+                let index = columns.firstIndex(of: store.projects.launcherColumn) ?? 0
+                store.projects.launcherColumn = columns[((index + new - old) % columns.count + columns.count) % columns.count]
+                highlighted = 0
+            }
+            .onChange(of: query) {
+                highlighted = 0
+                selectedIssue = nil
+                self.matches = rankedFolders()
+                #if DEBUG
+                store.probeLauncherQuery = query
+                #endif
+                guard mode == .newSession, query.hasPrefix("#") else { return }
 
-                    previousScope = mode
-                    store.launcherQuery = String(query.dropFirst())
-                    store.launcherMode = .pullRequests
-                }
+                previousScope = mode
+                store.launcherQuery = String(query.dropFirst())
+                store.launcherMode = .pullRequests
+            }
         } results: {
             if mode.hasItemActions { Divider() }
             if nextScope != nil {
@@ -325,7 +325,6 @@ struct Launcher: View {
                 .padding(.vertical, 10)
             }
         }
-        .onExitCommand(perform: exit)
         .onChange(of: store.launcherActionsShown) {
             guard store.launcherActionsShown else { return }
 
@@ -336,7 +335,6 @@ struct Launcher: View {
             Snapshot.launcherSelection = highlighted
             #endif
         }
-        .task { isQueryFocused = true }
         .onDisappear { store.launcherActionsShown = false }
         .onAppear {
             store.launcherActionsShown = false
@@ -461,10 +459,7 @@ struct Launcher: View {
     }
 
     private func showActionMenu() {
-        defer {
-            store.launcherActionsShown = false
-            isQueryFocused = true
-        }
+        defer { store.launcherActionsShown = false }
         let menu = LauncherAction.menu(currentActions)
         #if DEBUG
         if Snapshot.output != nil {
@@ -896,19 +891,19 @@ struct Launcher: View {
         }
     }
 
-    private func move(by offset: Int, in count: Int) -> KeyPress.Result {
-        guard count > 0 else { return .ignored }
+    private func move(by offset: Int, in count: Int) -> Bool {
+        guard count > 0 else { return false }
 
         highlighted = min(max(highlighted + offset, 0), count - 1)
-        return .handled
+        return true
     }
 
-    private func submitShortcut(_ press: KeyPress, pullRequest: InboxPullRequest?) -> KeyPress.Result {
-        guard press.modifiers.contains(.option) else { return .ignored }
+    private func submitShortcut(_ modifiers: NSEvent.ModifierFlags, pullRequest: InboxPullRequest?) -> Bool {
+        guard modifiers.contains(.option) else { return false }
 
         if let url = selectedIssue?.url ?? issueReference?.url ?? highlightedIssue?.url ?? highlightedProject?.url {
             openOnGitHub(url)
-            return .handled
+            return true
         }
         if let pullRequest, showsPullRequests {
             if AppAction.showPullRequestInReview.isAvailable(in: store) {
@@ -916,19 +911,19 @@ struct Launcher: View {
             } else if mode == .pullRequests {
                 openOnGitHub(pullRequest.url)
             }
-            return .handled
+            return true
         }
         let matches = matches
-        guard mode == .newSession, matches.indices.contains(highlighted) else { return .ignored }
+        guard mode == .newSession, matches.indices.contains(highlighted) else { return false }
 
-        if press.modifiers.contains(.shift) {
-            guard let other = otherAgents.first else { return .ignored }
+        if modifiers.contains(.shift) {
+            guard let other = otherAgents.first else { return false }
 
             start(other, in: matches[highlighted].path)
-            return .handled
+            return true
         }
         start(in: matches[highlighted].path, checkout: .main)
-        return .handled
+        return true
     }
 
     private func exit() {
@@ -990,11 +985,11 @@ struct Launcher: View {
         store.launcherMode = nil
     }
 
-    private func cycleScope() -> KeyPress.Result {
-        guard let nextScope else { return .ignored }
+    private func cycleScope() -> Bool {
+        guard let nextScope else { return false }
 
         switchScope(to: nextScope)
-        return .handled
+        return true
     }
 
     private func switchScope(to scope: LauncherMode) {

@@ -177,7 +177,7 @@ final class Store {
     var sideConversationModels: [Tab.ID: ConversationModel] = [:]
     @ObservationIgnored private(set) var recentConversationModels: [Tab.ID: (model: ConversationModel, sessionID: String?, agent: Agent, shownAt: ContinuousClock.Instant)] = [:]
     var conversationFocusRequests = 0
-    var launcherFocusRequests = 0
+    @ObservationIgnored weak var launcherField: LauncherQueryTextField?
     var isConversationTranscriptFocused = false
     private(set) var orphanedSessionIDs: Set<String> = []
     private(set) var hostedSessionIDs: Set<String> = []
@@ -2453,12 +2453,6 @@ extension Store {
         if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }
         if [.terminal, .browser, .tasks].contains(sessionPane) { return sessionPane }
         return UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && showsReviewPanel ? sessionPane : nil
-    }
-
-    func continueHandoff(_ activity: NSUserActivity) -> Bool {
-        guard let id = SessionHandoff.sessionID(in: activity) else { return false }
-
-        return activate(.session(id))
     }
 
     func showBrowserPane() {

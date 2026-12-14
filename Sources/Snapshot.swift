@@ -152,6 +152,15 @@ enum Snapshot {
     static let launcherKeys: String? = UserDefaults.standard.string(forKey: "snapshotLauncherKeys")
     static var launcherScrollOffset = 0.0
     static var launcherSelection = 0
+
+    // Offscreen there is no real key window, so NSApp beeps at a plain key the app's monitor passes to the launcher instead of delivering it.
+    static func deliverPlainKey(_ event: NSEvent?) -> NSEvent? {
+        guard output != nil, Store.shared.launcherMode != nil, let event, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), let window = event.window else { return event }
+
+        window.sendEvent(event)
+        return nil
+    }
+
     static let launcherSearchRoot: URL? = {
         guard output != nil, launcherKeys != nil, UserDefaults.standard.string(forKey: "snapshotSearch") != nil else { return nil }
 
@@ -2280,7 +2289,10 @@ enum Snapshot {
     }
 
     private static func captureLauncher(store: Store, window: NSWindow) async {
-        guard showsLauncherActions || launcherKeys != nil else { return await probeLauncherFocus(store: store, window: window) }
+        guard showsLauncherActions || launcherKeys != nil else {
+            await probeLauncherDelete(store: store, window: window)
+            return await probeLauncherFocus(store: store, window: window)
+        }
 
         if launcherKeys != nil {
             let keyWindow: @convention(block) (NSApplication) -> NSWindow? = { _ in window }
@@ -2472,4 +2484,10 @@ enum Snapshot {
 
 private final class UnconstrainedWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to _: NSScreen?) -> NSRect { frameRect }
+
+    override func noResponder(for _: Selector) {}
+
+    override func doCommand(by selector: Selector) {
+        if responds(to: selector) { super.doCommand(by: selector) }
+    }
 }

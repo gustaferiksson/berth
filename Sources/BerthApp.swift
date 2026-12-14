@@ -281,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LayoutAudit.startIfEnabled { [store] in
             "segment \(store.sidebarSegment.rawValue) tab \(store.tabs.first { $0.id == store.selectedTabID }.map { "\($0.kind)" } ?? "none") pane \(store.shownPane.map { "\($0)" } ?? "none") launcher \(store.launcherMode.map { "\($0)" } ?? "closed")"
         }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [store] event in
+        let routeKey = { [store] (event: NSEvent) -> NSEvent? in
             guard let window = event.window, window.identifier?.rawValue.hasPrefix("main") == true || window is SeparateTabWindow else { return event }
 
             store.lastKeyInput = .now
@@ -290,10 +290,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 window.performClose(nil)
                 return nil
             }
-            // Keys queued behind ⌘N arrive before the launcher field has focus, so they would reach the session view.
-            if store.launcherMode != nil, !(window is SeparateTabWindow), (event.window?.firstResponder as? NSTextView)?.isFieldEditor != true, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
-                store.launcherQuery += characters
-                return nil
+            if store.launcherMode != nil, !(window is SeparateTabWindow), store.launcherField?.currentEditor() == nil {
+                store.launcherField?.holdFocus()
+                // Keys queued behind ⌘N arrive before the launcher field can take focus, so they would reach the session view.
+                let isPending = store.launcherField?.currentEditor() == nil
+                if isPending, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
+                    store.launcherQuery += characters
+                    return nil
+                }
+                if isPending, event.keyCode == 51, flags.isEmpty {
+                    _ = store.launcherQuery.popLast()
+                    return nil
+                }
             }
             if (event.keyCode == 53 && flags.isEmpty) || (flags == .control && event.charactersIgnoringModifiers == "c") { store.recordTerminalInterrupt() }
             let isTab = event.keyCode == 48
@@ -383,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { Snapshot.deliverPlainKey(routeKey($0)) }
         for key in ProcessInfo.processInfo.environment.keys where key == "CLAUDECODE" || key.hasPrefix("CLAUDE_CODE_") {
             unsetenv(key)
         }

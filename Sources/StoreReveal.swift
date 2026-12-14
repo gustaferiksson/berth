@@ -19,6 +19,12 @@ enum RevealTarget {
 }
 
 extension Store {
+    func continueHandoff(_ activity: NSUserActivity) -> Bool {
+        guard let id = SessionHandoff.sessionID(in: activity) else { return false }
+
+        return activate(.session(id))
+    }
+
     func openLink(_ url: URL) {
         if let link = PullRequestLink.parse(url.absoluteString) { return reveal(.pullRequest(link)) }
         if let reference = ItemReference(url: url) { return reveal(.issue(IssueRef(repository: reference.repository, number: reference.number))) }
