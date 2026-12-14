@@ -760,7 +760,7 @@ private struct ConversationFoldLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             if state == .running, !reduceMotion {
-                ConversationSpinner()
+                ConversationSpinner(color: theme.secondary)
             } else {
                 Text(verbatim: state == .waiting ? "!" : "✻")
                     .foregroundStyle(state == .waiting ? theme.needsYou : theme.secondary)

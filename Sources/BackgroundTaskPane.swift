@@ -281,7 +281,7 @@ private struct TaskWorkingIndicator: View {
             if reduceMotion {
                 Circle().fill().frame(width: 6, height: 6)
             } else {
-                ConversationSpinner()
+                ConversationSpinner(color: theme.working)
                     .scaleEffect(0.7)
             }
         }
