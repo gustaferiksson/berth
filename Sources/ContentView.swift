@@ -200,9 +200,6 @@ private struct WindowLayout: View, Equatable {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
             if (notification.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { store.mainWindowBecameKey() }
         }
-        .onChange(of: store.launcherMode != nil) { _, isOpen in
-            if isOpen, NSApp.keyWindow is SeparateTabWindow { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil) }
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if (notification.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { store.closeSeparateWindows() }
         }
@@ -430,6 +427,9 @@ private struct LauncherOverlay: View {
         }
         .onChange(of: store.launcherMode) {
             if store.launcherMode == nil { previousScope = nil }
+        }
+        .onChange(of: store.launcherMode != nil) { _, isOpen in
+            if isOpen, NSApp.keyWindow is SeparateTabWindow { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil) }
         }
     }
 }
