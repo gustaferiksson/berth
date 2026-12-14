@@ -132,7 +132,7 @@ enum GhosttyConfig {
     }
 
     static var themeName: String? {
-        // swiftlint:disable:next blocking_io - the Terminal settings page shows the theme from the user's small config, which can change while it is open
+        // swiftlint:disable:next blocking_io - the Terminal settings page reads the user's small config once when its theme row appears
         let lines = (configFiles.compactMap { try? String(contentsOfFile: $0, encoding: .utf8) } + [overrideIssue == nil ? overrideText : ""])
             .flatMap { $0.split(separator: "\n").map(String.init) }
         return settings(in: lines).last { $0.key == "theme" }?.value
