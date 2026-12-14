@@ -19,8 +19,19 @@ report() {
   ' "$1"
 }
 
+report_frames() {
+  jq -s -r '
+    def median: sort | .[(length / 2) | floor];
+    def round1: (. * 10 | round) / 10;
+    map(select(.frameCount or .mainWakeupsPerSecond or .firstWallMs)) | group_by([.scenario, .step]) | map(
+      "| \(.[0].scenario) | \(.[0].step) | \(length) | \(map(.mainMedianMs) | median | round1) | \(map(.mainP95Ms // .mainMaxMs) | median | round1) | \(map(.wallMedianMs) | median | round1) | \(map(.wallMaxMs) | median | round1) | \(map(.over8Ms // 0) | median) / \(map(.frameCount // 0) | median) | \(map(.over16Ms // 0) | median) | \(map(.mainWakeupsPerSecond // 0) | median) | \(map(.processWakeupsPerSecond // 0) | median) | \(map(.footprintMB // 0) | median) | \(map(.load1 // 0) | median) |"
+    ) | ["| scenario | step | runs | main ms per frame or action, median | main p95 | wall median | wall max | frames over 8.33 ms | over 16.7 ms | main wakeups/s | process wakeups/s | footprint MB | load |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"] + . | .[]
+  ' "$1"
+}
+
 if [[ "${1:-}" == report ]]; then
   report "$2"
+  report_frames "$2"
   exit 0
 fi
 
@@ -31,7 +42,10 @@ QUIET="-snapshotConversationStatus idle"
 WORKING="-snapshotPerfStreaming 8"
 SCENARIOS=(
   "quiet-idle|$QUIET|idle"
-  "quiet|$QUIET|launcher,flip,select,recent,sidebar,panel,scroll"
+  "quiet|$QUIET|launcher,palette,flip,select,recent,sidebar,panel,scroll"
+  "quiet-resize|$QUIET|resize3"
+  "quiet-wakeups|$QUIET|wakeups"
+  "working-wakeups|$WORKING|wakeups"
   "segments|$QUIET|segments"
   "panes|$QUIET|panes"
   "typing|$QUIET|typing"
@@ -56,6 +70,42 @@ printf 'three\n' >> "$TABS_REPO/README.md"
 git -C "$TABS_REPO" commit -qam second
 printf 'four\n' >> "$TABS_REPO/README.md"
 printf 'b\n' >> "$TABS_REPO/a.txt"
+RENDER="-snapshotConversation YES -conversationEnabled YES -reviewEnabled NO -languageServersEnabled NO -snapshotConversationHeavy 200 -snapshotConversationStress YES -snapshotConversationStatus idle -snapshotConversationWidth 1800 -snapshotConversationHeight 1100 -snapshotPerf YES -snapshotPerfSteps render"
+RENDER_SCENARIOS=(
+  "render|"
+  "render-expanded|-snapshotConversationExpanded YES"
+)
+
+DIFF_REPO="$OUT/diff-repo"
+git init -q -b main "$DIFF_REPO"
+awk 'BEGIN { for (i = 1; i <= 3000; i++) printf "    let total%d = rows[%d].amount * rate // ledger row %d\n", i, i, i }' > "$DIFF_REPO/Ledger.swift"
+git -C "$DIFF_REPO" add -A
+git -C "$DIFF_REPO" commit -qm base
+awk 'BEGIN { for (i = 1; i <= 3000; i++) if (i % 5 == 0) printf "    let total%d = (rows[%d].amount * rate).rounded(scale: 2) // ledger row %d\n", i, i, i; else printf "    let total%d = rows[%d].amount * rate // ledger row %d\n", i, i, i }' > "$DIFF_REPO/Ledger.swift"
+REVIEW="-snapshotReview $DIFF_REPO -snapshotReviewFile Ledger.swift -reviewEnabled YES -languageServersEnabled NO -snapshotReviewWidth 1800 -snapshotPerf YES -snapshotPerfRounds 3 -snapshotPerfSteps diffopen,diffscroll"
+
+wait_for_load() {
+  [[ -n "${MAX_LOAD:-}" ]] || return 0
+  local waited=0
+  until awk -v max="$MAX_LOAD" '{ exit !($(NF-2) + 0 < max) }' <<< "$(uptime)" || (( waited >= 900 )); do
+    sleep 15
+    waited=$((waited + 15))
+  done
+}
+
+launch() {
+  local name="$1" run="$2"
+  shift 2
+  wait_for_load
+  local home log
+  home="$(mktemp -d "$OUT/home.XXXXXX")"
+  mkdir -p "$home/.claude"
+  log="$OUT/$name-$run.log"
+  { uptime; ps -Ao pcpu,comm -r | head -8 || true; } > "$OUT/$name-$run.load"
+  env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" GIT_CEILING_DIRECTORIES="$OUT" "$APP" -snapshot "$OUT/$name-$run.png" "$@" > "$log" 2>&1 || echo "run $run $name failed, see $log" >&2
+  grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
+}
+
 TABS="-snapshotReview $TABS_REPO -reviewEnabled YES -languageServersEnabled NO -snapshotReviewPullRequest work/export -snapshotReviewIssue YES -snapshotReviewScope pullRequests -snapshotDocumentTabs YES -snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES -snapshotReviewWidth 2200 -snapshotPerf YES -snapshotPerfRounds 3 -snapshotPerfSteps tabs"
 
 for run in $(seq "$RUNS"); do
@@ -70,6 +120,17 @@ for run in $(seq "$RUNS"); do
     grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
   done
 
+  for scenario in "${RENDER_SCENARIOS[@]}"; do
+    IFS='|' read -r name flags <<< "$scenario"
+    [[ -z "$ONLY" || ",$ONLY," == *",$name,"* ]] || continue
+    # shellcheck disable=SC2086
+    launch "$name" "$run" $RENDER $flags
+  done
+  if [[ -z "$ONLY" || ",$ONLY," == *",review-diff,"* ]]; then
+    # shellcheck disable=SC2086
+    launch review-diff "$run" $REVIEW
+  fi
+
   [[ -z "$ONLY" || ",$ONLY," == *",document-tabs,"* ]] || continue
   home="$(mktemp -d "$OUT/home.XXXXXX")"
   mkdir -p "$home/.claude"
@@ -79,5 +140,5 @@ for run in $(seq "$RUNS"); do
   grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario document-tabs --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
 done
 
-report "$OUT/rows.jsonl" | tee "$OUT/report.md"
+{ report "$OUT/rows.jsonl"; echo; report_frames "$OUT/rows.jsonl"; } | tee "$OUT/report.md"
 echo "rows and logs in $OUT" >&2

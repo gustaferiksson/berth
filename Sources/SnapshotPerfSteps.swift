@@ -32,15 +32,15 @@ extension Snapshot {
         method_setImplementation(class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow))!, imp_implementationWithBlock(isKey))
     }
 
-    private static func median(_ values: [Double]) -> Double {
+    static func median(_ values: [Double]) -> Double {
         values.sorted()[values.count / 2]
     }
 
-    private static func percentile95(_ values: [Double]) -> Double {
+    static func percentile95(_ values: [Double]) -> Double {
         values.sorted()[min(values.count - 1, Int((Double(values.count) * 0.95).rounded(.down)))]
     }
 
-    static func reportPerfRow(_ step: String, wall: [Double], main: [Double], process: Double? = nil, stall: [Double] = [], counts: [(bodies: [String: Int], notifications: [String: Int])], actions: Int? = nil, seconds: Double? = nil) {
+    static func reportPerfRow(_ step: String, wall: [Double], main: [Double], process: Double? = nil, stall: [Double] = [], counts: [(bodies: [String: Int], notifications: [String: Int])], actions: Int? = nil, seconds: Double? = nil, extra: [String: Any] = [:]) {
         func perAction(_ rows: [[String: Int]]) -> [String: Double] {
             let totals = rows.reduce(into: [String: Int]()) { $0.merge($1, uniquingKeysWith: +) }
             return totals.mapValues { (Double($0) / Double(actions ?? rows.count) * 10).rounded() / 10 }
@@ -60,6 +60,7 @@ extension Snapshot {
         if !stall.isEmpty { row["stallMedianMs"] = median(stall) }
         if let seconds { row["windowSeconds"] = seconds }
         if let process { row["processMs"] = process }
+        row.merge(extra) { current, _ in current }
         let json = (try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         print("perf row \(json)")
         if let path = UserDefaults.standard.string(forKey: "snapshotPerfSample") { berth_sampler_dump("\(path)-\(step.filter { $0.isLetter || $0.isNumber })-\(Int(Date.now.timeIntervalSince1970)).txt") }

@@ -310,6 +310,7 @@ struct ConversationView: View {
 
             ConversationProbe.loadEarlier = { await loadEarlier() }
             ConversationProbe.scrollToTop = { position.scrollTo(edge: .top) }
+            ConversationProbe.scrollToLatest = { _ = scrollToLatest() }
         }
         #endif
     }

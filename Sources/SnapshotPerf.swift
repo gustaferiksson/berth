@@ -47,7 +47,7 @@ extension Snapshot {
         return view.subviews.lazy.compactMap(sidebarSplitController).first
     }
 
-    private static func tallestScrollView(in window: NSWindow) -> NSScrollView? {
+    static func tallestScrollView(in window: NSWindow) -> NSScrollView? {
         guard let content = window.contentView else { return nil }
 
         var views = [content]
@@ -316,6 +316,10 @@ extension Snapshot {
             await toggle("idle (no action)", rounds * 2) { _ in }
         }
         if steps.contains("launcher") { await measureLauncher(store: store, window: window, rounds: rounds) }
+        if steps.contains("palette") { await measurePalette(store: store, window: window, rounds: rounds) }
+        if steps.contains("resize3") { await measureResize(window: window) }
+        if steps.contains("diffopen") || steps.contains("diffscroll") { await measureReviewDiff(store: store, window: window, rounds: rounds, steps: steps) }
+        if steps.contains("wakeups") { await measureWakeups("idle 20 s with \(store.tabs.count) tabs open", seconds: max(UserDefaults.standard.integer(forKey: "snapshotPerfIdleSeconds"), 20)) }
         if steps.contains("panes") { await measurePaneModes(store: store, window: window, rounds: rounds) }
         if steps.contains("flip") { await measureStatusFlip(store: store, window: window, rounds: rounds) }
         if steps.contains("sidebar") {
@@ -515,7 +519,7 @@ extension Snapshot {
 
     private static let conversationSignposter = OSSignposter(subsystem: "com.berth.snapshot", category: "Conversation Performance")
 
-    private static func waitForConversation(_ label: String, until ready: () -> Bool) async -> ContinuousClock.Instant {
+    static func waitForConversation(_ label: String, until ready: () -> Bool) async -> ContinuousClock.Instant {
         let deadline = ContinuousClock.now + .seconds(30)
         while !ready() {
             guard ContinuousClock.now < deadline else { conversationPerfFailure("timed out waiting for \(label)") }
@@ -525,7 +529,7 @@ extension Snapshot {
         return .now
     }
 
-    private static func waitForConversationDisplay(window: NSWindow, label: String, until ready: () -> Bool) async -> ContinuousClock.Instant {
+    static func waitForConversationDisplay(window: NSWindow, label: String, until ready: () -> Bool) async -> ContinuousClock.Instant {
         try? await Task.sleep(for: .milliseconds(5))
         return await waitForConversation(label) {
             flushDisplay(window)
@@ -533,12 +537,14 @@ extension Snapshot {
         }
     }
 
-    private static func reportConversation(_ label: String, start: ContinuousClock.Instant, model: ContinuousClock.Instant, display: ContinuousClock.Instant, mainStart: Double) {
+    @discardableResult
+    private static func reportConversation(_ label: String, start: ContinuousClock.Instant, model: ContinuousClock.Instant, display: ContinuousClock.Instant, mainStart: Double) -> (wall: Double, main: Double) {
         let wall = milliseconds(display - start)
         let modelWall = milliseconds(model - start)
         let main = mainThreadMilliseconds() - mainStart
         print("perf conversation \(label) phases: \(ConversationPerfCounters.drain())")
         print("perf conversation \(label): wall \(String(format: "%.1f", wall)) ms, model \(String(format: "%.1f", modelWall)) ms, main thread CPU \(String(format: "%.1f", main)) ms")
+        return (wall, main)
     }
 
     static func measureConversationPerformance(store: Store, tab: Tab, window: NSWindow, canStream: Bool) async {
@@ -548,6 +554,7 @@ extension Snapshot {
         let rounds = steps.contains("switch") ? max(defaults.integer(forKey: "snapshotPerfRounds"), 1) : 0
         await runPerfSetup(store: store, window: window)
         _ = store.activate(.tab(tab.id))
+        var coldOpen = (wall: 0.0, main: 0.0)
         for index in 0...rounds {
             if index > 0 {
                 AppAction.showTerminal.perform(on: store)
@@ -573,7 +580,8 @@ extension Snapshot {
                 return (heavyConversationTurns == 0 || hasScrollableHistory) && abs(scroll.contentView.bounds.minY - ends.bottom) <= 2
             }
             conversationSignposter.endInterval("Show Conversation", interval)
-            reportConversation(label, start: start, model: model, display: display, mainStart: mainStart)
+            let opened = reportConversation(label, start: start, model: model, display: display, mainStart: mainStart)
+            if index == 0 { coldOpen = opened }
         }
 
         guard let model = store.conversationModels[tab.id] else { conversationPerfFailure("conversation model is missing") }
@@ -600,8 +608,9 @@ extension Snapshot {
             await scrollPerformance(window: window, step: "live conversation scroll while streaming")
             live.cancel()
         }
+        if steps.contains("render") { await measureConversationRender(store: store, model: model, window: window, open: coldOpen) }
         if steps.contains("idle60") { await measureIdle(window: window, label: "idle with streaming sessions", seconds: max(defaults.integer(forKey: "snapshotPerfIdleSeconds"), 1)) }
-        let conversationSteps: Set<Substring> = ["switch", "stream", "mode", "typing", "keylatency", "scroll", "livescroll", "idle60"]
+        let conversationSteps: Set<Substring> = ["switch", "stream", "mode", "typing", "keylatency", "scroll", "livescroll", "idle60", "render"]
         let otherSteps = steps.filter { !conversationSteps.contains($0) }
         if !otherSteps.isEmpty { await measurePerformance(window: window, store: store, requestedSteps: otherSteps) }
         if steps.contains("typing") {
