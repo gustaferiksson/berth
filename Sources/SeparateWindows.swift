@@ -60,7 +60,7 @@ extension Store {
     }
 
     func mainWindowBecameKey() {
-        guard let main = mainTabID, separateWindows[main] != nil,
+        guard shownPane == nil, let main = mainTabID, separateWindows[main] != nil,
               let back = mainWindowReturnTabID, separateWindows[back] == nil, tabs.contains(where: { $0.id == back })
         else { return }
 
@@ -98,7 +98,7 @@ final class SeparateWindow: NSObject, NSWindowDelegate {
     @ObservationIgnored private let tab: Tab
     @ObservationIgnored private weak var store: Store?
     // Holds the tab's terminal view, whose surface owns the shell, while no view hierarchy does.
-    @ObservationIgnored private let surface: NSView?
+    @ObservationIgnored private var surface: NSView?
 
     var floats: Bool {
         didSet {
@@ -139,6 +139,8 @@ final class SeparateWindow: NSObject, NSWindowDelegate {
     func unmount() {
         save()
         window.contentViewController = nil
+        window.toolbar = nil
+        surface = nil
     }
 
     func show() {
@@ -189,7 +191,7 @@ private struct SeparateTabContent: View {
             if isLaidOut { TerminalAreaTab(store: store, tab: tab, presentation: store.presentation(of: tab.id)) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Mounted after the first pass, once the bridged toolbar has its height, so the transcript anchors to its final bottom.
+        // Mounted one pass late: mounted at once, the Conversation transcript renders only its last rows.
         .task { isLaidOut = true }
         .overlay(alignment: .topTrailing) {
             if store.terminalSearch?.terminal === tab.terminal {

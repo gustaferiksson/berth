@@ -542,7 +542,7 @@ private struct SidebarList: View, Equatable {
 
         store.activate(item)
         if store.selection != item { isFocused = true }
-        if NSApp.currentEvent?.clickCount == 2 { store.openInSeparateWindow(item) }
+        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type), event.clickCount == 2 { store.openInSeparateWindow(item) }
     }
 
     private func moveGroup(_ id: String, to destination: Int, in groups: [Group]) -> Bool {

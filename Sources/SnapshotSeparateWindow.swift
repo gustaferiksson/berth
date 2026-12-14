@@ -20,7 +20,10 @@ extension Snapshot {
 
         window.identifier = NSUserInterfaceItemIdentifier("main-snapshot")
         try? await Task.sleep(for: .seconds(2))
-        guard let tab = store.tabs.first(where: { $0.id == store.mainTabID }), let view = tab.terminal.attachedPlatformView, let surface = tab.terminal.surface else { fail("no selected tab with a live terminal surface to move") }
+        guard let tab = store.tabs.first(where: { $0.id == store.mainTabID }), tab.terminal.attachedPlatformView != nil, tab.terminal.surface != nil else { fail("no selected tab with a live terminal surface to move") }
+
+        weak let view = tab.terminal.attachedPlatformView
+        weak let surface = tab.terminal.surface
 
         if !store.tabs.contains(where: { $0.id != tab.id && $0.parentTabID == nil }) { store.openShell(cwd: tab.cwd) }
         guard let other = store.tabs.first(where: { $0.id != tab.id && $0.parentTabID == nil }) else { fail("no second tab for the main window") }
@@ -37,8 +40,8 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(1.5))
         guard let separate = store.separateWindows[tab.id] else { fail("the tab did not move to a separate window") }
 
-        check("keeps the same terminal view", tab.terminal.attachedPlatformView === view)
-        check("puts the terminal view in the separate window", view.window === separate.window)
+        check("keeps the same terminal view", view != nil && tab.terminal.attachedPlatformView === view)
+        check("puts the terminal view in the separate window", view?.window === separate.window)
         check("keeps the same surface", tab.terminal.surface === surface)
         check("floats by default", separate.window.level == .floating && separate.window.collectionBehavior.contains(.canJoinAllSpaces))
         check(isConversation ? "shows the conversation in the window" : "shows the surface in the window", isShown())
@@ -50,8 +53,17 @@ extension Snapshot {
         check("the main window shows the other tab", other.terminal.isSurfaceVisible || store.presentation(of: other.id).showsConversation)
         store.separateWindowBecameKey(tab.id)
         check("selection follows the separate window", store.mainTabID == tab.id)
+        store.hideSessionPanel()
         store.mainWindowBecameKey()
         check("the main window gets its tab back", store.mainTabID == other.id)
+        store.separateWindowBecameKey(tab.id)
+        store.showReviewPane(.changes)
+        if store.shownPane != nil {
+            store.mainWindowBecameKey()
+            check("the main window keeps the session while its column is open", store.mainTabID == tab.id)
+            store.hideSessionPanel()
+        }
+        store.mainWindowBecameKey()
 
         separate.floats = false
         check("Float on Top off sets the normal level", separate.window.level == .normal)
@@ -72,7 +84,7 @@ extension Snapshot {
         separate.window.performClose(nil)
         try? await Task.sleep(for: .seconds(1))
         check("closing the window returns the tab", store.separateWindows.isEmpty && store.tabs.contains { $0.id == tab.id })
-        check("returns the same terminal view to the main window", tab.terminal.attachedPlatformView === view && view.window === window)
+        check("returns the same terminal view to the main window", view != nil && tab.terminal.attachedPlatformView === view && view?.window === window)
         check("keeps the same surface after returning", tab.terminal.surface === surface)
         check(isConversation ? "shows the conversation in the main window" : "shows the surface in the main window", isShown())
         if !isConversation {
@@ -80,6 +92,14 @@ extension Snapshot {
             check("starts no second shell", starts.map { $0 <= 1 } ?? true)
         }
         save(image(of: window), ".back.png")
+
+        store.openInSeparateWindow(.tab(tab.id))
+        try? await Task.sleep(for: .seconds(1.5))
+        weak let separateRef = store.separateWindows[tab.id]
+        weak let windowRef = store.separateWindows[tab.id]?.window
+        store.close(tab.id)
+        try? await Task.sleep(for: .seconds(3))
+        check("closing the tab frees its window and view", store.separateWindows.isEmpty && separateRef == nil && windowRef == nil && view == nil)
         ProcessAncestry.hangUpDescendants()
         exit(failures == 0 ? 0 : 1)
     }

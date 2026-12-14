@@ -2289,7 +2289,10 @@ final class Store {
 
     func close(_ id: Tab.ID, stopsTask: Bool = false) {
         for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id) }
-        separateWindows.removeValue(forKey: id)?.window.close()
+        if let window = separateWindows.removeValue(forKey: id) {
+            window.unmount()
+            window.window.close()
+        }
         let closingTab = tabs.first { $0.id == id }
         let parent = closingTab?.parentTabID
         if let closingTab, let parent, let title = closingTab.taskTitle {

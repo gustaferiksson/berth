@@ -291,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return nil
             }
             // Keys queued behind ⌘N arrive before the launcher field has focus, so they would reach the session view.
-            if store.launcherMode != nil, (event.window?.firstResponder as? NSTextView)?.isFieldEditor != true, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
+            if store.launcherMode != nil, !(window is SeparateTabWindow), (event.window?.firstResponder as? NSTextView)?.isFieldEditor != true, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
                 store.launcherQuery += characters
                 return nil
             }
