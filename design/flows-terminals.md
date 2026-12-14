@@ -105,7 +105,7 @@ Double-clicking a session or terminal row, Window ▸ Open in Separate Window (�
 
 - The window floats above other apps and joins every Space by default. Its toolbar's pin button toggles Float on Top. Frame and float state are remembered per session id (`separateWindows`, docs/SETTINGS.md).
 - The tab's sidebar row stays where it was. Selecting it in the main window shows "In a Separate Window" with Show Window, which brings the window forward.
-- The separate window becoming key selects its tab, so Review's panel, the palette and every shortcut act on it; the main window becoming key returns to its previous tab.
+- The separate window becoming key selects its tab, so Review's panel, the palette and every shortcut act on it. The main window becoming key returns to its previous tab, unless its session column is open: then it keeps the moved session, so Review shows its changes. ⌘N or ⌘K from the separate window opens the launcher in the main window and brings it forward.
 - A tab in a separate window counts as shown: it is marked read, never raises Needs Attention while the app is active and is never unloaded when idle.
 - Closing the window, or ⌘W in it, moves the tab back into the main window. Closing the tab closes its window. Quitting behaves as before.
 

@@ -13,8 +13,8 @@ The tab moves; nothing is recreated. libghostty-spm keeps a surface in its `Term
 - `Store.terminal` sets `makePlatformView` to return the tab's `attachedPlatformView` when it has one, so the representable in the new window adopts the existing view instead of building one.
 - `SeparateWindow` (`SeparateWindows.swift`) holds that view strongly while it is between hierarchies: the main window drops the tab from `TerminalArea` before the separate window mounts it, and on close the window unmounts before `TerminalArea` mounts it again.
 - `Store.separateWindows` (tab id to window) is the one record of which tabs are out. `TabPresentation`, `syncConversations`, unread, Needs Attention and idle unload treat a tab in a separate window as shown, so it keeps its Conversation model, counts as viewed and is never unloaded.
-- Selection follows the key window: the separate window becoming key selects its tab (and Review, the find bar and every `AppAction` act on it), and the main window becoming key returns to the tab it showed before. When the moved tab is selected in the main window, the main window shows a placeholder with Show Window.
-- Closing the window moves the tab back; it never closes the session. Closing the main window closes the separate windows the same way, and closing the tab closes its window.
+- Selection follows the key window: the separate window becoming key selects its tab (and Review, the find bar and every `AppAction` act on it), and the main window becoming key returns to the tab it showed before, unless its session column (Review, Files, Terminal) is open: then it keeps the moved session, so its Changes stay put while you click in them. When the moved tab is selected in the main window, the main window shows a placeholder with Show Window. Opening the launcher from the separate window brings the main window forward.
+- Closing the window moves the tab back; it never closes the session. Closing the main window closes the separate windows the same way, and closing the tab unmounts and closes its window (the bridged toolbar would otherwise keep the window, and with it the view, alive).
 
 ## Rejected alternatives
 
@@ -24,5 +24,5 @@ The tab moves; nothing is recreated. libghostty-spm keeps a surface in its `Term
 
 ## Known limits
 
-- Review's Changes panel stays in the main window; it follows the separate window's session while that window is key.
+- Review's Changes panel stays in the main window rather than moving into the separate one.
 - The snapshot probe moves the tab through `Store.openInSeparateWindow` and the `AppAction`; SwiftUI's List does not deliver synthetic double-clicks offscreen, so the double-click itself is checked by hand.
