@@ -132,12 +132,8 @@ extension ReviewFileList {
                     }
                 }
                 .modifier(ReviewIssueCardChrome())
-                ForEach(layout.sections, id: \.issue.key) { section in
-                    if section.issue != task.issue { ReviewCompactIssueCard(issue: section.issue, known: known[section.issue]) }
-                }
-                ForEach(layout.withoutPullRequests, id: \.key) { issue in
-                    if issue != task.issue { ReviewCompactIssueCard(issue: issue, known: known[issue]) }
-                }
+                // swiftlint:disable:next foreach_inline_transform - a task links a few issues, and the layout is rebuilt with this body anyway
+                ForEach((layout.sections.map(\.issue) + layout.withoutPullRequests).filter { $0 != task.issue }, id: \.key) { ReviewCompactIssueCard(issue: $0, known: known[$0]) }
             }
         }
         .padding(.horizontal, ReviewInset.fill)

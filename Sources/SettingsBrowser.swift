@@ -59,13 +59,12 @@ struct BrowserSettings: View {
                 Button(SettingsIndex.entry(id).title + "…") { Task { await addExtension() } }
                     .disabled(!areExtensionsEnabled)
                     .settingRow(id)
-                ForEach(safari, id: \.path) { source in
-                    if !extensions.entries.contains(where: { $0.source == source }) {
-                        HStack {
-                            Text(source.url.deletingPathExtension().lastPathComponent)
-                            Spacer()
-                            Button("Enable") { extensions.add(source) }
-                        }
+                // swiftlint:disable:next foreach_inline_transform - a Form needs a fixed row count per element, and Safari lists a few extensions
+                ForEach(safari.filter { source in !extensions.entries.contains { $0.source == source } }, id: \.path) { source in
+                    HStack {
+                        Text(source.url.deletingPathExtension().lastPathComponent)
+                        Spacer()
+                        Button("Enable") { extensions.add(source) }
                     }
                 }
                 .disabled(!areExtensionsEnabled)
