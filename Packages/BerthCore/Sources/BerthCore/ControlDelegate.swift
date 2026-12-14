@@ -122,6 +122,9 @@ public enum DelegatePolicy {
     public static let maxDepth = 2
     public static let maxWaitSeconds = 45.0
     public static let summaryCharacters = 4000
+    public static let trustPromptSeconds = 3.0
+    public static let unstartedSeconds = 30.0
+    public static let titleCharacters = 120
     public static let openTag = "<berth_delegate>"
     public static let closeTag = "</berth_delegate>"
     public static let resultOpenTag = "<berth_delegate_result>"
@@ -147,6 +150,23 @@ public enum DelegatePolicy {
             "",
             prompt,
         ].joined(separator: "\n")
+    }
+
+    public static func unstarted(harnessName: String, folder: String, age: TimeInterval, blockedOnTrust: Bool) -> (status: DelegateStatus, pendingQuestion: String?) {
+        if blockedOnTrust, age >= trustPromptSeconds {
+            return (.waiting, "\(harnessName) asks whether to trust \(URL(filePath: folder).lastPathComponent). Answer it in the delegate's tab and it starts.")
+        }
+        if age >= unstartedSeconds {
+            return (.waiting, "\(harnessName) hasn't started after \(Int(unstartedSeconds)) s. It may be asking something in its terminal, so open it to answer.")
+        }
+        return (.starting, nil)
+    }
+
+    public static func childTitle(title: String?, prompt: String) -> String {
+        if let title, !title.isEmpty { return title }
+
+        let line = Handoff.message(in: prompt).split(whereSeparator: \.isNewline).first { $0.contains { !$0.isWhitespace } } ?? ""
+        return String(line.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(titleCharacters))
     }
 
     public static func summary(of reply: String) -> String? {
