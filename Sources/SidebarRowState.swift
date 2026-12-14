@@ -23,7 +23,7 @@ extension Store {
     func isUnread(_ session: SessionSummary) -> Bool {
         guard hasUnseenActivity(session) else { return false }
 
-        let isViewed = isAppActive && tabs.first { $0.id == selectedTabID }?.sessionID == session.id
+        let isViewed = isAppActive && tabs.contains { ($0.id == selectedTabID || separateWindows[$0.id] != nil) && $0.sessionID == session.id }
         return !isViewed && liveBySession[session.id]?.activity != .working
     }
 

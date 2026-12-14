@@ -73,6 +73,7 @@ screen launcher-cmd-n .conversation.png "" $WIDTH "$CONV -snapshotLauncherFocus 
 screen palette "" "" $WIDTH "-snapshotPalette review"
 screen usage "" "" $WIDTH "$TASKS -reviewEnabled NO -showsPlanUsage YES -snapshotPlanUsage YES -codexEnabled YES -snapshotCodexUsage YES -antigravityEnabled YES -snapshotAntigravityUsage YES"
 screen terminal-shell "" VisibleDropTerminalView $WIDTH "-snapshotShell YES"
+screen separate-window .both.png "" $WIDTH "$CONV -snapshotConversationStatus idle -snapshotSeparateWindow YES"
 screen settings-general "" "" $WIDTH "-settingsTab general"
 
 run() {

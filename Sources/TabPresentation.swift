@@ -24,11 +24,12 @@ extension Store {
         tabPresentations = tabPresentations.filter { open.contains($0.key) }
         for (id, presentation) in tabPresentations {
             let conversation = isConversationEnabled ? recentConversationModels[id]?.model : nil
-            let showsConversation = id == shown && conversationModels[id] != nil
+            let isShown = id == shown || separateWindows[id] != nil
+            let showsConversation = isShown && conversationModels[id] != nil
             // Observation notifies on every write of an optional class, so only a real change is written.
             if presentation.conversation !== conversation { presentation.conversation = conversation }
             presentation.showsConversation = showsConversation
-            presentation.showsSurface = id == shown && !showsConversation
+            presentation.showsSurface = isShown && !showsConversation
         }
     }
 }

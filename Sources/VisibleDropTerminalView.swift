@@ -11,7 +11,7 @@ final class VisibleDropTerminalView: AppTerminalView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.itemKind == nil else {
+        guard window is SeparateTabWindow || Store.shared.launcherMode == nil && Store.shared.sidebarSegment.itemKind == nil else {
             Store.shared.launcherFocusRequests += 1
             return false
         }

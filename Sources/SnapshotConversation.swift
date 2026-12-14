@@ -1752,6 +1752,7 @@ extension Snapshot {
         if let query = UserDefaults.standard.string(forKey: "snapshotConversationFind") {
             await driveConversationFind(query, store: store, save: save)
         }
+        if probesSeparateWindow { await captureSeparateWindow(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotConversationCursor") {
             await testConversationCursor(window: window)
         }

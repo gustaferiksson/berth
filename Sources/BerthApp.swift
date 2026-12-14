@@ -107,6 +107,9 @@ struct BerthApp: App {
                 Button("Select Last \(tabNoun)") { isBrowser ? appDelegate.store.browser.selectTab(number: 9) : appDelegate.store.selectTab(number: 9) }
                     .keyboardShortcut("9")
                 Divider()
+                AppAction.openInSeparateWindow.menuButton(appDelegate.store)
+                    .disabled(!AppAction.openInSeparateWindow.isAvailable(in: appDelegate.store))
+                Divider()
             }
             CommandGroup(after: .sidebar) {
                 AppAction.commandPalette.menuButton(appDelegate.store)
@@ -279,12 +282,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "segment \(store.sidebarSegment.rawValue) tab \(store.tabs.first { $0.id == store.selectedTabID }.map { "\($0.kind)" } ?? "none") pane \(store.shownPane.map { "\($0)" } ?? "none") launcher \(store.launcherMode.map { "\($0)" } ?? "closed")"
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [store] event in
-            guard event.window?.identifier?.rawValue.hasPrefix("main") == true else { return event }
+            guard let window = event.window, window.identifier?.rawValue.hasPrefix("main") == true || window is SeparateTabWindow else { return event }
 
             store.lastKeyInput = .now
             let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
+            if window is SeparateTabWindow, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
+                window.performClose(nil)
+                return nil
+            }
             // Keys queued behind ⌘N arrive before the launcher field has focus, so they would reach the session view.
-            if store.launcherMode != nil, (event.window?.firstResponder as? NSTextView)?.isFieldEditor != true, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
+            if store.launcherMode != nil, !(window is SeparateTabWindow), (event.window?.firstResponder as? NSTextView)?.isFieldEditor != true, flags.isSubset(of: .shift), let characters = event.characters, !characters.isEmpty, characters.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) {
                 store.launcherQuery += characters
                 return nil
             }

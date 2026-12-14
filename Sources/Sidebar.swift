@@ -563,6 +563,7 @@ private struct SidebarList: View, Equatable {
 
         store.activate(item)
         if store.selection != item { isFocused = true }
+        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type), event.clickCount == 2 { store.openInSeparateWindow(item) }
     }
 
     private func moveGroup(_ id: String, to destination: Int, in groups: [Group]) -> Bool {
@@ -802,8 +803,10 @@ private struct TabItem: View {
                 if store.multiSelection.contains(.tab(id)) {
                     MultiSelectionMenu()
                 } else if tab?.kind == .shell {
+                    Button("Open in Separate Window") { store.openInSeparateWindow(.tab(id)) }
                     Button("Close Terminal") { store.close(id) }
                 } else {
+                    Button("Open in Separate Window") { store.openInSeparateWindow(.tab(id)) }
                     Button("New Terminal") { store.newTerminal(for: id) }
                     Button("Unload Session") { store.unload([id]) }
                     ForEach(store.handoffTargets(from: tab), id: \.self) { target in
@@ -961,6 +964,7 @@ private struct SessionItemMenu: View {
     private func menu(_ session: SessionSummary, tab: Tab?) -> some View {
         if place == .snoozed { Button("Unsnooze") { store.unsnooze(id) } }
         if store.parentLinks[id] != nil { Button("Open in Side Tab") { store.reveal(.agent(id)) } }
+        Button("Open in Separate Window") { store.openInSeparateWindow(.session(id)) }
         if let tab {
             Button("New Terminal") { store.newTerminal(for: tab.id) }
             Button("Unload Session") { store.unload([tab.id]) }
