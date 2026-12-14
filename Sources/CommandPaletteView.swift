@@ -39,16 +39,19 @@ enum PaletteContext: String {
 struct CommandPaletteView: View {
     @Environment(Store.self) private var store
     @State private var query: String
+    @State private var runningServers: [String]
+    @State private var actions: [AppAction]
     @State private var highlighted = 0
     @State private var resultsHeight = 0.0
 
-    init(query: String) {
+    init(query: String, store: Store) {
+        let runningServers = store.reviewModel?.language?.runningServers ?? []
         _query = State(initialValue: query)
+        _runningServers = State(initialValue: runningServers)
+        _actions = State(initialValue: (AppAction.palette + runningServers.map(AppAction.restartLanguageServer)).filter { $0.isAvailable(in: store) })
     }
 
     var body: some View {
-        let runningServers = store.reviewModel?.language?.runningServers ?? []
-        let actions = (AppAction.palette + runningServers.map(AppAction.restartLanguageServer)).filter { $0.isAvailable(in: store) }
         let byTitle = Dictionary(actions.map { ($0.title, $0) }, uniquingKeysWith: { first, _ in first })
         let rows = CommandPalette.rank(query, items: actions.map { action in
             PaletteItem(id: action.title, section: action.contexts.contains(store.paletteContext) ? .context : .general, title: action.title(in: store), detail: action == .restartLanguageServers ? "\(action.keywords) \(runningServers.joined(separator: " "))" : action.keywords)

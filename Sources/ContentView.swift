@@ -416,7 +416,7 @@ private struct LauncherOverlay: View {
                     .onTapGesture { store.launcherMode = nil }
                 Group {
                     if mode == .palette {
-                        CommandPaletteView(query: store.launcherQuery)
+                        CommandPaletteView(query: store.launcherQuery, store: store)
                     } else {
                         Launcher(mode: mode, query: store.launcherQuery, previousScope: $previousScope)
                     }
