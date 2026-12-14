@@ -3,6 +3,8 @@ import BerthCore
 import SwiftUI
 
 struct TerminalSettings: View {
+    @State private var themeName: String?
+
     var body: some View {
         let configFile = GhosttyConfig.configFiles.last
         SettingsForm(page: .terminal) { id in
@@ -19,8 +21,9 @@ struct TerminalSettings: View {
                 }
                 .settingRow(id)
             } else if id == .ghosttyTheme {
-                LabeledContent(SettingsIndex.entry(id).title, value: GhosttyConfig.themeName ?? "Default")
+                LabeledContent(SettingsIndex.entry(id).title, value: themeName ?? "Default")
                     .settingRow(id)
+                    .task { themeName = GhosttyConfig.themeName }
             } else if id == .terminalOverrides {
                 LabeledContent {
                     Button("Edit…", action: GhosttyConfig.editOverrides)

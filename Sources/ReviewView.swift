@@ -1091,8 +1091,9 @@ struct ReviewFileList: View {
     }
 
     private var commentList: some View {
+        // swiftlint:disable:next eager_stack_foreach_in_scrollview - the user's few pending review comments
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 ForEach(owners.flatMap { owner in owner.model.comments.map { (owner: owner, comment: $0) } }, id: \.comment.id) { owner, comment in
                     let target = store.shownReviewPullRequest(for: owner.model, sessionID: sessionID, root: owner.repository?.root, branchOnly: !isStacked)
                     HStack(alignment: .firstTextBaseline) {
