@@ -214,21 +214,38 @@ public enum DelegatePolicy {
         "Result of \u{201C}\(result.title ?? "the delegated task")\u{201D} returned to this session"
     }
 
-    public static func readable(_ prompt: String) -> String {
+    public static func readableCard(title: String, harness: String, model: String?, status: DelegateStatus?, minutes: Int?, pendingQuestion: String?, latestReply: String?) -> String {
+        let head = [title, ([harness] + [model].compactMap(\.self)).joined(separator: " "), status?.label ?? "Started", minutes.map { $0 < 1 ? "under a minute" : "\($0) min" }].compactMap(\.self).joined(separator: " · ")
+        let question = status == .waiting ? pendingQuestion.map { "Needs an answer. \($0)" } : nil
+        let reply = latestReply.map { String($0.split(whereSeparator: \.isNewline).prefix(3).joined(separator: "\n").prefix(280)) }
+        return [head, question ?? reply].compactMap(\.self).joined(separator: "\n\n")
+    }
+
+    public static func readable(_ prompt: String, called: Set<String> = []) -> String {
         let results = results(in: prompt)
         guard !results.isEmpty else { return prompt }
 
         return results.map { result in
+            guard !called.contains(result.delegateId) else { return returnedCaption(result) }
+
             let name = result.title ?? result.delegateId
             return ["Delegated task \"\(name)\" (\(result.harness)) is \(result.status.rawValue).", result.summary].compactMap(\.self).joined(separator: "\n\n")
         }.joined(separator: "\n\n")
     }
 }
 
+public extension ControlDelegate {
+    init?(resultText text: String) {
+        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end, let delegate = try? JSONDecoder().decode(Self.self, from: Data(text[start...end].utf8)) else { return nil }
+
+        self = delegate
+    }
+}
+
 public extension ToolCall {
     var delegate: ControlDelegate? {
-        guard kind == .delegate, let text = result?.text, let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end else { return nil }
+        guard kind == .delegate, let result else { return nil }
 
-        return try? JSONDecoder().decode(ControlDelegate.self, from: Data(text[start...end].utf8))
+        return ControlDelegate(resultText: result.text)
     }
 }

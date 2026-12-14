@@ -18,22 +18,44 @@ struct TaskCard: View {
         let since = task?.started ?? (call.result == nil ? call.use.date : nil)
         let foregroundDuration = call.result?.date.flatMap { end in call.use.date.map { end.timeIntervalSince($0) } }.flatMap { $0 > 0 && !call.isAsyncLaunch && isAgent ? $0 : nil }
 
+        let harness = call.kind == .delegate ? call.use.text.firstMatch(of: /"harness":"([a-z]+)"/).map { "Harness\($0.1.capitalized)" } : nil
+
         let card = HStack(alignment: .top, spacing: 12) {
-            Image(systemName: live == .waiting(call.id) ? "exclamationmark.circle.fill" : isError ? "xmark.circle" : isAgent ? "person.2" : "terminal")
-                .font(.body)
-                .foregroundStyle(live == .waiting(call.id) ? .orange : isError ? .red : isAgent ? AgentTint.color(for: task?.title ?? call.cardTitle) : isRunning ? .green : .secondary)
-                .frame(width: 24)
-                .accessibilityHidden(true)
+            Group {
+                if let harness {
+                    Image(harness)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: live == .waiting(call.id) ? "exclamationmark.circle.fill" : isError ? "xmark.circle" : isAgent ? "person.2" : call.kind == .delegate ? ToolKind.delegate.icon : "terminal")
+                }
+            }
+            .font(.body)
+            .foregroundStyle(live == .waiting(call.id) ? .orange : isError ? .red : isAgent ? AgentTint.color(for: task?.title ?? call.cardTitle) : isRunning ? .green : .secondary)
+            .frame(width: 24)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(task?.title ?? call.cardTitle)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                caption(task: task, isAgent: isAgent, since: since, duration: foregroundDuration)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                if call.kind == .delegate {
+                    let text = call.result?.text ?? "Delegating"
+                    let prefix = call.cardTitle + " · "
+                    Text(text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(5)
+                        .multilineTextAlignment(.leading)
+                } else {
+                    caption(task: task, isAgent: isAgent, since: since, duration: foregroundDuration)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
             Spacer(minLength: 0)
             if task != nil {
