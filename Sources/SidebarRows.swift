@@ -319,6 +319,39 @@ struct TabRow: View {
     }
 }
 
+struct ChildRow: View {
+    let title: String
+    let harness: Harness
+    let state: RowState?
+    let isUnread: Bool
+    let isOpen: Bool
+    let isControlled: Bool
+    let since: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
+            HarnessGlyph(harness: harness)
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(age(since: since))
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.leading, StatusSlot.width + 6)
+        .frame(height: SidebarRowLayout.childHeight)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue("\(harness.name) agent")
+    }
+}
+
 private struct RowTitle: View {
     let title: String
     var isUnread = false

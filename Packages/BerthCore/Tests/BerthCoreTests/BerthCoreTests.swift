@@ -118,6 +118,15 @@ struct TranscriptTests {
         #expect(summary.branch == "feat/b")
     }
 
+    @Test func aRecordedTitleCutFromADelegatePromptFallsBackToTheTypedPrompt() throws {
+        let prompt = try #require(String(data: JSONEncoder().encode(DelegatePolicy.childPrompt("Review the column docs")), encoding: .utf8))
+        let head = Transcript.records(in: Data(#"{"type":"user","cwd":"/x","message":{"content":\#(prompt)}}"#.utf8), dropFirst: false, dropLast: false)
+        let tail = Transcript.records(in: Data(#"{"type":"summary","summary":"<berth_delegate> You were started by another agent"}"#.utf8), dropFirst: false, dropLast: false)
+        let summary = Transcript.summary(id: "a", folder: "-x", modified: .now, head: head, tail: tail)
+        #expect(summary?.title == "Review the column docs")
+        #expect(summary?.titleIsDerived == true)
+    }
+
     @Test func transcriptWithoutCwdIsSkipped() {
         #expect(summary("no-cwd") == nil)
     }

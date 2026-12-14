@@ -149,6 +149,19 @@ struct CodexRolloutTests {
         #expect(sessions.map(\.title) == ["Newer"])
     }
 
+    @Test func aDelegateTitleCutFromTheWrappedPromptFallsBackToTheTypedPrompt() throws {
+        let home = scratch()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let wrapped = DelegatePolicy.childPrompt("Recount the March totals").replacing("\n", with: "\\n")
+        _ = try write([meta(), prompt(wrapped, at: "2026-01-02T10:00:02.000Z")], in: home.appending(path: "sessions/2026/01/02"))
+        let index = #"{"id":"\#(Self.id)","thread_name":"<berth_delegate> You were started by another agent session…","updated_at":"x"}"#
+        try Data(index.utf8).write(to: home.appending(path: "session_index.jsonl"))
+        var codex = CodexIndex(root: home)
+        let session = try #require(codex.refresh().first)
+        #expect(session.title == "Recount the March totals")
+        #expect(session.titleIsDerived)
+    }
+
     @Test func readsItemMessagesAsConversation() throws {
         let first = #"{"timestamp":"2026-01-02T10:00:02.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"Fix"},{"type":"text","text":"the fixture"}]}}}"#
         let last = #"{"timestamp":"2026-01-02T10:02:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u2","content":[{"type":"text","text":"Continue"}]}}}"#

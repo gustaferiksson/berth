@@ -18,6 +18,7 @@ struct SnapshotTasksFirst {
         StoredTask(id: "task:t1", name: "Live Activity polish", origin: .local, sessionIDs: ["a1", "a2", "a3"]),
         StoredTask(id: "task:t2", name: "Usage export fails on CI", origin: .local, sessionIDs: ["b1", "b2", "b3", "b4"]),
         StoredTask(id: "task:t3", name: "Agy CLI provider", origin: .local, sessionIDs: ["c1", "c2", "c3"]),
+        StoredTask(id: "task:t4", name: "Fix the toolbar overlap in the Mac app", origin: .agent, sessionIDs: ["d1", "d2"]),
     ])
 
     init() {
@@ -51,6 +52,8 @@ struct SnapshotTasksFirst {
             session("c1", "Add an Antigravity provider to the CLI", "crew", "agy-provider", 1),
             session("c2", "Continue the provider work in Codex", "crew", "agy-provider", 15, agent: .codex),
             session("c3", "Write fixtures for the provider tests", "crew", "agy-fixtures", 40),
+            session("d1", "Fix the toolbar overlap in the Mac app", "berth", "toolbar-overlap", 8),
+            session("d2", "Check the approval sheet at narrow widths", "berth", "toolbar-overlap", 5, agent: .codex),
             session("l1", "Tidy the zsh startup time", "dotfiles", "main", 2880),
             session("l2", "Migrate Terraform state to S3", "infra", "state-migrate", 12),
         ]
@@ -72,11 +75,11 @@ struct SnapshotTasksFirst {
 
     func prepare(store: Store) {
         let childWaits = UserDefaults.standard.bool(forKey: "snapshotChildWaiting")
-        let activity = ["a1": "busy", "a2": "waiting", "b1": "busy", "b4": childWaits ? "waiting" : "busy", "c1": "busy", "c2": "busy", "l2": "waiting"]
+        let activity = ["a1": "busy", "a2": "waiting", "b1": "busy", "b4": childWaits ? "waiting" : "busy", "c1": "busy", "c2": "busy", "d2": childWaits ? "waiting" : "busy", "l2": "waiting"]
         store.fakeLiveSessions = sessions.compactMap { session in
             activity[session.id].map { LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: $0) }
         }
-        store.parentLinks = ["b4": "b1", "c2": "c1", "c3": "c1"]
+        store.parentLinks = ["b4": "b1", "c2": "c1", "c3": "c1", "d2": "d1"]
         for id in ["a3", "c3"] { store.markUnread(id) }
 
         for (title, repo) in [("swift test", "berth"), ("pnpm dev", "web")] {

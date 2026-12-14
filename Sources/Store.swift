@@ -2018,22 +2018,6 @@ final class Store {
             .filter { $0.0.custom != nil || !$0.2.isEmpty }
     }
 
-    var sidebarOrderedTabs: [Tab] {
-        let layout = sidebarLayout(filter: "", status: .all)
-        let tabsByID = Dictionary(tabs.map { ($0.id, $0) }) { first, _ in first }
-        let groupTabs = { (group: SidebarLayout.Group) -> [Tab] in
-            group.tabIDs.compactMap { tabsByID[$0] } + group.entries.flatMap { entry in
-                switch entry {
-                case let .session(id): [id]
-                case let .task(_, memberIDs, _): memberIDs
-                }
-            }.flatMap { id in [self.tab(forSession: id)].compactMap(\.self) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] } }
-        }
-        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
-            + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap { tab(forSession: $0) }
-            + layout.groups.flatMap(groupTabs)
-    }
-
     func selectTab(number: Int) {
         let candidates = sidebarOrderedTabs
         guard !candidates.isEmpty else { return }
@@ -2220,6 +2204,11 @@ final class Store {
         applyGroups()
         if let tab = tab(forSession: sessionID) { close(tab.id) }
         browser.discard(sessionID)
+    }
+
+    func archiveKeepingTab(_ sessionID: String) {
+        archivedAt[sessionID] = .now
+        applyGroups()
     }
 
     func unarchive(_ sessionID: String) {

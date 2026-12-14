@@ -170,7 +170,7 @@ public enum Transcript {
         guard let cwd = relocated ?? worktree ?? inFolder ?? head.first(where: { $0.cwd != nil })?.cwd ?? tail.first(where: { $0.cwd != nil })?.cwd else { return nil }
 
         let titleKeys: [KeyPath<Record, String?>] = [\.customTitle, \.aiTitle, \.summary, \.agentName]
-        let recordedTitle = titleKeys.lazy.compactMap { key in tail.last { $0[keyPath: key] != nil }?[keyPath: key] }.first
+        let recordedTitle = titleKeys.lazy.compactMap { key in tail.last { $0[keyPath: key] != nil }?[keyPath: key] }.first { !Handoff.startsWithBlock($0) }
         guard let title = recordedTitle ?? head.lazy.compactMap(\.promptText).first.map(Handoff.message(in:)) else { return nil }
 
         let oneLine = title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -424,7 +424,8 @@ struct Record: Decodable {
         let text = PromptTextPart.tidied(PromptTextPart.join(texts))
         guard !text.contains("<command-name>"), !text.contains("<local-command"), !text.contains("<bash-stdout>"), !text.hasPrefix("Caveat:") else { return nil }
 
-        let stripped = text.replacing(/<[^>]*>/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = Handoff.message(in: text)
+        let stripped = (message.isEmpty ? text : message).replacing(/<[^>]*>/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return stripped.isEmpty ? nil : stripped
     }
 }

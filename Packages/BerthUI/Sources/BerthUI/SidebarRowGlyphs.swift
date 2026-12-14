@@ -12,6 +12,7 @@ public enum SidebarRowLayout {
     public static let verticalPadding = 8.0
     public static let lineGap = 1.0
     public static let twoLineHeight = titleLineHeight + lineGap + extraLineHeight + verticalPadding * 2
+    public static let childHeight = 28.0
 }
 
 public struct HarnessGlyph: View {
