@@ -372,16 +372,20 @@ private struct ConversationAttachmentTile: View {
     let size: Double
     let radius: Double
     let remove: () -> Void
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: NSImage?
+    @State private var loadedFile: URL?
 
     var body: some View {
         let isImage = number != nil || UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true
-        let image = isImage ? NSImage(contentsOf: file) : nil
 
         Group {
             if let image {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
+            } else if isImage, loadedFile != file {
+                Rectangle().fill(.quaternary)
             } else {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: file.path))
                     .resizable()
@@ -392,6 +396,14 @@ private struct ConversationAttachmentTile: View {
         }
         .frame(width: size, height: size)
         .clipShape(.rect(cornerRadius: radius))
+        .task(id: file) {
+            guard isImage else { return }
+
+            // scaledToFill crops, so the bound leaves room for a 3:1 image
+            let maxPixelSize = size * displayScale * 3
+            image = await Task.detached { [file] in downsampledImage(contentsOf: file, maxPixelSize: maxPixelSize) }.value
+            loadedFile = file
+        }
         .overlay(alignment: .bottomLeading) {
             if let number {
                 ConversationImageTag(number: number)
