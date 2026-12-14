@@ -160,7 +160,6 @@ struct ConversationSubagentTranscript: View {
     }
 
     var body: some View {
-        // swiftlint:disable:next eager_stack_foreach_in_scrollview - a subagent transcript holds a few turns, one per prompt
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 ForEach(model.turns) { turn in

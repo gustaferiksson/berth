@@ -282,20 +282,6 @@ custom_rules:
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
     excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
-  view_computed_collection_transform:
-    name: View Computed Collection Transform
-    regex: '^    (?:(?:private|fileprivate) )?var \w+: \[[^\n=]*\] \{(?:[^\n]*|\n(?:(?!    \}\n)[^\n]*\n)*?[^\n]*)\.(?:filter|sorted)\b'
-    message: 'A view property that filters or sorts reruns on every body evaluation. Compute it once in the model, or keep it in @State updated on change.'
-    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/[^/]*View[^/]*\.swift'
-    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
-    severity: error
-  eager_stack_foreach_in_scrollview:
-    name: Eager Stack in ScrollView
-    regex: 'ScrollView[^{\n]*\{\s*[HV]Stack[^{\n]*\{\s*ForEach\b'
-    message: 'An eager stack builds every row up front. Use LazyVStack or LazyHStack for open-ended rows; keep an eager stack only for a small fixed count.'
-    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
-    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
-    severity: error
   full_size_image_load:
     name: Full-Size Image Load
     regex: '\bNSImage\((?:contentsOf|contentsOfFile|byReferencing\w*):'

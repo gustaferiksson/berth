@@ -250,7 +250,6 @@ struct ReviewFileList: View {
         return filesTree.flatMap { leaves(of: $0, compare: nil, root: nil, in: model) }
     }
 
-    // swiftlint:disable:next view_computed_collection_transform - transforms only while searching, when each keystroke changes the result; otherwise it returns model.tree
     private var filesTree: [ReviewFileTree] {
         isFiltering ? ReviewFileTree.compactNodes(model.tree.flatMap(\.filePaths).filter { $0.localizedStandardContains(filterQuery) }) : model.tree
     }
@@ -363,7 +362,6 @@ struct ReviewFileList: View {
         }
     }
 
-    // swiftlint:disable:next view_computed_collection_transform - filters a session's few extra repositories by their file counts
     var extras: [(repository: ReviewRepository, model: ReviewModel)] {
         allExtras.filter { extra in
             guard extra.repository.isEdited, let fileCount = extra.model.fileCount else { return true }
@@ -374,7 +372,6 @@ struct ReviewFileList: View {
 
     var sessionFilesModel: ReviewModel? { store.reviewModels[Store.reviewKey(sessionID, root: Store.sessionFilesRoot)] }
 
-    // swiftlint:disable:next view_computed_collection_transform - follow-up: joins store.editedFiles with every repository's changes, so it needs a Store-level memo
     var allSessionFiles: [String] {
         guard sessionFilesModel != nil else { return [] }
 
@@ -384,7 +381,6 @@ struct ReviewFileList: View {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    // swiftlint:disable:next view_computed_collection_transform - filters only while searching, when each keystroke changes the result
     var sessionFiles: [String] {
         isFiltering ? allSessionFiles.filter { $0.localizedStandardContains(filterQuery) } : allSessionFiles
     }
@@ -798,7 +794,6 @@ struct ReviewFileList: View {
         }
     }
 
-    // swiftlint:disable:next view_computed_collection_transform - filters the 5 ReviewScope cases by two flags; storing it would add more state than it saves
     private var availableScopes: [ReviewScope] {
         ReviewScope.allCases.filter { scope in
             if scope == .commits || scope == .files { return hasOwnRepository }
@@ -1091,7 +1086,6 @@ struct ReviewFileList: View {
     }
 
     private var commentList: some View {
-        // swiftlint:disable:next eager_stack_foreach_in_scrollview - the user's few pending review comments
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(owners.flatMap { owner in owner.model.comments.map { (owner: owner, comment: $0) } }, id: \.comment.id) { owner, comment in

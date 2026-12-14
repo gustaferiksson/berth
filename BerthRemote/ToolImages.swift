@@ -13,7 +13,6 @@ struct ToolImageRow: View {
     @State private var selection: ViewerImage?
 
     var body: some View {
-        // swiftlint:disable:next eager_stack_foreach_in_scrollview - a tool result holds a few images
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(refs.enumerated(), id: \.element.id) { index, ref in

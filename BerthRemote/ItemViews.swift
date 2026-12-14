@@ -39,7 +39,6 @@ struct ItemBrowser: View {
     @State private var draft = ""
     @State private var text = ""
 
-    // swiftlint:disable:next view_computed_collection_transform - picks this tab's kind from a handful of saved queries and repositories
     private var scopes: [RemoteItemScope] {
         (client.itemScopes ?? []).filter { $0.kind == kind }
     }

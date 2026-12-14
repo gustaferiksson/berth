@@ -10,7 +10,6 @@ struct ReviewRepositorySource {
     let model: ReviewModel
     let pullRequests: [PullRequest]
 
-    // swiftlint:disable:next view_computed_collection_transform - a plain value type that lives in a View file, not a view; at most a repository's open pull requests
     var openPullRequests: [PullRequest] { pullRequests.filter { [.open, .draft].contains($0.state) } }
 
     func link(of pullRequest: PullRequest) -> PullRequestLink {
@@ -144,7 +143,6 @@ extension ReviewFileList {
         Binding(get: { store.expandedReviewTasks.contains(key) }, set: { if $0 { store.expandedReviewTasks.insert(key) } else { store.expandedReviewTasks.remove(key) } })
     }
 
-    // swiftlint:disable:next view_computed_collection_transform - follow-up: dedupes the store's and every repository model's pull requests, so it needs a Store-level memo
     var groupedPullRequestEntries: [(entry: ReviewPullRequest, owner: Int)] {
         let sources = repositorySources
         let fromRepositories = sources.enumerated().flatMap { index, source in

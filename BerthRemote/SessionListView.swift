@@ -218,7 +218,6 @@ struct SessionListView: View {
 
     private var isFiltering: Bool { !query.isEmpty || status != .all }
 
-    // swiftlint:disable:next view_computed_collection_transform - filters by the search text and status pill, which are view state; unfiltered it only drops empty groups from a handful
     private var visibleGroups: [RemoteGroup] {
         guard isFiltering else { return client.groups.filter { !$0.sessions.isEmpty } }
 

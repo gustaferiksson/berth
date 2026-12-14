@@ -167,7 +167,6 @@ struct BrowserHeader: View {
         let selection = pinned.first { $0 === tab }?.id
         let reorder = BrowserTabReorder(browser: browser, tabs: pinned, widths: pinned.map { $0 === tab ? activeWidth : Self.controlSize }, spacing: spacing, animation: reduceMotion ? nil : .snappy(duration: 0.2), drag: $pinnedDrag)
         return ScrollViewReader { proxy in
-            // swiftlint:disable:next eager_stack_foreach_in_scrollview - the reorder drag offsets every slot, so all tabs stay laid out
             ScrollView(.horizontal) {
                 HStack(spacing: spacing) {
                     ForEach(pinned.enumerated(), id: \.element.id) { index, pinnedTab in
@@ -195,7 +194,6 @@ struct BrowserHeader: View {
         let selection = pinned.first { $0 === tab }?.id
         let reorder = BrowserTabReorder(browser: browser, tabs: pinned, widths: pinned.map { _ in Self.controlSize }, spacing: spacing, animation: reduceMotion ? nil : .snappy(duration: 0.2), drag: $pinnedDrag)
         return ScrollViewReader { proxy in
-            // swiftlint:disable:next eager_stack_foreach_in_scrollview - the reorder drag offsets every slot, so all tabs stay laid out
             ScrollView(.horizontal) {
                 HStack(spacing: spacing) {
                     ForEach(pinned.enumerated(), id: \.element.id) { index, pinnedTab in
@@ -428,7 +426,6 @@ private struct BrowserSessionTabs: View {
         }
         let reorder = BrowserTabReorder(browser: browser, tabs: tabs, widths: slotWidths, spacing: 0, animation: reduceMotion ? nil : .snappy(duration: 0.2), drag: $drag)
         return ScrollViewReader { proxy in
-            // swiftlint:disable:next eager_stack_foreach_in_scrollview - the reorder drag offsets every slot, so all tabs stay laid out
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(tabs.enumerated(), id: \.element.id) { index, tab in

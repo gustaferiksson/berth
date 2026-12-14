@@ -438,7 +438,6 @@ private struct Composer: View {
             }
             trailingControls(isExpanded: isExpanded)
             if !attachments.isEmpty {
-                // swiftlint:disable:next eager_stack_foreach_in_scrollview - a draft holds a few attachments, and the strip sizes the composer's height
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(attachments) { attachment in
