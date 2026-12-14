@@ -43,6 +43,20 @@ public struct RemoteAgent: Codable, Sendable, Hashable {
     }
 }
 
+public enum WaitingReason {
+    public static let permissionPrompt = "permission prompt"
+    // Claude Code 2.1.346 writes input needed for AskUserQuestion, where 2.1.341 wrote permission prompt
+    public static let inputNeeded: Set = ["input needed", "needs input"]
+
+    public static func isAnswerable(_ waitingFor: String?, tool: String?) -> Bool {
+        guard let waitingFor else { return false }
+
+        if waitingFor == permissionPrompt { return true }
+
+        return inputNeeded.contains(waitingFor) && (tool == "AskUserQuestion" || tool == "ExitPlanMode")
+    }
+}
+
 public struct RemoteSession: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String

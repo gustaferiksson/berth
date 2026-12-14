@@ -8,13 +8,14 @@ Which requests that stop a session ("waiting" live status) Berth can answer in t
 | File edit or write | in-app | in-app (apply_patch, verified 0.174) | in-app (outside-workspace create and edit prompts, verified 1.5.26) |
 | MCP tool | in-app (generic permission, raw arguments) | terminal fallback (no decoder, unprobed) | terminal fallback (unprobed) |
 | Web fetch or network | in-app (WebFetch) | in-app (it is the command dialog with an escalation justification, verified 0.174) | terminal fallback (unprobed) |
-| Plan approval | in-app (ExitPlanMode with a plan under 64 KB) | terminal fallback (unprobed) | terminal fallback (unprobed) |
+| Plan approval | in-app (ExitPlanMode with a plan under 64 KB; Claude Code 2.1.346 calls it with an empty input, which falls back) | terminal fallback (unprobed) | terminal fallback (unprobed) |
 | Single-choice question | in-app | in-app (request_user_input, Plan mode only; the TUI's extra None of the above row is not shown) | not detected (unprobed) |
 | Multi-question or multi-select | in-app | terminal fallback (one question only) | not detected (unprobed) |
 | Free-text answer (Other) | terminal fallback (card sends option digits only) | terminal fallback | not detected (unprobed) |
 | Elicitation | terminal fallback if a waiting status is reported, else not detected (unprobed) | not detected without an Action Required title (unprobed) | not detected (unprobed) |
 | Subagent or tool permission | in-app (top-level Task, Agent, Skill); sidechain calls terminal fallback | terminal fallback (unprobed) | not detected (unprobed) |
-| waitingFor other than permission prompt | terminal fallback | n/a | n/a |
+| waitingFor other than permission prompt, or input needed for a tool other than AskUserQuestion and ExitPlanMode | terminal fallback | n/a | n/a |
+| Question or permission inside a Code Mode script | terminal fallback (the script already has its dispatched result and its inner calls are written when it ends, so there is no open call) | n/a | n/a |
 | Trust folder, login, hooks, rate limits | not detected without a live waiting record | not detected without an Action Required title | not detected |
 | Codex approvals_reviewer auto_review | n/a | no dialog, no waiting status | n/a |
 

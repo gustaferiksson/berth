@@ -25,6 +25,13 @@ struct LiveActivityTests {
         #expect(state?.attention == 0)
     }
 
+    @Test func questionsAreInputAndPermissionsAreApproval() {
+        var tracker = LiveActivityTracker()
+        let state = tracker.state(from: [source("a", "waiting", waitingFor: "input needed"), source("b", "waiting", waitingFor: "needs input"), source("c", "waiting", waitingFor: "permission prompt")], now: now)
+
+        #expect(state?.rows.map(\.phase) == [.approval, .input, .input])
+    }
+
     @Test func aggregateOrdersAttentionFirstCapsAtThreeRowsAndCountsAll() {
         var tracker = LiveActivityTracker()
         let state = tracker.state(from: [
