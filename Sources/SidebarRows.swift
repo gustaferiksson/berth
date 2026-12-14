@@ -29,6 +29,7 @@ struct SessionRow: View {
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
     var waitingChildren = 0
+    var runningChildren = 0
     let showsLockedNotice: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
@@ -126,6 +127,14 @@ struct SessionRow: View {
 
     @ViewBuilder private var flagsAndContext: some View {
         if waitingChildren > 0 { WaitingChildrenBadge(count: waitingChildren, color: theme.needsYou) }
+        if runningChildren > 0 {
+            Label { Text(runningChildren, format: .number) } icon: { Image(systemName: "person.2") }
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .help("^[\(runningChildren) agent](inflect: true) running")
+        }
         if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
         if isLocked {
             RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
@@ -316,6 +325,70 @@ struct TabRow: View {
         }
         .frame(height: SidebarRowLayout.twoLineHeight)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
+    }
+}
+
+struct ChildRow: View {
+    let title: String
+    let harness: Harness
+    let state: RowState?
+    let isUnread: Bool
+    let isOpen: Bool
+    let isControlled: Bool
+    let since: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
+            HarnessGlyph(harness: harness)
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(age(since: since))
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.leading, StatusSlot.width + 6)
+        .frame(height: SidebarRowLayout.childHeight)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue("\(harness.name) agent")
+    }
+}
+
+struct ChildDisclosureRow: View {
+    let count: Int
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: StatusSlot.width)
+                    .accessibilityHidden(true)
+                Text("^[\(count) agent](inflect: true)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, StatusSlot.width + 6)
+            .frame(height: SidebarRowLayout.childHeight)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, SidebarRowLayout.horizontalInset)
+        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
+        .listRowSeparator(.hidden)
+        .accessibilityValue(isExpanded ? "expanded" : "collapsed")
     }
 }
 

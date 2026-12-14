@@ -46,6 +46,7 @@ struct SidebarLayout: Equatable {
     let attentionIDs: [String]
     let attentionTabIDs: [Tab.ID]
     let delegateTabIDs: [String: [Tab.ID]]
+    let childIDs: [String: [String]]
     let pinnedIDs: [String]
     let active: Group?
     let groups: [Group]
@@ -239,6 +240,7 @@ private struct SidebarList: View, Equatable {
     @AppStorage("archivedExpanded") private var isArchiveExpanded = false
     @AppStorage("snoozedExpanded") private var isSnoozedExpanded = false
     @State private var expandedGroups = Snapshot.expandedGroups
+    @State private var expandedChildren: Set<String> = []
     @State private var renaming: CustomGroup?
     @State private var renamingTask: SessionTask?
     @State private var taskName = ""
@@ -260,13 +262,16 @@ private struct SidebarList: View, Equatable {
         case session(String)
         case task(String)
         case member(String)
+        case child(String)
         case delegate(Tab.ID)
+        case childToggle(String)
 
         var item: SidebarItem? {
             switch self {
-            case let .session(id), let .member(id): .session(id)
+            case let .session(id), let .member(id), let .child(id): .session(id)
             case let .task(id): .task(id)
             case let .delegate(id): .tab(id)
+            case .childToggle: nil
             }
         }
     }
@@ -304,9 +309,40 @@ private struct SidebarList: View, Equatable {
 
         return rows.flatMap { row -> [Row] in
             switch row {
-            case let .session(id), let .member(id): [row] + (layout.delegateTabIDs[id] ?? []).map(Row.delegate)
-            case .task, .delegate: [row]
+            case let .session(id), let .member(id): [row] + children(of: id)
+            default: [row]
             }
+        }
+    }
+
+    private func children(of id: String) -> [Row] {
+        let rows = (layout.childIDs[id] ?? []).flatMap { [Row.child($0)] + children(of: $0) } + (layout.delegateTabIDs[id] ?? []).map(Row.delegate)
+        if rows.isEmpty || Snapshot.delegateChildStyle == .badge { return [] }
+        if Snapshot.delegateChildStyle == .rows { return rows }
+
+        let isShown = expandedChildren.contains(id) || rows.contains { $0.item.map { store.rowState(of: $0).isSelected } == true }
+        return [.childToggle(id)] + (isShown ? rows : [])
+    }
+
+    @ViewBuilder
+    private func childItem(_ row: Row) -> some View {
+        switch row {
+        case let .child(id):
+            SessionItem(id: id, place: .child, select: select)
+                .id(SidebarItem.session(id))
+
+        case let .delegate(id):
+            TabItem(id: id, style: .child, select: select)
+                .id(SidebarItem.tab(id))
+
+        case let .childToggle(id):
+            let isExpanded = expandedChildren.contains(id)
+            ChildDisclosureRow(count: (layout.childIDs[id]?.count ?? 0) + (layout.delegateTabIDs[id]?.count ?? 0), isExpanded: isExpanded) {
+                if isExpanded { expandedChildren.remove(id) } else { expandedChildren.insert(id) }
+            }
+
+        default:
+            EmptyView()
         }
     }
 
@@ -321,9 +357,9 @@ private struct SidebarList: View, Equatable {
 
         let isAttentionCollapsed = isCollapsed(Sidebar.attentionID)
         return (isAttentionCollapsed ? [] : layout.attentionTabIDs).map(SidebarItem.tab)
-            + (isAttentionCollapsed ? [] : layout.attentionIDs).map(SidebarItem.session)
+            + (isAttentionCollapsed ? [] : layout.attentionIDs).flatMap { [Row.session($0)] + children(of: $0) }.compactMap(\.item)
             + activeItems
-            + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
+            + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).flatMap { [Row.session($0)] + children(of: $0) }.compactMap(\.item)
             + groups.filter { $0.isHeaderless || !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).compactMap(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
             + (isArchiveExpanded ? layout.archivedIDs : []).map(SidebarItem.session)
@@ -345,6 +381,7 @@ private struct SidebarList: View, Equatable {
                     ForEach(layout.attentionIDs, id: \.self) { id in
                         SessionItem(id: id, place: .attention, select: select)
                             .id(SidebarItem.session(id))
+                        ForEach(children(of: id), id: \.self, content: childItem)
                     }
                 }
             }
@@ -358,6 +395,7 @@ private struct SidebarList: View, Equatable {
                             .id(SidebarItem.session(id))
                             .draggable(PinDrag(id: id))
                             .modifier(GroupDropTarget<PinDrag>(indicatorOffset: 0) { movePin($0, onto: index) })
+                        ForEach(children(of: id), id: \.self, content: childItem)
                     }
                 }
             }
@@ -629,9 +667,8 @@ private struct SidebarList: View, Equatable {
                 SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, select: select)
                     .id(SidebarItem.session(id))
 
-            case let .delegate(id):
-                TabItem(id: id, leadingInset: store.usesTaskRows ? 24 : 0, select: select)
-                    .id(SidebarItem.tab(id))
+            case .child, .delegate, .childToggle:
+                childItem(row)
             }
         }
         if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
@@ -777,9 +814,20 @@ private struct SidebarList: View, Equatable {
     }
 }
 
+enum SidebarRowStyle {
+    case row
+    case child
+}
+
+enum DelegateChildStyle: String {
+    case rows
+    case disclosure
+    case badge
+}
+
 private struct TabItem: View {
     let id: Tab.ID
-    var leadingInset: CGFloat = 0
+    var style = SidebarRowStyle.row
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
@@ -792,12 +840,15 @@ private struct TabItem: View {
                 if let tab, tab.kind == .shell {
                     TabRow(tab: tab, live: nil, terminal: tab.terminal)
                         .help((tab.folder as NSString).abbreviatingWithTildeInPath)
+                } else if let tab, style == .child, let delegate = store.delegateStates[id] {
+                    let live = tab.sessionID.flatMap { store.liveBySession[$0] }
+                    let state = store.rowState(of: live) ?? (delegate.status == .waiting ? .needsYou(delegate.pendingQuestion) : delegate.status.isRunning ? .working : nil)
+                    ChildRow(title: store.sessionTitle(of: tab) ?? delegate.title, harness: tab.agent.harness, state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(id), since: delegate.startedAt)
                 } else if let tab {
                     TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, terminal: tab.terminal)
-                        .padding(.leading, leadingInset)
                 }
             }
-            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))
+            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: style == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))
             .help(tab?.kind == .shell ? (tab?.folder as NSString?)?.abbreviatingWithTildeInPath ?? "" : "")
             .contextMenu {
                 if store.multiSelection.contains(.tab(id)) {
@@ -829,6 +880,7 @@ private struct SessionItem: View {
         case group
         case snoozed
         case archived
+        case child
     }
 
     let id: String
@@ -850,7 +902,10 @@ private struct SessionItem: View {
         let task = store.task(containing: id)
         Group {
             VStack(alignment: .leading, spacing: 0) {
-                if let session {
+                if let session, place == .child {
+                    ChildRow(title: session.title, harness: session.agent.harness, state: store.rowState(of: live), isUnread: store.rowState(of: .session(id)).isUnread, isOpen: tab != nil, isControlled: tab.map { store.controlledTabs.contains($0.id) } ?? false, since: session.lastPrompt)
+                        .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
+                } else if let session {
                     let presentation = taskPresentation(for: session, in: task, hasPullRequest: !pullRequests.isEmpty)
                     SessionRow(
                         session: session,
@@ -872,6 +927,7 @@ private struct SessionItem: View {
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
                         waitingChildren: store.waitingChildCount(of: id),
+                        runningChildren: Snapshot.delegateChildStyle == .badge ? store.runningChildren(of: id).count - store.waitingChildCount(of: id) : 0,
                         showsLockedNotice: store.lockedSessionID == id
                     )
                     .padding(.leading, presentation != nil && isTaskMember ? (isDelegatedChild(of: task) ? 24 : 12) : 0)
@@ -879,7 +935,7 @@ private struct SessionItem: View {
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: place == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")
@@ -1154,6 +1210,7 @@ private struct RowChrome: ViewModifier {
 
     let item: SidebarItem
     let hoverID: String
+    var height = SidebarRowLayout.twoLineHeight
     var close: (() -> Void)?
     var hiddenMembers: [SidebarItem] = []
     let select: () -> Void
@@ -1201,7 +1258,7 @@ private struct RowChrome: ViewModifier {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hover.moved(to: $0) }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
-            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID))
+            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height))
             .modifier(SnapshotRowHighlightProbe(hoverID: hoverID, isHighlighted: isHighlighted))
             .modifier(SnapshotRowSelectionProbe(item: item, isSelected: isSelected))
             #endif

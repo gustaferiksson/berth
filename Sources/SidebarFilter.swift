@@ -71,13 +71,14 @@ extension Store {
         } else {
             let pinned = pinnedSessions.filter { !liveIDs.contains($0.id) }.map { GroupEntry.session($0.id) }
             let entries = (active.map { [$0.entries] } ?? []) + groups.map(\.entries) + [pinned]
+            let children = ((active.map { [$0] } ?? []) + groups).flatMap(\.group.sessions).filter { parentLinks[$0.id] != nil && handoffLinks[$0.id] == nil }
             candidates = entries.joined().compactMap { entry -> SessionSummary? in
                 guard case let .session(id) = entry else { return nil }
 
                 return sessionsByID[id]
-            }
+            } + children
         }
-        let attention = candidates
+        let attention = Dictionary(candidates.map { ($0.id, $0) }) { first, _ in first }.values
             .filter { if case .needsInput = liveBySession[$0.id]?.activity { true } else { false } }
             .sorted { ($1.lastPrompt, $0.id) < ($0.lastPrompt, $1.id) }
         return SidebarSources(active: active, groups: groups, attention: attention)
@@ -99,22 +100,34 @@ extension Store {
         let source = (sources.active.map { [$0] } ?? []) + sources.groups
         let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
         let attention = Set(sources.attention.map(\.id))
+        let entryIDs = source.flatMap(\.entries).flatMap { entry -> [String] in
+            switch entry {
+            case let .session(id): [id]
+            case let .task(id): sessionTasksByID[id]?.sessions.map(\.id) ?? []
+            }
+        }
+        let parentIDs = Set(entryIDs + sources.attention.map(\.id) + pinnedSessions.map(\.id))
+        let nests = { (id: String) in
+            !isFiltering && !attention.contains(id) && self.handoffLinks[id] == nil && self.parentLinks[id].map { $0 != id && parentIDs.contains($0) } == true
+        }
+        let childIDs = Dictionary(grouping: entryIDs.filter(nests)) { self.parentLinks[$0] ?? "" }
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
             let tabs = tabs.filter(matchesTab)
             let entries = entries.compactMap { entry -> SidebarLayout.Entry? in
                 switch entry {
                 case let .session(id):
-                    return attention.contains(id) || sessionsByID[id].map(matchesSession) == false ? nil : .session(id)
+                    return attention.contains(id) || nests(id) || sessionsByID[id].map(matchesSession) == false ? nil : .session(id)
 
                 case let .task(id):
                     guard let task = sessionTasks.first(where: { $0.id == id }) else { return nil }
 
                     let isTaskMatch = words.isEmpty || matches([task.title] + (task.issue.map { ["#\($0.number)"] } ?? []))
-                    let matchingIDs = task.sessions.filter { !attention.contains($0.id) && matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id)
+                    let roots = task.sessions.filter { !nests($0.id) }
+                    let matchingIDs = roots.filter { !attention.contains($0.id) && matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id)
                     guard !matchingIDs.isEmpty else { return nil }
-                    guard task.sessions.count != 1 else { return matchingIDs.first.map { .session($0) } }
+                    guard task.sessions.count != 1, roots.count != 1 || self.tasks.tasks.first(where: { $0.id == id })?.origin == .local else { return matchingIDs.first.map { .session($0) } }
 
-                    let members = SessionTask.orderedMembers(task.sessions.map(\.id), parentLinks: parentLinks, driven: Set(task.sessions.map(\.id))).filter(Set(matchingIDs).contains)
+                    let members = SessionTask.orderedMembers(roots.map(\.id), parentLinks: parentLinks, driven: Set(roots.map(\.id))).filter(Set(matchingIDs).contains)
 
                     let activeIDs = members.filter { memberID in
                         guard let session = sessionsByID[memberID] else { return false }
@@ -165,6 +178,7 @@ extension Store {
             attentionIDs: attentionIDs,
             attentionTabIDs: attentionTabIDs,
             delegateTabIDs: delegateTabIDs,
+            childIDs: childIDs,
             pinnedIDs: pinnedIDs,
             active: sidebarGroups.first { $0.source.kind == .active },
             groups: sidebarGroups.filter { $0.source.kind != .active },

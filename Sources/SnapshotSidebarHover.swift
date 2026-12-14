@@ -133,14 +133,15 @@ final class SyntheticPointer {
 struct SnapshotRowHeightProbe: ViewModifier {
     let item: SidebarItem
     let hoverID: String
+    let expected: CGFloat
     private static let isEnabled = UserDefaults.standard.bool(forKey: "snapshotRowHeights")
-    private static var heights: [SidebarItem: CGFloat] = [:]
+    private static var heights: [SidebarItem: (height: CGFloat, expected: CGFloat)] = [:]
 
     func body(content: Content) -> some View {
         if Self.isEnabled {
             content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 print("row height \(hoverID) \(height)")
-                Self.heights[item] = height
+                Self.heights[item] = (height, expected)
             }
         } else {
             content
@@ -150,17 +151,19 @@ struct SnapshotRowHeightProbe: ViewModifier {
     static func exitStatus() -> Int32 {
         guard isEnabled else { return 0 }
 
-        let expected = SidebarRowLayout.twoLineHeight
-        guard let minimum = heights.values.min(), let maximum = heights.values.max() else {
+        let rows = heights.values.filter { $0.expected == SidebarRowLayout.twoLineHeight }
+        guard !rows.isEmpty else {
             print("row heights uniform FAIL: no session rows or task headings measured")
             return 1
         }
-        guard minimum == expected, maximum == expected else {
-            print("row heights uniform FAIL: \(minimum)-\(maximum) pt")
+
+        let wrong = heights.filter { $0.value.height != $0.value.expected }
+        guard wrong.isEmpty else {
+            print("row heights uniform FAIL: \(wrong.map { "\(Int($0.value.height)) pt where \(Int($0.value.expected)) pt" }.joined(separator: ", "))")
             return 1
         }
 
-        print("row heights uniform PASS (\(heights.count) rows at \(Int(expected)) pt)")
+        print("row heights uniform PASS (\(rows.count) rows at \(Int(SidebarRowLayout.twoLineHeight)) pt, \(heights.count - rows.count) child rows at \(Int(SidebarRowLayout.childHeight)) pt)")
         return 0
     }
 }

@@ -2020,16 +2020,19 @@ final class Store {
     var sidebarOrderedTabs: [Tab] {
         let layout = sidebarLayout(filter: "", status: .all)
         let tabsByID = Dictionary(tabs.map { ($0.id, $0) }) { first, _ in first }
+        func withChildren(_ id: String) -> [Tab] {
+            [tab(forSession: id)].compactMap(\.self) + (layout.childIDs[id] ?? []).flatMap(withChildren) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] }
+        }
         let groupTabs = { (group: SidebarLayout.Group) -> [Tab] in
             group.tabIDs.compactMap { tabsByID[$0] } + group.entries.flatMap { entry in
                 switch entry {
                 case let .session(id): [id]
                 case let .task(_, memberIDs, _): memberIDs
                 }
-            }.flatMap { id in [self.tab(forSession: id)].compactMap(\.self) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] } }
+            }.flatMap(withChildren)
         }
-        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
-            + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap { tab(forSession: $0) }
+        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.flatMap(withChildren)
+            + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.flatMap(withChildren)
             + layout.groups.flatMap(groupTabs)
     }
 
