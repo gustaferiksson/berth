@@ -86,6 +86,25 @@ extension Store {
 
     var sidebarLayout: SidebarLayout { sidebarLayout(filter: sidebarFilter, status: sidebarStatus) }
 
+    var sidebarOrderedTabs: [Tab] {
+        let layout = sidebarLayout(filter: "", status: .all)
+        let tabsByID = Dictionary(tabs.map { ($0.id, $0) }) { first, _ in first }
+        func withChildren(_ id: String) -> [Tab] {
+            [tab(forSession: id)].compactMap(\.self) + (layout.childIDs[id] ?? []).flatMap(withChildren) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] }
+        }
+        let groupTabs = { (group: SidebarLayout.Group) -> [Tab] in
+            group.tabIDs.compactMap { tabsByID[$0] } + group.entries.flatMap { entry in
+                switch entry {
+                case let .session(id): [id]
+                case let .task(_, memberIDs, _): memberIDs
+                }
+            }.flatMap(withChildren)
+        }
+        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.flatMap(withChildren)
+            + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.flatMap(withChildren)
+            + layout.groups.flatMap(groupTabs)
+    }
+
     func sidebarLayout(filter: String, status: SidebarStatus) -> SidebarLayout {
         let words = filter.split(whereSeparator: \.isWhitespace).map(String.init)
         let matches = { (fields: [String]) in words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } } }
