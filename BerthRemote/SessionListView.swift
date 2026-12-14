@@ -132,8 +132,10 @@ struct SessionListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Filter", systemImage: status == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
                         Picker("Filter", selection: $status) {
-                            ForEach(SessionStatusFilter.allCases.filter { $0 != .flagged || client.features.contains(RemoteTriageFeature.name) }) { filter in
-                                Label(filter.title, systemImage: filter.symbol).tag(filter)
+                            ForEach(SessionStatusFilter.allCases) { filter in
+                                if filter != .flagged || client.features.contains(RemoteTriageFeature.name) {
+                                    Label(filter.title, systemImage: filter.symbol).tag(filter)
+                                }
                             }
                         }
                     }

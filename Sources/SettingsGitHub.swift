@@ -28,14 +28,13 @@ struct GitHubSettings: View {
         }
     }
 
-    @ViewBuilder private var projectRows: some View {
-        let groups = Dictionary(grouping: store.projects.availableProjects, by: \.ownerLogin)
-        ForEach(groups.keys.sorted(), id: \.self) { owner in
+    private var projectRows: some View {
+        ForEach(store.projects.projectsByOwner, id: \.owner) { owner, projects in
             Text(owner)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
-            ForEach(groups[owner] ?? [], id: \.id) { project in
+            ForEach(projects, id: \.id) { project in
                 Toggle(isOn: Binding {
                     let shown = store.projects.selectedIDs.contains(project.id)
                     if store.persistsTabs, let stored = ProjectsModel.storedSelection(), stored.contains(project.id) != shown {

@@ -131,6 +131,7 @@ extension ReviewFileList {
                     }
                 }
                 .modifier(ReviewIssueCardChrome())
+                // swiftlint:disable:next foreach_inline_transform - a task links a few issues, and the layout is rebuilt with this body anyway
                 ForEach((layout.sections.map(\.issue) + layout.withoutPullRequests).filter { $0 != task.issue }, id: \.key) { ReviewCompactIssueCard(issue: $0, known: known[$0]) }
             }
         }

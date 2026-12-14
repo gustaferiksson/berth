@@ -164,13 +164,15 @@ final class BrowserExtensions: NSObject {
     }
 
     @discardableResult
-    func add(contentsOf url: URL) throws -> UUID {
+    func add(contentsOf url: URL) async throws -> UUID {
         guard url.pathExtension.lowercased() == "crx" else {
-            let key = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url.appending(path: "manifest.json"))) as? [String: Any])?["key"] as? String
+            let manifest = await Task.detached { try? Data(contentsOf: url.appending(path: "manifest.json")) }.value
+            let key = (manifest.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["key"] as? String
             return add(BrowserExtensionSource(url: url), chromeID: key.flatMap(ChromeExtension.id(forManifestKey:)))
         }
 
-        let package = try ChromeExtension.package(crx: Data(contentsOf: url))
+        let crx = try await Task.detached { try Data(contentsOf: url) }.value
+        let package = try ChromeExtension.package(crx: crx)
         try FileManager.default.createDirectory(at: Self.packageDirectory, withIntermediateDirectories: true)
         let archive = Self.packageDirectory.appending(path: "\(package.id).zip")
         try package.archive.write(to: archive)

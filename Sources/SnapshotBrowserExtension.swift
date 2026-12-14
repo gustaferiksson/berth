@@ -18,7 +18,7 @@ extension Snapshot {
         extensions.nativeHostDirectories = defaults.string(forKey: "snapshotNativeHosts").map { [URL(filePath: $0)] } ?? []
         extensions.setEnabled(true)
         for path in paths.split(separator: ",") {
-            do { try extensions.add(contentsOf: URL(filePath: String(path))) } catch { fail("could not add \(path): \(error.localizedDescription)") }
+            do { try await extensions.add(contentsOf: URL(filePath: String(path))) } catch { fail("could not add \(path): \(error.localizedDescription)") }
         }
         await extensions.waitForLoads()
         for entry in extensions.entries {

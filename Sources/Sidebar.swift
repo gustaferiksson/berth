@@ -86,6 +86,7 @@ struct Sidebar: View, Equatable {
         ZStack {
             SessionLists(segments: mounted.filter { $0.itemKind == nil })
                 .equatable()
+            // swiftlint:disable:next foreach_inline_transform - at most the four sidebar segments
             ForEach(mounted.filter { $0.itemKind != nil }) { itemSegment in
                 if let kind = itemSegment.itemKind {
                     ItemScopeList(kind: kind)
@@ -708,6 +709,7 @@ private struct SidebarList: View, Equatable {
             }
         }
         Section {
+            // swiftlint:disable:next foreach_inline_transform - a menu over one group's few folder rules, built when it opens
             ForEach(custom.rules.filter(\.includesSubfolders), id: \.path) { rule in
                 Button("Other Folder in \(URL(filePath: rule.path).lastPathComponent)…") { browseRoot = rule.path }
             }

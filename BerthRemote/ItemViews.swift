@@ -94,10 +94,14 @@ struct ItemBrowser: View {
             ToolbarItem(placement: .principal) {
                 Picker("Scope", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
                     Section("Saved") {
-                        ForEach(scopes.filter { !$0.isRepository }) { Label($0.title, systemImage: $0.symbol).tag($0.id) }
+                        ForEach(scopes) { scope in
+                            if !scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+                        }
                     }
                     Section("Repositories") {
-                        ForEach(scopes.filter(\.isRepository)) { Label($0.title, systemImage: $0.symbol).tag($0.id) }
+                        ForEach(scopes) { scope in
+                            if scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+                        }
                     }
                 }
                 .pickerStyle(.menu)

@@ -82,7 +82,7 @@ private final nonisolated class SimctlProcess: @unchecked Sendable {
             kill(pid, SIGKILL)
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(Int(timeout.components.seconds)), execute: timer)
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         timer.cancel()
         // A daemon the tool started can keep the pipes open after the tool exits.
         _ = readers.wait(timeout: .now() + 2)
@@ -184,7 +184,11 @@ final class SimulatorModel {
     }
 
     private(set) var hasSimctl = false
-    private(set) var devices: [SimulatorDevice] = []
+    private(set) var devices: [SimulatorDevice] = [] {
+        didSet { runtimes = Dictionary(grouping: devices, by: \.runtimeName).sorted { $0.key > $1.key }.map { (name: $0.key, devices: $0.value) } }
+    }
+
+    private(set) var runtimes: [(name: String, devices: [SimulatorDevice])] = []
     private(set) var allDevices: [SimulatorDevice] = []
     private(set) var ownership = SimulatorOwnership()
     private(set) var transitions: [String: String] = [:]

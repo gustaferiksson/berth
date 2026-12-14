@@ -130,8 +130,9 @@ public enum PendingPrompts {
         return pending.first { $0.shellCommand == command && !isQueued($0, queued: queued) }?.sentAt
     }
 
-    public static func placingShells(_ pending: [PendingPrompt], among turns: [Turn]) -> (above: [String: [PendingPrompt]], rest: [PendingPrompt]) {
+    public static func placingShells(_ pending: [PendingPrompt], among turns: [Turn]) -> (above: [String: [PendingPrompt]], dequeued: [PendingPrompt], rest: [PendingPrompt]) {
         var above: [String: [PendingPrompt]] = [:]
+        var dequeued: [PendingPrompt] = []
         var rest: [PendingPrompt] = []
 
         for prompt in pending {
@@ -140,10 +141,10 @@ public enum PendingPrompts {
 
                 return index == 0 || turns[index - 1].shellDate.map { $0 <= prompt.sentAt } ?? true
             }
-            if let target { above[turns[target].id, default: []].append(prompt) } else { rest.append(prompt) }
+            if let target { above[turns[target].id, default: []].append(prompt) } else if prompt.wasDequeued { dequeued.append(prompt) } else { rest.append(prompt) }
         }
 
-        return (above, rest)
+        return (above, dequeued, rest)
     }
 
     public static func unqueued(_ pending: [PendingPrompt], queued: [String]) -> [PendingPrompt] {

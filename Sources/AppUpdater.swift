@@ -1,4 +1,5 @@
 import AppKit
+import BerthCore
 import BerthUI
 import Observation
 
@@ -241,6 +242,7 @@ final class AppUpdater {
         launcher.arguments = ["-c", "/bin/sh \"$@\" &", "sh", script.path, "\(getpid())", staged.app.path, Bundle.main.bundleURL.path, after.rawValue, installed ?? "", Bundle.main.bundleIdentifier ?? ""]
         guard (try? launcher.run()) != nil else { return "Couldn’t start the update." }
 
+        // swiftlint:disable:next blocking_io - sh backgrounds the swap script and exits at once; it must finish before swapping is set for quit
         launcher.waitUntilExit()
 
         swapping = true
@@ -309,7 +311,7 @@ final class AppUpdater {
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return false }
 
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         return process.terminationStatus == 0
     }
 

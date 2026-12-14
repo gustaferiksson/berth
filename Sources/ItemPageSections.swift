@@ -253,33 +253,11 @@ struct ItemTimelineView: View {
                     .padding(.leading, 36)
                     .padding(.vertical, 8)
             }
-            ForEach(density == .full ? entries : entries.reversed()) { entry in
-                switch (entry.kind, density) {
-                case let (.comment(body), .full):
-                    ItemCommentBox(author: entry.author, avatarURL: entry.avatarURL, verb: "commented", date: entry.date, text: body)
-                        .padding(.vertical, 8)
-
-                case let (.review(state, body), .full) where !body.isEmpty:
-                    let appearance = state?.appearance(in: theme)
-                    VStack(alignment: .leading, spacing: 0) {
-                        line(entry, badge: reviewBadge(state), text: reviewText(state))
-                        ItemCommentBox(author: entry.author, avatarURL: entry.avatarURL, verb: "reviewed", date: entry.date, text: body, tint: appearance?.color)
-                            .padding(.leading, 36)
-                            .padding(.bottom, 8)
-                    }
-
-                case let (.review(state, body), _):
-                    line(entry, badge: reviewBadge(state), text: body.isEmpty ? reviewText(state) : "\(reviewText(state)): \(body)")
-
-                case let (.comment(body), .compact):
-                    line(entry, badge: TimelineBadge(symbol: "text.bubble"), text: "commented: \(body.replacing(/\s+/, with: " "))")
-
-                case let (.commit(sha, headline), _):
-                    line(entry, badge: TimelineBadge(symbol: "smallcircle.filled.circle"), text: headline, trailing: sha, showsAuthor: false)
-
-                case let (.event(text), _):
-                    line(entry, badge: badge(for: entry), text: text)
-                }
+            if density == .full {
+                ForEach(entries) { row($0) }
+            } else {
+                // swiftlint:disable:next foreach_inline_transform - reversed() is a lazy O(1) view over the array, not a copy
+                ForEach(entries.reversed()) { row($0) }
             }
         }
         .background(alignment: .topLeading) {
@@ -290,6 +268,36 @@ struct ItemTimelineView: View {
                 .offset(x: 18)
         }
         .font(.callout)
+    }
+
+    @ViewBuilder
+    private func row(_ entry: ItemPage.TimelineEntry) -> some View {
+        switch (entry.kind, density) {
+        case let (.comment(body), .full):
+            ItemCommentBox(author: entry.author, avatarURL: entry.avatarURL, verb: "commented", date: entry.date, text: body)
+                .padding(.vertical, 8)
+
+        case let (.review(state, body), .full) where !body.isEmpty:
+            let appearance = state?.appearance(in: theme)
+            VStack(alignment: .leading, spacing: 0) {
+                line(entry, badge: reviewBadge(state), text: reviewText(state))
+                ItemCommentBox(author: entry.author, avatarURL: entry.avatarURL, verb: "reviewed", date: entry.date, text: body, tint: appearance?.color)
+                    .padding(.leading, 36)
+                    .padding(.bottom, 8)
+            }
+
+        case let (.review(state, body), _):
+            line(entry, badge: reviewBadge(state), text: body.isEmpty ? reviewText(state) : "\(reviewText(state)): \(body)")
+
+        case let (.comment(body), .compact):
+            line(entry, badge: TimelineBadge(symbol: "text.bubble"), text: "commented: \(body.replacing(/\s+/, with: " "))")
+
+        case let (.commit(sha, headline), _):
+            line(entry, badge: TimelineBadge(symbol: "smallcircle.filled.circle"), text: headline, trailing: sha, showsAuthor: false)
+
+        case let (.event(text), _):
+            line(entry, badge: badge(for: entry), text: text)
+        }
     }
 
     private func reviewText(_ state: ItemPreview.Reviewer.State?) -> String {

@@ -274,15 +274,20 @@ private final class VerticallyCenteredCell: NSTextFieldCell {
 }
 
 struct ReviewThreadRows: View {
-    let threads: [ReviewThread]
     let open: (ReviewThread) -> Void
+    private let groups: [(path: String, threads: [ReviewThread])]
     @Environment(\.ghosttyTheme) private var theme
 
+    init(threads: [ReviewThread], open: @escaping (ReviewThread) -> Void) {
+        self.open = open
+        groups = Dictionary(grouping: threads, by: \.path).sorted { $0.key < $1.key }.map { path, group in
+            (path: path, threads: group.filter { !$0.isResolved } + group.filter(\.isResolved))
+        }
+    }
+
     var body: some View {
-        let groups = Dictionary(grouping: threads, by: \.path)
-        ForEach(groups.keys.sorted(), id: \.self) { path in
+        ForEach(groups, id: \.path) { path, threads in
             let file = path as NSString
-            let group = groups[path, default: []]
             HStack(spacing: 5) {
                 Text(file.lastPathComponent).bold()
                 if !file.deletingLastPathComponent.isEmpty {
@@ -296,7 +301,7 @@ struct ReviewThreadRows: View {
             .accessibilityAddTraits(.isHeader)
             .help(path)
             .reviewRow(top: 5, bottom: 2)
-            ForEach(group.filter { !$0.isResolved } + group.filter(\.isResolved)) { thread in
+            ForEach(threads) { thread in
                 Button { open(thread) } label: {
                     row(thread)
                         .frame(maxWidth: .infinity, alignment: .leading)

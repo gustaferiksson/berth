@@ -5,7 +5,7 @@ nonisolated enum PlanUsageFetch {
     static let enabledKey = "showsPlanUsage"
 
     static func fetch() async -> PlanUsage? {
-        guard let token = accessToken() else { return nil }
+        guard let token = await onBlockingThread({ accessToken() }) else { return nil }
 
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -26,7 +26,7 @@ nonisolated enum PlanUsageFetch {
         guard (try? process.run()) != nil else { return nil }
 
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         guard process.terminationStatus == 0,
               let credentials = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let oauth = credentials["claudeAiOauth"] as? [String: Any],

@@ -15,6 +15,16 @@ struct DeviceChromeArt: Sendable {
         let image: CGImage
         let layout: DeviceChromeLayout
         let buttons: [ButtonLayer]
+        let aboveScreenButtons: [Int]
+        let behindBodyButtons: [Int]
+
+        nonisolated init(image: CGImage, layout: DeviceChromeLayout, buttons: [ButtonLayer]) {
+            self.image = image
+            self.layout = layout
+            self.buttons = buttons
+            aboveScreenButtons = buttons.indices.filter { buttons[$0].input.onTop }
+            behindBodyButtons = buttons.indices.filter { !buttons[$0].input.onTop }
+        }
     }
 
     let display: DeviceDisplayProfile
@@ -25,9 +35,9 @@ struct DeviceChromeArt: Sendable {
 nonisolated enum DeviceChromeLoader {
     static func load(profileBundle: String, developerDirectory: String) -> [DeviceChromeArt] {
         let resources = URL(filePath: profileBundle).appending(path: "Contents/Resources")
-        guard let profile = try? Data(contentsOf: resources.appending(path: "profile.plist")) else { return [] }
+        guard let profile = assertingOffMain({ try? Data(contentsOf: resources.appending(path: "profile.plist")) }) else { return [] }
 
-        let capabilities = try? Data(contentsOf: resources.appending(path: "capabilities.plist"))
+        let capabilities = assertingOffMain { try? Data(contentsOf: resources.appending(path: "capabilities.plist")) }
         return DeviceProfile.displays(profile: profile, capabilities: capabilities).map { display in
             DeviceChromeArt(
                 display: display,
@@ -44,7 +54,7 @@ nonisolated enum DeviceChromeLoader {
         let roots = platforms.map { "\(developerDirectory)/Platforms/\($0)/Library/Developer/DeviceKit/Chrome" } + ["/Library/Developer/DeviceKit/Chrome"]
         let resources = roots.map { URL(filePath: $0).appending(path: "\(name)/Contents/Resources") }.first { FileManager.default.fileExists(atPath: $0.path) }
         guard let resources,
-              let json = try? Data(contentsOf: resources.appending(path: "chrome.json")),
+              let json = assertingOffMain({ try? Data(contentsOf: resources.appending(path: "chrome.json")) }),
               let spec = DeviceChromeSpec.parse(json)
         else { return nil }
 
@@ -192,9 +202,9 @@ struct SimulatorDeviceFrame<Screen: View>: View {
 
     @ViewBuilder
     private func buttons(on plane: ButtonPlane, fit: CGRect, scale: CGFloat) -> some View {
-        if let layers = art?.bezel?.buttons, scale > 0 {
-            ForEach(layers.indices.filter { layers[$0].input.onTop == (plane == .aboveScreen) }, id: \.self) { index in
-                let layer = layers[index]
+        if let bezel = art?.bezel, scale > 0 {
+            ForEach(plane == .aboveScreen ? bezel.aboveScreenButtons : bezel.behindBodyButtons, id: \.self) { index in
+                let layer = bezel.buttons[index]
                 let backend: (any SimulatorInputBackend, String)? = if let input, let udid, let usagePage = layer.input.usagePage, let usage = layer.input.usage,
                                                                        input.supportsButton(usagePage: usagePage, usage: usage) {
                     (input, udid)

@@ -646,6 +646,7 @@ final class ControlService {
     }
 
     static func terminalExitStatus(of id: UUID) -> Int32? {
+        // swiftlint:disable:next blocking_io - tiny exit status file, read only after the shell wrote it
         (try? String(contentsOfFile: exitsDirectory + "/" + id.uuidString, encoding: .utf8)).flatMap(Int32.init)
     }
 

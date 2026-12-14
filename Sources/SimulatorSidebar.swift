@@ -10,11 +10,10 @@ struct SimulatorSidebar: View {
         let model = store.simulator
         let session = store.sessionTab.map(BrowserModel.key(of:))
         let selected = session.flatMap { model.selectedDevice(for: $0) }
-        let runtimes = Dictionary(grouping: model.devices, by: \.runtimeName)
         List {
-            ForEach(runtimes.keys.sorted(by: >), id: \.self) { runtime in
-                Section(runtime) {
-                    ForEach(runtimes[runtime] ?? [], id: \.udid) { device in
+            ForEach(model.runtimes, id: \.name) { runtime in
+                Section(runtime.name) {
+                    ForEach(runtime.devices, id: \.udid) { device in
                         SimulatorRow(model: model, device: device, session: session, isSelected: device.udid == selected?.udid)
                     }
                 }

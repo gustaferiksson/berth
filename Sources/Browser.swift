@@ -971,6 +971,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         }
         guard persistsHistory else { return }
 
+        // swiftlint:disable:next blocking_io - history is read once at launch restore, before any visit is recorded; an async load would race recordVisit
         let savedHistory = (try? Data(contentsOf: Self.historyFile)).flatMap { try? decoder.decode(BrowserHistory.self, from: $0) }
         history = savedHistory ?? BrowserHistory()
         canSaveHistory = savedHistory != nil
@@ -1030,7 +1031,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         let script = "(() => { const links = [...document.querySelectorAll('link[rel~=\"icon\"]')]; const link = links.find((l) => l.sizes && /32|16/.test(l.sizes.value)) || links[0]; return link ? link.href : (location.protocol.startsWith('http') ? location.origin + '/favicon.ico' : null); })()"
         guard let href = try? await webView.evaluateJavaScript(script) as? String, let url = URL(string: href), let scheme = url.scheme?.lowercased() else { return nil }
 
-        if scheme == "data" || scheme == "file" { return (try? Data(contentsOf: url)).flatMap(NSImage.init(data:)) }
+        if scheme == "data" || scheme == "file" { return await Task.detached { try? Data(contentsOf: url) }.value.flatMap(NSImage.init(data:)) }
         guard !isSnapshot, scheme == "http" || scheme == "https" else { return nil }
 
         return await (try? Self.faviconSession.data(from: url).0).flatMap(NSImage.init(data:))

@@ -35,7 +35,7 @@ enum TailscaleDetection {
 
         DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if process.isRunning { process.terminate() } }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        assertingOffMain { process.waitUntilExit() }
         return process.terminationStatus == 0 ? data : nil
     }
 }

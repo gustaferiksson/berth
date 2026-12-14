@@ -50,7 +50,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
 #if DEBUG
 func runSnapshotPushTap() async {
     guard let file = UserDefaults.standard.string(forKey: "snapshotPushPayload"),
-          let payload = try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(filePath: file))) as? [String: Any],
+          let data = await Task.detached(operation: { try? Data(contentsOf: URL(filePath: file)) }).value,
+          let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let sessionID = payload["sessionID"] as? String
     else { return }
 

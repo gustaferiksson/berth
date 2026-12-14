@@ -328,6 +328,7 @@ struct ReviewFileList: View {
     @ViewBuilder
     func changeRows(_ files: [ReviewFile], compare: ReviewCompare, changes: ReviewChanges, in model: ReviewModel, root: String?) -> some View {
         if changesAsTree {
+            // swiftlint:disable:next foreach_inline_transform - follow-up: a stored tree on ReviewChanges, shared with the search-filtered rows of ReviewFileFilter
             ForEach(ReviewFileTree.compactNodes(files.map(\.path))) { node in
                 ReviewFileNode(node: node, compare: compare, changes: changes, model: model, root: root)
             }
@@ -426,7 +427,8 @@ struct ReviewFileList: View {
     var isStacked: Bool { store.task(containing: sessionID) != nil || !extras.isEmpty }
 
     private var extraStates: [String] {
-        loadedRoots.sorted() + extras.map { "\($0.repository.root)|\($0.model.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.branch).map { "\($0.number)\($0.baseRefName ?? "")" })" }
+        let loaded = loadedRoots
+        return extras.map { "\($0.repository.root)|\($0.model.branch ?? "")|\(store.pullRequests(inRoot: $0.repository.root, of: sessionID, branch: $0.model.branch).map { "\($0.number)\($0.baseRefName ?? "")" })|\(loaded.contains($0.repository.root))" }
     }
 
     private var loadedRoots: Set<String> {

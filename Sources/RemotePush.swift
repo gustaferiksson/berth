@@ -189,7 +189,7 @@ final class RemotePush {
     }
 
     private func deliver(_ alert: PushAlert, sessionID: String, title: String) async -> [APNsOutcome] {
-        guard let jwt = try? providerToken() else { return [.rejected("The key file can’t be read")] }
+        guard let jwt = try? await providerToken() else { return [.rejected("The key file can’t be read")] }
 
         var outcomes: [APNsOutcome] = []
         for device in devices where mutes.allows(alert, for: device.token) {
@@ -210,7 +210,7 @@ final class RemotePush {
             let apnsID: String
             let reason: String
             do {
-                let jwt = try providerToken()
+                let jwt = try await providerToken()
                 let request = try APNs.liveActivityRequest(deviceToken: device.token, isSandbox: device.isSandbox, jwt: jwt, event: event, state: state, now: .now)
                 let (data, response) = try await URLSession.shared.data(for: request)
                 let http = response as? HTTPURLResponse
@@ -254,7 +254,7 @@ final class RemotePush {
         }
     }
 
-    private func providerToken() throws -> String {
+    private func providerToken() async throws -> String {
         let defaults = UserDefaults.standard
         let path = defaults.string(forKey: Self.keyPathKey) ?? ""
         let keyID = defaults.string(forKey: Self.keyIDKey) ?? ""
@@ -262,7 +262,7 @@ final class RemotePush {
         let identity = [path, keyID, teamID].joined(separator: "|")
         if let cachedJWT, cachedJWT.identity == identity, Date.now.timeIntervalSince(cachedJWT.issuedAt) < APNs.jwtLifetime { return cachedJWT.value }
 
-        let pem = try String(contentsOfFile: path, encoding: .utf8)
+        let pem = try await Task.detached(operation: { try String(contentsOfFile: path, encoding: .utf8) }).value
         let value = try APNs.jwt(keyID: keyID, teamID: teamID, privateKeyPEM: pem, issuedAt: .now)
 
         cachedJWT = (value, identity, .now)

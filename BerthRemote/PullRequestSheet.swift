@@ -95,9 +95,16 @@ struct PullRequestScreen: View {
 private struct PullRequestContent: View {
     let detail: RemotePullRequestDetail
     let key: RemoteClient.PullRequestKey
+    private let sortedChecks: [RemotePullRequestCheck]
 
     @Environment(RemoteClient.self) private var client
     @State private var isShowingChecks = UserDefaults.standard.bool(forKey: "snapshotPullRequestChecks")
+
+    init(detail: RemotePullRequestDetail, key: RemoteClient.PullRequestKey) {
+        self.detail = detail
+        self.key = key
+        sortedChecks = (detail.checkItems ?? []).sorted { PullRequestCheckRow.rank($0.outcome) < PullRequestCheckRow.rank($1.outcome) }
+    }
 
     private static let previewFiles = 5
 
@@ -140,9 +147,9 @@ private struct PullRequestContent: View {
         }
         Section {
             if let checks = detail.checks {
-                if let items = detail.checkItems, !items.isEmpty {
+                if !sortedChecks.isEmpty {
                     DisclosureGroup(isExpanded: $isShowingChecks) {
-                        ForEach(items.sorted { PullRequestCheckRow.rank($0.outcome) < PullRequestCheckRow.rank($1.outcome) }, id: \.name) { PullRequestCheckRow(check: $0) }
+                        ForEach(sortedChecks, id: \.name) { PullRequestCheckRow(check: $0) }
                     } label: {
                         checksLabel(checks)
                     }

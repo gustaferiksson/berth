@@ -27,7 +27,11 @@ final class ProjectsModel {
     static let mineOnlyKey = "projectsMineOnly"
     static let allowsEditingKey = "projectsAllowsEditing"
 
-    private(set) var availableProjects: [ProjectRef] = []
+    private(set) var availableProjects: [ProjectRef] = [] {
+        didSet { projectsByOwner = Self.groupedByOwner(availableProjects) }
+    }
+
+    private(set) var projectsByOwner: [(owner: String, projects: [ProjectRef])] = []
     private(set) var viewerLogin = ""
     private(set) var boards: [String: ProjectBoard] = [:]
     private(set) var selectedIDs: [String] = {
@@ -35,6 +39,10 @@ final class ProjectsModel {
         projectsLog.info("init decoded \(ids?.count ?? 0) ids, failed \(ids == nil)")
         return ids ?? []
     }()
+
+    private static func groupedByOwner(_ projects: [ProjectRef]) -> [(owner: String, projects: [ProjectRef])] {
+        Dictionary(grouping: projects, by: \.ownerLogin).sorted { $0.key < $1.key }.map { (owner: $0.key, projects: $0.value) }
+    }
 
     static func storedSelection() -> [String]? {
         let stored = UserDefaults.standard.string(forKey: selectedKey) ?? "[]"
@@ -73,6 +81,7 @@ final class ProjectsModel {
         #if DEBUG
         if let fixture = Snapshot.projectsFixture() {
             availableProjects = fixture.list.projects
+            projectsByOwner = Self.groupedByOwner(availableProjects)
             viewerLogin = fixture.list.viewerLogin
             boards = fixture.boards
             selectedIDs = availableProjects.map(\.id)
