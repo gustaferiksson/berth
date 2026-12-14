@@ -97,7 +97,7 @@ public struct ToolCall: Identifiable, Sendable {
 
     public var isBackgroundShell: Bool { kind == .command && result?.text.contains("running in background with ID") == true }
 
-    public var isCard: Bool { kind == .agent || isBackgroundShell }
+    public var isCard: Bool { kind == .agent || kind == .delegate || isBackgroundShell }
 
     public var isFailed: Bool { result?.isError == true && kind != .command && movedToBackgroundTask == nil }
 
@@ -109,7 +109,7 @@ public struct ToolCall: Identifiable, Sendable {
 
     public var isAsyncLaunch: Bool { result?.text.hasPrefix("Async agent launched") == true }
 
-    public var cardTitle: String { use.detail.flatMap { $0.isEmpty ? nil : $0 } ?? use.command.map { String($0.prefix { $0 != "\n" }) } ?? (kind == .agent ? "Agent" : "Background shell") }
+    public var cardTitle: String { use.detail.flatMap { $0.isEmpty ? nil : $0 } ?? use.command.map { String($0.prefix { $0 != "\n" }) } ?? (kind == .agent ? "Agent" : kind == .delegate ? "Delegated task" : "Background shell") }
 
     public var agentID: String? {
         result?.text.firstMatch(of: /agentId:\s*([A-Za-z0-9_-]+)/).map { String($0.1) }
@@ -147,6 +147,7 @@ public struct ToolCall: Identifiable, Sendable {
         if let command = use.command { return String(command.prefix { $0 != "\n" }) }
         if let path = use.filePath { return URL(filePath: path).lastPathComponent }
         if use.name == "WebFetch", let host = use.detail.flatMap(URL.init(string:))?.host() { return host }
+        if kind == .delegate { return use.detail ?? "" }
         if let mcpServer { return "\((use.name ?? "").components(separatedBy: "__").last ?? "") on \(mcpServer)" }
         if use.name == "ListAgents" { return "" }
         if use.name == "ImageGen" { return use.detail ?? "" }
@@ -169,7 +170,7 @@ public struct ToolCall: Identifiable, Sendable {
 }
 
 public enum ToolKind: Sendable {
-    case command, read, edit, search, web, agent, todo, question, skill, advisor, worktree, schedule, file, workflow, mcp, other
+    case command, read, edit, search, web, agent, delegate, todo, question, skill, advisor, worktree, schedule, file, workflow, mcp, other
 
     public init(name: String) {
         self = switch name {
@@ -187,6 +188,7 @@ public enum ToolKind: Sendable {
         case "CronCreate", "CronDelete", "ScheduleWakeup": .schedule
         case "SendUserFile", "Artifact": .file
         case "Workflow": .workflow
+        case "mcp__berth__delegate_task": .delegate
         case _ where name.hasPrefix("mcp__"): .mcp
         default: .other
         }
@@ -200,6 +202,7 @@ public enum ToolKind: Sendable {
         case .search: "magnifyingglass"
         case .web: "globe"
         case .agent: "person.2"
+        case .delegate: "person.line.dotted.person"
         case .todo: "checklist"
         case .question: "questionmark.bubble"
         case .skill: "sparkles"
@@ -220,6 +223,7 @@ public enum ToolKind: Sendable {
         case .edit: ("Edited", "Editing")
         case .search, .web: ("Searched for", "Searching for")
         case .agent: ("Ran agent", "Running agent")
+        case .delegate: ("Delegated", "Delegating")
         case .todo: ("Updated the todo list", "Updating the todo list")
         case .question: ("Asked", "Asking")
         case .skill: ("Loaded", "Loading")
@@ -242,6 +246,7 @@ public enum ToolKind: Sendable {
         case .search: "searched code \(count == 1 ? "once" : "\(count) times")"
         case .web: "searched the web \(count == 1 ? "once" : "\(count) times")"
         case .agent: "ran \(count) \(count == 1 ? "agent" : "agents")"
+        case .delegate: "delegated \(count) \(count == 1 ? "task" : "tasks")"
         case .todo: "updated the todo list"
         case .question: "asked \(count) \(count == 1 ? "question" : "questions")"
         case .skill: "loaded \(count) \(count == 1 ? "skill" : "skills")"

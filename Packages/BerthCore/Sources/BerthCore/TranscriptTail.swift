@@ -317,6 +317,7 @@ public enum TranscriptTail {
         case "ScheduleWakeup": [number("delaySeconds").map { "in \($0)s" }, text("reason")].compactMap(\.self).joined(separator: " ")
         case "SendUserFile": text("caption") ?? (input["files"] as? [String])?.map { URL(filePath: $0).lastPathComponent }.joined(separator: ", ")
         case "Artifact": text("title") ?? text("description")
+        case "mcp__berth__delegate_task": DelegatePolicy.childTitle(title: text("title"), prompt: text("prompt") ?? "")
         case "Workflow": text("scriptPath").map { URL(filePath: $0).lastPathComponent } ?? text("script").flatMap { $0.split(separator: "\n").first.map(String.init) }
         default: ["description", "pattern", "query", "url", "skill", "message"].lazy.compactMap { input[$0] as? String }.first
         }
@@ -405,6 +406,8 @@ public enum TranscriptTail {
 
     // Code Mode's virtual tool_result records carry an empty content; the inner tool's output is in toolUseResult
     static func virtualResultText(_ result: [String: Any]) -> String {
+        if result["delegateId"] is String, let json = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys, .withoutEscapingSlashes]) { return String(decoding: json, as: UTF8.self) }
+
         if let task = result["backgroundTaskId"] as? String { return "Command running in background with ID: \(task)" }
 
         if result["isAsync"] as? Bool == true, let agent = result["agentId"] as? String { return "Async agent launched successfully.\nagentId: \(agent)" }

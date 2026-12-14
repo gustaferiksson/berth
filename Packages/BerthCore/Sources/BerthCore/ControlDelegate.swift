@@ -209,3 +209,11 @@ public enum DelegatePolicy {
         }.joined(separator: "\n\n")
     }
 }
+
+public extension ToolCall {
+    var delegate: ControlDelegate? {
+        guard kind == .delegate, let text = result?.text, let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end else { return nil }
+
+        return try? JSONDecoder().decode(ControlDelegate.self, from: Data(text[start...end].utf8))
+    }
+}
