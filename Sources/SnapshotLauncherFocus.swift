@@ -15,7 +15,6 @@ extension Snapshot {
         let shortcut = { (characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags) in
             _ = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode).map(NSApp.sendEvent)
         }
-        let responderText = { (window.firstResponder as? NSTextView)?.string }
         let targets: [(label: String, view: NSView?)] = [
             ("terminal", store.tabs.first { $0.id == store.selectedTabID }?.terminal.attachedPlatformView),
             ("review diff", reviewTextView(in: window.contentView)),
@@ -70,9 +69,7 @@ extension Snapshot {
                     for key in keys {
                         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.keyCode) else { continue }
 
-                        let pending = (query: store.launcherQuery, text: responderText())
                         NSApp.sendEvent(event)
-                        if store.launcherQuery == pending.query, responderText() == pending.text { window.sendEvent(event) }
                         try? await Task.sleep(for: .milliseconds(15))
                     }
                     await settle { isField() && store.probeLauncherQuery == "ab" }
@@ -174,13 +171,10 @@ extension Snapshot {
                 NSApp.sendEvent(open)
                 if let delay { try? await Task.sleep(for: .milliseconds(delay)) }
                 let typingInto = name(window.firstResponder)
-                // Offscreen, NSApp.sendEvent runs the key monitor but never delivers plain keys, so the probe delivers each key the monitor left alone.
                 for character in typed {
                     guard let code = codes[character], let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: String(character), charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: code) else { continue }
 
-                    let pending = store.launcherQuery
                     NSApp.sendEvent(event)
-                    if store.launcherQuery == pending { window.sendEvent(event) }
                 }
                 await settle { (window.firstResponder as? NSTextView)?.isFieldEditor == true && store.launcherMode == .newSession && store.probeLauncherQuery == typed }
                 let isField = (window.firstResponder as? NSTextView)?.isFieldEditor == true

@@ -278,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LayoutAudit.startIfEnabled { [store] in
             "segment \(store.sidebarSegment.rawValue) tab \(store.tabs.first { $0.id == store.selectedTabID }.map { "\($0.kind)" } ?? "none") pane \(store.shownPane.map { "\($0)" } ?? "none") launcher \(store.launcherMode.map { "\($0)" } ?? "closed")"
         }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [store] event in
+        let routeKey = { [store] (event: NSEvent) -> NSEvent? in
             guard event.window?.identifier?.rawValue.hasPrefix("main") == true else { return event }
 
             store.lastKeyInput = .now
@@ -384,6 +384,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
+        #if DEBUG
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { Snapshot.deliverPlainKey(routeKey($0)) }
+        #else
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: routeKey)
+        #endif
         for key in ProcessInfo.processInfo.environment.keys where key == "CLAUDECODE" || key.hasPrefix("CLAUDE_CODE_") {
             unsetenv(key)
         }
