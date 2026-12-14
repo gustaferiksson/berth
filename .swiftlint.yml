@@ -273,42 +273,42 @@ custom_rules:
     regex: '(?:Data\(contentsOf:|String\(contentsOf:|contentsOfFile:|\.waitUntilExit\(\))(?<!(?:Task\.detached|onBlockingThread)[^\n]{0,120})'
     message: 'Synchronous file reads and process waits stall the main thread. Read in a detached task or with async APIs, and await terminationHandler instead of waitUntilExit.'
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
-    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
   foreach_inline_transform:
     name: Inline ForEach Transform
     regex: 'ForEach\([^{\n]*\.(?:filter|sorted|map|compactMap|reversed)\b'
     message: 'The transform reruns on every body evaluation. Compute the collection once in the model, a stored property or @State updated on change.'
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
-    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
   view_computed_collection_transform:
     name: View Computed Collection Transform
     regex: '^    (?:(?:private|fileprivate) )?var \w+: \[[^\n=]*\] \{(?:[^\n]*|\n(?:(?!    \}\n)[^\n]*\n)*?[^\n]*)\.(?:filter|sorted)\b'
     message: 'A view property that filters or sorts reruns on every body evaluation. Compute it once in the model, or keep it in @State updated on change.'
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/[^/]*View[^/]*\.swift'
-    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
   eager_stack_foreach_in_scrollview:
     name: Eager Stack in ScrollView
     regex: 'ScrollView[^{\n]*\{\s*[HV]Stack[^{\n]*\{\s*ForEach\b'
     message: 'An eager stack builds every row up front. Use LazyVStack or LazyHStack for open-ended rows; keep an eager stack only for a small fixed count.'
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
-    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
   full_size_image_load:
     name: Full-Size Image Load
     regex: '\bNSImage\((?:contentsOf|contentsOfFile|byReferencing\w*):'
     message: 'Decodes the whole image on the calling thread. Load a downsampled thumbnail with CGImageSourceCreateThumbnailAtIndex in a detached task.'
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
-    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
   formatter_in_body:
     name: Formatter in View Body
     regex: '^    (?:(?:private|fileprivate) )?var \w+: [^\n={]+\{\n(?:(?!    \}\n)[^\n]*\n)*?[^\n]*(?:\b(?:DateFormatter|NumberFormatter|ISO8601DateFormatter|RelativeDateTimeFormatter|ByteCountFormatter)\(\)|NSRegularExpression\(|try Regex\()'
     message: 'Formatters and regexes are expensive to build, and body reruns often. Use a static instance or a FormatStyle.'
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
-    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
 
   # SwiftUI modernisation
