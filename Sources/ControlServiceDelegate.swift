@@ -71,6 +71,7 @@ extension ControlService {
         guard Store.isEnabled(agent) else { return .failure("\(name) is disabled. Turn on Enabled in Settings > General > \(name).") }
 
         let options = request.delegate ?? ControlDelegateOptions()
+        let title = DelegatePolicy.childTitle(title: options.title, prompt: prompt)
         guard options.permission == nil || options.permission == "inherit" else { return .failure("permission must be inherit") }
 
         let startsInPlan: Bool
@@ -111,17 +112,24 @@ extension ControlService {
             openedBy[id] = parent.id
             pendingTurns[id] = .now
             if !startsWithPrompt { Task { await store.deliver(wrapped, to: id, waiting: Self.deliveryWait) } }
-            store.delegateStates[id] = DelegateState(delegateID: Self.shortID(id), parentTab: parent.id, agent: agent, model: options.model, title: DelegatePolicy.childTitle(title: options.title, prompt: prompt), startedAt: .now, status: .starting)
+            store.delegateStates[id] = DelegateState(delegateID: Self.shortID(id), parentTab: parent.id, agent: agent, model: options.model, title: title, startedAt: .now, status: .starting)
             store.linkChildTab(id, to: parent)
-            delegates[id] = DelegateRecord(parent: parent.id, agent: agent, title: options.title, model: options.model)
+            delegates[id] = DelegateRecord(parent: parent.id, agent: agent, title: title, model: options.model)
             watch(id)
         }
-        guard options.waits == true else { return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .starting, harness: agent.rawValue, title: options.title, note: Self.startedNote)) }
+        guard options.waits == true else { return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .starting, harness: agent.rawValue, title: title, note: Self.startedNote)) }
 
         return await ControlResponse(delegate: settled(id, within: DelegatePolicy.waitSeconds(request.timeout)))
     }
 
     private func status(of id: Tab.ID) async -> DelegateStatus {
+        let status = await observedStatus(of: id)
+        store.setDelegate(id, \.status, to: status)
+        store.setDelegate(id, \.settledAt, to: status.isRunning ? nil : store.delegateStates[id]?.settledAt ?? .now)
+        return status
+    }
+
+    private func observedStatus(of id: Tab.ID) async -> DelegateStatus {
         guard let record = delegates[id] else { return .failed }
         guard let tab = store.tabs.first(where: { $0.id == id }) else { return record.isCancelled ? .cancelled : record.lastStatus.isRunning ? .failed : record.lastStatus }
 
@@ -135,8 +143,6 @@ extension ControlService {
             status = DelegateStatus(sessionState: sessionState(of: tab) ?? "starting")
             if status != .waiting { store.setDelegate(id, \.pendingQuestion, to: nil) }
         }
-        store.setDelegate(id, \.status, to: status)
-        store.setDelegate(id, \.settledAt, to: status.isRunning ? nil : store.delegateStates[id]?.settledAt ?? .now)
         if status == .working { delegates[id]?.hasLanded = true }
         if status == .idle, !record.hasLanded {
             guard await promptLanded(tab, since: record.sentAt) else { return Date.now.timeIntervalSince(record.sentAt) < 180 ? .working : .failed }
