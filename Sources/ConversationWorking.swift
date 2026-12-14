@@ -12,6 +12,7 @@ struct ConversationWorking: View {
     @Environment(\.conversationIsCompacting) private var isCompacting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conversationIsShown) private var isShown
+    @Environment(\.font) private var font
 
     private static let claudeFrames = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"]
     private static let codexFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
@@ -42,22 +43,11 @@ struct ConversationWorking: View {
 
     private func glyph(color: Color) -> some View {
         let isClaude = agent == .claude
-        let frames = isClaude ? Self.claudeFrames : Self.codexFrames
-        let interval = isClaude ? 0.12 : 0.08
+        let frames = (isClaude ? Self.claudeFrames : Self.codexFrames).map { Text(verbatim: $0).font(font).foregroundStyle(color) }
 
-        return TimelineView(.animation(minimumInterval: interval, paused: reduceMotion || !isShown)) { timeline in
-            let frame = reduceMotion ? (isClaude ? 4 : 0) : Int(timeline.date.timeIntervalSinceReferenceDate / interval) % frames.count
-
-            ZStack {
-                ForEach(frames.indices, id: \.self) { index in
-                    Text(verbatim: frames[index])
-                        .opacity(index == frame ? 1 : 0)
-                }
-            }
-            .foregroundStyle(color)
+        return FrameCycle(frames: frames, interval: isClaude ? 0.12 : 0.08, still: isClaude ? 4 : 0, isAnimating: !reduceMotion && isShown)
             .frame(width: 14)
-        }
-        .accessibilityHidden(true)
+            .accessibilityHidden(true)
     }
 
     private var waitingLabel: some View {
@@ -66,21 +56,16 @@ struct ConversationWorking: View {
     }
 
     private var label: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !isShown)) { timeline in
-            let sweep = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
-
-            Text(verbatim: workingLabel)
-                .overlay {
-                    if !reduceMotion {
+        Text(verbatim: workingLabel)
+            .overlay {
+                if !reduceMotion {
+                    GradientSweep(period: 2, isAnimating: isShown) {
                         Text(verbatim: workingLabel)
+                            .font(font)
                             .foregroundStyle(theme.foreground)
-                            .mask {
-                                let center = sweep * 1.6 - 0.3
-
-                                LinearGradient(stops: [.init(color: .clear, location: center - 0.3), .init(color: .white, location: center), .init(color: .clear, location: center + 0.3)], startPoint: .leading, endPoint: .trailing)
-                            }
                     }
+                    .accessibilityHidden(true)
                 }
-        }
+            }
     }
 }

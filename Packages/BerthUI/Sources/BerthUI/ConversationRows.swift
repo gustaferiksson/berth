@@ -21,7 +21,7 @@ public struct PausablePeriodicSchedule: TimelineSchedule {
     let paused: Bool
 
     public func entries(from startDate: Date, mode _: TimelineScheduleMode) -> UnfoldFirstSequence<Date> {
-        sequence(first: startDate) { paused ? nil : $0.addingTimeInterval(interval) }
+        sequence(first: startDate) { paused ? nil : Date(timeIntervalSinceReferenceDate: (($0.timeIntervalSinceReferenceDate / interval).rounded(.down) + 1) * interval) }
     }
 }
 
@@ -78,16 +78,19 @@ public enum ConversationToolState {
 }
 
 public struct ConversationSpinner: View {
+    let color: Color
+
     @Environment(\.conversationIsShown) private var isShown
 
-    public init() {}
+    public init(color: Color = .primary) {
+        self.color = color
+    }
 
     public var body: some View {
-        TimelineView(.animation(paused: !isShown)) { timeline in
+        Spinning(period: 1, isAnimating: isShown) {
             Circle()
                 .trim(from: 0, to: 0.75)
-                .stroke(.foreground, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .rotationEffect(.degrees(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
         }
         .frame(width: 14, height: 14)
         .accessibilityLabel("Loading")
