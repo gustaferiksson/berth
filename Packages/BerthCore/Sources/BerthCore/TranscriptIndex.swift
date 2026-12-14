@@ -18,6 +18,7 @@ public struct TranscriptIndex: SessionIndex {
     public let root: URL
     private let cacheURL: URL?
     private var entries: [String: Entry] = [:]
+    private var marks: [String: Transcript.Mark] = [:]
     private var isLoaded = false
     private var isUnsaved = false
     private var savedAt = Date.distantPast
@@ -49,13 +50,20 @@ public struct TranscriptIndex: SessionIndex {
             previous[candidate.file.path].map { $0.modified == candidate.modified && $0.size == candidate.size } ?? false
         }
         let stale = candidates.filter { !isCached($0) }
-        let parsed = ScanCache.parallelMap(stale) { candidate in
+        let parsed = ScanCache.parallelMap(stale) { [marks] candidate -> (entry: Entry, mark: Transcript.Mark?) in
             let cached = previous[candidate.file.path]
+            if let summary = cached?.summary, let mark = marks[candidate.file.path],
+               let grown = Transcript.summary(of: candidate.file, appendingTo: summary, after: mark, size: candidate.size, modified: candidate.modified) {
+                return (Entry(modified: candidate.modified, size: candidate.size, summary: grown.summary), grown.mark)
+            }
+
             let known = cached.flatMap { entry in entry.summary.map { (size: entry.size, lastPrompt: $0.lastPrompt, branches: $0.branches, pullRequests: $0.pullRequests, issueRefs: $0.issueRefs, context: $0.context) } }
-            return Entry(modified: candidate.modified, size: candidate.size, summary: Transcript.summary(of: candidate.file, after: known, lastOutput: cached?.summary?.lastOutput, createdIssues: cached?.summary?.createdIssues ?? [], issueNumbers: cached?.summary?.issueNumbers ?? [], referencedPullRequests: cached?.summary?.referencedPullRequests ?? []) ?? cached?.summary)
+            let summary = Transcript.summary(of: candidate.file, after: known, lastOutput: cached?.summary?.lastOutput, createdIssues: cached?.summary?.createdIssues ?? [], issueNumbers: cached?.summary?.issueNumbers ?? [], referencedPullRequests: cached?.summary?.referencedPullRequests ?? [])
+            return (Entry(modified: candidate.modified, size: candidate.size, summary: summary ?? cached?.summary), summary == nil ? nil : Transcript.mark(of: candidate.file, size: candidate.size))
         }
         ScanStats.record(parsed: stale.count, hits: candidates.count - stale.count)
-        let next = Dictionary(candidates.filter(isCached).compactMap { candidate in previous[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).map { ($0.file.path, $1) }) { $1 }
+        let next = Dictionary(candidates.filter(isCached).compactMap { candidate in previous[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).map { ($0.file.path, $1.entry) }) { $1 }
+        marks = Dictionary(candidates.filter(isCached).compactMap { candidate in marks[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).compactMap { candidate, parsed in parsed.mark.map { (candidate.file.path, $0) } }) { $1 }
         isUnsaved = isUnsaved || next != entries
         entries = next
         if let cacheURL, isUnsaved, Date.now.timeIntervalSince(savedAt) >= ScanCache.saveInterval {

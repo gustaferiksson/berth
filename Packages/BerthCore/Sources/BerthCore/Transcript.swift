@@ -158,25 +158,93 @@ public enum Transcript {
         )
     }
 
-    static func summary(id: String, folder: String, modified: Date, head: [Record], tail: [Record], earlierPrompt: Date? = nil, earlierOutput: Date? = nil, earlierBranches: [String] = [], earlierPullRequests: [PullRequestLink] = [], earlierIssueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], earlierCreatedIssues: [IssueRef] = [], earlierIssueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], earlierReferencedPullRequests: [PullRequestLink] = [], earlierContext: SessionContext? = nil) -> SessionSummary? {
+    struct Mark: Sendable, Equatable {
+        let end: Int
+        let preceding: Data
+        let windowedEnd: Int
+    }
+
+    static let markBytes = 128
+
+    static func mark(of url: URL, size: Int) -> Mark? {
+        let start = max(0, size - markBytes)
+        guard size > 0, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: UInt64(start))) != nil, let preceding = try? handle.read(upToCount: size - start),
+              preceding.count == size - start, preceding.last == UInt8(ascii: "\n")
+        else { return nil }
+
+        return Mark(end: size, preceding: preceding, windowedEnd: size)
+    }
+
+    // Nil on a rewrite (the bytes before the mark changed), when new lines carry a title or move the folder, or once a tail window has been folded,
+    // so the windowed read still runs at least once per tail window and drops what left the tail
+    static func summary(of url: URL, appendingTo previous: SessionSummary, after mark: Mark, size: Int, modified: Date) -> (summary: SessionSummary, mark: Mark)? {
+        // Issue creation pairs a call with its result line, which can sit before the mark, so that scan reaches back one tail window
+        let start = max(0, mark.end - tailBytes)
+        let markOffset = mark.end - start
+        guard size > mark.end, size - mark.windowedEnd <= tailBytes, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: UInt64(start))) != nil, let data = try? handle.read(upToCount: size - start), data.count > markOffset,
+              data[(markOffset - mark.preceding.count)..<markOffset] == mark.preceding, let lastNewline = data.lastIndex(of: UInt8(ascii: "\n"))
+        else { return nil }
+
+        ScanStats.record(bytesRead: data.count)
+        let end = lastNewline + 1
+        let appended = Data(data[markOffset..<end])
+        let next = Mark(end: start + end, preceding: Data(data[max(0, end - markBytes)..<end]), windowedEnd: mark.windowedEnd)
+        let records = records(in: appended, dropFirst: false, dropLast: false)
+        let resolvesInWindow = records.contains { record in
+            record.customTitle != nil || record.aiTitle != nil || record.summary != nil || record.agentName != nil
+                || record.relocatedCwd != nil || record.type == "worktree-state" || record.worktreeSession != nil
+        }
+        guard !resolvesInWindow else { return nil }
+
+        let summary = summary(
+            id: previous.id,
+            folder: url.deletingLastPathComponent().lastPathComponent,
+            modified: modified,
+            head: [],
+            tail: records,
+            earlierPrompt: previous.lastPrompt,
+            earlierOutput: previous.lastOutput,
+            earlierBranches: previous.branches,
+            earlierPullRequests: previous.pullRequests,
+            earlierIssueRefs: previous.issueRefs,
+            createdIssues: createdIssues(in: Data(data[..<end]), dropFirst: start > 0),
+            earlierCreatedIssues: previous.createdIssues,
+            earlierIssueNumbers: previous.issueNumbers,
+            referencedPullRequests: referencedPullRequests(in: appended, dropFirst: false),
+            earlierReferencedPullRequests: previous.referencedPullRequests,
+            earlierContext: previous.context,
+            previous: previous
+        )
+        return summary.flatMap { $0.cwd == previous.cwd ? ($0, next) : nil }
+    }
+
+    static func summary(id: String, folder: String, modified: Date, head: [Record], tail: [Record], earlierPrompt: Date? = nil, earlierOutput: Date? = nil, earlierBranches: [String] = [], earlierPullRequests: [PullRequestLink] = [], earlierIssueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], earlierCreatedIssues: [IssueRef] = [], earlierIssueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], earlierReferencedPullRequests: [PullRequestLink] = [], earlierContext: SessionContext? = nil, previous: SessionSummary? = nil) -> SessionSummary? {
         let relocated = tail.last { $0.relocatedCwd != nil }?.relocatedCwd
         let worktreeState = tail.lastIndex { $0.type == "worktree-state" }
         let entered = tail.last { $0.worktreeSession != nil }?.worktreeSession
-        let worktree = worktreeState.flatMap { index in tail[index].worktreeSession?.worktreePath ?? tail[(index + 1)...].first { $0.cwd != nil }?.cwd ?? entered?.originalCwd }
+        let originalCwd = entered.map(\.originalCwd) ?? previous?.originalCwd
+        let worktree = worktreeState.flatMap { index in tail[index].worktreeSession?.worktreePath ?? tail[(index + 1)...].first { $0.cwd != nil }?.cwd ?? originalCwd }
         let slug = { (path: String) in String(decoding: path.utf16.map { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) ? $0 : 45 }, as: UTF16.self) }
         let inFolder = (tail.reversed() + head.reversed()).lazy.compactMap(\.cwd).first { cwd in
             slug(cwd) == folder || RepositoryRoot.worktree(containing: cwd).map { [$0.identity, "/private" + $0.identity].contains { slug($0) == folder } } == true
         }
-        guard let cwd = relocated ?? worktree ?? inFolder ?? head.first(where: { $0.cwd != nil })?.cwd ?? tail.first(where: { $0.cwd != nil })?.cwd else { return nil }
+        guard let cwd = relocated ?? worktree ?? inFolder ?? previous?.cwd ?? head.first(where: { $0.cwd != nil })?.cwd ?? tail.first(where: { $0.cwd != nil })?.cwd else { return nil }
 
         let titleKeys: [KeyPath<Record, String?>] = [\.customTitle, \.aiTitle, \.summary, \.agentName]
         let recordedTitle = titleKeys.lazy.compactMap { key in tail.last { $0[keyPath: key] != nil }?[keyPath: key] }.first { !Handoff.startsWithBlock($0) }
-        guard let title = recordedTitle ?? head.lazy.compactMap(\.promptText).first.map(Handoff.message(in:)) else { return nil }
+        guard let title = recordedTitle ?? previous?.title ?? head.lazy.compactMap(\.promptText).first.map(Handoff.message(in:)) else { return nil }
 
         let oneLine = title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        let branch = tail.last { $0.gitBranch != nil }?.gitBranch
+        let branch = tail.last { $0.gitBranch != nil }?.gitBranch ?? previous?.branch
         let continuedAt = tail.lastIndex { $0.continuedInSessionId != nil }
         let continuedIn = continuedAt.flatMap { index in tail[index...].contains(where: \.isConversation) ? nil : tail[index].continuedInSessionId }
+            ?? previous.flatMap { tail.contains(where: \.isConversation) ? nil : $0.continuedIn }
         let reply = tail.lastIndex { record in
             let usage = record.message?.usage
             return record.type == "assistant" && record.isSidechain != true && record.message?.model.map { $0 != "<synthetic>" } == true
@@ -196,9 +264,9 @@ public enum Transcript {
             id: id,
             cwd: cwd,
             title: String(oneLine.prefix(maxTitleLength)),
-            lastActivity: lastConversation(in: tail) ?? lastConversation(in: head) ?? modified,
+            lastActivity: lastConversation(in: tail) ?? previous?.lastActivity ?? lastConversation(in: head) ?? modified,
             lastPrompt: prompted,
-            lastTypedPrompt: tail.last { $0.typedPrompt != nil && $0.timestamp != nil }?.date,
+            lastTypedPrompt: tail.last { $0.typedPrompt != nil && $0.timestamp != nil }?.date ?? previous?.lastTypedPrompt,
             lastOutput: lastOutput(in: tail) ?? earlierOutput ?? lastOutput(in: head) ?? prompted,
             branch: branch == "HEAD" || branch?.isEmpty == true ? nil : branch,
             branches: recordedBranches.reduce(into: []) { branches, branch in
@@ -220,11 +288,11 @@ public enum Transcript {
                 if !links.contains(link) { links.append(link) }
             },
             continuedIn: continuedIn,
-            originalCwd: entered?.originalCwd,
+            originalCwd: originalCwd,
             context: context,
-            recap: SessionRecap.line(in: tail),
-            entrypoint: head.lazy.compactMap(\.entrypoint).first,
-            titleIsDerived: recordedTitle == nil
+            recap: SessionRecap.line(in: tail) ?? previous?.recap,
+            entrypoint: head.lazy.compactMap(\.entrypoint).first ?? previous?.entrypoint,
+            titleIsDerived: recordedTitle == nil && previous?.titleIsDerived ?? true
         )
     }
 
