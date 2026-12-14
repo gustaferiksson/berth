@@ -113,8 +113,8 @@ extension Snapshot {
         return await eventually(120) { store.tabs.first { $0.id == tab.id }?.sessionID != nil } == nil ? nil : store.tabs.first { $0.id == tab.id }?.sessionID
     }
 
-    private static func startParent(_ agent: Agent, folder: String, store: Store, first prompt: String) async -> Parent? {
-        guard let id = store.openSession(agent, cwd: folder, checkout: .main, options: options(for: agent)) else { return nil }
+    private static func startParent(_ agent: Agent, folder: String, store: Store, first prompt: String, options launch: LaunchOptions? = nil) async -> Parent? {
+        guard let id = store.openSession(agent, cwd: folder, checkout: .main, options: launch ?? options(for: agent)) else { return nil }
 
         try? await Task.sleep(for: .seconds(8))
         if let tab = store.tabs.first(where: { $0.id == id }) {
@@ -168,13 +168,14 @@ extension Snapshot {
         exit(0)
     }
 
-    static func captureDelegateLive(route: String, store: Store, window _: NSWindow, output _: URL) async -> Never {
+    static func captureDelegateLive(route: String, store: Store, window: NSWindow, output: URL) async -> Never {
         let folder = UserDefaults.standard.string(forKey: "snapshotDelegateLiveFolder") ?? ""
         guard !folder.isEmpty, FileManager.default.fileExists(atPath: folder), UserDefaults.standard.bool(forKey: ControlService.enabledKey), ControlService.isIsolated, Store.isEnabled(.codex), Store.isEnabled(.antigravity) else {
             fail("-snapshotDelegateLive pair:<agent>><agent>|wake|timeout|cancel|limit|depth needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
         }
 
         store.control.update()
+        if route == "question" { await runQuestion(folder: folder, store: store, window: window, output: output) }
         let parts = route.split(separator: ":").map(String.init)
         if parts.first == "pair", parts.count == 2 {
             let agents = parts[1].split(separator: ">").compactMap { Agent(rawValue: String($0)) }
@@ -224,6 +225,85 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(2))
         report("\(label) no leftover tabs", !store.tabs.contains { $0.id == childID || $0.id == parent.id } && store.parentClaims[childID] == nil)
         teardown(store)
+    }
+
+    private static func runQuestion(folder: String, store: Store, window: NSWindow, output: URL) async -> Never {
+        window.setContentSize(NSSize(width: 1100, height: 900))
+        let cases = [
+            ("question", options(for: .claude), "Call the AskUserQuestion tool now with one question, Pick a fruit, and exactly two options, Apple and Pear. Call no other tool. When the answer arrives, reply with only the picked option."),
+            ("plan", LaunchOptions(model: "haiku", startsInPlan: true), "Call the ExitPlanMode tool now with the plan Create probe.txt. Call no other tool."),
+            ("permission", options(for: .claude), "Run the Bash command touch probe.txt now. Call no other tool."),
+        ]
+        for (name, launch, prompt) in cases {
+            let settings = UserDefaults.standard.string(forKey: "snapshotDelegateLiveSettings")
+            let started = if let settings { startWithSettings(settings, folder: folder, prompt: prompt, options: launch, store: store) } else { await startParent(.claude, folder: folder, store: store, first: prompt, options: launch) }
+            guard let parent = started else {
+                report("\(name) session started", false)
+                continue
+            }
+
+            var live = await waitingRecord(parent.session, after: nil, store: store)
+            await describeWait(name, live: live, store: store)
+            let url = store.sessionIndex(for: .claude).url(ofSession: parent.session)
+            let entries = await Task.detached { url.flatMap { Agent.claude.harness.readTranscript?($0, nil, [])?.entries } ?? [] }.value
+            if name == "plan", Turn.turns(from: entries).last?.openCall?.use.name == "REPL" {
+                store.conversationModels[parent.id]?.answer(.digit1, waitingFor: live?.waitingFor, since: live?.statusUpdatedAt)
+                live = await waitingRecord(parent.session, after: live?.statusUpdatedAt, store: store)
+                await describeWait("plan after allowing the script", live: live, store: store)
+            }
+            try? await Task.sleep(for: .seconds(ConversationFallback.detailGrace + 2))
+            let current = store.liveBySession[parent.session]
+            let approval = store.conversationModels[parent.id]?.approval(for: current, harness: .claude)
+            let kind = switch approval {
+            case .question, .questions: "question"
+            case .plan: "plan"
+            case let .permission(tool, _, _, _)? where tool == "Bash": "permission"
+            default: "other"
+            }
+            let shown = store.selectedShowsConversation && !store.conversationSuspended.contains(parent.id) && kind == name
+            report("\(name) card in the Conversation", shown, "approval \(approval.map { "\($0)".prefix(50) } ?? "none"), suspended \(store.conversationSuspended.contains(parent.id))")
+            if let image = image(of: window) { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output.path + ".\(name).png")) }
+            if name == "question", shown {
+                store.conversationModels[parent.id]?.answer(.digit1, waitingFor: current?.waitingFor, since: current?.statusUpdatedAt)
+                let answered = await eventually(120) {
+                    let entries = await Task.detached { url.flatMap { Agent.claude.harness.readTranscript?($0, nil, [])?.entries } ?? [] }.value
+                    let ask = entries.last { $0.kind == .toolUse && $0.name == "AskUserQuestion" }
+                    return ask != nil && entries.contains { $0.kind == .toolResult && $0.toolID == ask?.toolID && $0.text.contains("Apple") }
+                }
+                report("question answer reached Claude", answered != nil, answered.map { "after \(Int($0)) s" } ?? "state \(store.liveBySession[parent.session]?.controlState ?? "unknown")")
+            }
+            store.close(parent.id)
+            try? await Task.sleep(for: .seconds(2))
+        }
+        teardown(store)
+    }
+
+    private static func startWithSettings(_ settings: String, folder: String, prompt: String, options launch: LaunchOptions, store: Store) -> Parent? {
+        let session = UUID().uuidString.lowercased()
+        store.openShell(cwd: folder, command: "/bin/zsh -ilc 'claude --session-id \(session) --model haiku --settings \(settings)\(launch.startsInPlan ? " --permission-mode plan" : "") \"\(prompt)\"'")
+        guard let id = store.selectedTabID else { return nil }
+
+        store.tabs.replaceAll(store.tabs.map { $0.id == id ? Tab(id: id, kind: .claude, cwd: folder, sessionID: session, agent: .claude, terminal: $0.terminal) : $0 })
+        AppAction.showConversation.perform(on: store)
+        return Parent(id: id, session: session)
+    }
+
+    private static func waitingRecord(_ session: String, after since: Double?, store: Store) async -> LiveSession? {
+        _ = await eventually(180) {
+            store.refreshLive()
+            return store.liveBySession[session].map { $0.status == "waiting" && $0.statusUpdatedAt != since } == true
+        }
+        return store.liveBySession[session]
+    }
+
+    private static func describeWait(_ name: String, live: LiveSession?, store: Store) async {
+        let url = live.flatMap { store.sessionIndex(for: .claude).url(ofSession: $0.sessionId) }
+        let entries = await Task.detached { url.flatMap { Agent.claude.harness.readTranscript?($0, nil, [])?.entries } ?? [] }.value
+        let lastUse = entries.last { $0.kind == .toolUse }
+        let answered = entries.contains { $0.kind == .toolResult && $0.toolID == lastUse?.toolID }
+        let record = live.flatMap { try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude/sessions/\($0.pid).json")) }
+        let keys = record.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }?.keys.sorted() ?? []
+        print("delegate-live INFO \(name) status \(live?.status ?? "none") waitingFor \(live?.waitingFor.map { "\"\($0)\"" } ?? "none"), open call \(Turn.turns(from: entries).last?.openCall?.use.name ?? "none"), last call \(lastUse?.name ?? "none") answered \(answered), session keys \(keys)")
     }
 
     private static func runScenario(_ name: String, folder: String, store: Store) async -> Never {

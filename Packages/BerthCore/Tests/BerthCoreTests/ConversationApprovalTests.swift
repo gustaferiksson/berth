@@ -20,6 +20,21 @@ struct ConversationApprovalTests {
         #expect(PendingApproval.resolve(waitingFor: "permission prompt", call: nil) == .loading)
     }
 
+    @Test func questionsAndPlansResolveForEveryInputReason() {
+        let question = call("AskUserQuestion", input: #"{"questions":[{"question":"Which?","options":[{"label":"A"},{"label":"B"}]}]}"#)
+        let plan = call("ExitPlanMode", input: #"{"plan":"Ship it"}"#)
+        for reason in ["permission prompt", "input needed", "needs input"] {
+            #expect(PendingApproval.resolve(waitingFor: reason, call: question) == .question("Which?", [.init(label: "A", detail: nil), .init(label: "B", detail: nil)]))
+            #expect(PendingApproval.resolve(waitingFor: reason, call: plan) == .plan("Ship it"))
+        }
+    }
+
+    @Test func otherToolsStillNeedAPermissionPrompt() {
+        #expect(PendingApproval.resolve(waitingFor: "input needed", call: call("Bash", input: "{}", command: "ls")) == .unrepresentable(reason: "waitingFor input needed for Bash"))
+        #expect(PendingApproval.resolve(waitingFor: "input needed", call: nil) == .loading)
+        #expect(PendingApproval.resolve(waitingFor: "dialog open", call: call("AskUserQuestion", input: "{}")) == .unrepresentable(reason: "waitingFor dialog open"))
+    }
+
     @Test func commandAndEditTargets() {
         #expect(PendingApproval.resolve(waitingFor: "permission prompt", call: call("Bash", input: "{}", command: "rm -rf build")) == .permission(tool: "Bash", target: "rm -rf build", detail: nil, edit: nil))
         let edit = PendingApproval.resolve(waitingFor: "permission prompt", call: call("Edit", input: "{}", filePath: "/a.swift", oldText: "x", newText: "y"))

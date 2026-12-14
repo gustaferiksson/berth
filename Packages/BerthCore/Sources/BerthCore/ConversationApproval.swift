@@ -43,13 +43,13 @@ public enum PendingApproval: Equatable, Sendable {
         return nil
     }
 
-    public static let permissionPrompt = "permission prompt"
-
     public static func resolve(waitingFor: String?, call: ToolCall?) -> Self {
-        guard waitingFor == permissionPrompt else { return .unrepresentable(reason: "waitingFor \(waitingFor ?? "none")") }
+        guard let waitingFor, waitingFor == WaitingReason.permissionPrompt || WaitingReason.inputNeeded.contains(waitingFor) else { return .unrepresentable(reason: "waitingFor \(waitingFor ?? "none")") }
         guard let call else { return .loading }
 
         let name = call.use.name ?? ""
+        guard WaitingReason.isAnswerable(waitingFor, tool: name) else { return .unrepresentable(reason: "waitingFor \(waitingFor) for \(name)") }
+
         let input = (try? JSONSerialization.jsonObject(with: Data(call.use.text.utf8))) as? [String: Any]
         if name == "AskUserQuestion" {
             guard let questions = RemoteQuestion.parse(input) else {
