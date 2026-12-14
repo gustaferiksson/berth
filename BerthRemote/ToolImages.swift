@@ -14,7 +14,7 @@ struct ToolImageRow: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+            LazyHStack(spacing: 8) {
                 ForEach(refs.enumerated(), id: \.element.id) { index, ref in
                     Button { selection = ViewerImage(id: ref.id, ref: ref) } label: {
                         ImageThumbnail(ref: ref)

@@ -289,6 +289,13 @@ custom_rules:
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/[^/]*View[^/]*\.swift'
     excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
     severity: error
+  eager_stack_foreach_in_scrollview:
+    name: Eager Stack in ScrollView
+    regex: 'ScrollView[^{\n]*\{\s*[HV]Stack[^{\n]*\{\s*ForEach\b'
+    message: 'An eager stack builds every row up front. Use LazyVStack or LazyHStack for open-ended rows; keep an eager stack only for a small fixed count.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    severity: error
 
   # SwiftUI modernisation
   navigation_view:

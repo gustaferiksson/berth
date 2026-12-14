@@ -169,6 +169,7 @@ struct ControlSkillSheet: View {
             Text("Install the skill and hook")
                 .font(.headline)
             Text("Nothing is written until you click Install. For each enabled agent Berth will write the skill and add the hook to its hooks file, keeping the rest of the file and a backup beside it.")
+            // swiftlint:disable:next eager_stack_foreach_in_scrollview - at most the three agents
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Store.enabledAgents, id: \.self) { agent in

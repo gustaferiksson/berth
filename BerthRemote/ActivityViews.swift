@@ -439,6 +439,7 @@ private struct SubagentTranscriptView: View {
         let entries = client.subagentTranscripts[taskID]
         let turns = Turn.turns(from: entries ?? [])
 
+        // swiftlint:disable:next eager_stack_foreach_in_scrollview - LazyVStack re-places the phone transcript forever (docs/adr/0001)
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
                 ForEach(turns) { turn in
