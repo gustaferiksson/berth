@@ -100,6 +100,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     private var isStale = false
     private var laidLines = 0
     private var pinnedSize: NSSize?
+    private var layoutTask: Task<Void, Never>?
     var onLayoutComplete: (() -> Void)?
     private var coloredParagraphs = IndexSet()
     private var diagnosticSegments: [(rect: NSRect, baseline: CGFloat, diagnostic: LanguageServerDiagnostic)] = []
@@ -1135,6 +1136,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     func layOutVisibleRows() {
         guard let manager = textLayoutManager else { return }
 
+        layoutTask?.cancel()
         laidLines = 0
         guard let height = rowModelHeight else {
             pinnedSize = nil
@@ -1146,6 +1148,14 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         pinnedSize = NSSize(width: widestLineWidth + 2 * textContainerInset.width, height: height)
         setFrameSize(frame.size)
         layOutVisible()
+        layoutTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(1))
+                guard let self, pinnedSize != nil else { return }
+
+                layOut(throughLine: laidLines + 32)
+            }
+        }
     }
 
     func layOutVisible() {
