@@ -1,0 +1,30 @@
+import BerthCore
+import Foundation
+
+struct DelegateState: Equatable {
+    let delegateID: String
+    let parentTab: Tab.ID
+    let agent: Agent
+    let model: String?
+    let title: String
+    let startedAt: Date
+    var status: DelegateStatus
+    var pendingQuestion: String?
+    var latestReply: String?
+}
+
+extension Store {
+    func setDelegate<Value: Equatable>(_ id: Tab.ID, _ keyPath: WritableKeyPath<DelegateState, Value>, to value: Value) {
+        guard let state = delegateStates[id], state[keyPath: keyPath] != value else { return }
+
+        delegateStates[id]?[keyPath: keyPath] = value
+    }
+
+    func stalledDelegateCount(of parent: String) -> Int {
+        delegateStates.count { id, state in
+            state.status == .waiting
+                && tabs.first { $0.id == id }?.sessionID == nil
+                && tabs.first { $0.id == state.parentTab }?.sessionID == parent
+        }
+    }
+}
