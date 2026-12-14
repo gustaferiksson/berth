@@ -1127,10 +1127,8 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     private var widestLineWidth: CGFloat {
         guard let textStorage else { return 0 }
 
-        let units = Array(textStorage.string.utf16)
-        let ranges = lineStarts.indices.map { line in NSRange(location: lineStarts[line], length: (line + 1 < lineStarts.count ? lineStarts[line + 1] - 1 : units.count) - lineStarts[line]) }
-        let columns = ranges.map { range in units[range.location..<NSMaxRange(range)].reduce(0) { column, unit in unit == 0x09 ? column + 4 - column % 4 : column + 1 } }
-        return columns.indices.sorted { columns[$0] > columns[$1] }.prefix(8).map { textStorage.attributedSubstring(from: ranges[$0]).size().width }.max() ?? 0
+        let ranges = lineStarts.indices.map { line in NSRange(location: lineStarts[line], length: (line + 1 < lineStarts.count ? lineStarts[line + 1] - 1 : textStorage.length) - lineStarts[line]) }
+        return ranges.sorted { $0.length > $1.length }.prefix(8).map { textStorage.attributedSubstring(from: $0).size().width }.max() ?? 0
     }
 
     func layOutVisibleRows() {
@@ -1161,7 +1159,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     func layOutVisible() {
         guard pinnedSize != nil, let clip = enclosingScrollView?.contentView.bounds else { return }
 
-        layOut(throughLine: Int(((clip.maxY + clip.height - textContainerOrigin.y) / rowHeight).rounded(.up)))
+        layOut(throughLine: Int(((clip.maxY + clip.height / 4 - textContainerOrigin.y) / rowHeight).rounded(.up)))
     }
 
     func layOut(throughLine line: Int) {
