@@ -39,7 +39,8 @@ extension Store {
     }
 
     var needsAttention: Bool {
-        !sidebarLayout.attentionIDs.isEmpty
+        let layout = sidebarLayout
+        return !layout.attentionIDs.isEmpty || !layout.attentionTabIDs.isEmpty
     }
 
     func sidebarSegmentDidChange(from previous: SidebarSegment) {

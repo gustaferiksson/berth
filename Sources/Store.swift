@@ -2036,9 +2036,9 @@ final class Store {
                 case let .session(id): [id]
                 case let .task(_, memberIDs, _): memberIDs
                 }
-            }.compactMap { self.tab(forSession: $0) }
+            }.flatMap { id in [self.tab(forSession: id)].compactMap(\.self) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] } }
         }
-        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
+        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap { tab(forSession: $0) }
             + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap { tab(forSession: $0) }
             + layout.groups.flatMap(groupTabs)
     }

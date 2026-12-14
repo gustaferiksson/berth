@@ -48,6 +48,7 @@ extension Snapshot {
     private static var showsShellCompletions: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellCompletions") }
     private static var showsShellFileCompletion: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellFile") }
     private static var showsDelegates: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationDelegates") }
+    private static var showsDelegateTrust: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationDelegatesTrust") }
     private static let delegateTabs: [(id: UUID, agent: Agent)] = [
         (UUID(uuidString: "C0DE0001-0000-4000-8000-000000000001") ?? UUID(), .codex),
         (UUID(uuidString: "A6A60002-0000-4000-8000-000000000002") ?? UUID(), .antigravity),
@@ -686,6 +687,12 @@ extension Snapshot {
         }
         var codex = state(0, "gpt-6-luna", 187, .working)
         codex.latestReply = "March has 412 rows and the ledger 414. The two missing invoices have no currency code, so the export skips them. Checking whether that is on purpose before I change anything."
+        if showsDelegateTrust {
+            let unstarted = DelegatePolicy.unstarted(harnessName: Agent.codex.harness.name, folder: conversationFolder, age: 187, blockedOnTrust: true)
+            codex.status = unstarted.status
+            codex.pendingQuestion = unstarted.pendingQuestion
+            codex.latestReply = nil
+        }
         var antigravity = state(1, "gemini-4-neon-high", 95, .waiting)
         antigravity.pendingQuestion = "Antigravity wants to open https://staging.example.com/exports in the browser. Allow it in the delegate's tab?"
         var claude = state(2, "claude-sonnet-4-5", 300, .idle)
@@ -696,9 +703,21 @@ extension Snapshot {
     private static func probeDelegates(store: Store, tab: Tab) {
         guard showsDelegates else { return }
 
-        let children = Set(delegateTabs.map(\.id))
+        let children = delegateTabs.map(\.id)
+        let layout = store.sidebarLayout(filter: "", status: .all)
+        let topLevel = layout.terminalIDs + ((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.tabIDs)
+        let grouping = "\(store.groupingMode.rawValue) grouping"
+        print("delegate child top-level \(store.delegateStates.count == 3 && !topLevel.contains(where: children.contains) ? "PASS" : "FAIL") (\(topLevel.count) top-level tab rows, \(grouping))")
+        let waiting = children.filter { store.delegateStates[$0]?.status == .waiting }
+        let nested = children.filter { !waiting.contains($0) }
         let listed = store.sidebarOrderedTabs.map(\.id)
-        print("delegate child top-level \(store.delegateStates.count == 3 && !listed.contains(where: children.contains) ? "PASS" : "FAIL") (\(listed.count) listed tabs, \(store.groupingMode.rawValue) grouping)")
+        let parentIndex = listed.firstIndex(of: tab.id) ?? listed.endIndex
+        let following = Array(listed.dropFirst(parentIndex + 1).prefix(nested.count))
+        let isNested = !nested.isEmpty && Set(following) == Set(nested) && tab.sessionID.flatMap { layout.delegateTabIDs[$0] }.map(Set.init) == Set(nested)
+        print("delegate child nested \(isNested ? "PASS" : "FAIL") (\(nested.count) children after the parent at \(parentIndex) of \(listed.count), \(grouping))")
+        let codexWaits = !showsDelegateTrust || waiting.contains(delegateTabs[0].id) && store.delegateStates[delegateTabs[0].id]?.pendingQuestion != nil
+        let inAttention = !waiting.isEmpty && codexWaits && Set(layout.attentionTabIDs) == Set(waiting)
+        print("delegate child needs attention \(inAttention ? "PASS" : "FAIL") (\(layout.attentionTabIDs.count) of \(waiting.count) waiting children in Needs Attention, \(grouping))")
         let turns = store.conversationModels[tab.id]?.turns ?? []
         let calls = turns.flatMap(\.parts).flatMap { part -> [ToolCall] in
             guard case let .cards(calls) = part else { return [] }
