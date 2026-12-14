@@ -329,7 +329,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
             textView.isAutomaticDashSubstitutionEnabled = false
             textView.isAutomaticTextReplacementEnabled = false
             textView.isAutomaticSpellingCorrectionEnabled = false
-            textView.isContinuousSpellCheckingEnabled = false
+            if textView.isContinuousSpellCheckingEnabled { textView.isContinuousSpellCheckingEnabled = false }
             textView.isAutomaticTextCompletionEnabled = false
             textView.writingToolsBehavior = .none
             textView.isHorizontallyResizable = true
