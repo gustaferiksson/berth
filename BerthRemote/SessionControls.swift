@@ -507,8 +507,7 @@ private struct Composer: View {
         .task {
             guard let path = UserDefaults.standard.string(forKey: "snapshotPasteboardImage") else { return }
 
-            // swiftlint:disable:next blocking_io - DEBUG-only snapshot hook
-            UIPasteboard.general.image = UIImage(contentsOfFile: path)
+            UIPasteboard.general.image = await Task.detached { UIImage(contentsOfFile: path) }.value
         }
         .task { await attachForSnapshot() }
         .task {
