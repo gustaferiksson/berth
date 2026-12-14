@@ -12,7 +12,7 @@ Where Berth stands against a 120 Hz budget (8.33 ms per frame, 0 Hz idle wakeups
 - Attribution: the in-process main-thread sampler (1 ms, `-snapshotPerfSample`) over the 400 slowest frames of a pass, or over a whole step; symbols through `atos`; each sample is filed under the innermost frame that matches a category.
 - Host: M3 Pro, 12 cores, 36 GB, macOS 27.2.1, Xcode 27.2, one external 60 Hz 5K display with the lid closed. Load average 2.3 to 16.2 during the 5-run campaign (median about 3.5). Also running: the installed Berth (115 to 134% CPU), VS Code, Chrome, WindowServer and other agents' builds.
 
-The sampled runs that feed the attribution were single launches outside the load gate, at load 2.3 to 3.7.
+The sampled runs that feed the attribution were single launches outside the load gate, at load 2.3 to 3.7 (collapsed scroll 2.9 to 3.1).
 
 Caveats: the numbers are main-thread commit time in an offscreen window; render server and GPU time are not in them, and the display is 60 Hz, so the late display link callbacks are the only number that a real panel would show directly. The 120 Hz pacing still says whether the main thread could keep up. The live question card sits in the bottom bar of a waiting session, not in the scroll path; the fixture has answered questions in folds.
 
@@ -42,30 +42,31 @@ The median frame fits the budget; the tail is the problem. A third of frames mis
 
 ### Where the slow frames go
 
-Main-thread samples inside the 400 slowest frames of the first pass, each sample counted once, under the first of these categories it contains (in this order): `measuredHeight` and `blocks()`, SwiftUI `Text` layout, markdown and highlighting, text view drawing and layer display, other TextKit and CoreText, LazyVStack placement, SwiftUI display list update, other SwiftUI.
+Main-thread samples inside the 400 slowest frames of the first pass. Each sample is counted once, under the first of these categories whose frames it contains: `measuredHeight` and `blocks()`, SwiftUI `Text` layout, markdown and highlighting, text view drawing and layer display, other TextKit and CoreText, LazyVStack placement, SwiftUI display list, other SwiftUI row work. What is left is filed as the rest of the SwiftUI update.
 
-| category | collapsed (10,974 samples, frames mean 37.5 ms) | expanded (30,988 samples, frames mean 118 ms) |
+| category | collapsed (7,194 samples, frames mean 27.5 ms) | expanded (30,988 samples, frames mean 118 ms) |
 |---|---|---|
-| SwiftUI display list update: syncing the platform views and layers of the row tree after a placement change | 33% (12.4 ms) | 27% (31.6 ms) |
-| LazyVStack placement and sizing of newly placed rows | 17% (6.5 ms) | 13% (15.0 ms) |
-| `ConversationNSTextView.draw` and layer display | 15% (5.8 ms) | 9% (10.8 ms) |
-| `measuredHeight` (`ensureLayout` over the whole item, from `ConversationTextView.sizeThatFits`) and `blocks()` | 12% (4.6 ms) | 6% (7.1 ms) |
-| other TextKit 2 and CoreText (viewport layout) | 10% (3.7 ms) | 5% (6.2 ms) |
-| markdown and highlighting (`ConversationMarkdownCache.run`, `ConversationHighlighting.spans`) for rows built in the frame | 7% (2.5 ms) | 4% (5.1 ms) |
-| SwiftUI `Text` layout | 1% (0.5 ms) | 27% (32.1 ms) |
-| other SwiftUI graph update | 4% (1.6 ms) | 9% (10.0 ms) |
+| LazyVStack placement and sizing of newly placed rows | 18% (5.0 ms) | 13% (15.0 ms) |
+| rest of the SwiftUI update: AttributeGraph updates, NSView layer tree building, Swift and objc runtime under them | 23% (6.2 ms) | 20% (23.4 ms) |
+| SwiftUI display list (`DisplayList.ViewUpdater`) | 5% (1.4 ms) | 11% (12.5 ms) |
+| other SwiftUI row work: Berth view bodies, `ForEach` view lists, representable updates, layout sizing | 7% (2.0 ms) | 5% (5.8 ms) |
+| SwiftUI `Text` layout | 2% (0.4 ms) | 27% (32.1 ms) |
+| `measuredHeight` (`ensureLayout` over the whole item, from `ConversationTextView.sizeThatFits`) and `blocks()` | 15% (4.1 ms) | 6% (7.1 ms) |
+| `ConversationNSTextView.draw` and layer display | 13% (3.4 ms) | 9% (10.8 ms) |
+| other TextKit 2 and CoreText (viewport layout) | 9% (2.6 ms) | 5% (6.2 ms) |
+| markdown and highlighting (`ConversationMarkdownCache.run`, `ConversationHighlighting.spans`) for rows built in the frame | 9% (2.3 ms) | 4% (5.1 ms) |
 
-The SwiftUI `Text` layout in the expanded run is tool output: `ConversationContent.swift` renders each output line as its own `Text` in a `ForEach` (4 lines when collapsed, every line when expanded), so a 30-line Read is 30 SwiftUI text views.
+The SwiftUI `Text` layout in the expanded run is tool output and diffs. Tool output renders through `ConversationCodeBlock` and `HighlightedConversationText`, one SwiftUI `Text` over the whole output inside a nested ScrollView; Edit diffs render through `ConversationDiff`, three `Text` views per row. Folds hide both by default, which is why the collapsed run barely shows it.
 
 Top 5 costs of a slow frame, ranked on the collapsed default (expanded in brackets):
 
-1. SwiftUI display list update: 12.4 ms (31.6 ms).
-2. LazyVStack placement and sizing: 6.5 ms (15.0 ms).
-3. Text view drawing and layer display: 5.8 ms (10.8 ms).
-4. Whole-item height measurement, `measuredHeight` and `blocks()`: 4.6 ms (7.1 ms).
-5. Viewport TextKit layout: 3.7 ms (6.2 ms). In the expanded run, per-line SwiftUI `Text` in tool output (32.1 ms) ranks first.
+1. Rest of the SwiftUI update for rows entering and leaving: 6.2 ms (23.4 ms).
+2. LazyVStack placement and sizing: 5.0 ms (15.0 ms).
+3. Whole-item height measurement, `measuredHeight` and `blocks()`: 4.1 ms (7.1 ms).
+4. Text view drawing and layer display: 3.4 ms (10.8 ms).
+5. Viewport TextKit layout: 2.6 ms (6.2 ms), just ahead of markdown and highlighting at 2.3 ms (5.1 ms).
 
-Half of a collapsed slow frame (items 1 and 2) is SwiftUI bookkeeping for rows entering and leaving LazyVStack, not text work. Highlighting is cached after the first visit; the remaining cost is building, measuring and syncing rows on demand, every time LazyVStack builds them.
+In the expanded run, SwiftUI `Text` layout of tool output and diffs (32.1 ms) ranks first. Across both runs, about half of a slow frame is SwiftUI machinery for rows (the first four table rows: 14.6 ms collapsed, 56.7 ms expanded), not text work. Highlighting is cached after the first visit; the remaining cost is building, measuring and syncing rows each time LazyVStack builds them.
 
 ## Other hot paths
 
@@ -96,7 +97,7 @@ Idle with working sessions, sampled: 77% of busy main samples are display-cycle 
 
 ## Options for the transcript
 
-**(a) Targeted fixes in today's architecture.** Render tool output as one text view instead of a `Text` per line; cache item heights per width bucket so `sizeThatFits` never runs `ensureLayout`; prepare markdown, highlighting and attributed strings off the main thread for rows a screen ahead. From the table, these remove about 8 ms of a 37.5 ms collapsed slow frame and about 44 ms of a 118 ms expanded one. Estimate: collapsed p95 from 23 ms to about 16 ms, expanded p95 from 64 ms to about 35 ms, resize settled from 716 to 931 ms to under 200 ms. It cannot reach 8.33 ms at p95: the SwiftUI display list update and LazyVStack placement (half of a collapsed slow frame) stay on the scroll path for as long as each transcript row is a SwiftUI row.
+**(a) Targeted fixes in today's architecture.** Move tool output and diffs from SwiftUI `Text` onto the text view; cache item heights per width bucket so `sizeThatFits` never runs `ensureLayout`; prepare markdown, highlighting and attributed strings off the main thread for rows a screen ahead. From the table, these remove 6.8 ms of a 27.5 ms collapsed slow frame (25%) and 44.3 ms of a 118 ms expanded one (38%). Scaling p95 by those shares: collapsed from 23 ms to about 17 ms, expanded from 64 ms to about 40 ms; resize settled from 716 to 931 ms to under 200 ms (heights come from the cache). It cannot reach 8.33 ms at p95: the SwiftUI row machinery (14.6 ms of a collapsed slow frame) stays on the scroll path for as long as each transcript row is a SwiftUI row.
 
 **(b) A virtualized CoreText transcript view.** One AppKit document view for the transcript. The model is a flat list of blocks (prose run, code block, table, tool row, card) with heights cached per width bucket and computed off the main thread with CoreText; only blocks in or near the viewport get a layer, recycled from a pool, and drawn once into its layer. Scrolling moves layers and adds the few that come into view. Selection keeps the `ConversationSelection` coordinator (docs/adr/0009) over block ranges; find, links and accessibility come from the block model. The rare interactive cards (delegate, question, agent) stay SwiftUI views hosted in their block. Estimate: 1 to 2 ms main per steady frame, under 4 ms p95 with layout prepared ahead, about 6 ms worst when a block arrives unprepared; open under 100 ms because only the visible blocks are laid out; resize settled under 50 ms visible, the rest off the main thread; memory bounded by the layer pool instead of growing with scroll distance.
 
@@ -112,15 +113,15 @@ Ranked by gain per PR; each line is one small PR, shipped in this order. The gai
 2. **Sample every thread when idle with working sessions.** Measurement only: extend the sampler to all threads for `working-wakeups`, to attribute the 15.2 s of process CPU per 20 s that is off the main thread.
 3. **Review diff without text checking.** Stop `NSTextCheckingController` on the read-only diff views (to verify which switch does it: `enabledTextCheckingTypes = 0`, data and link detection off). Gain: about 7 ms per scroll frame (35% of 19 ms).
 4. **Review open lays out the viewport only.** `refresh` stops enumerating every layout fragment and `colorSyntax` colours visible fragments only (it already runs as a rendering-attributes validator). Gain: about 750 ms of the 980 ms open on a 3,000-line file.
-5. **Tool output as one text view.** Replace the per-line `Text` `ForEach` in `ConversationContent.swift` with one attributed text view per output. Gain: about 32 ms on expanded slow frames, under 1 ms collapsed.
-6. **Conversation heights cached per width bucket.** `ConversationTextView.sizeThatFits` answers from a cache keyed by item, content version and width bucket. Gain: 4.6 ms (collapsed) and 7.1 ms (expanded) on slow frames, and most of the 716 to 931 ms expanded resize settle.
+5. **Tool output and diffs on the text view.** `ConversationCodeBlock` (via `HighlightedConversationText`) and `ConversationDiff` render through `ConversationTextView` instead of SwiftUI `Text`. Gain: about 32 ms on expanded slow frames, under 1 ms collapsed.
+6. **Conversation heights cached per width bucket.** `ConversationTextView.sizeThatFits` answers from a cache keyed by item, content version and width bucket. Gain: 4.1 ms (collapsed) and 7.1 ms (expanded) on slow frames, and most of the 716 to 931 ms expanded resize settle.
 7. **Selection does not invalidate the sidebar.** Split the selected tab out of what `Store.sidebarLayout` and `SessionLists` read, and memoize `itemKeys` and `itemSessionIDs` per segment. Gain: 30 to 50 ms on select tab (89 ms main), select row (80 ms) and segment switch (128 ms).
 8. **Launcher and palette outside `WindowLayout`.** Keep `launcherMode` out of state that `WindowLayout` reads, and compute `AppAction` availability once per open. Gain: about 40 ms on ⌘N (81 ms) and ⌘K (94 ms).
 9. **Review gutter and overlays in cached layers.** Draw the gutter, background bands, minimap, ruler and indent guides once per content change, not per scroll frame. Gain: about 2 ms per diff scroll frame (12%).
 10. **Sidebar rows stable across widths.** Stop the 1000 pt breakpoint from rebuilding 261 `SessionItem` bodies. Gain: about 50 ms of the 79 ms at that width and part of the 204 ms at 850 pt.
 11. **Prepare rows ahead off the main thread.** Markdown, highlighting and attributed strings for the next screen of turns on a background task. Gain: 2.5 ms (collapsed) and 5.1 ms (expanded) on slow frames.
 12. **Transcript block model (b, part 1).** Pure BerthCore: blocks, CoreText heights per width bucket, tests on invented fixtures. No UI change.
-13. **Virtualized transcript view behind a flag (b, part 2).** Layer pool, scroll, drawing, with the same `render` and `render-expanded` scenarios. Gain: removes the display list update and LazyVStack placement (19 ms of a collapsed slow frame, 47 ms expanded); scroll p95 from 23 and 64 ms to under 4 ms, open from 325 and 427 ms to under 100 ms, jump to the end from 96 and 181 ms to under 10 ms, footprint after scrolling from 575 and 995 MB to near the open footprint.
+13. **Virtualized transcript view behind a flag (b, part 2).** Layer pool, scroll, drawing, with the same `render` and `render-expanded` scenarios. Gain: removes the SwiftUI row machinery (14.6 ms of a collapsed slow frame, 56.7 ms expanded) and replaces per-row TextKit views with prepared CoreText layers; scroll p95 from 23 and 64 ms to under 4 ms, open from 325 and 427 ms to under 100 ms, jump to the end from 96 and 181 ms to under 10 ms, footprint after scrolling from 575 and 995 MB to near the open footprint.
 14. **Selection, find and links on the block view (b, part 3).** `ConversationSelection` over block ranges, proved with `-snapshotConversationSelect`.
 15. **Accessibility and hosted cards (b, part 4).** VoiceOver text and rotor; delegate, question and agent cards in their blocks.
 16. **Switch the default (b, part 5)** once 13 to 15 match today's features, and delete the LazyVStack transcript (which also retires steps 5, 6 and 11 for the transcript).
