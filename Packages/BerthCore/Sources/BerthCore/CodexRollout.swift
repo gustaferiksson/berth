@@ -26,7 +26,7 @@ public enum CodexRollout {
         else { return nil }
 
         let firstPrompt = headRecords.lazy.compactMap(\.prompt).first.map(Handoff.message(in:))
-        let recordedName = name.flatMap { $0.isEmpty ? nil : $0 }
+        let recordedName = name.flatMap { $0.isEmpty || Handoff.startsWithBlock($0) ? nil : $0 }
         guard let title = recordedName ?? firstPrompt else { return nil }
 
         let id = meta.id ?? String(url.deletingPathExtension().lastPathComponent.suffix(36))

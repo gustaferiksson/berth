@@ -80,7 +80,7 @@ public struct AntigravityIndex: SessionIndex {
                 let knownIssues = earlier?.issueRefs ?? []
                 let knownNumbers = earlier?.issueNumbers ?? []
                 let knownReferenced = earlier?.referenced ?? []
-                let recordedTitle = annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }
+                let recordedTitle = annotationModified.flatMap { _ in Self.annotationTitle(in: annotation) }.flatMap { Handoff.startsWithBlock($0) ? nil : $0 }
                 titles[id] = CachedTitle(
                     transcript: transcript, annotationModified: annotationModified,
                     title: (recordedTitle ?? transcript?.firstPrompt().map(Handoff.message(in:))).map(Self.displayTitle),

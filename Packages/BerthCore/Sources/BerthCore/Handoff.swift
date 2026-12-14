@@ -18,6 +18,7 @@ public enum Handoff {
     public static let closeTag = "</berth_handoff>"
 
     static let itemBytes = 6 * 1024
+    static let blocks = [(openTag, closeTag), (DelegatePolicy.openTag, DelegatePolicy.closeTag), (DelegatePolicy.resultOpenTag, DelegatePolicy.resultCloseTag)]
     static let omittedLines = 40
 
     struct Item {
@@ -36,12 +37,16 @@ public enum Handoff {
 
     // A target harness's transcript keeps the whole prompt, so the leading Berth blocks are split off again to show only what the user typed.
     public static func message(in prompt: String) -> String {
-        let blocks = [(openTag, closeTag), (DelegatePolicy.openTag, DelegatePolicy.closeTag), (DelegatePolicy.resultOpenTag, DelegatePolicy.resultCloseTag)]
         var rest = prompt
         while let block = blocks.first(where: { rest.hasPrefix($0.0) }), let close = rest.range(of: block.1) {
             rest = String(rest[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return rest
+    }
+
+    // A harness may record a title cut from the raw first prompt (Codex's thread_name), so a title opening a Berth block is no title.
+    public static func startsWithBlock(_ title: String) -> Bool {
+        blocks.contains { title.hasPrefix($0.0) }
     }
 
     public static func context(turns: [Turn], source: Agent, sessionID: String, transcript: URL?, hasEarlier: Bool = false, budget: Int = budgetBytes) -> String {
