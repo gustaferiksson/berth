@@ -23,6 +23,7 @@ public struct ConversationQuestionsForm: View {
         let steps = answers.contains(where: \.isEmpty) ? nil : RemoteQuestion.steps(answering: questions, with: answers)
 
         VStack(alignment: .leading, spacing: 12) {
+            // swiftlint:disable:next eager_stack_foreach_in_scrollview - a question form holds at most four questions
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(questions) { question in

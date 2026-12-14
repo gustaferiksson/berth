@@ -161,7 +161,7 @@ struct ConversationSubagentTranscript: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            LazyVStack(alignment: .leading, spacing: 28) {
                 ForEach(model.turns) { turn in
                     let isCurrent = turn.id == model.turns.last?.id
                     ConversationTurnView(
