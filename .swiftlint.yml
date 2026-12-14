@@ -296,6 +296,13 @@ custom_rules:
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
     excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
     severity: error
+  full_size_image_load:
+    name: Full-Size Image Load
+    regex: '\bNSImage\((?:contentsOf|contentsOfFile|byReferencing\w*):'
+    message: 'Decodes the whole image on the calling thread. Load a downsampled thumbnail with CGImageSourceCreateThumbnailAtIndex in a detached task.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|Sidebar\w*|Conversation\w*|ControlServiceDelegate)\.swift|BerthUI/Conversation\w*\.swift'
+    severity: error
 
   # SwiftUI modernisation
   navigation_view:
