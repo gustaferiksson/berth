@@ -75,7 +75,7 @@ struct SnapshotTasksFirst {
 
     func prepare(store: Store) {
         let childWaits = UserDefaults.standard.bool(forKey: "snapshotChildWaiting")
-        let activity = ["a1": "busy", "a2": "waiting", "b1": "busy", "b4": childWaits ? "waiting" : "busy", "c1": "busy", "c2": "busy", "d2": "busy", "l2": "waiting"]
+        let activity = ["a1": "busy", "a2": "waiting", "b1": "busy", "b4": childWaits ? "waiting" : "busy", "c1": "busy", "c2": "busy", "d2": childWaits ? "waiting" : "busy", "l2": "waiting"]
         store.fakeLiveSessions = sessions.compactMap { session in
             activity[session.id].map { LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: $0) }
         }

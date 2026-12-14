@@ -107,9 +107,10 @@ extension Store {
             }
         }
         let parentIDs = Set(entryIDs + sources.attention.map(\.id) + pinnedSessions.map(\.id))
-        let nests = { (id: String) in
-            !isFiltering && !attention.contains(id) && self.handoffLinks[id] == nil && self.parentLinks[id].map { $0 != id && parentIDs.contains($0) } == true
+        let isChild = { (id: String) in
+            !isFiltering && self.handoffLinks[id] == nil && self.parentLinks[id].map { $0 != id && parentIDs.contains($0) } == true
         }
+        let nests = { (id: String) in isChild(id) && !attention.contains(id) }
         let childIDs = Dictionary(grouping: entryIDs.filter(nests)) { self.parentLinks[$0] ?? "" }
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
             let tabs = tabs.filter(matchesTab)
@@ -122,7 +123,7 @@ extension Store {
                     guard let task = sessionTasks.first(where: { $0.id == id }) else { return nil }
 
                     let isTaskMatch = words.isEmpty || matches([task.title] + (task.issue.map { ["#\($0.number)"] } ?? []))
-                    let roots = task.sessions.filter { !nests($0.id) }
+                    let roots = task.sessions.filter { !isChild($0.id) }
                     let matchingIDs = roots.filter { !attention.contains($0.id) && matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id)
                     guard !matchingIDs.isEmpty else { return nil }
                     guard task.sessions.count != 1, roots.count != 1 || self.tasks.tasks.first(where: { $0.id == id })?.origin == .local else { return matchingIDs.first.map { .session($0) } }
