@@ -128,6 +128,9 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         return nil
     }
 
+    // NSTextView's text checking controller copies the viewport and every rendering attribute run here after each layout, even with every checking type off.
+    @objc(annotatedSubstringForProposedRange:actualRange:) func annotatedSubstring(forProposedRange _: NSRange, actualRange _: NSRangePointer?) -> NSAttributedString? { nil }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(NSSize(width: max(newSize.width, enclosingScrollView?.contentSize.width ?? 0, minimumWidth), height: max(newSize.height, minimumHeight)))
     }
