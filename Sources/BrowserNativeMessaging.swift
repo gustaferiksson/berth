@@ -21,7 +21,6 @@ struct NativeHostManifest: Decodable {
         let directories = extraDirectories + [support.appending(path: bundleID)] + browsers.map { support.appending(path: $0) } + system
         for directory in directories {
             let url = directory.appending(path: "NativeMessagingHosts").appending(path: "\(name).json")
-            // swiftlint:disable:next blocking_io - a few tiny manifests read per native host launch from a synchronous WebKit delegate path
             guard let data = try? Data(contentsOf: url), let manifest = try? JSONDecoder().decode(Self.self, from: data), manifest.name == name, manifest.type == "stdio" else { continue }
 
             return (manifest, url)

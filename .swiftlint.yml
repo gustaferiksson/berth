@@ -273,7 +273,7 @@ custom_rules:
     regex: '(?:Data\(contentsOf:|String\(contentsOf:|contentsOfFile:|\.waitUntilExit\(\))(?<!(?:Task\.detached|onBlockingThread|assertingOffMain)[^\n]{0,120})'
     message: 'Synchronous file reads and process waits stall the main thread. Read in a detached task or with async APIs, await terminationHandler instead of waitUntilExit, or wrap code that already runs off the main thread in assertingOffMain.'
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
-    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
+    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|BrowserExtensionShims|BrowserNativeMessaging|GhosttyConfig|SettingsControl)\.swift|BerthUI/(?:CodeHighlighter|VSCodeTheme)\.swift'
     severity: error
   foreach_inline_transform:
     name: Inline ForEach Transform

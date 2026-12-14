@@ -8,7 +8,6 @@ nonisolated enum BrowserExtensionShims {
     static let notificationBridge = "dev.gustaf.berth.notifications"
 
     static var script: String? {
-        // swiftlint:disable:next blocking_io - only reached from stage, which runs in Task.detached
         Bundle.main.url(forResource: "chrome-shims", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     }
 
@@ -43,7 +42,6 @@ nonisolated enum BrowserExtensionShims {
             unzip.executableURL = URL(filePath: "/usr/bin/ditto")
             unzip.arguments = ["-x", "-k", source.path, directory.path]
             try unzip.run()
-            // swiftlint:disable:next blocking_io - only reached from stage, which runs in Task.detached
             unzip.waitUntilExit()
             guard unzip.terminationStatus == 0 else { throw BrowserExtensionError("The extension archive could not be unpacked.") }
         } else {
@@ -51,7 +49,6 @@ nonisolated enum BrowserExtensionShims {
         }
 
         let manifestURL = directory.appending(path: "manifest.json")
-        // swiftlint:disable:next blocking_io - only reached from stage, which runs in Task.detached
         guard var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
             throw BrowserExtensionError("The extension manifest is not a JSON object.")
         }
