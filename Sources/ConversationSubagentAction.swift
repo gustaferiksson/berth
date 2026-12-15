@@ -88,7 +88,7 @@ struct PopoverRowHover: ViewModifier {
     }
 }
 
-private struct PopoverRowButtonStyle: ButtonStyle {
+struct PopoverRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0), in: .rect(cornerRadius: 8))
