@@ -40,11 +40,16 @@ final class HoverCardPanel {
         pendingHide?.cancel()
         self.owner = owner
         let host = NSHostingView(rootView: card.glassEffect(.regular, in: .rect(cornerRadius: 12)).environment(\.colorScheme, colorScheme))
-        host.sizingOptions = [.intrinsicContentSize]
         let size = host.fittingSize
+        host.sizingOptions = []
+        let content = NSView(frame: NSRect(origin: .zero, size: size))
+        host.frame = content.bounds
+        host.autoresizingMask = [.width, .height]
+        content.addSubview(host)
+
         let frame = Self.frame(size: size, row: row, column: column, position: position, screen: window.screen?.visibleFrame ?? window.frame)
         panel.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        panel.contentView = host
+        panel.contentView = content
         panel.setFrame(frame, display: true)
         if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
         monitor = monitor ?? NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
