@@ -73,7 +73,7 @@ struct ConversationDelegateCard: View {
         let decoded = call.delegate
         let live = liveState(delegateID: decoded?.delegateId)
         if let id = decoded?.delegateId ?? live?.state.delegateID, let result = delegates.results[id] {
-            ConversationDelegateResultCard(result: result, model: live?.state.model ?? model, isTakenOver: live?.state.status == .takenOver)
+            ConversationDelegateResultCard(result: result, model: live?.state.model ?? model, isTakenOver: live?.state.status == .takenOver, startedAt: live?.state.startedAt, settledAt: live?.state.settledAt)
         } else if let live {
             let state = live.state
             ConversationDelegateCardContent(title: state.title, harness: state.agent.harness, harnessName: state.agent.harness.name, model: state.model, status: state.status, startedAt: state.startedAt, settledAt: state.settledAt, question: state.pendingQuestion, reply: state.latestReply) { store.openDelegate(live.tab) }
@@ -135,66 +135,73 @@ struct ConversationDelegateCardContent: View {
     var settledAt: Date?
     var question: String?
     var reply: String?
-    var replyLines = 3
     let open: (() -> Void)?
 
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.conversationIsShown) private var isShown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                badge
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: title)
-                        .font(.headline)
-                        .lineLimit(2)
-                    caption
-                        .font(.caption)
-                        .foregroundStyle(theme.secondary)
-                        .lineLimit(1)
+        let result = (status == .idle || status == .failed || status == .takenOver) && reply?.isEmpty == false ? reply : nil
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                if let open {
+                    Button(action: open) { row }
+                        .buttonStyle(PopoverRowButtonStyle())
+                        .accessibilityLabel("Open \(harnessName) for \(title), \(status?.label ?? "Started")")
+                        .help("Open \(harnessName)")
+                } else {
+                    row
                 }
-                Spacer(minLength: 8)
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(tint)
-                        .frame(width: 7, height: 7)
-                    Text(verbatim: status?.label ?? "Started")
+                if result != nil {
+                    Button(isExpanded ? "Hide result" : "Show result", systemImage: "chevron.right") {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { isExpanded.toggle() }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .help(isExpanded ? "Hide result" : "Show result")
+                    .padding(.trailing, 10)
                 }
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(tint.opacity(0.14), in: .capsule)
             }
-            if status == .waiting, let question {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "questionmark.bubble.fill")
-                        .foregroundStyle(theme.needsYou)
-                        .accessibilityHidden(true)
-                    Text(verbatim: question)
-                        .font(.callout)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(10)
-                .background(theme.needsYou.opacity(0.12), in: .rect(cornerRadius: 8))
-            } else if let reply {
-                Text(verbatim: reply)
+            if isExpanded, let result {
+                Text(verbatim: result)
                     .font(.callout)
                     .foregroundStyle(theme.foreground.opacity(0.8))
-                    .lineLimit(replyLines)
                     .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let open {
-                Button("Open \(harnessName)", systemImage: "arrow.up.right.square", action: open)
-                    .buttonStyle(.link)
-                    .font(.caption)
+                    .padding([.horizontal, .bottom], 10)
             }
         }
-        .padding(12)
-        .frame(maxWidth: theme.messageWidth, alignment: .leading)
-        .background(theme.foreground.opacity(0.06), in: .rect(cornerRadius: 10))
+        .background(theme.foreground.opacity(0.05), in: .rect(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.foreground.opacity(0.08)) }
+    }
+
+    private var row: some View {
+        HStack(spacing: 12) {
+            badge
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(.subheadline.weight(.medium))
+                caption
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 7, height: 7)
+                Text(verbatim: status?.label ?? "Started")
+            }
+            .font(.caption.weight(.medium))
+            .fixedSize()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 
@@ -217,7 +224,11 @@ struct ConversationDelegateCardContent: View {
 
     @ViewBuilder private var caption: some View {
         let details = [harnessName, model].compactMap(\.self)
-        if let startedAt {
+        if status == .waiting, let question {
+            Text(verbatim: question)
+                .foregroundStyle(theme.needsYou)
+                .help(question)
+        } else if let startedAt {
             TimelineView(.every(1, paused: !isShown || settledAt != nil)) { context in
                 let elapsed = Duration.seconds(max(0, (settledAt ?? context.date).timeIntervalSince(startedAt)).rounded(.down))
                 Text(verbatim: (details + [elapsed.formatted(elapsedFormat)]).joined(separator: " · "))

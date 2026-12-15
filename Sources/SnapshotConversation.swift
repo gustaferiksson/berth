@@ -682,14 +682,14 @@ extension Snapshot {
         ]
     }
 
-    private static func seedDelegates(store: Store) {
+    static func seedDelegates(store: Store, claudeSession: String? = nil) {
         guard showsDelegates, let parent = store.selectedTabID else { return }
 
         for child in delegateTabs {
             store.openShell(cwd: conversationFolder, command: "/bin/sh -c 'exec /bin/sleep 600'", id: child.id)
         }
         let agents = Dictionary(uniqueKeysWithValues: delegateTabs.map { ($0.id, $0.agent) })
-        store.tabs.replaceAll(store.tabs.map { tab in agents[tab.id].map { Tab(id: tab.id, kind: .claude, cwd: tab.cwd, sessionID: nil, agent: $0, terminal: tab.terminal) } ?? tab })
+        store.tabs.replaceAll(store.tabs.map { tab in agents[tab.id].map { Tab(id: tab.id, kind: .claude, cwd: tab.cwd, sessionID: $0 == .claude ? claudeSession : nil, agent: $0, terminal: tab.terminal) } ?? tab })
         store.activate(.tab(parent))
         let state = { (index: Int, model: String, age: TimeInterval, status: DelegateStatus) in
             DelegateState(delegateID: ControlService.shortID(delegateTabs[index].id), parentTab: parent, agent: delegateTabs[index].agent, model: model, title: delegateTitles[index], startedAt: .now - age, status: status)

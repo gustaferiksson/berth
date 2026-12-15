@@ -960,7 +960,7 @@ private struct ConversationTaskList: View {
                 #endif
                 .modifier(PopoverRowHover())
             }
-            if let selectable = model.tasks.first(where: { !model.processShellIDs.contains($0.id) }) {
+            if let selectable = tasks.first(where: { !model.processShellIDs.contains($0.id) }) {
                 Divider()
                     .padding(.vertical, 4)
                 Button {
