@@ -48,7 +48,8 @@ extension Snapshot {
     private static var showsNotices: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationNotices") }
     private static var showsShellCompletions: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellCompletions") }
     private static var showsShellFileCompletion: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationShellFile") }
-    private static var showsDelegates: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationDelegates") }
+    private static var delegateView: String? { UserDefaults.standard.string(forKey: "snapshotConversationDelegate") }
+    private static var showsDelegates: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationDelegates") || delegateView == "parent" }
     private static var showsDelegateTrust: Bool { UserDefaults.standard.bool(forKey: "snapshotConversationDelegatesTrust") }
     private static let delegateTabs: [(id: UUID, agent: Agent)] = [
         (UUID(uuidString: "C0DE0001-0000-4000-8000-000000000001") ?? UUID(), .codex),
@@ -706,6 +707,40 @@ extension Snapshot {
         var claude = state(2, "claude-sonnet-4-5", 300, .idle)
         claude.settledAt = .now - 60
         store.delegateStates = [delegateTabs[0].id: codex, delegateTabs[1].id: antigravity, delegateTabs[2].id: claude]
+        for (id, state) in store.delegateStates {
+            store.control.delegates[id] = DelegateRecord(parent: parent, agent: state.agent, title: state.title, model: state.model, lastStatus: state.status)
+        }
+    }
+
+    private static func showDelegate(tab: Tab, store: Store) async {
+        guard let view = delegateView else { return }
+
+        let child: Tab.ID
+        if view == "parent" {
+            child = delegateTabs[2].id
+        } else {
+            child = tab.id
+            let id = UUID()
+            store.openShell(cwd: conversationFolder, command: "/bin/sh -c 'printf \"\\033]0;Review the March export\\007\"; exec /bin/sleep 600'", id: id)
+            guard let terminal = store.tabs.first(where: { $0.id == id })?.terminal, let session = tab.sessionID else { fail("missing delegate fixture tab") }
+
+            let parent = Tab(id: id, kind: .claude, cwd: conversationFolder, sessionID: "delegate-parent", terminal: terminal)
+            store.tabs.replaceAll(store.tabs.map { $0.id == id ? parent : $0 })
+            store.linkChildTab(child, to: parent)
+            let status = DelegateStatus(sessionState: store.liveBySession[session]?.controlState ?? "idle")
+            store.delegateStates[child] = DelegateState(delegateID: ControlService.shortID(child), parentTab: id, agent: tab.agent, model: nil, title: delegateTitles[0], startedAt: .now - 60, status: status)
+            store.control.delegates[child] = DelegateRecord(parent: id, agent: tab.agent, title: delegateTitles[0], model: nil, lastStatus: status)
+            if view == "side" {
+                guard store.showAgentTab(session) else { fail("delegate side tab needs -reviewEnabled YES") }
+            } else {
+                store.activate(.tab(child))
+            }
+        }
+        if view == "takeover" || view == "parent" {
+            if let session = tab.sessionID, view == "takeover" { store.archiveKeepingTab(session) }
+            store.control.takeOver(child)
+        }
+        try? await Task.sleep(for: .seconds(2))
     }
 
     private static func probeDelegates(store: Store, tab: Tab) {
@@ -1745,6 +1780,7 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(1))
         }
         probeDelegates(store: store, tab: tab)
+        await showDelegate(tab: tab, store: store)
         if UserDefaults.standard.bool(forKey: "snapshotConversationSubagentTab") { await probeSubagentTab(store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotAgentChrome") { await driveAgentChrome(mode, store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }
