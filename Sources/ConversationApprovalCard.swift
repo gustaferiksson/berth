@@ -10,7 +10,7 @@ struct ConversationApprovalCard: View {
     let answer: (RemoteKey) -> Void
     let answerAll: ([RemoteQuestion.Step]) -> Void
     let deny: (() -> Void)?
-    let declineWithMessage: () -> Void
+    let declineWithMessage: (() -> Void)?
     let showTerminal: () -> Void
 
     @Environment(\.ghosttyTheme) private var theme
@@ -44,7 +44,7 @@ struct ConversationApprovalCard: View {
                         .foregroundStyle(.secondary)
                 }
                 Menu("More", systemImage: "ellipsis") {
-                    if deny != nil { Button("Deny with Message…", systemImage: "text.bubble", action: declineWithMessage) }
+                    if deny != nil, let declineWithMessage { Button("Deny with Message…", systemImage: "text.bubble", action: declineWithMessage) }
                     Button("Show Terminal", systemImage: "apple.terminal", action: showTerminal)
                 }
                 .labelStyle(.iconOnly)

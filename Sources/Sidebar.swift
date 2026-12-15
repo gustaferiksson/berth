@@ -843,6 +843,7 @@ private struct TabItem: View {
                     Button("Open in Separate Window") { store.openInSeparateWindow(.tab(id)) }
                     Button("Close Terminal") { store.close(id) }
                 } else {
+                    if store.delegateParent(of: id) != nil { Button("Take Over") { store.control.takeOver(id) } }
                     Button("Open in Separate Window") { store.openInSeparateWindow(.tab(id)) }
                     Button("New Terminal") { store.newTerminal(for: id) }
                     Button("Unload Session") { store.unload([id]) }
@@ -989,6 +990,9 @@ private struct SessionItemMenu: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        if let tab, !store.multiSelection.contains(.session(id)), store.delegateParent(of: tab.id) != nil {
+            Button("Take Over") { store.control.takeOver(tab.id) }
+        }
         if store.multiSelection.contains(.session(id)) {
             MultiSelectionMenu()
         } else if place == .archived {

@@ -1,5 +1,6 @@
 import BerthCore
 import BerthUI
+import GhosttyTerminal
 import OSLog
 import SwiftUI
 
@@ -60,7 +61,8 @@ struct ConversationView: View {
         let resolvedApproval = model.approval(for: live, harness: harness)
         let approval = resolvedApproval ?? (waitingFor == nil ? nil : .loading)
         let waiting = live.flatMap { $0.status == "waiting" ? (waitingFor: $0.waitingFor, since: $0.statusUpdatedAt) : nil }
-        let showsStart = model.hasLoaded && model.turns.isEmpty && model.queued.isEmpty && model.pending.isEmpty && approval == nil && waiting == nil
+        let parent = store.delegateParent(of: tab.id)
+        let showsStart = parent == nil && model.hasLoaded && model.turns.isEmpty && model.queued.isEmpty && model.pending.isEmpty && approval == nil && waiting == nil
         let unresolvedWait = resolvedApproval == .loading ? live.map { UnresolvedWait(sessionID: $0.sessionId, statusUpdatedAt: $0.statusUpdatedAt) } : nil
         let detailObservedAt = detailObservation?.wait == unresolvedWait ? detailObservation?.date : nil
         let terminalReason = (harness.liveSource == .sessionFiles || live != nil) && model.hasLoaded ? ConversationFallback.terminalReason(live: live, approval: resolvedApproval, tabAge: now.timeIntervalSince(tab.opened), detailObservedAt: detailObservedAt, now: now) : nil
@@ -128,6 +130,7 @@ struct ConversationView: View {
                 ConversationBottomBar(
                     model: model,
                     tab: tab,
+                    parent: parent,
                     live: live,
                     harness: harness,
                     canAttach: tab.agent.harness.supports(.attachments),
@@ -147,18 +150,20 @@ struct ConversationView: View {
                 )
             }
             .overlay {
-                ConversationDropTarget(isTargeted: $isDropTargeted) { files in
-                    guard tab.agent.harness.supports(.attachments) else { return }
+                if parent == nil {
+                    ConversationDropTarget(isTargeted: $isDropTargeted) { files in
+                        guard tab.agent.harness.supports(.attachments) else { return }
 
-                    model.append(files)
-                    composerFocus += 1
-                }
-                .overlay {
-                    if isDropTargeted, tab.agent.harness.supports(.attachments) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.accentColor, lineWidth: 2)
-                            .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 12))
-                            .allowsHitTesting(false)
+                        model.append(files)
+                        composerFocus += 1
+                    }
+                    .overlay {
+                        if isDropTargeted, tab.agent.harness.supports(.attachments) {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color.accentColor, lineWidth: 2)
+                                .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 12))
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
             }
@@ -321,9 +326,11 @@ struct ConversationView: View {
     }
 
     private func keyboard(_ content: some View, approval: PendingApproval?, waiting: (waitingFor: String?, since: Double?)?) -> some View {
-        let isDraftEmpty = model.isDraftEmpty
+        let isReadOnly = store.delegateParent(of: tab.id) != nil
+        let isDraftEmpty = isReadOnly || model.isDraftEmpty
         let isActionable = approval?.isActionable ?? false
         let isQuestionSet = if case .questions? = approval { true } else { false }
+        let focusesTranscript = isReadOnly || isActionable && isDraftEmpty && !isQuestionSet
         let keys = tab.agent.harness.approvalKeys
         let canDeny = keys.deny == .escape || approval?.isPermission == true
 
@@ -348,7 +355,7 @@ struct ConversationView: View {
             }
             .onKeyPress(phases: [.down, .repeat]) { press in
                 let scalars = press.characters.unicodeScalars
-                guard isShown, press.modifiers.isSubset(of: .shift), !scalars.isEmpty, scalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) else { return .ignored }
+                guard isShown, !isReadOnly, press.modifiers.isSubset(of: .shift), !scalars.isEmpty, scalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) else { return .ignored }
 
                 model.draft.text += press.characters
                 composerFocus += 1
@@ -357,12 +364,12 @@ struct ConversationView: View {
             .onChange(of: isShown ? store.conversationFocusRequests : nil, initial: true) {
                 guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
 
-                if isActionable, isDraftEmpty, !isQuestionSet { isFocused = true } else { composerFocus += 1 }
+                if focusesTranscript { isFocused = true } else { composerFocus += 1 }
             }
-            .onChange(of: isActionable) {
+            .onChange(of: isReadOnly || isActionable) {
                 guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
 
-                if isActionable, isDraftEmpty, !isQuestionSet { isFocused = true } else { composerFocus += 1 }
+                if focusesTranscript { isFocused = true } else { composerFocus += 1 }
             }
     }
 
@@ -1029,9 +1036,52 @@ private struct ConversationBarInset: ViewModifier {
     }
 }
 
+private struct ConversationDelegateBar: View {
+    let parent: Tab
+    @ObservedObject var terminal: TerminalViewState
+    let model: ConversationModel
+    let isWorking: Bool
+    @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let title = parent.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: parent))
+        let open = Button("Open Parent", systemImage: "arrow.up.left") { store.activate(.tab(parent.id)) }
+
+        HStack {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Delegated by \(title)")
+                        .lineLimit(1)
+                        .foregroundStyle(theme.secondary)
+                        .frame(idealWidth: 160, maxWidth: .infinity, alignment: .leading)
+                    open.labelStyle(.titleOnly)
+                }
+                open.labelStyle(.titleOnly)
+                open.labelStyle(.iconOnly)
+            }
+            .help("Open \(title)")
+            if isWorking {
+                Button("Stop", systemImage: "stop.fill", action: model.interrupt)
+                    .labelStyle(.iconOnly)
+                    .help("Stop")
+            }
+            Menu("More", systemImage: "ellipsis") {
+                Button("Take Over") { store.control.takeOver(model.tabID) }
+            }
+            .labelStyle(.iconOnly)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+        .padding(.vertical, 6)
+    }
+}
+
 private struct ConversationBottomBar: View {
     let model: ConversationModel
     let tab: Tab
+    let parent: Tab?
     let live: LiveSession?
     let harness: Harness
     let canAttach: Bool
@@ -1107,7 +1157,7 @@ private struct ConversationBottomBar: View {
                     answer: answer,
                     answerAll: answerAll,
                     deny: denial == nil ? nil : deny,
-                    declineWithMessage: { composerFocus += 1 },
+                    declineWithMessage: parent == nil ? { composerFocus += 1 } : nil,
                     showTerminal: { AppAction.showTerminal.perform(on: store) }
                 )
                 .transition(.blurReplace)
@@ -1134,7 +1184,11 @@ private struct ConversationBottomBar: View {
                 .transition(.blurReplace)
             }
             VStack(spacing: 2) {
-                ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, blocksSending: model.blocksSending(with: live), waiting: denial, focusRequest: composerFocus)
+                if let parent {
+                    ConversationDelegateBar(parent: parent, terminal: parent.terminal, model: model, isWorking: isWorking)
+                } else {
+                    ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, blocksSending: model.blocksSending(with: live), waiting: denial, focusRequest: composerFocus)
+                }
                 SessionStatusBar(model: model, tab: tab, live: live, harness: harness, isShell: isShell, isWorking: isWorking, isWaiting: waiting != nil, summary: branch)
             }
         }

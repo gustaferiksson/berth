@@ -4,6 +4,7 @@ import SwiftUI
 struct ConversationDelegateResultCard: View {
     let result: ControlDelegate
     var model: String?
+    var isTakenOver = false
 
     @Environment(Store.self) private var store
     @Environment(\.conversationDelegates) private var delegates
@@ -16,7 +17,7 @@ struct ConversationDelegateResultCard: View {
             harness: harness,
             harnessName: harness?.name ?? result.harness,
             model: model,
-            status: result.status,
+            status: isTakenOver ? .takenOver : result.status,
             question: result.pendingQuestion,
             reply: result.summary,
             replyLines: 8,
