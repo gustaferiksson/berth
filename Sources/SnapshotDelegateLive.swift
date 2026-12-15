@@ -323,7 +323,7 @@ extension Snapshot {
         switch name {
         case "takeover":
             store.submittingSessions.insert(parent.session)
-            let quick = await mcpCall("delegate_task", #"{"prompt":"Output the integers 1 to 80, one per line, then the word PONG. Nothing else.","harness":"claude","model":"\#(model)"}"#, environment: env)
+            let quick = await mcpCall("delegate_task", "{\(pong)}", environment: env)
             guard let quickID = delegated(quick.text)?.delegateId, let done = store.tabs.first(where: { ControlService.shortID($0.id) == quickID }), let doneSession = done.sessionID else { fail("queued delegate never started") }
 
             let queued = await eventually(120) { store.control.wakeQueues[parent.id]?.first?.child == done.id }

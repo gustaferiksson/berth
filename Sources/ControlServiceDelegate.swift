@@ -164,6 +164,7 @@ extension ControlService {
             guard await promptLanded(tab, since: record.sentAt) else { return Date.now.timeIntervalSince(record.sentAt) < 180 ? .working : .failed }
 
             delegates[id]?.hasLanded = true
+            return await observedStatus(of: id)
         }
         return status
     }
@@ -342,26 +343,25 @@ extension ControlService {
             let status = await status(of: id)
             guard !Task.isCancelled else { return }
 
-            if status.isSettled, status != .waiting {
-                await wake(id)
-                return
-            }
+            if status.isSettled, status != .waiting, await wake(id) { return }
             if status == .working { await refreshLatestReply(of: id) }
 
             try? await Task.sleep(for: .seconds(1))
         }
-        if !Task.isCancelled, delegates[id]?.lastStatus.isRunning == true { await wake(id) }
+        if !Task.isCancelled, delegates[id]?.lastStatus.isRunning == true { _ = await wake(id) }
     }
 
-    private func wake(_ id: Tab.ID) async {
-        guard let record = delegates[id] else { return }
+    private func wake(_ id: Tab.ID) async -> Bool {
+        guard let record = delegates[id] else { return true }
 
-        if let session = store.tabs.first(where: { $0.id == id })?.sessionID, store.stoppedChildren.contains(session) { return }
+        if let session = store.tabs.first(where: { $0.id == id })?.sessionID, store.stoppedChildren.contains(session) { return true }
 
         let result = await snapshot(of: id)
-        guard !Task.isCancelled, result.status.isSettled, result.status != .waiting, delegates[id]?.isReported == false, delegates[id]?.isCancelled == false else { return }
+        guard !Task.isCancelled, delegates[id]?.isReported == false, delegates[id]?.isCancelled == false else { return true }
+        guard result.status.isSettled, result.status != .waiting else { return false }
 
         enqueue(result, from: id, to: record.parent)
+        return true
     }
 
     private func enqueue(_ result: ControlDelegate, from id: Tab.ID, to parent: Tab.ID) {
