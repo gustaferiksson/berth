@@ -136,18 +136,27 @@ extension Store {
     }
 
     func backgroundTasks(ofSession sessionID: String) async -> [SessionBackgroundTask] {
-        if sessionTab?.sessionID == sessionID { return backgroundTasks }
+        let tab = tab(forSession: sessionID)
+        let terminalTasks = tab.map { runningTerminalTasks(of: $0.id) } ?? []
+        let agent = tab?.agent ?? sessionsByID[sessionID]?.agent ?? .claude
+        let index = sessionIndex(for: agent)
+        guard let url = index.url(ofSession: sessionID) else { return terminalTasks }
 
-        let agent = tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent ?? .claude
-        guard let url = sessionIndex(for: agent).url(ofSession: sessionID) else { return [] }
+        if let read = agent.harness.readTasks {
+            let root = index.root
+            let tasks = await Task.detached { read(root, url) }.value
+            return terminalTasks + tasks.map(SessionBackgroundTask.init)
+        }
+        if sessionTab?.sessionID == sessionID, backgroundTaskModel.source == backgroundTaskSource { return backgroundTasks }
 
         let live = liveBySession[sessionID]
         let claudePID = live?.pid
-        return await Task.detached {
+        let tasks = await Task.detached {
             var activity = TranscriptActivity(keepsTaskHistory: true)
             activity.read(url)
             return activity.backgroundTasks(of: live, in: url, isProcessGone: { output in claudePID.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false })
         }.value
+        return terminalTasks + tasks
     }
 
     func backgroundTask(matching id: String) -> SessionBackgroundTask? {

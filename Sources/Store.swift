@@ -2279,6 +2279,7 @@ final class Store {
     }
 
     func close(_ id: Tab.ID, stopsTask: Bool = false) {
+        if delegateStates[id] != nil { control.delegateWatchers.removeValue(forKey: id)?.cancel() }
         delegateStates[id] = nil
         for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id) }
         if let window = separateWindows.removeValue(forKey: id) {
@@ -2306,6 +2307,7 @@ final class Store {
             refreshLive()
         }
         if let sessionID {
+            stoppedChildren.remove(sessionID)
             interruptedAt[sessionID] = nil
             reviewModels = reviewModels.filter { $0.key != sessionID && !$0.key.hasPrefix(sessionID + "\n") }
             activeReviewRoots[sessionID] = nil
