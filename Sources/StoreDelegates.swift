@@ -15,6 +15,15 @@ struct DelegateState: Equatable {
 }
 
 extension Store {
+    func openDelegate(_ tab: Tab.ID) {
+        guard let session = tabs.first(where: { $0.id == tab })?.sessionID else {
+            activate(.tab(tab))
+            return
+        }
+
+        reveal(.agent(session))
+    }
+
     func setDelegate<Value: Equatable>(_ id: Tab.ID, _ keyPath: WritableKeyPath<DelegateState, Value>, to value: Value) {
         guard let state = delegateStates[id], state[keyPath: keyPath] != value else { return }
 

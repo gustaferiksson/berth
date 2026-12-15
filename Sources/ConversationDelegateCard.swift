@@ -75,7 +75,7 @@ struct ConversationDelegateCard: View {
             ConversationDelegateResultCard(result: result, model: live?.state.model ?? model)
         } else if let live {
             let state = live.state
-            ConversationDelegateCardContent(title: state.title, harness: state.agent.harness, harnessName: state.agent.harness.name, model: state.model, status: state.status, startedAt: state.startedAt, settledAt: state.settledAt, question: state.pendingQuestion, reply: state.latestReply) { open(live.tab) }
+            ConversationDelegateCardContent(title: state.title, harness: state.agent.harness, harnessName: state.agent.harness.name, model: state.model, status: state.status, startedAt: state.startedAt, settledAt: state.settledAt, question: state.pendingQuestion, reply: state.latestReply) { store.openDelegate(live.tab) }
         } else {
             recorded(decoded)
         }
@@ -108,7 +108,7 @@ struct ConversationDelegateCard: View {
         let status: DelegateStatus? = isStarting ? .starting : isFailed ? .failed : decoded.flatMap { $0.status.isRunning ? nil : $0.status }
         let tab = decoded.flatMap { delegate in store.tabs.first { $0.id.uuidString.lowercased().hasPrefix(delegate.delegateId.lowercased()) } }
         let session = decoded.flatMap { store.sessionID(ofDelegate: $0, parent: delegates.sessionID) }
-        let open: (() -> Void)? = if let tab { { open(tab.id) } } else if let session { { store.reveal(.agent(session)) } } else { nil }
+        let open: (() -> Void)? = if let tab { { store.openDelegate(tab.id) } } else if let session { { store.reveal(.agent(session)) } } else { nil }
         return ConversationDelegateCardContent(
             title: decoded?.title ?? call.cardTitle,
             harness: agent?.harness,
@@ -121,15 +121,6 @@ struct ConversationDelegateCard: View {
             reply: isFailed ? call.result?.text : decoded?.summary,
             open: open
         )
-    }
-
-    private func open(_ tab: Tab.ID) {
-        guard let session = store.tabs.first(where: { $0.id == tab })?.sessionID else {
-            store.activate(.tab(tab))
-            return
-        }
-
-        store.reveal(.agent(session))
     }
 }
 

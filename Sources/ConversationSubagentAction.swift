@@ -19,6 +19,7 @@ struct ConversationAgentButton<Content: View>: View {
     let title: String
     var beforeOpen: (() -> Void)?
     var taskID: String?
+    var delegateID: Tab.ID?
     var terminalID: Tab.ID?
     @ViewBuilder let content: () -> Content
 
@@ -29,7 +30,11 @@ struct ConversationAgentButton<Content: View>: View {
         if isAgent {
             let openAgent = {
                 beforeOpen?()
-                open(agentID, toolUseID)
+                if let delegateID {
+                    store.openDelegate(delegateID)
+                } else {
+                    open(agentID, toolUseID)
+                }
             }
             Button(action: openAgent) {
                 content()
