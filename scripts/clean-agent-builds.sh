@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deletes build output of agent worktrees, never source or the worktree itself.
 #   subagent  SubagentStop hook: cleans the stopping agent's worktree (reads the hook JSON on stdin)
-#   sweep     SessionStart hook: cleans agent worktrees idle for 6+ hours, stray top-level files, and an oversized CAS
+#   sweep     SessionStart hook: cleans agent worktrees idle for 6+ hours, stray top-level files, LaunchServices entries of deleted builds, and an oversized CAS
 set -u
 
 repo="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -12,6 +12,7 @@ trees="$(dirname "$common").worktrees"
 cache_root="${BERTH_BUILD_CACHE:-$HOME/Library/Caches/dev.gustaf.berth.build}"
 idle_minutes=360
 cas_limit_kb="${BERTH_CAS_LIMIT_KB:-$((10 * 1024 * 1024))}"
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 clean_tree() {
   local tree="$1"
@@ -31,6 +32,10 @@ sweep() {
   done
 
   find "$trees" -maxdepth 1 \( -type f -o -name 'drive-home-*' \) -mmin +$idle_minutes -exec rm -rf {} +
+
+  "$lsregister" -dump | sed -nE "s|^path: +($trees/.*\.app) \(0x[0-9a-f]+\)$|\1|p" | while IFS= read -r app; do
+    [[ -e "$app" ]] || "$lsregister" -u "$app"
+  done
 
   [[ -d "$cache_root/CAS" ]] || return 0
   pgrep -x xcodebuild >/dev/null && return 0
