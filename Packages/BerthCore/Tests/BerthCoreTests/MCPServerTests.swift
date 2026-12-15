@@ -95,6 +95,24 @@ struct MCPServerTests {
 }
 
 struct DelegatePolicyTests {
+    @Test func takeoverKeepsTheQueuedResultAndEndsDelegation() throws {
+        let finished = ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Check totals", summary: "Totals match")
+        let takeover = ControlDelegate(delegateId: finished.delegateId, status: .takenOver, harness: finished.harness, title: finished.title)
+        let prompt = [finished, takeover].map(DelegatePolicy.wakeMessage(for:)).joined(separator: "\n\n")
+        let results = DelegatePolicy.results(in: prompt)
+        #expect(results.map(\.status) == [.idle, .takenOver])
+        #expect(results.first?.summary == finished.summary)
+        let result = try #require(results.last)
+        #expect(result.status.isSettled)
+        #expect(!result.status.isRunning)
+        #expect(result.status.label == "Taken Over")
+        #expect(result.note?.contains("will not report back") == true)
+        #expect(result.note?.contains("Do not wait") == true)
+        #expect(result.note?.contains("without asking") == true)
+        #expect(DelegatePolicy.returnedCaption(result).contains("took over"))
+        #expect(DelegateStatus(sessionState: result.status.rawValue) == .failed)
+    }
+
     @Test func refusesTheFifthRunningChildAndAThirdLevel() {
         #expect(DelegatePolicy.refusal(runningChildren: 3, parentDepth: 0) == nil)
         #expect(DelegatePolicy.refusal(runningChildren: 4, parentDepth: 0)?.contains("at most 4") == true)
