@@ -1335,6 +1335,9 @@ extension Snapshot {
                 print("switch visibility at \(argument): toolbar button \(store.canShowConversation), footer \(store.selectedStatusBarIsReachable), suspended \(store.conversationSuspended.contains(tab.id))")
                 save(".\(argument).png")
 
+            case "delegate-tasks":
+                store.showTasksPane(selecting: delegateTabs[0].id.uuidString)
+
             case "preview": await previewFirstPromptImage(store: store, tab: tab)
 
             case "log": log()

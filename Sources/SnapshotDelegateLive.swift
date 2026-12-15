@@ -3,6 +3,8 @@ import AppKit
 import BerthCore
 import Foundation
 import GhosttyTerminal
+import Observation
+import os
 
 extension Snapshot {
     private nonisolated struct McpReply: Decodable {
@@ -171,7 +173,7 @@ extension Snapshot {
     static func captureDelegateLive(route: String, store: Store, window: NSWindow, output: URL) async -> Never {
         let folder = UserDefaults.standard.string(forKey: "snapshotDelegateLiveFolder") ?? ""
         guard !folder.isEmpty, FileManager.default.fileExists(atPath: folder), UserDefaults.standard.bool(forKey: ControlService.enabledKey), ControlService.isIsolated, Store.isEnabled(.codex), Store.isEnabled(.antigravity) else {
-            fail("-snapshotDelegateLive pair:<agent>><agent>|resume|wake|timeout|cancel|takeover|limit|depth needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
+            fail("-snapshotDelegateLive pair:<agent>><agent>|resume|user-stop|wake|timeout|cancel|takeover|limit|depth needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
         }
 
         store.control.update()
@@ -315,14 +317,15 @@ extension Snapshot {
     }
 
     private static func runScenario(_ name: String, folder: String, store: Store) async -> Never {
-        if name == "resume" {
+        if name == "resume" || name == "user-stop" {
+            let commands = name == "resume" ? #""Bash(sleep 30)""# : #""Bash(sleep 45)" "Bash(touch delegate-stop-probe)""#
             launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true))
                 .replacing("claude --session-id", with: "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude --session-id")
-                .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" "Bash(sleep 30)""#)
+                .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" \#(commands)"#)
         }
         let prompt = if name == "wake" {
             "Output the integers 1 to 1500, one per line, nothing else."
-        } else if name == "resume" {
+        } else if name == "resume" || name == "user-stop" {
             "Reply OK now. For any later Berth delegate result, reply with only RECEIVED. Do not call any tools."
         } else {
             "Reply with only the word ok"
@@ -335,6 +338,9 @@ extension Snapshot {
         switch name {
         case "resume":
             await runResume(parent: parent, store: store, environment: env)
+
+        case "user-stop":
+            await runUserStop(parent: parent, store: store, environment: env)
 
         case "takeover":
             store.submittingSessions.insert(parent.session)
@@ -483,6 +489,97 @@ extension Snapshot {
         let results = await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }.filter { $0.delegateId == id }
         report("parent received both results in order and once each", results.count == 2 && results.first?.summary == "WAITING" && results.last?.summary?.hasSuffix("PONG") == true, "\(results.count) results")
         report("first result mentions the running background work", results.first?.note?.contains("background work") == true)
+
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = store.delegateStates[child.id]
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+        try? await Task.sleep(for: .seconds(4))
+        report("idle watcher left observed delegate state untouched for 4 s", !changed.withLock { $0 })
+    }
+
+    private static func runUserStop(parent: Parent, store: Store, environment: [String: String]) async {
+        guard let parentTab = store.tabs.first(where: { $0.id == parent.id }) else { fail("stop parent closed") }
+
+        let longPrompt = "Say PARTIAL in a short text message, then use Bash to run sleep 45 in the foreground. Do not run it in the background."
+        let stoppedPrompt = "Use Bash to run touch delegate-stop-probe first. " + longPrompt
+        let stoppedFile = URL(filePath: parentTab.folder).appending(path: "delegate-stop-probe")
+        var notices: [String: String] = [:]
+        var silent: [String: String] = [:]
+        store.submittingSessions.insert(parent.session)
+        for action in ["stop", "close", "interrupt", "delegate_cancel", "stopChildren"] {
+            let first = action == "stop" ? "Reply with only READY" : longPrompt
+            let request = #"{"title":"\#(action) probe","prompt":"\#(first)","harness":"claude","model":"haiku"}"#
+            let response = await mcpCall("delegate_task", request, environment: environment)
+            guard let id = delegated(response.text)?.delegateId, let tab = store.tabs.first(where: { ControlService.shortID($0.id) == id }), let session = tab.sessionID else { fail("\(action) delegate never started") }
+
+            let reference = #"{"delegateId":"\#(id)"}"#
+            if action == "stop" {
+                let queued = await eventually(60) { store.control.wakeQueues[parent.id]?.first?.child == tab.id }
+                report("earlier READY result queued before Stop", queued != nil)
+                let followUp = await mcpCall("delegate_send", #"{"delegateId":"\#(id)","text":"\#(stoppedPrompt)"}"#, environment: environment)
+                report("delegate_send started the next turn", !followUp.isError)
+            }
+            let working = await eventually(65) {
+                guard store.liveBySession[session]?.activity == .working else { return false }
+
+                return await turns(of: tab, store: store).last?.reply.contains("PARTIAL") == true
+            }
+            guard working != nil else { fail("\(action) delegate did not start its foreground work") }
+
+            if action == "stop" {
+                store.stopDelegate(tab.id)
+            } else if action == "close" {
+                store.close(tab.id)
+            } else if action == "interrupt" {
+                if case .refused = store.interrupt(session) { fail("delegate interrupt was refused") }
+            } else if action == "stopChildren" {
+                store.stopChildren(of: parent.session)
+                silent[id] = action
+            } else {
+                let cancelled = await mcpCall("delegate_cancel", reference, environment: environment)
+                report("delegate_cancel returns Cancelled", delegated(cancelled.text)?.status == DelegateStatus.cancelled.rawValue)
+                silent[id] = action
+            }
+            let keepsTab = action == "interrupt" || action == "stopChildren"
+            let settled = await eventually(20) {
+                if action == "interrupt" {
+                    return store.liveBySession[session]?.controlState == "idle" && store.control.wakeQueues[parent.id]?.contains { $0.child == tab.id } == true
+                }
+                if action == "stopChildren" {
+                    return store.liveBySession[session]?.controlState == "idle" && store.control.delegateWatchers[tab.id] == nil
+                }
+
+                return store.tab(forSession: session) == nil && store.archivedSessions.contains { $0.id == session }
+            }
+            let open = store.tab(forSession: session) != nil
+            let archived = store.archivedSessions.contains { $0.id == session }
+            report("\(action) leaves the right tab and Done state", settled != nil && open == keepsTab && archived != keepsTab, "open \(open), Done \(archived)")
+            if action == "stop" {
+                let transcript = await turns(of: tab, store: store)
+                report("Stop keeps the changed file and transcript", FileManager.default.fileExists(atPath: stoppedFile.path) && !transcript.isEmpty)
+            }
+            if action == "interrupt" { report("interrupt leaves the watcher running", store.control.delegateWatchers[tab.id] != nil) }
+            if silent[id] == nil { notices[id] = action }
+        }
+        store.submittingSessions.remove(parent.session)
+        _ = await eventually(60) {
+            await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }.count >= 4
+        }
+        try? await Task.sleep(for: .seconds(5))
+        let results = await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }
+        let stopID = notices.first { $0.value == "stop" }?.key
+        report("parent received earlier READY before Stop", results.filter { $0.delegateId == stopID }.map(\.status) == [.idle, .cancelled] && results.first?.summary == "READY")
+        for (id, action) in notices.sorted(by: { $0.value < $1.value }) {
+            let received = results.filter { $0.delegateId == id && $0.status == .cancelled }
+            let note = action == "interrupt" ? DelegatePolicy.userInterruptedNote : DelegatePolicy.userStoppedNote
+            report("\(action) sent one Cancelled notice with the last reply", received.count == 1 && received.first?.note == note && received.first?.summary?.contains("PARTIAL") == true, "\(received.count) notices")
+        }
+        for (id, action) in silent.sorted(by: { $0.value < $1.value }) {
+            report("\(action) sent no notice", !results.contains { $0.delegateId == id })
+        }
     }
 }
 #endif
