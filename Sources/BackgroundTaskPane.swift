@@ -51,9 +51,15 @@ private struct BackgroundTaskRow: View {
 
     var body: some View {
         let isShell = task.kind == .shell && task.status == .running
-        let delegate = store.taskDelegate(for: task)?.state
+        let delegate = store.taskDelegate(for: task)
         let canStop = isShell && store.canStop(task)
-        let stop = delegate == nil ? store.subagentStop(for: task) : nil
+        let stop: (title: String, perform: () -> Void)? = if let delegate, task.status == .running {
+            ("Stop Delegate", { store.stopDelegate(delegate.id) })
+        } else if delegate == nil, let mode = store.subagentStop(for: task) {
+            (mode.title, { store.stopSubagent(task) })
+        } else {
+            nil
+        }
         let showsStop = isShell && canStop && (isHovering || isSelected)
         HStack(spacing: 9) {
             Image(systemName: task.symbol)
@@ -67,10 +73,10 @@ private struct BackgroundTaskRow: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(theme.foreground)
                     .lineLimit(2)
-                TaskStatusLine(task: task, delegate: delegate)
+                TaskStatusLine(task: task, delegate: delegate?.state)
             }
             Spacer(minLength: 4)
-            if delegate?.status == .waiting {
+            if delegate?.state.status == .waiting {
                 Text("Waiting")
                     .font(.caption)
                     .foregroundStyle(theme.needsYou)
@@ -91,7 +97,7 @@ private struct BackgroundTaskRow: View {
                 }
             }
             if let stop {
-                Button(stop.title, systemImage: "stop.fill") { store.stopSubagent(task) }
+                Button(stop.title, systemImage: "stop.fill", action: stop.perform)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .help(stop.title)
@@ -102,7 +108,7 @@ private struct BackgroundTaskRow: View {
         .accessibilityElement(children: isShell || stop != nil ? .contain : .combine)
         .contextMenu {
             if canStop { Button("Stop Shell", systemImage: "stop.fill") { store.stopBackgroundTask(task.id) } }
-            if let stop { Button(stop.title, systemImage: "stop.fill") { store.stopSubagent(task) } }
+            if let stop { Button(stop.title, systemImage: "stop.fill", action: stop.perform) }
         }
     }
 }

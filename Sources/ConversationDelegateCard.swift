@@ -72,7 +72,7 @@ struct ConversationDelegateCard: View {
     var body: some View {
         let decoded = call.delegate
         let live = liveState(delegateID: decoded?.delegateId)
-        if let id = decoded?.delegateId ?? live?.state.delegateID, let result = delegates.results[id] {
+        if live?.state.status.isRunning != true, let id = decoded?.delegateId ?? live?.state.delegateID, let result = delegates.results[id] {
             ConversationDelegateResultCard(result: result, model: live?.state.model ?? model, isTakenOver: live?.state.status == .takenOver, startedAt: live?.state.startedAt, settledAt: live?.state.settledAt)
         } else if let live {
             let state = live.state
@@ -143,7 +143,7 @@ struct ConversationDelegateCardContent: View {
     @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
-        let result = (status == .idle || status == .failed || status == .takenOver) && reply?.isEmpty == false ? reply : nil
+        let result = (status == .idle || status == .failed || status == .takenOver || status == .cancelled) && reply?.isEmpty == false ? reply : nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if let open {

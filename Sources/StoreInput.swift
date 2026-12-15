@@ -386,7 +386,7 @@ extension Store {
     func recordTerminalInterrupt(in tab: Tab) {
         guard let sessionID = tab.sessionID else { return }
 
-        if liveBySession[sessionID]?.activity == .working, control.delegateWatchers[tab.id] != nil { stoppedChildren.insert(sessionID) }
+        if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
         if tab.agent.harness.liveSource == .tabSignals { interruptedAt[sessionID] = .now }
     }
 
@@ -395,7 +395,7 @@ extension Store {
         if (tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent)?.harness.liveSource == .tabSignals {
             guard let tab = tab(forSession: sessionID) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
 
-            if control.delegateWatchers[tab.id] != nil { stoppedChildren.insert(sessionID) }
+            if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
             lastKeyInput = .now
             interruptedAt[sessionID] = lastKeyInput
             tab.terminal.sendKey(TerminalKeyPress(.escape))
@@ -406,7 +406,7 @@ extension Store {
         refreshLive()
         guard liveBySession[sessionID]?.status == "busy", let tab = tab(forSession: sessionID) else { return .refused("The agent isn’t working in a Berth tab for this session") }
 
-        if control.delegateWatchers[tab.id] != nil { stoppedChildren.insert(sessionID) }
+        if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
         lastKeyInput = .now
         tab.terminal.sendKey(TerminalKeyPress(.escape))
         return .sent

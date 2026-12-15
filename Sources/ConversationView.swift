@@ -938,7 +938,10 @@ private struct ConversationTaskList: View {
                         .padding(.vertical, 6)
                         .accessibilityElement(children: .combine)
                     }
-                    if task.kind == RemoteTask.terminal, let terminalID = UUID(uuidString: task.id) {
+                    if let delegateID {
+                        StopButton(title: "Stop Delegate") { store.stopDelegate(delegateID) }
+                            .help("Stop Delegate")
+                    } else if task.kind == RemoteTask.terminal, let terminalID = UUID(uuidString: task.id) {
                         StopButton(title: "Stop Terminal") { store.close(terminalID, stopsTask: true) }
                             .help("Stop Terminal")
                     } else if model.processShellIDs.contains(task.id) {
