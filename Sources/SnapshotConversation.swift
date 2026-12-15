@@ -218,6 +218,13 @@ extension Snapshot {
         ]
         try? (subagentLines.joined(separator: "\n") + "\n").write(to: subagents.appending(path: "agent-agent-docs.jsonl"), atomically: true, encoding: .utf8)
         try? #"{"agentType":"general-purpose","description":"Review the docs for the export column","toolUseId":"t8"}"#.write(to: subagents.appending(path: "agent-agent-docs.meta.json"), atomically: true, encoding: .utf8)
+        guard UserDefaults.standard.bool(forKey: "snapshotConversationScriptAgents") else { return }
+
+        for (index, title) in ["Check the export column", "Check the import column"].enumerated() {
+            let reply = #"{"type":"assistant","uuid":"script-agent-\#(index)","isSidechain":true,"timestamp":"\#(Date.now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))","message":{"content":[{"type":"tool_use","id":"inner-\#(index)","name":"Read","input":{"file_path":"/fixture"}}]}}"#
+            try? (reply + "\n").write(to: subagents.appending(path: "agent-script-\(index).jsonl"), atomically: true, encoding: .utf8)
+            try? #"{"agentType":"general-purpose","description":"\#(title)","toolUseId":"repl_fixture\#(index)"}"#.write(to: subagents.appending(path: "agent-script-\(index).meta.json"), atomically: true, encoding: .utf8)
+        }
     }
 
     private static func spawnForegroundCommand() {
@@ -1704,7 +1711,8 @@ extension Snapshot {
             for task in model.tasks { print("  running \(task.kind) \(task.title) \(task.agentType ?? "")") }
             if UserDefaults.standard.bool(forKey: "snapshotConversationWaiting") {
                 let wait = model.backgroundWait(with: store.liveBySession[conversationSession])
-                print("status line \(wait?.title ?? "Working") probe \(wait?.tasks == "1 agent · 2 shells" ? "PASS" : "FAIL")")
+                let expected = UserDefaults.standard.bool(forKey: "snapshotConversationScriptAgents") ? "3 agents · 2 shells" : "1 agent · 2 shells"
+                print("status line \(wait?.title ?? "Working") probe \(wait?.tasks == expected ? "PASS" : "FAIL")")
             }
             if UserDefaults.standard.bool(forKey: "snapshotConversationStopProcessShell"), let shell = processShell, let id = model.processShellIDs.first {
                 let before = model.tasks.count
