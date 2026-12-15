@@ -906,9 +906,10 @@ private struct ConversationTaskList: View {
         let _ = PerfCounters.body(Self.self)
         VStack(alignment: .leading, spacing: 2) {
             ForEach(tasks) { task in
-                let stoppable = task.kind == RemoteTask.agent || task.kind == RemoteTask.monitor ? store.backgroundTask(matching: task.id).flatMap { background in store.subagentStop(for: background).map { (background, $0) } } : nil
+                let delegateID = UUID(uuidString: task.id).flatMap { store.delegateStates[$0]?.parentTab == model.tabID ? $0 : nil }
+                let stoppable = delegateID == nil && (task.kind == RemoteTask.agent || task.kind == RemoteTask.monitor) ? store.backgroundTask(matching: task.id).flatMap { background in store.subagentStop(for: background).map { (background, $0) } } : nil
                 HStack(spacing: 8) {
-                    ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close, taskID: task.id, terminalID: task.kind == RemoteTask.terminal ? UUID(uuidString: task.id) : nil) {
+                    ConversationAgentButton(isAgent: task.kind == RemoteTask.agent, agentID: task.id, toolUseID: task.id, title: task.title, beforeOpen: close, taskID: task.id, delegateID: delegateID, terminalID: task.kind == RemoteTask.terminal ? UUID(uuidString: task.id) : nil) {
                         HStack(spacing: 10) {
                             Image(systemName: task.symbol)
                                 .foregroundStyle(task.kind == RemoteTask.agent ? theme.conversationAgentTint(for: .running) : theme.secondary)
@@ -952,7 +953,7 @@ private struct ConversationTaskList: View {
                 #endif
                 .modifier(PopoverRowHover())
             }
-            if let selectable = tasks.first(where: { !model.processShellIDs.contains($0.id) && $0.kind != RemoteTask.terminal }) {
+            if let selectable = model.tasks.first(where: { !model.processShellIDs.contains($0.id) }) {
                 Divider()
                     .padding(.vertical, 4)
                 Button {

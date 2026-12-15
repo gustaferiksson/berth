@@ -185,7 +185,13 @@ final class ConversationModel {
     }
 
     var pillTasks: [RemoteTask] {
-        tasks + store.runningTerminalTasks(of: tabID).map(RemoteTask.init(terminal:))
+        let delegates = store.delegateStates.compactMap { id, state -> RemoteTask? in
+            guard state.parentTab == tabID, state.status.isRunning else { return nil }
+
+            return RemoteTask(id: id.uuidString, kind: RemoteTask.agent, title: state.title, started: state.startedAt, agentType: state.agent.harness.name)
+        }
+
+        return tasks + store.runningTerminalTasks(of: tabID).map(RemoteTask.init(terminal:)) + delegates.sorted { $0.started < $1.started }
     }
 
     func approval(for live: LiveSession?, harness: Harness) -> PendingApproval? {
