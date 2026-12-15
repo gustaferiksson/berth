@@ -180,7 +180,7 @@ extension Store {
             )
         }
         let terminalIDs = terminals.filter(matchesTab).map(\.id)
-        let unclaimedDelegates = tabs.filter { $0.sessionID == nil && delegateStates[$0.id] != nil && matchesTab($0) }
+        let unclaimedDelegates = tabs.filter { $0.sessionID == nil && delegateParent(of: $0.id) != nil && matchesTab($0) }
         let attentionTabIDs = unclaimedDelegates.filter { delegateStates[$0.id]?.status == .waiting }.map(\.id)
         let delegateTabIDs = unclaimedDelegates.filter { delegateStates[$0.id]?.status != .waiting }.reduce(into: [String: [Tab.ID]]()) { nested, child in
             guard let parentTab = delegateStates[child.id]?.parentTab, let parent = tabs.first(where: { $0.id == parentTab })?.sessionID else { return }

@@ -44,6 +44,7 @@ extension Store {
     private func deliver(_ text: String, files: [URL], to opened: Tab, refusal: () -> InputOutcome?) async -> InputOutcome {
         let remaining = 5 - Date.now.timeIntervalSince(opened.opened)
         if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+        guard !Task.isCancelled else { return .refused("Message cancelled") }
         guard tabs.contains(where: { $0.id == opened.id }) else { return .refused(Self.openFirst) }
 
         if let refused = refusal() { return refused }
@@ -52,6 +53,7 @@ extension Store {
         lastKeyInput = .now
         type((paths + [text]).filter { !$0.isEmpty }.joined(separator: " "), into: opened.terminal)
         try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return .refused("Message cancelled") }
         guard tabs.contains(where: { $0.id == opened.id }) else { return .refused(Self.openFirst) }
 
         if let refused = refusal() { return refused }
@@ -120,13 +122,15 @@ extension Store {
             activate(.session(sessionID))
             let deadline = Date.now + 30
             while Date.now < deadline, tab(forSession: sessionID) == nil || liveBySession[sessionID] == nil {
-                try? await Task.sleep(for: .milliseconds(250))
+                guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return .refused("Message cancelled") }
+
                 refreshLive()
             }
             try? await Task.sleep(for: .seconds(2))
         }
 
         refreshLive()
+        guard !Task.isCancelled else { return .refused("Message cancelled") }
         guard let terminal = tab(forSession: sessionID)?.terminal, liveBySession[sessionID] != nil else { return .refused("\(harness.name) didn’t start for this session") }
 
         let images = files.filter(ConversationDraft.isImage)

@@ -2001,7 +2001,7 @@ final class Store {
 
     private var unlistedClaudeTabs: [Tab] {
         let listed = Set(activeSessions.map(\.id))
-        return tabs.filter { $0.kind == .claude && delegateStates[$0.id] == nil && !($0.sessionID.map(listed.contains) ?? false) }
+        return tabs.filter { $0.kind == .claude && !($0.sessionID.map(listed.contains) ?? false) && delegateParent(of: $0.id) == nil }
     }
 
     var sidebarGroups: [SidebarSource] {

@@ -89,8 +89,10 @@ final class ControlService {
         failure = nil
         openedBy = [:]
         pendingTurns = [:]
+        for record in delegates.values { record.delivery?.cancel() }
         for task in Array(delegateWatchers.values) + Array(wakeDeliveries.values) { task.cancel() }
         delegates = [:]
+        store.delegateStates = [:]
         delegateWatchers = [:]
         wakeQueues = [:]
         wakeDeliveries = [:]
@@ -559,6 +561,8 @@ final class ControlService {
     }
 
     func submit(_ text: String, to tab: Tab) async -> ControlResponse {
+        guard !Task.isCancelled else { return .failure("Message cancelled") }
+
         let outcome = if let sessionID = tab.sessionID { await store.submit(text, files: [], to: sessionID) } else { await store.submit(text, files: [], toUnclaimedTab: tab.id) }
         if case let .refused(message) = outcome { return .failure(message) }
 
