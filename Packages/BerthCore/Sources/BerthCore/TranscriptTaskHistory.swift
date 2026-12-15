@@ -29,7 +29,7 @@ extension TranscriptActivity {
             }
             return task
         }
-        return history + foreground
+        return history + foreground + replAgents(in: subagents, of: live).map(SessionBackgroundTask.init)
     }
 
     struct TaskCompletion: Sendable {
