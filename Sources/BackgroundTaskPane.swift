@@ -11,7 +11,7 @@ struct BackgroundTaskSidebar: View {
     @State private var showsFinished = true
 
     var body: some View {
-        let tasks = store.backgroundTasks
+        let tasks = store.tasksForPane
         let groups = BackgroundTaskGroups(tasks)
         let selection = Binding(get: { store.selectedBackgroundTask(in: tasks)?.id }, set: { id in
             if let tab = store.sessionTab, let id { store.selectedBackgroundTaskIDs[tab.id] = id }
@@ -51,8 +51,9 @@ private struct BackgroundTaskRow: View {
 
     var body: some View {
         let isShell = task.kind == .shell && task.status == .running
-        let canStop = store.canStop(task)
-        let stop = store.subagentStop(for: task)
+        let delegate = store.taskDelegate(for: task)?.state
+        let canStop = isShell && store.canStop(task)
+        let stop = delegate == nil ? store.subagentStop(for: task) : nil
         let showsStop = isShell && canStop && (isHovering || isSelected)
         HStack(spacing: 9) {
             Image(systemName: task.symbol)
@@ -66,10 +67,15 @@ private struct BackgroundTaskRow: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(theme.foreground)
                     .lineLimit(2)
-                TaskStatusLine(task: task)
+                TaskStatusLine(task: task, delegate: delegate)
             }
             Spacer(minLength: 4)
-            if isShell || task.status == .running {
+            if delegate?.status == .waiting {
+                Text("Waiting")
+                    .font(.caption)
+                    .foregroundStyle(theme.needsYou)
+                    .fixedSize()
+            } else if task.status == .running {
                 ZStack {
                     if isShell, canStop {
                         Button("Stop Shell", systemImage: "stop.fill") { store.stopBackgroundTask(task.id) }
@@ -107,11 +113,11 @@ struct BackgroundTaskPane: View {
 
     var body: some View {
         Group {
-            if let task = store.selectedBackgroundTask(in: store.backgroundTasks) {
+            if let task = store.selectedBackgroundTask(in: store.tasksForPane) {
                 BackgroundTaskDetail(store: store, task: task)
                     .id(task.id)
             } else {
-                ContentUnavailableView("No Background Tasks", systemImage: AppAction.showTasksPane.symbol, description: Text("Shells, subagents and terminals running in the background of this session appear here."))
+                ContentUnavailableView("No Background Tasks", systemImage: AppAction.showTasksPane.symbol, description: Text("Agents, shells and terminals working in the background for this session appear here."))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -128,6 +134,8 @@ private struct BackgroundTaskDetail: View {
     @State private var fileOutput: String?
     @State private var agent: ConversationSubagentModel?
     @State private var showsTranscript = false
+
+    private var delegate: (id: Tab.ID, state: DelegateState)? { store.taskDelegate(for: task) }
 
     private var terminalID: Tab.ID? {
         guard task.kind == .terminal, task.status == .running, let id = UUID(uuidString: task.id), let parent = store.sessionTab?.id,
@@ -156,7 +164,27 @@ private struct BackgroundTaskDetail: View {
             header(output: output)
             Hairline(axis: .horizontal)
             Group {
-                if showsTranscript, let agent {
+                if let delegate {
+                    let tab = store.tabs.first { $0.id == delegate.id }
+                    if let tab, let session = tab.sessionID {
+                        ChildAgentTabView(sessionID: session)
+                            .id(session)
+                            .task {
+                                guard store.isConversationEnabled, tab.agent.harness.supports(.conversation) else { return }
+
+                                store.startSideConversation(for: tab)
+                            }
+                            .onDisappear { store.pruneSideConversations() }
+                    } else {
+                        let waiting = tab != nil && delegate.state.status.isRunning
+                        ContentUnavailableView(
+                            waiting ? "Waiting for Session" : "Session Unavailable",
+                            systemImage: task.symbol,
+                            description: (delegate.state.pendingQuestion ?? delegate.state.latestReply).map { Text(verbatim: $0) }
+                        )
+                        .textSelection(.enabled)
+                    }
+                } else if showsTranscript, let agent {
                     ConversationSubagentTranscript(model: agent, isFinished: task.status != .running)
                         .conversationTypography()
                         .environment(\.conversationFolder, store.sessionTab?.folder ?? "")
@@ -184,7 +212,7 @@ private struct BackgroundTaskDetail: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: task) { await loadOutput() }
+        .task(id: task) { if delegate == nil { await loadOutput() } }
         .onDisappear { agent?.stop() }
     }
 
@@ -198,34 +226,39 @@ private struct BackgroundTaskDetail: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .help(task.title)
-                TaskStatusLine(task: task, showsRunningLabel: true)
+                TaskStatusLine(task: task, delegate: delegate?.state, showsRunningLabel: true)
             }
             Spacer(minLength: 4)
-            if let terminalID {
-                action("Stop Terminal", symbol: "stop.fill") { store.close(terminalID, stopsTask: true) }
-                action("Open Terminal", symbol: "arrow.up.right") { store.activate(.tab(terminalID)) }
-            }
-            if store.canStop(task) {
-                action("Stop Shell", symbol: "stop.fill") { store.stopBackgroundTask(task.id) }
-            }
-            if let stop = store.subagentStop(for: task) {
-                action(stop.title, symbol: "stop.fill") { store.stopSubagent(task) }
-            }
-            if agent != nil {
-                action(showsTranscript ? "Show Text Output" : "Open Transcript", symbol: showsTranscript ? "text.alignleft" : "doc.text") {
-                    showsTranscript.toggle()
+            if let delegate {
+                action("Open Session", symbol: "arrow.up.right") { store.openDelegate(delegate.id) }
+                    .disabled(!store.tabs.contains { $0.id == delegate.id })
+            } else {
+                if let terminalID {
+                    action("Stop Terminal", symbol: "stop.fill") { store.close(terminalID, stopsTask: true) }
+                    action("Open Terminal", symbol: "arrow.up.right") { store.activate(.tab(terminalID)) }
                 }
-            }
-            if let terminalID, let terminal = store.tabs.first(where: { $0.id == terminalID })?.terminal {
-                action("Copy Output", symbol: "document.on.document") {
-                    guard terminal.performBindingAction("select_all") else { return }
+                if store.canStop(task) {
+                    action("Stop Shell", symbol: "stop.fill") { store.stopBackgroundTask(task.id) }
+                }
+                if let stop = store.subagentStop(for: task) {
+                    action(stop.title, symbol: "stop.fill") { store.stopSubagent(task) }
+                }
+                if agent != nil {
+                    action(showsTranscript ? "Show Text Output" : "Open Transcript", symbol: showsTranscript ? "text.alignleft" : "doc.text") {
+                        showsTranscript.toggle()
+                    }
+                }
+                if let terminalID, let terminal = store.tabs.first(where: { $0.id == terminalID })?.terminal {
+                    action("Copy Output", symbol: "document.on.document") {
+                        guard terminal.performBindingAction("select_all") else { return }
 
-                    terminal.performBindingAction("copy_to_clipboard")
-                    terminal.performBindingAction("clear_selection")
+                        terminal.performBindingAction("copy_to_clipboard")
+                        terminal.performBindingAction("clear_selection")
+                    }
+                } else if task.kind != .terminal {
+                    action("Copy Output", symbol: "document.on.document") { copyToPasteboard(output) }
+                        .disabled(output.isEmpty)
                 }
-            } else if task.kind != .terminal {
-                action("Copy Output", symbol: "document.on.document") { copyToPasteboard(output) }
-                    .disabled(output.isEmpty)
             }
         }
         .font(.caption)
@@ -293,19 +326,22 @@ private struct TaskWorkingIndicator: View {
 
 private struct TaskStatusLine: View {
     let task: SessionBackgroundTask
+    let delegate: DelegateState?
     var showsRunningLabel = false
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         Group {
+            let name = delegate?.agent.harness.name ?? task.kindName
             if task.status == .running {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     let elapsed = task.elapsed(at: timeline.date).formatted(elapsedFormat)
-                    Text(verbatim: "\(task.kindName) · \(showsRunningLabel ? "Running · " : "")\(elapsed)")
-                        .accessibilityLabel("\(task.kindName), running for \(elapsed)")
+                    let label = delegate?.status.label ?? "Running"
+                    Text(verbatim: "\(name) · \(showsRunningLabel ? label + " · " : "")\(elapsed)")
+                        .accessibilityLabel("\(name), \(label) for \(elapsed)")
                 }
             } else {
-                Text("\(task.kindName) · \(task.status.title)")
+                Text("\(name) · \(delegate?.status.label ?? task.status.title)")
             }
         }
         .font(.caption.monospacedDigit())

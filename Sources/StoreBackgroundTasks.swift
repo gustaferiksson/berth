@@ -84,6 +84,23 @@ extension Store {
         return history + live + runningTerminalTasks(of: tab.id) + finishedTerminalTasks[tab.id, default: []]
     }
 
+    var tasksForPane: [SessionBackgroundTask] {
+        guard let parent = sessionTab?.id else { return [] }
+
+        return backgroundTasks + delegateStates.compactMap { id, state in
+            guard state.parentTab == parent else { return nil }
+
+            return SessionBackgroundTask(id: id.uuidString, kind: .agent, title: state.title, started: state.startedAt, status: state.status.isRunning ? .running : .finished)
+        }
+    }
+
+    func taskDelegate(for task: SessionBackgroundTask) -> (id: Tab.ID, state: DelegateState)? {
+        guard task.kind == .agent, let id = UUID(uuidString: task.id),
+              let state = delegateStates[id], state.parentTab == sessionTab?.id else { return nil }
+
+        return (id, state)
+    }
+
     func runningTerminalTasks(of sessionTabID: Tab.ID) -> [SessionBackgroundTask] {
         tabs.compactMap { owned in
             guard owned.parentTabID == sessionTabID, let title = owned.taskTitle else { return nil }
@@ -190,7 +207,7 @@ extension Store {
     func showTasksPane(selecting taskID: String? = nil) {
         guard let session = sessionTab else { return }
 
-        let selected = taskID ?? selectedBackgroundTask(in: backgroundTasks)?.id
+        let selected = taskID ?? selectedBackgroundTask(in: tasksForPane)?.id
         launcherMode = nil
         isHarborShown = false
         leaveTerminalPane(of: session)

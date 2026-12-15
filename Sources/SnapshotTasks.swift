@@ -66,6 +66,7 @@ extension Snapshot {
             store.openShell(cwd: cwd, command: "/bin/sh -c 'printf \"\\033]0;Export preview\\007\"; exec /bin/sleep 120'", id: terminal, parent: parent, taskTitle: "Run local export preview")
         }
         store.activate(.tab(parent))
+        seedDelegates(store: store, claudeSession: UserDefaults.standard.bool(forKey: "snapshotConversation") ? conversationSession : nil)
         store.backgroundTaskFixture = BackgroundTaskSource(tabID: parent, sessionID: session, root: folder, transcript: transcript, agent: .claude)
         store.fakeLiveSessions = [LiveSession(pid: 0, sessionId: session, cwd: cwd, status: UserDefaults.standard.string(forKey: "snapshotBackgroundTaskStatus") ?? "idle", startedAt: (now - 600).timeIntervalSince1970 * 1000, version: UserDefaults.standard.string(forKey: "snapshotBackgroundTaskVersion") ?? "2.1.332")]
         store.refreshLive()
@@ -96,7 +97,8 @@ extension Snapshot {
             print("no tasks, pane \(store.shownPane?.rawValue ?? "none"), switcher segments \(control.segmentCount), width \(control.frame.width), tooltips \(tooltips)")
             guard tooltips.contains(where: { $0.hasPrefix("Tasks") }) else { fail("the Tasks mode is missing from the switcher while the session has no tasks") }
 
-            store.showTasksPane()
+            let child = store.delegateStates.first { $0.value.agent == .claude && store.tab(forSession: conversationSession)?.id == $0.key }
+            store.showTasksPane(selecting: child?.key.uuidString)
             try? await Task.sleep(for: .milliseconds(500))
             guard store.shownPane == .tasks else { fail("the empty Tasks pane did not open") }
             guard !NSScreen.screens.contains(where: { $0.frame.intersects(window.frame) }),
