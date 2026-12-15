@@ -171,7 +171,7 @@ extension Snapshot {
     static func captureDelegateLive(route: String, store: Store, window: NSWindow, output: URL) async -> Never {
         let folder = UserDefaults.standard.string(forKey: "snapshotDelegateLiveFolder") ?? ""
         guard !folder.isEmpty, FileManager.default.fileExists(atPath: folder), UserDefaults.standard.bool(forKey: ControlService.enabledKey), ControlService.isIsolated, Store.isEnabled(.codex), Store.isEnabled(.antigravity) else {
-            fail("-snapshotDelegateLive pair:<agent>><agent>|wake|timeout|cancel|limit|depth needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
+            fail("-snapshotDelegateLive pair:<agent>><agent>|wake|timeout|cancel|takeover|limit|depth needs -snapshotDelegateLiveFolder, -controlEnabled YES, -snapshotControlDirectory, -codexEnabled YES and -antigravityEnabled YES")
         }
 
         store.control.update()
@@ -321,6 +321,41 @@ extension Snapshot {
         let model = childModel(for: .claude)
         let pong = #""prompt":"Reply with only the word PONG","harness":"claude","model":"\#(model)""#
         switch name {
+        case "takeover":
+            store.submittingSessions.insert(parent.session)
+            let quick = await mcpCall("delegate_task", "{\(pong)}", environment: env)
+            guard let quickID = delegated(quick.text)?.delegateId, let done = store.tabs.first(where: { ControlService.shortID($0.id) == quickID }), let doneSession = done.sessionID else { fail("queued delegate never started") }
+
+            let queued = await eventually(120) { store.control.wakeQueues[parent.id]?.first?.child == done.id }
+            report("finished delegate stays read-only", queued != nil && store.delegateParent(of: done.id)?.id == parent.id, "status \(store.control.delegates[done.id]?.lastStatus.rawValue ?? "missing")")
+            store.control.takeOver(done.id)
+
+            let started = await mcpCall("delegate_task", #"{"prompt":"Output the integers 1 to 200, one per line, nothing else.","harness":"claude","model":"\#(model)"}"#, environment: env)
+            guard let id = delegated(started.text)?.delegateId, let child = store.tabs.first(where: { ControlService.shortID($0.id) == id }), let session = child.sessionID else { fail("takeover delegate never started") }
+
+            let working = await eventually(120) { store.refreshLive(); return store.liveBySession[session]?.status == "busy" }
+            report("working delegate is read-only", working != nil && store.delegateParent(of: child.id)?.id == parent.id)
+            store.control.takeOver(child.id)
+            report("takeover leaves the turn running", store.liveBySession[session]?.status == "busy" && store.delegateParent(of: child.id) == nil && store.parentLinks[session] == nil && !store.pendingChildJoins.contains(session) && store.control.openedBy[child.id] == nil && store.control.delegateWatchers[child.id] == nil)
+            let args = #"{"delegateId":"\#(id)"}"#
+            for tool in ["delegate_send", "delegate_wait", "delegate_cancel"] {
+                let reply = await mcpCall(tool, tool == "delegate_send" ? #"{"delegateId":"\#(id)","text":"Reply with PONG"}"# : args, environment: env)
+                report("\(tool) refused", reply.isError && reply.text.contains(DelegatePolicy.takeoverNote))
+            }
+            let status = await mcpCall("delegate_status", args, environment: env)
+            report("delegate_status reports takeover", delegated(status.text)?.status == DelegateStatus.takenOver.rawValue)
+            store.submittingSessions.remove(parent.session)
+            let woke = await eventually(120) {
+                guard let tab = store.tabs.first(where: { $0.id == parent.id }) else { return false }
+
+                let results = await turns(of: tab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }
+                return results.map(\.delegateId) == [quickID, quickID, id] && results.first?.summary?.contains("PONG") == true && results.suffix(2).allSatisfy { $0.note == DelegatePolicy.takeoverNote }
+            }
+            report("parent received the queued result and both takeovers", woke != nil)
+            let finished = await eventually(120) { idle(session, store: store) }
+            store.unload([parent.id])
+            report("both children stayed open and unarchived", finished != nil && store.tab(forSession: parent.session) == nil && store.tab(forSession: session)?.id == child.id && store.tab(forSession: doneSession)?.id == done.id && !store.archivedSessions.contains { $0.id == session || $0.id == doneSession })
+
         case "wake":
             await report("wake parent busy", eventually(60) { store.refreshLive(); return store.liveBySession[parent.session]?.status == "busy" } != nil)
             let started = await mcpCall("delegate_task", "{\(pong)}", environment: env)

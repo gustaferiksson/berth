@@ -15,7 +15,8 @@ struct ConversationDelegates: Equatable {
         tabID = tab.id
         sessionID = tab.sessionID
         for turn in turns {
-            for result in DelegatePolicy.results(in: turn.prompt?.text ?? "") {
+            for var result in DelegatePolicy.results(in: turn.prompt?.text ?? "") {
+                if result.status == .takenOver { result.summary = results[result.delegateId]?.summary }
                 results[result.delegateId] = result
             }
             for case let .cards(calls) in turn.parts {
@@ -47,7 +48,7 @@ struct ConversationDelegateWake: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            ForEach(results, id: \.delegateId) { result in
+            ForEach(results.enumerated(), id: \.offset) { _, result in
                 if delegates.hasCard(for: result) {
                     Label(DelegatePolicy.returnedCaption(result), systemImage: "arrow.turn.down.left")
                         .font(.caption)
@@ -72,7 +73,7 @@ struct ConversationDelegateCard: View {
         let decoded = call.delegate
         let live = liveState(delegateID: decoded?.delegateId)
         if let id = decoded?.delegateId ?? live?.state.delegateID, let result = delegates.results[id] {
-            ConversationDelegateResultCard(result: result, model: live?.state.model ?? model, startedAt: live?.state.startedAt, settledAt: live?.state.settledAt)
+            ConversationDelegateResultCard(result: result, model: live?.state.model ?? model, isTakenOver: live?.state.status == .takenOver, startedAt: live?.state.startedAt, settledAt: live?.state.settledAt)
         } else if let live {
             let state = live.state
             ConversationDelegateCardContent(title: state.title, harness: state.agent.harness, harnessName: state.agent.harness.name, model: state.model, status: state.status, startedAt: state.startedAt, settledAt: state.settledAt, question: state.pendingQuestion, reply: state.latestReply) { store.openDelegate(live.tab) }
@@ -142,7 +143,7 @@ struct ConversationDelegateCardContent: View {
     @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
-        let result = (status == .idle || status == .failed) && reply?.isEmpty == false ? reply : nil
+        let result = (status == .idle || status == .failed || status == .takenOver) && reply?.isEmpty == false ? reply : nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if let open {
@@ -240,7 +241,7 @@ struct ConversationDelegateCardContent: View {
 
     private var tint: Color {
         switch status {
-        case .idle, nil: theme.secondary
+        case .idle, .takenOver, nil: theme.secondary
         case .failed, .cancelled: theme.closed
         case .waiting: theme.needsYou
         case .starting, .working: theme.unread

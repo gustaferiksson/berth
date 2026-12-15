@@ -1,12 +1,12 @@
 import Foundation
 
 public enum DelegateStatus: String, Codable, Sendable {
-    case starting, working, waiting, idle, failed, cancelled
+    case starting, working, waiting, idle, failed, cancelled, takenOver
 
     public init(sessionState state: String) {
         if state.hasPrefix("waiting") {
             self = .waiting
-        } else if let known = Self(rawValue: state), known != .failed, known != .cancelled {
+        } else if let known = Self(rawValue: state), known != .cancelled, known != .takenOver {
             self = known
         } else {
             self = .failed
@@ -25,6 +25,7 @@ public enum DelegateStatus: String, Codable, Sendable {
         case .idle: "Done"
         case .failed: "Failed"
         case .cancelled: "Cancelled"
+        case .takenOver: "Taken Over"
         }
     }
 }
@@ -140,6 +141,7 @@ public enum DelegatePolicy {
     public static let closeTag = "</berth_delegate>"
     public static let resultOpenTag = "<berth_delegate_result>"
     public static let resultCloseTag = "</berth_delegate_result>"
+    public static let takeoverNote = "The user took over this delegate. It will not report back. Do not wait for it or redo its work without asking the user."
 
     public static func refusal(runningChildren: Int, parentDepth: Int) -> String? {
         if parentDepth >= maxDepth { return "This session is already \(parentDepth) delegation levels deep, and delegation stops at \(maxDepth). Do the work yourself." }
@@ -190,7 +192,7 @@ public enum DelegatePolicy {
 
     public static func wakeMessage(for delegate: ControlDelegate) -> String {
         var result = delegate
-        result.note = "Continue from this result."
+        result.note = delegate.status == .takenOver ? takeoverNote : "Continue from this result."
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let json = (try? encoder.encode(result)).flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
@@ -201,7 +203,8 @@ public enum DelegatePolicy {
         var results: [ControlDelegate] = []
         var rest = prompt[...]
         while rest.hasPrefix(resultOpenTag), let close = rest.range(of: resultCloseTag) {
-            let json = rest[rest.index(rest.startIndex, offsetBy: resultOpenTag.count)..<close.lowerBound]
+            let body = rest[rest.index(rest.startIndex, offsetBy: resultOpenTag.count)..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            let json = body.wholeMatch(of: PromptTextPart.pastedBlock).map { String($0.output.1) } ?? body
             guard let result = try? JSONDecoder().decode(ControlDelegate.self, from: Data(json.utf8)) else { break }
 
             results.append(result)
@@ -211,7 +214,10 @@ public enum DelegatePolicy {
     }
 
     public static func returnedCaption(_ result: ControlDelegate) -> String {
-        "Result of \u{201C}\(result.title ?? "the delegated task")\u{201D} returned to this session"
+        let title = "\u{201C}\(result.title ?? "the delegated task")\u{201D}"
+        if result.status == .takenOver { return "You took over \(title)" }
+
+        return "Result of \(title) returned to this session"
     }
 
     public static func readableCard(title: String, harness: String, model: String?, status: DelegateStatus?, minutes: Int?, pendingQuestion: String?, latestReply: String?) -> String {
@@ -226,7 +232,7 @@ public enum DelegatePolicy {
         guard !results.isEmpty else { return prompt }
 
         return results.map { result in
-            guard !called.contains(result.delegateId) else { return returnedCaption(result) }
+            guard result.status != .takenOver, !called.contains(result.delegateId) else { return returnedCaption(result) }
 
             let name = result.title ?? result.delegateId
             return ["Delegated task \"\(name)\" (\(result.harness)) is \(result.status.rawValue).", result.summary].compactMap(\.self).joined(separator: "\n\n")

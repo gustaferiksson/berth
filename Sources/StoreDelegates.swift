@@ -15,6 +15,12 @@ struct DelegateState: Equatable {
 }
 
 extension Store {
+    func delegateParent(of id: Tab.ID) -> Tab? {
+        guard let state = delegateStates[id], state.status != .takenOver, control.delegates[id]?.isCancelled == false else { return nil }
+
+        return tabs.first { $0.id == state.parentTab }
+    }
+
     func openDelegate(_ tab: Tab.ID) {
         guard let session = tabs.first(where: { $0.id == tab })?.sessionID else {
             activate(.tab(tab))

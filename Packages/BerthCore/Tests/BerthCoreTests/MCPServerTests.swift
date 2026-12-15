@@ -95,6 +95,24 @@ struct MCPServerTests {
 }
 
 struct DelegatePolicyTests {
+    @Test func takeoverKeepsTheQueuedResultAndEndsDelegation() throws {
+        let finished = ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Check totals", summary: "Totals match")
+        let takeover = ControlDelegate(delegateId: finished.delegateId, status: .takenOver, harness: finished.harness, title: finished.title)
+        let prompt = [finished, takeover].map(DelegatePolicy.wakeMessage(for:)).joined(separator: "\n\n")
+        let results = DelegatePolicy.results(in: prompt)
+        #expect(results.map(\.status) == [.idle, .takenOver])
+        #expect(results.first?.summary == finished.summary)
+        let result = try #require(results.last)
+        #expect(result.status.isSettled)
+        #expect(!result.status.isRunning)
+        #expect(result.status.label == "Taken Over")
+        #expect(result.note?.contains("will not report back") == true)
+        #expect(result.note?.contains("Do not wait") == true)
+        #expect(result.note?.contains("without asking") == true)
+        #expect(DelegatePolicy.returnedCaption(result).contains("took over"))
+        #expect(DelegateStatus(sessionState: result.status.rawValue) == .failed)
+    }
+
     @Test func refusesTheFifthRunningChildAndAThirdLevel() {
         #expect(DelegatePolicy.refusal(runningChildren: 3, parentDepth: 0) == nil)
         #expect(DelegatePolicy.refusal(runningChildren: 4, parentDepth: 0)?.contains("at most 4") == true)
@@ -126,6 +144,14 @@ struct DelegatePolicyTests {
         #expect(DelegatePolicy.results(in: "Fix the build").isEmpty)
         #expect(DelegatePolicy.readable(joined).contains(#"Delegated task "Fix" (codex) is idle."#))
         #expect(DelegatePolicy.readable("plain") == "plain")
+    }
+
+    @Test func readsALongResultThatClaudeWrappedAsPastedContent() {
+        let message = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", summary: "All green"))
+        let wrapped = message
+            .replacing(DelegatePolicy.resultOpenTag + "\n", with: DelegatePolicy.resultOpenTag + "\n\n\n<pasted_content id=\"915c\">\n")
+            .replacing("\n" + DelegatePolicy.resultCloseTag, with: "\n</pasted_content id=\"915c\">\n\n" + DelegatePolicy.resultCloseTag)
+        #expect(DelegatePolicy.results(in: [wrapped, message].joined(separator: "\n\n")).map(\.summary) == ["All green", "All green"])
     }
 
     @Test func aSummaryCannotCloseTheBlockEarly() throws {

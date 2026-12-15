@@ -110,18 +110,21 @@ extension Store {
     func deliver(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval = 60) async {
         let deadline = Date.now + seconds
         while let tab = tabs.first(where: { $0.id == id }) {
+            guard !Task.isCancelled else { return }
+
             if let sessionID = tab.sessionID {
-                if case .refused = await submit(prompt, files: [], to: sessionID) { draftPrompt(prompt, in: id) }
+                if case .refused = await submit(prompt, files: [], to: sessionID), !Task.isCancelled { draftPrompt(prompt, in: id) }
                 return
             }
             if tab.agent == .codex, CodexRunState(title: tab.terminal.title) == .ready {
                 tab.terminal.paste(text: prompt)
-                try? await Task.sleep(for: .milliseconds(300))
+                guard await (try? Task.sleep(for: .milliseconds(300))) != nil else { return }
+
                 tab.terminal.sendKey(.enter)
                 return
             }
             guard Date.now < deadline, await (try? Task.sleep(for: .milliseconds(250))) != nil else { break }
         }
-        if tabs.contains(where: { $0.id == id }) { draftPrompt(prompt, in: id) }
+        if !Task.isCancelled, tabs.contains(where: { $0.id == id }) { draftPrompt(prompt, in: id) }
     }
 }

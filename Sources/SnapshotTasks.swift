@@ -67,6 +67,7 @@ extension Snapshot {
         }
         store.activate(.tab(parent))
         seedDelegates(store: store, claudeSession: UserDefaults.standard.bool(forKey: "snapshotConversation") ? conversationSession : nil)
+        if UserDefaults.standard.string(forKey: "snapshotConversationDelegate") == "parent", let id = store.delegateStates.first(where: { $0.value.agent == .claude })?.key { store.control.takeOver(id) }
         store.backgroundTaskFixture = BackgroundTaskSource(tabID: parent, sessionID: session, root: folder, transcript: transcript, agent: .claude)
         store.fakeLiveSessions = [LiveSession(pid: 0, sessionId: session, cwd: cwd, status: UserDefaults.standard.string(forKey: "snapshotBackgroundTaskStatus") ?? "idle", startedAt: (now - 600).timeIntervalSince1970 * 1000, version: UserDefaults.standard.string(forKey: "snapshotBackgroundTaskVersion") ?? "2.1.332")]
         store.refreshLive()
