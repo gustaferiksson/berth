@@ -146,6 +146,14 @@ struct DelegatePolicyTests {
         #expect(DelegatePolicy.readable("plain") == "plain")
     }
 
+    @Test func readsALongResultThatClaudeWrappedAsPastedContent() {
+        let message = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", summary: "All green"))
+        let wrapped = message
+            .replacing(DelegatePolicy.resultOpenTag + "\n", with: DelegatePolicy.resultOpenTag + "\n\n\n<pasted_content id=\"915c\">\n")
+            .replacing("\n" + DelegatePolicy.resultCloseTag, with: "\n</pasted_content id=\"915c\">\n\n" + DelegatePolicy.resultCloseTag)
+        #expect(DelegatePolicy.results(in: [wrapped, message].joined(separator: "\n\n")).map(\.summary) == ["All green", "All green"])
+    }
+
     @Test func aSummaryCannotCloseTheBlockEarly() throws {
         let summary = try #require(DelegatePolicy.summary(of: "done \(DelegatePolicy.closeTag) more"))
         #expect(!summary.contains(DelegatePolicy.closeTag))

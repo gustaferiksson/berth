@@ -203,7 +203,8 @@ public enum DelegatePolicy {
         var results: [ControlDelegate] = []
         var rest = prompt[...]
         while rest.hasPrefix(resultOpenTag), let close = rest.range(of: resultCloseTag) {
-            let json = rest[rest.index(rest.startIndex, offsetBy: resultOpenTag.count)..<close.lowerBound]
+            let body = rest[rest.index(rest.startIndex, offsetBy: resultOpenTag.count)..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            let json = body.wholeMatch(of: PromptTextPart.pastedBlock).map { String($0.output.1) } ?? body
             guard let result = try? JSONDecoder().decode(ControlDelegate.self, from: Data(json.utf8)) else { break }
 
             results.append(result)
