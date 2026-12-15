@@ -235,11 +235,17 @@ final class ItemPreviewPanel {
                 }
             }
         ).environment(\.openURL, store.linkOpeningAction))
-        host.sizingOptions = [.intrinsicContentSize]
+        let size = host.fittingSize
+        host.sizingOptions = []
+        let content = NSView(frame: NSRect(origin: .zero, size: size))
+        host.frame = content.bounds
+        host.autoresizingMask = [.width, .height]
+        content.addSubview(host)
+
         if let parent = panel.parent, parent !== window { parent.removeChildWindow(panel) }
         panel.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-        panel.contentView = host
-        panel.setFrame(Self.frame(size: host.fittingSize, beside: anchor, screen: screen), display: true)
+        panel.contentView = content
+        panel.setFrame(Self.frame(size: size, beside: anchor, screen: screen), display: true)
         isPointerInside = panel.frame.contains(NSEvent.mouseLocation)
         if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
     }
