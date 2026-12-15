@@ -7,9 +7,14 @@ struct ConversationTextView: NSViewRepresentable {
         case fill, hug
     }
 
+    enum Content {
+        case markdown, code, diff
+    }
+
     let text: NSAttributedString
     var selectionID: String?
     var sizing = Sizing.fill
+    var content = Content.markdown
 
     @Environment(\.conversationFolder) private var folder
     @Environment(\.conversationExpansion) private var expansion
@@ -19,11 +24,17 @@ struct ConversationTextView: NSViewRepresentable {
 
     func makeNSView(context _: Context) -> ConversationNSTextView {
         let view = ConversationNSTextView(usingTextLayoutManager: true)
+        view.content = content
         view.configure()
         return view
     }
 
     func updateNSView(_ view: ConversationNSTextView, context _: Context) {
+        guard content == .markdown else {
+            view.show(text)
+            return
+        }
+
         view.theme = theme
         view.openURL = { openURL($0) }
         view.toggleExpansion = { key in
@@ -37,13 +48,18 @@ struct ConversationTextView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ConversationNSTextView, context _: Context) -> CGSize? {
-        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 400
-        let height = view.height(fitting: width)
-        return CGSize(width: sizing == .hug ? min(width, view.usedWidth) : width, height: height)
+        let width = content == .code ? CGFloat.greatestFiniteMagnitude : proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 400
+        let height = view.height(fitting: width) + view.textContainerInset.height * 2
+        return CGSize(width: sizing == .hug || content == .code ? min(width, view.usedWidth) : width, height: height)
     }
 }
 
+extension NSAttributedString.Key {
+    static let conversationDiffBackground = NSAttributedString.Key("berth.conversationDiffBackground")
+}
+
 final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
+    var content = ConversationTextView.Content.markdown
     var theme = GhosttyTheme(values: [:]) {
         didSet {
             guard theme != oldValue else { return }
@@ -77,11 +93,16 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
         drawsBackground = false
         isRichText = false
         linkTextAttributes = [.cursor: NSCursor.pointingHand]
-        textContainerInset = .zero
+        textContainerInset = NSSize(width: 0, height: content == .diff ? 1 : 0)
         textContainer?.lineFragmentPadding = 0
         isVerticallyResizable = false
         isHorizontallyResizable = false
-        textContainer?.widthTracksTextView = true
+        textContainer?.widthTracksTextView = content != .code
+        if content != .markdown {
+            enabledTextCheckingTypes = 0
+            isAutomaticLinkDetectionEnabled = false
+            isAutomaticDataDetectionEnabled = false
+        }
         delegate = self
     }
 
@@ -236,7 +257,7 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
         guard let textContainer, let manager = textLayoutManager else { return 0 }
 
         textContainer.size = NSSize(width: width, height: .greatestFiniteMagnitude)
-        let layout = source.flatMap { MarkdownAttributedString.fitTables(in: $0, width: width) }
+        let layout = content == .markdown ? source.flatMap { MarkdownAttributedString.fitTables(in: $0, width: width) } : nil
         let reflowsTables = tableLayout != nil || layout != nil
         if reflowsTables, let source {
             tableLayout = layout
@@ -244,23 +265,26 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
             needsDisplay = true
         }
         cachedBlocks = nil
-        if let source, let known = Self.fits.object(forKey: source)?[width] as? [CGFloat] {
+        if content == .markdown, let source, let known = Self.fits.object(forKey: source)?[width] as? [CGFloat] {
             if reflowsTables { manager.ensureLayout(for: manager.documentRange) }
             fitted = (width, known[0], known[1])
             return known[0]
         }
 
         manager.ensureLayout(for: manager.documentRange)
-        let blocks = blocks()
-        let height = ceil(max(manager.usageBoundsForTextContainer.maxY, blocks.map(\.rect.maxY).max() ?? 0))
-        var used = 0.0
-        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: []) { fragment in
-            used = fragment.textLineFragments.reduce(used) { max($0, fragment.layoutFragmentFrame.minX + $1.typographicBounds.maxX) }
-            return true
+        let usage = manager.usageBoundsForTextContainer
+        let blocks = content == .markdown ? blocks() : []
+        let height = ceil(max(usage.maxY, blocks.map(\.rect.maxY).max() ?? 0))
+        var used = content == .markdown ? 0 : usage.maxX
+        if content == .markdown {
+            manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: []) { fragment in
+                used = fragment.textLineFragments.reduce(used) { max($0, fragment.layoutFragmentFrame.minX + $1.typographicBounds.maxX) }
+                return true
+            }
         }
         let fit: (width: CGFloat, height: CGFloat, used: CGFloat) = (width, height, blocks.contains { $0.language != nil } ? width : min(width, ceil(used)))
         fitted = fit
-        if let source {
+        if content == .markdown, let source {
             let widths = Self.fits.object(forKey: source) ?? NSMutableDictionary()
             widths[width] = [fit.height, fit.used]
             Self.fits.setObject(widths, forKey: source)
@@ -341,6 +365,11 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard content == .markdown else {
+            if content == .diff { drawDiffBackground(in: dirtyRect) }
+            return super.draw(dirtyRect)
+        }
+
         let tint = NSColor(theme.foreground).withAlphaComponent(0.06)
         drawInlineCode()
         drawQuoteBars()
@@ -371,6 +400,32 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
         drawHighlight()
         drawFindMatches()
         super.draw(dirtyRect)
+    }
+
+    private func drawDiffBackground(in dirtyRect: NSRect) {
+        let origin = textContainerOrigin
+        guard let storage = textContentStorage,
+              let manager = textLayoutManager,
+              let textStorage,
+              let first = manager.textLayoutFragment(for: CGPoint(x: 0, y: max(0, dirtyRect.minY - origin.y)))
+        else { return }
+
+        manager.enumerateTextLayoutFragments(from: first.rangeInElement.location, options: []) { fragment in
+            let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
+            guard frame.minY < dirtyRect.maxY else { return false }
+
+            let start = storage.offset(from: storage.documentRange.location, to: fragment.rangeInElement.location)
+            guard start < textStorage.length,
+                  let color = textStorage.attribute(.conversationDiffBackground, at: start, effectiveRange: nil) as? NSColor
+            else { return true }
+
+            let top = start == 0 ? bounds.minY : frame.minY
+            let end = storage.offset(from: fragment.rangeInElement.endLocation, to: storage.documentRange.endLocation)
+            let bottom = end == 0 ? bounds.maxY : frame.maxY
+            color.setFill()
+            NSRect(x: dirtyRect.minX, y: top, width: dirtyRect.width, height: bottom - top).fill()
+            return true
+        }
     }
 
     private func drawInlineCode() {
@@ -438,7 +493,7 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        guard !trackingAreas.contains(pointerTracking) else { return }
+        guard content == .markdown, !trackingAreas.contains(pointerTracking) else { return }
 
         addTrackingArea(pointerTracking)
     }
@@ -451,11 +506,15 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     }
 
     override func cursorUpdate(with event: NSEvent) {
+        guard content == .markdown else { return super.cursorUpdate(with: event) }
+
         cursor(at: convert(event.locationInWindow, from: nil)).set()
     }
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        guard content == .markdown else { return }
+
         let point = convert(event.locationInWindow, from: nil)
         cursor(at: point).set()
         let hovered = blocks().firstIndex { $0.language != nil && $0.rect.contains(point) }
@@ -472,6 +531,8 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard content == .markdown else { return super.mouseDown(with: event) }
+
         let point = convert(event.locationInWindow, from: nil)
         let all = blocks()
         guard let textStorage, let index = all.firstIndex(where: { $0.language != nil && copyFrame(of: $0).contains(point) }) else { return select(with: event, at: point) }
