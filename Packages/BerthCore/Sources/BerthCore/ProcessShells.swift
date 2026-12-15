@@ -2,11 +2,12 @@ import Darwin
 import Foundation
 
 public enum ProcessShells {
-    public static func running(under claude: Int32, session: String, transcript: URL? = nil) -> [RemoteTask] {
+    public static func running(under claude: Int32, session: String, transcript: URL? = nil, recorded known: Set<String> = []) -> [RemoteTask] {
         let tasks = shells(under: claude, session: session).map(\.task)
-        guard let transcript, let earliest = tasks.map(\.started).min() else { return tasks }
+        let unknown = tasks.filter { !known.contains($0.id) }
+        guard let transcript, let earliest = unknown.map(\.started).min() else { return tasks }
 
-        let recorded = RecordedTasks.ids(in: tasks.map(\.id), transcript: transcript, since: earliest)
+        let recorded = known.union(RecordedTasks.ids(in: unknown.map(\.id), transcript: transcript, since: earliest))
         return tasks.filter { recorded.contains($0.id) }
     }
 

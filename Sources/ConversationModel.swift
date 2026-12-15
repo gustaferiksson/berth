@@ -796,6 +796,7 @@ final class ConversationModel {
         let previousLogs = isSameFile ? agentLogs : [:]
         let root = index.root
         let claudePID = live?.pid
+        let recordedTasks = Set(transcriptTasks.map(\.id))
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         Task {
             let began = ContinuousClock.now
@@ -812,8 +813,8 @@ final class ConversationModel {
                     nil
                 } else if live == nil {
                     []
-                } else if live?.status == "idle" || live?.status == "shell", let claudePID {
-                    ProcessShells.running(under: claudePID, session: sessionID, transcript: hasRunningAgent ? url : nil)
+                } else if let claudePID {
+                    ProcessShells.running(under: claudePID, session: sessionID, transcript: hasRunningAgent || live?.status == "busy" || live?.status == "waiting" ? url : nil, recorded: recordedTasks)
                 } else {
                     nil
                 }
