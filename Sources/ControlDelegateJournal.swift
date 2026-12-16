@@ -45,7 +45,7 @@ extension ControlService {
         return try? JSONDecoder().decode(DelegateJournal.self, from: data)
     }
 
-    func restoreDelegates(_ journal: DelegateJournal?, from saved: [Store.SavedTab]) {
+    func restoreDelegates(_ journal: DelegateJournal?) {
         guard store.persistsTabs, !didRestoreDelegates else { return }
 
         didRestoreDelegates = true
@@ -55,7 +55,7 @@ extension ControlService {
         wakeQueues = journal.wakes.filter { hosted[$0.key] != nil }
         for (id, record) in journal.records {
             guard let parent = hosted[record.parent] else {
-                if let session = hosted[id]?.sessionID ?? saved.first(where: { $0.id == id })?.sessionID {
+                if let session = hosted[id]?.sessionID {
                     store.parentLinks[session] = nil
                     store.delegateSessionIDs.remove(session)
                 }

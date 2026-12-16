@@ -23,9 +23,9 @@ mkdir -p "$probe_home"/{fixture,.claude,.codex}
 mkdir -p "$probe_home"/fixture/{parent,parent-missing,delivered,takeover,cancelled,orphan,queued,finished,running,missing,unclaimed}
 
 run() {
-  local phase=$1 code=0
+  local phase=$1 timeout=${2:-170} code=0
   env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$probe_home" CODEX_HOME="$probe_home/.codex" \
-    /usr/bin/perl -e 'alarm shift; exec @ARGV' 170 "$runner/Berth" -snapshot "$out/$phase.png" -snapshotHost "delegates-$phase" \
+    /usr/bin/perl -e 'alarm shift; exec @ARGV' "$timeout" "$runner/Berth" -snapshot "$out/$phase.png" -snapshotHost "delegates-$phase" \
     -snapshotHostedDelegatesFolder "$probe_home/fixture" -snapshotHostedDelegatesScript "$fixture" \
     -snapshotControlDirectory "$probe_home/control" -controlEnabled YES -keepsSessionsRunning YES \
     -codexEnabled YES -antigravityEnabled NO -languageServersEnabled NO -reviewEnabled NO -conversationEnabled YES -unloadIdleSessionsAfter 0 \
@@ -53,3 +53,23 @@ echo "PASS fixture finished while Berth was closed"
 
 run resume
 run verify
+
+cleanup
+for ((attempt=0; attempt<60; attempt++)); do
+  compgen -G "$hosts/*.sock" > /dev/null || break
+  sleep 0.1
+done
+if compgen -G "$hosts/*.sock" > /dev/null; then
+  echo "FAIL fixture hosts did not shut down before the reboot probe"
+  exit 1
+fi
+
+result=0
+run reboot || result=$?
+if run quit 9 && grep -q '^requesting quit with a stuck wake submission' "$out/quit.log"; then
+  echo "PASS quit completes with a stuck wake submission"
+else
+  echo "FAIL quit did not complete with a stuck wake submission"
+  result=1
+fi
+exit "$result"

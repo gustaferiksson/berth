@@ -197,6 +197,20 @@ extension Snapshot {
                 ids[role].map { wakes(for: $0) == 1 } == true
             })
         }
+
+        func verifyReboot(_ ids: [String: Tab.ID], saved: [Store.SavedTab]) {
+            guard let takenOver = ids["running"], let takenOverSession = saved.first(where: { $0.id == takenOver })?.sessionID,
+                  let delegate = ids["unclaimed"], let delegateSession = saved.first(where: { $0.id == delegate })?.sessionID,
+                  let parent = ids["parent"], let parentSession = saved.first(where: { $0.id == parent })?.sessionID else {
+                Snapshot.fail("FAIL fixture sessions missing before reboot")
+            }
+
+            let reopened = store.tab(forSession: takenOverSession).map { $0.id != takenOver && store.delegateParent(of: $0.id) == nil } == true
+            let delegateRetained = store.tab(forSession: delegateSession) == nil && store.isDelegate(delegateSession) && store.parentLinks[delegateSession] == parentSession
+            print("\(reopened ? "PASS" : "FAIL") reboot reopens the taken-over session as an independent tab")
+            print("\(delegateRetained ? "PASS" : "FAIL") reboot keeps the departed delegate's link and identity")
+            if !reopened || !delegateRetained { Snapshot.fail("FAIL reboot restoration") }
+        }
     }
 
     static func captureHostedDelegates(mode: String, store: Store, window: NSWindow, output: URL) async -> Never {
@@ -213,10 +227,19 @@ extension Snapshot {
 
         let root = URL(filePath: folder)
         let proof = HostedDelegateProbe(store: store, root: root, script: script)
+        if mode == "delegates-quit" {
+            store.control.submittingWakes.insert(UUID())
+            print("requesting quit with a stuck wake submission")
+            fflush(stdout)
+            NSApp.terminate(nil)
+            while true { try? await Task.sleep(for: .seconds(1)) }
+        }
+
         let idsFile = root.appending(path: "ids.json")
         store.persistsTabs = true
         store.control.update()
-        launchCommandOverride = "/bin/false"
+        let saved = mode == "delegates-reboot" ? store.savedTabs() : []
+        launchCommandOverride = mode == "delegates-reboot" ? "/bin/cat" : "/bin/false"
         store.isRestoringTabs = true
         await store.probeSavedHosts()
         store.refresh()
@@ -234,8 +257,12 @@ extension Snapshot {
         } else {
             guard let data = try? Data(contentsOf: idsFile), let ids = try? JSONDecoder().decode([String: Tab.ID].self, from: data) else { fail("FAIL no fixture IDs") }
 
-            if mode == "delegates-verify" { try? await Task.sleep(for: .seconds(7)) }
-            await proof.verify(ids, afterRestart: mode == "delegates-resume")
+            if mode == "delegates-reboot" {
+                proof.verifyReboot(ids, saved: saved)
+            } else {
+                if mode == "delegates-verify" { try? await Task.sleep(for: .seconds(7)) }
+                await proof.verify(ids, afterRestart: mode == "delegates-resume")
+            }
         }
 
         if let shot = image(of: window), let png = NSBitmapImageRep(cgImage: shot).representation(using: .png, properties: [:]) { try? png.write(to: output) }

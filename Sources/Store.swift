@@ -2345,7 +2345,7 @@ final class Store {
     func restoreOpenTabs() async {
         let saved = savedTabs()
         let journal = control.savedDelegates()
-        defer { control.restoreDelegates(journal, from: saved) }
+        defer { control.restoreDelegates(journal) }
         guard !saved.isEmpty else { return }
 
         let threshold = GeneralSettings.unloadIdleThreshold
@@ -2359,7 +2359,7 @@ final class Store {
                 if tab.isSelected == true { selected = id }
                 continue
             }
-            if let id = tab.id, journal?.records[id] != nil { continue }
+            if let record = tab.id.flatMap({ journal?.records[$0] }), record.lastStatus != .takenOver { continue }
 
             if tab.kind == .shell {
                 openShell(cwd: tab.cwd, parent: parent)
