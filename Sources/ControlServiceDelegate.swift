@@ -7,13 +7,21 @@ struct DelegateRecord {
     let title: String?
     let model: String?
     var isCancelled = false
+    var cancellationNote: String?
+    var wasInterrupted = false
     var delivery: Task<ControlResponse, Never>?
-    var isReported = false
+    var reports = 0
+    var reportedReply: String?
+    var reportedStatus: DelegateStatus?
     var sentAt = Date.now
     var hasLanded = false
     var lastStatus = DelegateStatus.starting
     var lastSummary: String?
     var repliedAt = Date.distantPast
+}
+
+private enum DelegateDelivery {
+    case response, wake
 }
 
 extension ControlService {
@@ -45,7 +53,7 @@ extension ControlService {
         if delegates[id]?.lastStatus == .takenOver, request.operation != .delegateStatus { return .failure(DelegatePolicy.takeoverNote) }
 
         switch request.operation {
-        case .delegateStatus: return await ControlResponse(delegate: reporting(snapshot(of: id), id))
+        case .delegateStatus: return await ControlResponse(delegate: snapshot(of: id, delivery: .response))
 
         case .delegateWait: return await ControlResponse(delegate: settled(id, within: DelegatePolicy.waitSeconds(request.timeout)))
 
@@ -136,6 +144,9 @@ extension ControlService {
         if delegates[id]?.isCancelled == true { return .cancelled }
         if delegates[id]?.lastStatus == .takenOver { return .takenOver }
 
+        if status.isRunning, delegates[id]?.lastStatus == .idle, let session = store.tabs.first(where: { $0.id == id })?.sessionID, !store.stoppedChildren.contains(session) {
+            store.unarchive(session)
+        }
         delegates[id]?.lastStatus = status
         store.setDelegate(id, \.status, to: status)
         store.setDelegate(id, \.settledAt, to: status.isRunning ? nil : store.delegateStates[id]?.settledAt ?? .now)
@@ -147,7 +158,6 @@ extension ControlService {
         guard record.lastStatus != .takenOver else { return .takenOver }
         guard let tab = store.tabs.first(where: { $0.id == id }) else { return record.isCancelled ? .cancelled : record.lastStatus.isRunning ? .failed : record.lastStatus }
 
-        store.refreshLive()
         let status: DelegateStatus
         if tab.sessionID == nil {
             let unstarted = await unstartedState(of: tab, since: record.sentAt)
@@ -164,6 +174,7 @@ extension ControlService {
             guard await promptLanded(tab, since: record.sentAt) else { return Date.now.timeIntervalSince(record.sentAt) < 180 ? .working : .failed }
 
             delegates[id]?.hasLanded = true
+            store.refreshLive()
             return await observedStatus(of: id)
         }
         return status
@@ -198,7 +209,7 @@ extension ControlService {
         return entries.contains { $0.kind == .prompt && ($0.date.map { $0 >= since } ?? true) }
     }
 
-    private func snapshot(of id: Tab.ID, withSummary: Bool = true) async -> ControlDelegate {
+    private func snapshot(of id: Tab.ID, withSummary: Bool = true, delivery: DelegateDelivery = .response) async -> ControlDelegate {
         guard let record = delegates[id] else { return ControlDelegate(delegateId: Self.shortID(id), status: .failed, harness: "") }
 
         let status = await status(of: id)
@@ -206,7 +217,7 @@ extension ControlService {
         if let takeover = takeoverResult(for: id) { return takeover }
         guard let tab = store.tabs.first(where: { $0.id == id }) else {
             result.summary = withSummary ? record.lastSummary : nil
-            result.note = record.isCancelled ? "Cancelled and closed" : "The delegate's tab was closed"
+            result.note = record.cancellationNote ?? (record.isCancelled ? "Cancelled and closed" : "The delegate's tab was closed")
             return result
         }
 
@@ -220,28 +231,90 @@ extension ControlService {
             store.setDelegate(id, \.pendingQuestion, to: result.pendingQuestion)
             result.note = "It needs an answer from the user in Berth. Berth shows it under Needs Attention."
         }
-        if status == .idle || status == .failed {
-            let reply = await read(tab, turns: 1).turns?.last?.reply
-            if let takeover = takeoverResult(for: id) { return takeover }
-            guard let reply else { return result }
+        guard status == .idle || status == .failed else { return result }
 
-            result.summary = DelegatePolicy.summary(of: reply)
-            delegates[id]?.lastSummary = result.summary
-            if let summary = result.summary { store.setDelegate(id, \.latestReply, to: summary) }
+        return await completedResult(result, of: tab, sentAt: record.sentAt, delivery: delivery)
+    }
+
+    private func completedResult(_ result: ControlDelegate, of tab: Tab, sentAt: Date, delivery: DelegateDelivery) async -> ControlDelegate {
+        let id = tab.id
+        let live = tab.sessionID.flatMap { store.liveBySession[$0] }
+        let replies: [RemoteEntry] = if let url = await transcriptURL(of: tab), let read = tab.agent.harness.readTranscript {
+            await Task.detached {
+                let turns = Turn.turns(from: read(url, nil, [])?.entries ?? [])
+                let turn = turns.last { !$0.isCompaction && $0.prompt?.name != "bash" && $0.prompt?.name != "slash" }
+                return turn?.parts.compactMap { part in
+                    if case let .reply(entry) = part { return entry }
+                    return nil
+                } ?? []
+            }.value
+        } else {
+            []
+        }
+
+        var result = result
+        if result.status == .idle, let session = tab.sessionID {
+            let hasBackgroundWork = if live?.activity == .shell {
+                true
+            } else {
+                await store.backgroundTasks(ofSession: session).contains { $0.status == .running && !$0.runsInForeground }
+            }
+            if hasBackgroundWork { result.note = DelegatePolicy.backgroundWorkNote }
+        }
+
+        if let takeover = takeoverResult(for: id) { return takeover }
+        guard let record = delegates[id], !Task.isCancelled, !record.isCancelled, record.sentAt == sentAt,
+              let current = store.tabs.first(where: { $0.id == id }), current.sessionID == tab.sessionID else { return result }
+        guard live == current.sessionID.flatMap({ store.liveBySession[$0] }),
+              record.lastStatus == result.status else {
+            result.status = record.lastStatus.isRunning ? record.lastStatus : .working
+            return result
+        }
+
+        let replyID = replies.last?.id
+        let previous = replies.lastIndex { $0.id == record.reportedReply }
+        let newReplies = replies.suffix(from: previous.map { $0 + 1 } ?? replies.startIndex)
+        result.summary = if replyID == nil || replyID == record.reportedReply {
+            record.lastSummary
+        } else {
+            DelegatePolicy.summary(of: newReplies.map(\.text).joined(separator: "\n\n"))
+        }
+        guard tab.sessionID.map({ !store.stoppedChildren.contains($0) }) ?? true else { return result }
+
+        if !record.wasInterrupted, record.reportedStatus == result.status, replyID == nil || replyID == record.reportedReply {
+            if delivery == .response, let wake = wakeQueues[record.parent]?.firstIndex(where: { $0.child == id && $0.report == record.reports }) {
+                wakeQueues[record.parent]?.remove(at: wake)
+                archiveDelivered(id, report: record.reports)
+            }
+            return result
+        }
+
+        let report = record.reports + 1
+        delegates[id]?.reports = report
+        delegates[id]?.reportedReply = replyID ?? record.reportedReply
+        delegates[id]?.reportedStatus = result.status
+        delegates[id]?.lastSummary = result.summary
+        if let summary = result.summary { store.setDelegate(id, \.latestReply, to: summary) }
+        if record.wasInterrupted {
+            delegates[id]?.wasInterrupted = false
+            var notice = result
+            notice.status = .cancelled
+            notice.note = DelegatePolicy.userInterruptedNote
+            notice.summary = result.summary ?? store.delegateStates[id]?.latestReply
+            enqueue(notice, from: id, to: record.parent)
+        } else if delivery == .wake {
+            enqueue(result, from: id, to: record.parent, report: report)
+        } else {
+            archiveDelivered(id, report: report)
         }
         return result
     }
 
-    private func reporting(_ result: ControlDelegate, _ id: Tab.ID) -> ControlDelegate {
-        guard result.status == .idle || result.status == .failed || result.status == .cancelled else { return result }
-
-        delegates[id]?.isReported = true
-        archiveDelivered(id)
-        return result
-    }
-
-    private func archiveDelivered(_ id: Tab.ID) {
-        guard delegates[id]?.lastStatus != .takenOver, let session = store.tabs.first(where: { $0.id == id })?.sessionID else { return }
+    private func archiveDelivered(_ id: Tab.ID, report: Int) {
+        guard let record = delegates[id], record.reports == report, !record.isCancelled, !record.wasInterrupted,
+              record.lastStatus == .idle || record.lastStatus == .failed,
+              let tab = store.tabs.first(where: { $0.id == id }), let session = tab.sessionID,
+              !store.stoppedChildren.contains(session), !DelegateStatus(sessionState: sessionState(of: tab) ?? "starting").isRunning else { return }
 
         store.archiveKeepingTab(session)
     }
@@ -250,7 +323,7 @@ extension ControlService {
         let deadline = Date.now.addingTimeInterval(seconds)
         while true {
             var result = await snapshot(of: id)
-            if result.status.isSettled { return reporting(result, id) }
+            if result.status.isSettled { return result }
             guard Date.now < deadline else {
                 result.note = "Still \(result.status.rawValue) after \(Int(seconds)) s. It keeps running and Berth messages you when it finishes, so do not poll."
                 return result
@@ -265,6 +338,7 @@ extension ControlService {
         guard !text.isEmpty else { return .failure("text is required") }
         guard delegates[id]?.delivery == nil else { return .failure("The previous message is still being sent") }
 
+        let sentAt = Date.now
         let delivery = Task { await submit(text, to: tab) }
         delegates[id]?.delivery = delivery
         let sent = await delivery.value
@@ -273,10 +347,9 @@ extension ControlService {
         guard sent.succeeded else { return sent }
 
         if let session = tab.sessionID { store.stoppedChildren.remove(session) }
-        delegates[id]?.isReported = false
+        delegates[id]?.reportedStatus = nil
         delegates[id]?.hasLanded = false
-        delegates[id]?.sentAt = .now
-        delegates[id]?.lastStatus = .working
+        delegates[id]?.sentAt = sentAt
         watch(id)
         return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .working, harness: delegates[id]?.agent.rawValue ?? "", title: delegates[id]?.title, note: Self.startedNote))
     }
@@ -314,8 +387,56 @@ extension ControlService {
         if let result = takeoverResult(for: id) { enqueue(result, from: id, to: parent.id) }
     }
 
-    private func cancelDelegate(_ id: Tab.ID) async -> ControlResponse {
+    func interruptDelegate(_ tab: Tab) {
+        guard let session = tab.sessionID, !store.stoppedChildren.contains(session),
+              sessionState(of: tab) == "working", delegateWatchers[tab.id] != nil,
+              delegates[tab.id]?.isCancelled == false else { return }
+
+        delegates[tab.id]?.wasInterrupted = true
+    }
+
+    func delegateTabClosing(_ tab: Tab, cause: Tab.CloseCause) -> Bool {
+        let id = tab.id
+        let watcher = delegateWatchers.removeValue(forKey: id)
+        watcher?.cancel()
+        guard let record = delegates[id], record.lastStatus != .takenOver, !store.isTerminating,
+              tab.sessionID.map({ !store.stoppedChildren.contains($0) }) ?? true else { return false }
+
+        let liveStatus = DelegateStatus(sessionState: sessionState(of: tab) ?? "starting")
+        let unreported = watcher != nil && record.reportedStatus != record.lastStatus
+        let needsNotice = liveStatus.isRunning || record.lastStatus.isRunning || record.wasInterrupted || unreported
+        guard record.cancellationNote != nil || !record.isCancelled && needsNotice else { return false }
+
+        let userStopped = cause == .user || record.cancellationNote != nil
+        let status: DelegateStatus = userStopped ? .cancelled : .failed
+        let note = userStopped ? DelegatePolicy.userStoppedNote : "The delegate's tab was closed"
+        delegates[id]?.delivery?.cancel()
+        delegates[id]?.isCancelled = userStopped
+        delegates[id]?.lastStatus = status
+        delegates[id]?.cancellationNote = note
+        openedBy[id] = nil
+        pendingTurns[id] = nil
+        let fallback = store.delegateStates[id]?.latestReply ?? record.lastSummary
+        Task {
+            let turns = await read(tab, turns: 2).turns ?? []
+            guard delegates[id]?.lastStatus == status else { return }
+
+            if userStopped, let session = tab.sessionID, store.tab(forSession: session) == nil, !store.archivedSessions.contains(where: { $0.id == session }) {
+                store.archiveKeepingTab(session)
+            }
+            let summary = turns.reversed().lazy.compactMap { DelegatePolicy.summary(of: $0.reply) }.first ?? fallback
+            delegates[id]?.lastSummary = summary
+            let result = ControlDelegate(delegateId: Self.shortID(id), status: status, harness: record.agent.rawValue, title: record.title, summary: summary, note: note)
+            enqueue(result, from: id, to: record.parent)
+        }
+        return userStopped
+    }
+
+    func cancelDelegate(_ id: Tab.ID, note: String? = nil) async -> ControlResponse {
+        if delegates[id]?.isCancelled == true { return await ControlResponse(delegate: snapshot(of: id)) }
+
         delegates[id]?.isCancelled = true
+        delegates[id]?.cancellationNote = note
         delegates[id]?.delivery?.cancel()
         store.setDelegate(id, \.status, to: .cancelled)
         delegateWatchers[id]?.cancel()
@@ -339,33 +460,32 @@ extension ControlService {
     }
 
     private func settleAndWake(_ id: Tab.ID) async {
-        while !Task.isCancelled, delegates[id]?.isCancelled == false, store.tabs.contains(where: { $0.id == id }) {
+        defer { if !Task.isCancelled { delegateWatchers[id] = nil } }
+
+        var checkedLive: LiveSession?
+        while !Task.isCancelled, let record = delegates[id], !record.isCancelled, let tab = store.tabs.first(where: { $0.id == id }) {
             let status = await status(of: id)
             guard !Task.isCancelled else { return }
 
-            if status.isSettled, status != .waiting, await wake(id) { return }
+            if let session = tab.sessionID, store.stoppedChildren.contains(session) {
+                if !status.isRunning { return }
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
+            let live = tab.sessionID.flatMap { store.liveBySession[$0] }
             if status == .working { await refreshLatestReply(of: id) }
+            if status == .failed || status == .idle && (record.wasInterrupted || record.reportedStatus != .idle || record.lastStatus != .idle || live != checkedLive) {
+                let result = await snapshot(of: id, delivery: .wake)
+                if result.status == .failed { return }
+                if result.status == .idle { checkedLive = live }
+            }
 
             try? await Task.sleep(for: .seconds(1))
         }
-        if !Task.isCancelled, delegates[id]?.lastStatus.isRunning == true { _ = await wake(id) }
     }
 
-    private func wake(_ id: Tab.ID) async -> Bool {
-        guard let record = delegates[id] else { return true }
-
-        if let session = store.tabs.first(where: { $0.id == id })?.sessionID, store.stoppedChildren.contains(session) { return true }
-
-        let result = await snapshot(of: id)
-        guard !Task.isCancelled, delegates[id]?.isReported == false, delegates[id]?.isCancelled == false else { return true }
-        guard result.status.isSettled, result.status != .waiting else { return false }
-
-        enqueue(result, from: id, to: record.parent)
-        return true
-    }
-
-    private func enqueue(_ result: ControlDelegate, from id: Tab.ID, to parent: Tab.ID) {
-        wakeQueues[parent, default: []].append((id, DelegatePolicy.wakeMessage(for: result)))
+    private func enqueue(_ result: ControlDelegate, from id: Tab.ID, to parent: Tab.ID, report: Int? = nil) {
+        wakeQueues[parent, default: []].append((id, DelegatePolicy.wakeMessage(for: result), report))
         guard wakeDeliveries[parent] == nil else { return }
 
         wakeDeliveries[parent] = Task { [weak self] in await self?.deliverWakes(to: parent) }
@@ -385,8 +505,10 @@ extension ControlService {
                 continue
             }
 
-            for child in queued.map(\.child) { archiveDelivered(child) }
-            wakeQueues[parent] = Array((wakeQueues[parent] ?? []).dropFirst(queued.count))
+            for wake in queued {
+                if let report = wake.report { archiveDelivered(wake.child, report: report) }
+            }
+            wakeQueues[parent]?.removeAll { wake in queued.contains { $0.child == wake.child && $0.report == wake.report } }
             try? await Task.sleep(for: .seconds(3))
         }
         wakeQueues[parent] = nil

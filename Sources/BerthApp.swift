@@ -303,7 +303,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     return nil
                 }
             }
-            if (event.keyCode == 53 && flags.isEmpty) || (flags == .control && event.charactersIgnoringModifiers == "c") { store.recordTerminalInterrupt() }
             let isTab = event.keyCode == 48
             let isTabCycle = isTab && (flags == .control || flags == [.control, .shift])
             if isTabCycle, store.launcherMode == .projects {
@@ -388,6 +387,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let tabNumber {
                 store.selectTab(number: tabNumber)
                 return nil
+            }
+            if (event.keyCode == 53 && flags.isEmpty) || (flags == .control && event.charactersIgnoringModifiers == "c"),
+               let responder, let tab = store.tabs.first(where: { $0.terminal.attachedPlatformView === responder }) {
+                store.recordTerminalInterrupt(in: tab)
             }
             return event
         }

@@ -383,29 +383,32 @@ extension Store {
         return nil
     }
 
-    func recordTerminalInterrupt() {
-        guard !selectedShowsConversation, let tab = tabs.first(where: { $0.id == selectedTabID }), let sessionID = tab.sessionID, tab.agent.harness.liveSource == .tabSignals else { return }
+    func recordTerminalInterrupt(in tab: Tab) {
+        guard let sessionID = tab.sessionID else { return }
 
-        interruptedAt[sessionID] = .now
+        if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
+        if tab.agent.harness.liveSource == .tabSignals { interruptedAt[sessionID] = .now }
     }
 
     func interrupt(_ sessionID: String) -> InputOutcome {
         stopChildren(of: sessionID)
         if (tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent)?.harness.liveSource == .tabSignals {
-            guard let terminal = tab(forSession: sessionID)?.terminal else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
+            guard let tab = tab(forSession: sessionID) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
 
+            if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
             lastKeyInput = .now
             interruptedAt[sessionID] = lastKeyInput
-            terminal.sendKey(TerminalKeyPress(.escape))
+            tab.terminal.sendKey(TerminalKeyPress(.escape))
             refreshLive()
             return .sent
         }
 
         refreshLive()
-        guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal else { return .refused("The agent isn’t working in a Berth tab for this session") }
+        guard liveBySession[sessionID]?.status == "busy", let tab = tab(forSession: sessionID) else { return .refused("The agent isn’t working in a Berth tab for this session") }
 
+        if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
         lastKeyInput = .now
-        terminal.sendKey(TerminalKeyPress(.escape))
+        tab.terminal.sendKey(TerminalKeyPress(.escape))
         return .sent
     }
 

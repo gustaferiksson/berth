@@ -142,6 +142,9 @@ public enum DelegatePolicy {
     public static let resultOpenTag = "<berth_delegate_result>"
     public static let resultCloseTag = "</berth_delegate_result>"
     public static let takeoverNote = "The user took over this delegate. It will not report back. Do not wait for it or redo its work without asking the user."
+    public static let backgroundWorkNote = "The delegate still has background work running. Berth sends another result if it continues."
+    public static let userStoppedNote = "The user stopped this delegate. It will not report back. Files it changed are still there. Do not restart it or redo its work without asking the user."
+    public static let userInterruptedNote = "The user interrupted this delegate's turn. Its session is still open. Ask the user before sending it more work or redoing its work."
 
     public static func refusal(runningChildren: Int, parentDepth: Int) -> String? {
         if parentDepth >= maxDepth { return "This session is already \(parentDepth) delegation levels deep, and delegation stops at \(maxDepth). Do the work yourself." }
@@ -192,7 +195,7 @@ public enum DelegatePolicy {
 
     public static func wakeMessage(for delegate: ControlDelegate) -> String {
         var result = delegate
-        result.note = delegate.status == .takenOver ? takeoverNote : "Continue from this result."
+        result.note = delegate.status == .takenOver ? takeoverNote : delegate.note ?? "Continue from this result."
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let json = (try? encoder.encode(result)).flatMap { String(bytes: $0, encoding: .utf8) } ?? ""

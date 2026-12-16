@@ -17,6 +17,11 @@ struct Tab: Identifiable {
         case claude
     }
 
+    enum CloseCause {
+        case user
+        case terminalExit
+    }
+
     let id: UUID
     let kind: Kind
     var cwd: String
@@ -2081,7 +2086,7 @@ final class Store {
         let command = harness.command(start, options)
         #endif
         let launch = hostLaunch(command, id: id)
-        tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id) }, isHosted: launch.isHosted))
+        tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }, isHosted: launch.isHosted))
         applyConversationView(to: id, agent: agent, saved: nil)
         if selectsTab {
             selectedTabID = id
@@ -2278,14 +2283,15 @@ final class Store {
         applyGroups()
     }
 
-    func close(_ id: Tab.ID, stopsTask: Bool = false) {
+    func close(_ id: Tab.ID, stopsTask: Bool = false, cause: Tab.CloseCause = .user) {
+        let closingTab = tabs.first { $0.id == id }
+        let shouldArchive = if let closingTab, delegateStates[id] != nil { control.delegateTabClosing(closingTab, cause: cause) } else { false }
         delegateStates[id] = nil
         for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id) }
         if let window = separateWindows.removeValue(forKey: id) {
             window.unmount()
             window.window.close()
         }
-        let closingTab = tabs.first { $0.id == id }
         let parent = closingTab?.parentTabID
         if let closingTab, let parent, let title = closingTab.taskTitle {
             let exit = terminalTaskExitStatuses.removeValue(forKey: id) ?? ControlService.terminalExitStatus(of: id)
@@ -2293,7 +2299,7 @@ final class Store {
             finishedTerminalTasks[parent, default: []].append(SessionBackgroundTask(id: id.uuidString, kind: .terminal, title: title, started: closingTab.opened, status: status))
         }
         let processes = ProcessAncestry.descendants()
-        let sessionID = tabs.first { $0.id == id }?.sessionID
+        let sessionID = closingTab?.sessionID
         if !isTerminating, tabs.first(where: { $0.id == id })?.isHosted == true { hangUpHost(of: id) }
         hostChildren[id] = nil
         if let pid = sessionID.flatMap({ liveBySession[$0]?.pid }), pid > 0, ProcessAncestry.isDescendant(pid, of: getpid()) {
@@ -2306,6 +2312,7 @@ final class Store {
             refreshLive()
         }
         if let sessionID {
+            stoppedChildren.remove(sessionID)
             interruptedAt[sessionID] = nil
             reviewModels = reviewModels.filter { $0.key != sessionID && !$0.key.hasPrefix(sessionID + "\n") }
             activeReviewRoots[sessionID] = nil
@@ -2326,6 +2333,7 @@ final class Store {
         selectedBackgroundTaskIDs[id] = nil
         finishedTerminalTasks[id] = nil
         tabs.remove(id: id)
+        if shouldArchive, let sessionID { archiveKeepingTab(sessionID) }
         parentClaims[id] = nil
         if let sessionID, !summaries.contains(where: { $0.id == sessionID }) {
             parentLinks[sessionID] = nil
@@ -2350,7 +2358,7 @@ final class Store {
         guard !tabs.contains(where: { $0.id == id }), let command = attachCommand(of: id) else { return }
 
         let environment = sessionID.map { [ClaudeLaunch.sessionVariable: $0] } ?? [:]
-        tabs.append(Tab(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parent, terminal: terminal(id: id, cwd: cwd, command: command, environment: environment) { [weak self] in self?.close(id) }, isHosted: true, taskTitle: taskTitle))
+        tabs.append(Tab(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parent, terminal: terminal(id: id, cwd: cwd, command: command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }, isHosted: true, taskTitle: taskTitle))
         selectedTabID = id
         recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
         guard kind == .claude else { return }

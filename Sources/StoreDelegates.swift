@@ -30,6 +30,12 @@ extension Store {
         reveal(.agent(session))
     }
 
+    func stopDelegate(_ id: Tab.ID) {
+        guard delegateStates[id]?.status.isRunning == true, delegateParent(of: id) != nil else { return }
+
+        Task { await control.cancelDelegate(id, note: DelegatePolicy.userStoppedNote) }
+    }
+
     func setDelegate<Value: Equatable>(_ id: Tab.ID, _ keyPath: WritableKeyPath<DelegateState, Value>, to value: Value) {
         guard let state = delegateStates[id], state[keyPath: keyPath] != value else { return }
 
