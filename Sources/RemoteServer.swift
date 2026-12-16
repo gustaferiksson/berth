@@ -860,7 +860,7 @@ final class RemoteServer {
     }
 
     var sessionsMessage: RemoteServerMessage {
-        let layout = store.sidebarLayout(filter: "", status: .all)
+        let layout = store.sidebarLayout(filter: "", status: .all, showsDelegates: true)
         let open = Set(store.tabs.compactMap(\.sessionID))
         let pinned = Set(store.pinnedSessions.map(\.id))
         let flagged = store.flaggedIDs
@@ -870,7 +870,7 @@ final class RemoteServer {
                 guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote) else { return nil }
 
                 let live = store.liveBySession[id]
-                let waiting = store.waitingChildCount(of: id)
+                let waiting = store.waitingChildCount(of: id, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0])
                 return RemoteSession(
                     id: id,
                     title: session.title,

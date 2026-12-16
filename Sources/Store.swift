@@ -314,6 +314,16 @@ final class Store {
 
     var sidebarFilter = ""
     var sidebarStatus = SidebarStatus.all
+    var showsDelegates = UserDefaults.standard.object(forKey: SidebarSettings.showsDelegatesKey) as? Bool ?? true {
+        didSet {
+            if persistsTabs { UserDefaults.standard.set(showsDelegates, forKey: SidebarSettings.showsDelegatesKey) }
+            if !showsDelegates, let tab = tabs.first(where: { $0.id == mainTabID }), isDelegate(tab.sessionID, tabID: tab.id) {
+                if sidebarCursor != nil { sidebarCursor = nil }
+                if !multiSelection.isEmpty { multiSelection = [] }
+            }
+        }
+    }
+
     var sidebarFilterFocusRequests = 0
     var isSidebarListFocused = false
     var isSidebarFilterFocused = false
@@ -554,9 +564,19 @@ final class Store {
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
     var delegateStates: [Tab.ID: DelegateState] = [:]
+    var delegateSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "delegateSessionIDs") ?? []) {
+        didSet {
+            if persistsTabs { UserDefaults.standard.set(delegateSessionIDs.sorted(), forKey: "delegateSessionIDs") }
+        }
+    }
+
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
     var parentLinks: [String: String] = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
-        didSet { if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") } }
+        didSet {
+            let removed = delegateSessionIDs.filter { oldValue[$0] != nil && parentLinks[$0] == nil }
+            if !removed.isEmpty { delegateSessionIDs.subtract(removed) }
+            if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") }
+        }
     }
 
     @ObservationIgnored var parentClaims: [Tab.ID: (tab: Tab.ID, session: String?)] = [:]
@@ -1991,54 +2011,6 @@ final class Store {
             return
         }
         if kind == .shell { newTerminal() }
-    }
-
-    var activeLiveIDs: Set<String> { groupingMode == .tasks ? [] : Set(liveSessions.map(\.id)) }
-
-    var sidebarActive: SidebarSource? {
-        guard groupingMode != .tasks else { return nil }
-
-        let starting = unlistedClaudeTabs
-        guard !liveSessions.isEmpty || !starting.isEmpty else { return nil }
-
-        return (SessionGroup(kind: .active, sessions: liveSessions), starting, SessionTask.activeEntries(of: liveSessions, tasks: sessionTasks))
-    }
-
-    private var unlistedClaudeTabs: [Tab] {
-        let listed = Set(activeSessions.map(\.id))
-        return tabs.filter { $0.kind == .claude && !($0.sessionID.map(listed.contains) ?? false) && delegateParent(of: $0.id) == nil }
-    }
-
-    var sidebarGroups: [SidebarSource] {
-        if groupingMode == .tasks {
-            let group = groups.first ?? SessionGroup(kind: .tasks, sessions: [])
-            let starting = unlistedClaudeTabs
-            let entries = SessionTask.taskEntries(of: group.sessions, tasks: sessionTasks)
-            return entries.isEmpty && starting.isEmpty ? [] : [(group, starting, entries)]
-        }
-
-        let liveIDs = activeLiveIDs
-        return groups
-            .map { group in (group, [], SessionTask.entries(of: group.sessions, tasks: sessionTasks, liveIDs: liveIDs)) }
-            .filter { $0.0.custom != nil || !$0.2.isEmpty }
-    }
-
-    func selectTab(number: Int) {
-        let candidates = sidebarOrderedTabs
-        guard !candidates.isEmpty else { return }
-
-        let target = number >= 9 ? candidates[candidates.count - 1] : candidates.indices.contains(number - 1) ? candidates[number - 1] : nil
-        guard let target else { return }
-
-        activate(.tab(target.id))
-    }
-
-    func cycleTab(by offset: Int) {
-        let candidates = sidebarOrderedTabs
-        guard !candidates.isEmpty else { return }
-
-        let current = candidates.firstIndex { $0.id == mainTabID } ?? 0
-        activate(.tab(candidates[(current + offset + candidates.count) % candidates.count].id))
     }
 
     static func canStartInWorktree(_ agent: Agent, in path: String) -> Bool {

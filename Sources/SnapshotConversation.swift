@@ -752,15 +752,17 @@ extension Snapshot {
         let grouping = "\(store.groupingMode.rawValue) grouping"
         print("delegate child top-level \(store.delegateStates.count == 3 && !topLevel.contains(where: children.contains) ? "PASS" : "FAIL") (\(topLevel.count) top-level tab rows, \(grouping))")
         let waiting = children.filter { store.delegateStates[$0]?.status == .waiting }
-        let nested = children.filter { !waiting.contains($0) }
+        let nested = children
         let listed = store.sidebarOrderedTabs.map(\.id)
         let parentIndex = listed.firstIndex(of: tab.id) ?? listed.endIndex
         let following = Array(listed.dropFirst(parentIndex + 1).prefix(nested.count))
         let isNested = !nested.isEmpty && Set(following) == Set(nested) && tab.sessionID.flatMap { layout.delegateTabIDs[$0] }.map(Set.init) == Set(nested)
         print("delegate child nested \(isNested ? "PASS" : "FAIL") (\(nested.count) children after the parent at \(parentIndex) of \(listed.count), \(grouping))")
         let codexWaits = !showsDelegateTrust || waiting.contains(delegateTabs[0].id) && store.delegateStates[delegateTabs[0].id]?.pendingQuestion != nil
-        let inAttention = !waiting.isEmpty && codexWaits && Set(layout.attentionTabIDs) == Set(waiting)
-        print("delegate child needs attention \(inAttention ? "PASS" : "FAIL") (\(layout.attentionTabIDs.count) of \(waiting.count) waiting children in Needs Attention, \(grouping))")
+        let owner = tab.sessionID.map(SidebarItem.session) ?? .tab(tab.id)
+        let inAttention = !waiting.isEmpty && codexWaits && layout.waitingDelegateCounts[owner] == waiting.count
+            && tab.sessionID.map(layout.attentionIDs.contains) == true && layout.attentionTabIDs.isEmpty
+        print("delegate parent needs attention \(inAttention ? "PASS" : "FAIL") (\(waiting.count) waiting children, \(grouping))")
         let turns = store.conversationModels[tab.id]?.turns ?? []
         let calls = turns.flatMap(\.parts).flatMap { part -> [ToolCall] in
             guard case let .cards(calls) = part else { return [] }

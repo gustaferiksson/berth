@@ -5,7 +5,8 @@ import Foundation
 import SwiftUI
 
 extension Snapshot {
-    static let tasksFirst = output != nil && UserDefaults.standard.bool(forKey: "snapshotTasksFirst") ? SnapshotTasksFirst() : nil
+    static let delegateSidebar = UserDefaults.standard.string(forKey: "snapshotDelegateSidebar")
+    static let tasksFirst = output != nil && (UserDefaults.standard.bool(forKey: "snapshotTasksFirst") || delegateSidebar != nil) ? SnapshotTasksFirst() : nil
 }
 
 struct SnapshotTasksFirst {
@@ -90,7 +91,7 @@ struct SnapshotTasksFirst {
         Snapshot.launchCommandOverride = "/bin/cat"
         defer { Snapshot.launchCommandOverride = previousCommand }
         let driven = ["b4", "c2"]
-        for session in sessions where driven.contains(session.id) || session.id == "b2" || session.id == "a1" {
+        for session in sessions where driven.contains(session.id) || session.id == "b2" || session.id == "a1" || Snapshot.delegateSidebar != nil && session.id == "b1" {
             guard let tab = store.openSession(session.agent, cwd: session.cwd, resuming: session.id, checkout: .main, selectsTab: session.id == "a1") else {
                 Snapshot.fail("could not open Tasks First fixture tab for \(session.id)")
             }
@@ -99,7 +100,98 @@ struct SnapshotTasksFirst {
         }
         store.refreshControlDrives()
         store.refreshLive()
+        if let mode = Snapshot.delegateSidebar { prepareDelegateSidebar(mode, store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotUnloadCascade") { proveUnloadCascade(in: store) }
+    }
+
+    private func prepareDelegateSidebar(_ mode: String, store: Store) {
+        guard let parent = store.tab(forSession: "b1"), let child = store.tab(forSession: "b4"),
+              let childSession = store.sessionsByID["b4"] else { Snapshot.fail("delegate sidebar fixture tabs are missing") }
+
+        store.parentLinks.merge(["a2": "a1", "a3": "a1", "d2": "b4"]) { _, parent in parent }
+        store.handoffLinks["c2"] = HandoffLink(source: .claude, sessionID: "c1")
+        store.delegateStates[child.id] = DelegateState(delegateID: ControlService.shortID(child.id), parentTab: parent.id, agent: child.agent, model: nil, title: childSession.title, startedAt: .now, status: .working)
+        store.control.delegates[child.id] = DelegateRecord(parent: parent.id, agent: child.agent, title: childSession.title, model: nil, lastStatus: .working)
+        store.linkChildTab(child.id, to: parent)
+        store.delegateSessionIDs.formUnion(["a2", "a3", "d2"])
+        store.fakeLiveSessions.removeAll { ["a2", "d2"].contains($0.sessionId) }
+        for (id, status) in [("d2", "waiting"), ("c3", "busy")] {
+            guard let session = store.sessionsByID[id] else { Snapshot.fail("delegate sidebar session \(id) is missing") }
+
+            store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: id, cwd: session.cwd, status: status))
+        }
+        store.archiveKeepingTab("a2")
+        store.snooze("a3", .until(.now + 3600))
+        store.refreshLive()
+        let unclaimed = UUID()
+        store.openShell(cwd: child.cwd, command: "/bin/cat", id: unclaimed)
+        store.tabs.replaceAll(store.tabs.map { $0.id == unclaimed ? Tab(id: unclaimed, kind: .claude, cwd: child.cwd, sessionID: nil, terminal: $0.terminal) : $0 })
+        store.delegateStates[unclaimed] = DelegateState(delegateID: ControlService.shortID(unclaimed), parentTab: child.id, agent: .claude, model: nil, title: "Check delegate permissions", startedAt: .now, status: .waiting)
+        store.selectedTabID = child.id
+        store.showsDelegates = mode != "off"
+        if mode == "check" { proveDelegateSidebar(store: store, child: child, unclaimed: unclaimed) }
+    }
+
+    private func proveDelegateSidebar(store: Store, child: Tab, unclaimed: Tab.ID) {
+        func check(_ label: String, _ passes: Bool) {
+            print("delegate sidebar \(passes ? "PASS" : "FAIL") \(label)")
+            if !passes { Snapshot.fail("delegate sidebar \(label)") }
+        }
+        func listed(_ layout: SidebarLayout) -> Set<String> {
+            let entries = ((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.entries)
+            return Set(entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs } + layout.childIDs.values.joined() + layout.attentionIDs + layout.pinnedIDs + layout.archivedIDs + layout.snoozedIDs)
+        }
+
+        let fixtures: Set = ["b4", "d2", "a2", "a3"]
+        for grouping in GroupingMode.allCases {
+            store.groupingMode = grouping
+            store.showsDelegates = true
+            let shown = store.sidebarLayout
+            check("\(grouping.rawValue) shows active, Done and Snoozed delegates", fixtures.isSubset(of: listed(shown)) && shown.delegateTabIDs["b4"]?.contains(unclaimed) == true)
+            store.showsDelegates = false
+            let hidden = store.sidebarLayout
+            check("\(grouping.rawValue) hides delegates from sections and shortcuts", fixtures.isDisjoint(with: listed(hidden)) && !store.sidebarOrderedTabs.contains { $0.id == child.id || $0.id == unclaimed })
+            let needsYou = store.sidebarLayout(filter: "", status: .needsYou)
+            check("\(grouping.rawValue) depth-two waits promote the root in both toggle states", [shown, hidden, needsYou].allSatisfy { layout in
+                layout.attentionIDs.contains("b1") && layout.waitingDelegateCounts[.session("b1")] == 2
+                    && !layout.attentionIDs.contains("d2") && !layout.attentionTabIDs.contains(unclaimed)
+            })
+            let working = store.sidebarLayout(filter: "", status: .working)
+            check("\(grouping.rawValue) handoff and open-session child keep status", ["c2", "c3"].allSatisfy { listed(hidden).contains($0) && listed(working).contains($0) && !store.isDelegate($0) })
+        }
+        let filtered = store.sidebarLayout(filter: "delegate permissions", status: .all)
+        let filteredTabs = (filtered.active.map { [$0] } ?? []) + filtered.groups
+        check("text filter finds hidden delegates", listed(store.sidebarLayout(filter: "Antigravity browser", status: .all)).contains("b4")
+            && filteredTabs.contains { $0.tabIDs.contains(unclaimed) })
+        check("a selected hidden delegate leaves its parent unselected", !store.rowState(of: .session("b1")).isSelected)
+        store.showsDelegates = true
+        if let session = store.sessionsByID["b4"] {
+            store.markUnread(session.id)
+            check("delegates stay out of activity filters and unread state", !store.isUnread(session)
+                && [SidebarStatus.working, .needsYou, .unread, .shell].allSatisfy { !store.matchesStatus($0, session) })
+        }
+        store.showsDelegates = false
+
+        guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil,
+              Bundle.main.bundleIdentifier == "dev.gustaf.berth.delegate-sidebar-probe"
+        else { Snapshot.fail("delegate sidebar persistence check needs CFFIXED_USER_HOME and the dev.gustaf.berth.delegate-sidebar-probe bundle identifier") }
+
+        let defaults = UserDefaults.standard
+        let keys = ["parentLinks", "delegateSessionIDs", SidebarSettings.showsDelegatesKey]
+        let previous = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) } }
+
+        let writer = Store()
+        writer.parentLinks = store.parentLinks
+        writer.delegateSessionIDs = store.delegateSessionIDs
+        writer.showsDelegates = false
+        let reloaded = Store()
+        check("stored identity and toggle reload without in-memory delegation state", reloaded.delegateStates.isEmpty
+            && reloaded.isDelegate("b4") && reloaded.parentLinks["b4"] == "b1" && !reloaded.showsDelegates)
+
+        store.control.takeOver(child.id)
+        let takenOver = store.sidebarLayout(filter: "", status: .working)
+        check("Take Over restores a normal working row with delegates hidden", listed(takenOver).contains("b4") && !store.isDelegate("b4") && !store.delegateSessionIDs.contains("b4"))
     }
 
     private func proveUnloadCascade(in store: Store) {

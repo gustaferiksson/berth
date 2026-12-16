@@ -206,7 +206,7 @@ struct TaskRow: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let states = isExpanded ? [] : memberIDs.compactMap { store.rowState(of: store.liveBySession[$0]) }
+        let states = isExpanded ? [] : memberIDs.filter { !store.isDelegate($0) }.compactMap { store.rowState(of: store.liveBySession[$0]) }
         let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
         let isUnread = !isExpanded && state == nil && memberIDs.compactMap { store.sessionsByID[$0] }.contains(where: store.isUnread)
         let repositories = TaskRowDetail.repositoryNames(of: task.sessions, repositoryRoots: store.repositoryRoots)
@@ -289,18 +289,20 @@ struct TabRow: View {
     let tab: Tab
     let live: LiveSession?
     var watch: PullRequestWatch?
+    var waitingChildren = 0
     @ObservedObject var terminal: TerminalViewState
     @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let delegate = store.delegateStates[tab.id]
-        let state = store.rowState(of: live) ?? (delegate?.status == .waiting ? .needsYou(delegate?.pendingQuestion) : nil)
+        let state = store.rowState(of: live)
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
                 RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if waitingChildren > 0 { WaitingChildrenBadge(count: waitingChildren, color: theme.needsYou) }
                 if let watch, state == nil {
                     Spacer(minLength: 0)
                     RowGlyph(symbol: "eye", title: watch.title)
@@ -322,16 +324,23 @@ struct TabRow: View {
 struct ChildRow: View {
     let title: String
     let harness: Harness
-    let state: RowState?
-    let isUnread: Bool
-    let isOpen: Bool
-    let isControlled: Bool
+    var state: RowState?
+    var isUnread = false
+    var isOpen = false
+    var isControlled = false
     let since: Date
+    var isDelegate = false
+    var isNested = true
 
     var body: some View {
         HStack(spacing: 6) {
-            StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
-            HarnessGlyph(harness: harness)
+            if isDelegate {
+                HarnessGlyph(harness: harness)
+                    .frame(width: StatusSlot.width)
+            } else {
+                StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
+                HarnessGlyph(harness: harness)
+            }
             Text(title)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -345,7 +354,7 @@ struct ChildRow: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .padding(.leading, StatusSlot.width + 6)
+        .padding(.leading, isNested ? StatusSlot.width + 6 : 0)
         .frame(height: SidebarRowLayout.childHeight)
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(harness.name) agent")
