@@ -6,13 +6,14 @@ import Foundation
 import GhosttyTerminal
 
 extension Snapshot {
-    static let controlTasksFixture: (parent: SessionSummary, task: StoredTask)? = {
+    static let controlTasksFixture: (parent: SessionSummary, delegate: SessionSummary, task: StoredTask)? = {
         guard UserDefaults.standard.bool(forKey: "snapshotControlTasks") else { return nil }
 
         let cwd = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
         let parent = SessionSummary(id: "control-tasks-parent", cwd: cwd, title: "Plan the export", lastActivity: .now)
+        let delegate = SessionSummary(id: "control-tasks-delegate", cwd: cwd, title: "Check CSV quoting", lastActivity: .now)
         let task = StoredTask(id: "task:control-tasks", name: "Usage export", origin: .local, sessionIDs: [parent.id])
-        return (parent, task)
+        return (parent, delegate, task)
     }()
 
     private(set) static var controlTasksChild: SessionSummary?
@@ -37,26 +38,40 @@ extension Snapshot {
         let environment = store.control.environment(for: caller)
         guard !environment.isEmpty else { fail("FAIL: could not start agent control. \(store.control.failure ?? "The caller has no control environment.")") }
 
-        let opened = await runControlCLI(tool, arguments: ["open-session", "--agent", "codex", "--background", "--cwd", parent.cwd, "--", "child prompt"], environment: environment)
+        let opened = await runControlCLI(tool, arguments: ["open-session", "--agent", "codex", "--cwd", parent.cwd, "--", "Check the export"], environment: environment)
         launchCommandOverride = nil
         guard opened.status == 0 else { fail("FAIL: berth open-session --agent codex was rejected. \(opened.output)") }
 
         let tabID = opened.output
         guard !tabID.isEmpty, let childTab = store.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(tabID.lowercased()) }),
-              childTab.kind == .claude, childTab.agent == .codex, childTab.sessionID == nil, store.selectedTabID == caller
-        else { fail("FAIL: open-session did not create an unclaimed background Codex tab. \(tabID)") }
+              childTab.kind == .claude, childTab.agent == .codex, childTab.sessionID == nil, store.selectedTabID == childTab.id,
+              store.parentClaims[childTab.id] == nil, store.control.openedBy[childTab.id] == caller
+        else { fail("FAIL: open-session did not select an unlinked, caller-owned Codex tab. \(tabID)") }
 
-        print("PASS open-session --agent codex opened background tab \(tabID)")
+        print("PASS open-session --agent codex selected caller-owned tab \(tabID) with no pending parent claim")
         let now = Date.now
         let child = SessionSummary(id: "control-tasks-child", cwd: childTab.cwd, title: "Check the export", lastActivity: now, agent: .codex, startedAt: now)
         controlTasksChild = child
-        store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: child.id, cwd: child.cwd, status: "busy"))
+        store.delegateSessionIDs.insert(fixture.delegate.id)
+        store.setParentLink(child: fixture.delegate.id, parent: parent.id)
+        for session in [parent, child, fixture.delegate] {
+            store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: "busy"))
+        }
         store.refresh()
         await store.waitForScan()
         guard store.tab(forSession: child.id)?.id == childTab.id else { fail("FAIL: the Codex tab did not claim fixture session \(child.id)") }
-        guard store.parentLinks[child.id] == parent.id else { fail("FAIL: the claimed Codex session has no link to its parent") }
+        guard store.parentLinks[child.id] == nil, !store.pendingChildJoins.contains(child.id), store.task(containing: child.id) == nil else {
+            fail("FAIL: the claimed Codex session has a parent or task")
+        }
 
-        print("PASS Codex tab claimed \(child.id) and recorded its parent")
+        print("PASS Codex tab claimed \(child.id) with no parent or shared task")
+        let layout = store.sidebarLayout(filter: "", status: .all)
+        let groups = (layout.active.map { [$0] } ?? []) + layout.groups
+        guard groups.flatMap(\.entries).contains(.session(child.id)), !layout.childIDs.values.joined().contains(child.id),
+              store.rowState(of: store.liveBySession[child.id]) != nil, layout.childIDs[parent.id] == [fixture.delegate.id]
+        else { fail("FAIL: the opened session must have a top-level row with status and the delegate must nest") }
+
+        print("PASS the opened session has a top-level row with status and the delegate nests")
         let deadline = Date.now + 5
         while childTab.terminal.title != readyTitle, Date.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
@@ -91,21 +106,30 @@ extension Snapshot {
         else {
             fail("FAIL: berth task ls --json did not list the parent's task. \(listed.output)")
         }
-        guard task.sessions.contains(where: { $0.id == parent.id }), task.sessions.contains(where: { $0.id == child.id && $0.tab == tabID }) else {
-            fail("FAIL: \(task.id) does not list both sessions and the child's tab")
+        guard Set(task.sessions.map(\.id)) == [parent.id, fixture.delegate.id],
+              list.ungrouped?.contains(where: { $0.id == child.id && $0.tab == tabID }) == true else {
+            fail("FAIL: berth task ls --json did not list the opened session separately from \(task.id)")
         }
 
-        print("PASS berth task ls --json lists both sessions in \(task.name) (\(task.id))")
-        let removed = await runControlCLI(tool, arguments: ["task", "remove", child.id], environment: environment)
-        guard removed.status == 0, !store.tasks.tasks.contains(where: { $0.sessionIDs.contains(child.id) }),
-              store.tasks.tasks.first(where: { $0.id == task.id })?.excluded.contains(child.id) == true
-        else { fail("FAIL: berth task remove did not exclude the child. \(removed.output)") }
+        print("PASS berth task ls --json lists the opened session as ungrouped")
+        let folder = URL(filePath: parent.cwd).appending(path: "open-path-\(UUID().uuidString)")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch {
+            fail("FAIL: could not create the open-path fixture folder. \(error)")
+        }
 
-        store.refresh()
-        await store.waitForScan()
-        guard !store.tasks.tasks.contains(where: { $0.sessionIDs.contains(child.id) }) else { fail("FAIL: the child rejoined a task after refresh") }
+        launchCommandOverride = "/bin/cat"
+        let path = await runControlCLI(tool, arguments: ["open", folder.path, "--background"], environment: environment)
+        launchCommandOverride = nil
+        guard path.status == 0, let pathTab = store.tabs.first(where: { ControlService.shortID($0.id) == path.output }),
+              store.control.openedBy[pathTab.id] == caller, store.parentClaims[pathTab.id] == nil,
+              pathTab.sessionID.map({ store.parentLinks[$0] == nil && !store.pendingChildJoins.contains($0) }) ?? true
+        else { fail("FAIL: open <path> did not create an unlinked, caller-owned tab. \(path.output)") }
 
-        print("PASS berth task remove kept the child out after refresh")
+        print("PASS open <path> created an unlinked, caller-owned tab")
+        store.close(pathTab.id)
+        try? FileManager.default.removeItem(at: folder)
         if !Store.isEnabled(.antigravity) {
             let disabled = await runControlCLI(tool, arguments: ["open-session", "--agent", "antigravity"], environment: environment)
             guard disabled.status != 0, disabled.output.contains("Antigravity is disabled"), disabled.output.contains("Settings > General > Antigravity") else {

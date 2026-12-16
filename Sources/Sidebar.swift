@@ -830,7 +830,7 @@ private struct TabItem: View {
                     TabRow(tab: tab, live: nil, terminal: tab.terminal)
                         .help((tab.folder as NSString).abbreviatingWithTildeInPath)
                 } else if let tab, isDelegate {
-                    ChildRow(title: store.sessionTitle(of: tab) ?? tab.title(terminalTitle: tab.terminal.title, sessionTitle: nil), harness: tab.agent.harness, since: tab.opened, isDelegate: true, isNested: style == .child)
+                    ChildRow(title: store.sessionTitle(of: tab) ?? tab.title(terminalTitle: tab.terminal.title, sessionTitle: nil), harness: tab.agent.harness, since: tab.opened, isNested: style == .child)
                         .padding(.leading, childIndent)
                 } else if let tab {
                     TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, waitingChildren: waitingDelegates, terminal: tab.terminal)
@@ -896,8 +896,8 @@ private struct SessionItem: View {
         let task = store.task(containing: id)
         Group {
             VStack(alignment: .leading, spacing: 0) {
-                if let session, isDelegate || place == .child {
-                    ChildRow(title: session.title, harness: session.agent.harness, state: isDelegate ? nil : store.rowState(of: live), isUnread: !isDelegate && store.rowState(of: .session(id)).isUnread, isOpen: !isDelegate && tab != nil, isControlled: !isDelegate && (tab.map { store.controlledTabs.contains($0.id) } ?? false), since: session.lastPrompt, isDelegate: isDelegate, isNested: place == .child)
+                if let session, isDelegate {
+                    ChildRow(title: session.title, harness: session.agent.harness, since: session.lastPrompt, isNested: place == .child)
                         .padding(.leading, childIndent + (isTaskMember ? Self.memberIndent : 0))
                         .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                 } else if let session {
@@ -924,12 +924,12 @@ private struct SessionItem: View {
                         waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
                         showsLockedNotice: store.lockedSessionID == id
                     )
-                    .padding(.leading, presentation != nil && isTaskMember ? (isDelegatedChild(of: task) ? 2 * Self.memberIndent : Self.memberIndent) : 0)
+                    .padding(.leading, presentation != nil && isTaskMember ? (isHandoffMember(of: task) ? 2 * Self.memberIndent : Self.memberIndent) : 0)
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: isDelegate || place == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: isDelegate ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")
@@ -939,8 +939,8 @@ private struct SessionItem: View {
         }
     }
 
-    private func isDelegatedChild(of task: StoredTask?) -> Bool {
-        guard let parent = store.parentLinks[id], let task else { return false }
+    private func isHandoffMember(of task: StoredTask?) -> Bool {
+        guard store.handoffLinks[id] != nil, let parent = store.parentLinks[id], let task else { return false }
 
         return task.sessionIDs.contains(parent)
     }
@@ -967,7 +967,7 @@ private struct SessionItem: View {
         )
         return SessionRow.TaskPresentation(
             detail: detail,
-            isAgentStarted: store.parentLinks[id] != nil,
+            isAgentStarted: store.handoffLinks[id] != nil && store.parentLinks[id] != nil,
             showsPullRequest: !isMember || !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         )
     }
@@ -1016,7 +1016,7 @@ private struct SessionItemMenu: View {
     @ViewBuilder
     private func menu(_ session: SessionSummary, tab: Tab?) -> some View {
         if place == .snoozed { Button("Unsnooze") { store.unsnooze(id) } }
-        if store.parentLinks[id] != nil { Button("Open in Side Tab") { store.reveal(.agent(id)) } }
+        if store.parentLinks[id] != nil, store.isDelegate(id) || store.handoffLinks[id] != nil { Button("Open in Side Tab") { store.reveal(.agent(id)) } }
         Button("Open in Separate Window") { store.openInSeparateWindow(.session(id)) }
         if let tab {
             Button("New Terminal") { store.newTerminal(for: tab.id) }

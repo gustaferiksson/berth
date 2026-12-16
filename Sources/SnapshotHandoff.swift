@@ -57,6 +57,20 @@ extension Snapshot {
         await model.send()
         print("handoff launch command \(launchedCommands.last ?? "none")")
         print("handoff send notice \(model.notice ?? "none"), tabs \(tabsBefore) to \(store.tabs.count), selected agent \(store.tabs.first { $0.id == store.selectedTabID }?.agent.name ?? "none")")
+        if pending, let source = tab.sessionID {
+            guard store.tabs.count == tabsBefore + 1, let opened = store.tabs.last, store.selectedTabID == opened.id, opened.agent == target else {
+                fail("FAIL in-app handoff did not select the target tab")
+            }
+
+            let linked = if let session = opened.sessionID {
+                store.handoffLinks[session]?.sessionID == source && store.parentLinks[session] == source
+            } else {
+                store.handoffClaims[opened.id]?.sessionID == source && store.parentClaims[opened.id]?.session == source
+            }
+            guard linked else { fail("FAIL in-app handoff target lost its source and task link") }
+
+            print("PASS in-app handoff target keeps its source and task link")
+        }
         if let opened = store.tabs.last, store.tabs.count > tabsBefore, target == .claude, let sessionID = opened.sessionID {
             store.fakeLiveSessions.append(LiveSession(pid: getpid(), sessionId: sessionID, cwd: opened.cwd, status: "idle", statusUpdatedAt: Date.now.timeIntervalSince1970 * 1000, startedAt: Date.now.timeIntervalSince1970 * 1000, version: "2.1.332"))
         }

@@ -9,7 +9,7 @@ public enum ControlInstall {
         }
     }
 
-    private static let hint = "You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. To hand work to another agent session, use the delegate_task tool. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax."
+    private static let hint = "You are running inside Berth, tab %s. Use berth show-pr to show a GitHub PR in Review and berth review add <path> to show another worktree or folder. When the user asks where something changed, use berth review mark to point at it in Review. Use berth browser open to open the dev server and berth browser snapshot to find elements to interact with. Use delegate_task for subagent work whose result comes back to you. When the user asks to hand off, hand over or start a new session, use berth open-session --agent <agent> --cwd <dir> -- with one quoted prompt containing all context. Omit --background so the user lands in the session and runs it themselves. Do not wait for it or report on its work. Browser commands see only the current session tabs and omit pinned tabs. See the berth skill for command syntax."
 
     public static let hookCommand = #"[ -z "$BERTH_TAB_ID" ] || printf '\#(hint)\n' "$BERTH_TAB_ID""#
 
@@ -27,7 +27,7 @@ public enum ControlInstall {
 
     - `berth ls [--json]`: every tab (terminals and sessions) with its id, kind, status, title and folder. A leading `*` marks tabs you opened. A session's status is `starting`, `working`, `idle`, `waiting:<reason>` or `exited`. With `--json` each tab also has `session` (the session id) and `agent`.
     - `berth open-terminal [--cwd <dir>] [--background] -- <command>`: opens a terminal tab in your folder (or `--cwd`), runs the command and prints the new tab's id. Use `--background` so it doesn't take focus. Without a command it opens a plain shell. The tab closes when the command exits.
-    - `berth open-session [--agent claude|codex|antigravity] [--cwd <dir>] [--background] [--json] [-- <prompt words>]` opens a session in your folder or an existing folder given by `--cwd` and prints its tab id. Omit `--agent` to use Berth’s default. Use `--background` to keep the current tab selected. Text after `--` becomes the session’s first prompt. A session you open joins your task automatically. Berth creates a task for both sessions if you have none.
+    - `berth open-session [--agent claude|codex|antigravity] [--cwd <dir>] [--background] [--json] [-- <prompt words>]` opens an independent session in your folder or an existing folder given by `--cwd` and prints its tab id. Omit `--agent` to use Berth’s default. Use `--background` to keep the current tab selected. Text after `--` becomes the session’s first prompt.
     - Tasks group sessions. `berth task ls [--json]` lists tasks, their members and open ungrouped sessions. `berth task new <name> [<session>...]` creates a task. `berth task add <task> [<session>...]` moves sessions into a task. `berth task remove [<session>...]` removes sessions and keeps them out of that task until explicitly added. Add and remove default to the calling session. `berth task rename <task> <name>` changes the name. Use a task id or unique case-insensitive name, and a session id or unique tab id prefix from `berth ls`.
     - `berth open <path> [--background] [--json]`: shows a folder to the user. Selects the Claude session tab already in that folder, or opens one there, and prints the tab id. The path must exist and be a folder, Berth cannot open a single file. Use it when the user asks you to open or show a project in Berth.
     - `berth open-url <url|file> [--background] [--json]`: opens an http or https page, or a local file (a file:// URL, or an absolute or relative path to an HTML file or a folder with an index.html), as a new tab in the current session’s Browser pane, so the user sees it next to the session (a dev server, a deploy preview, docs, a static index.html: pass its path, never start a local web server just to show it). `--background` adds the tab without switching the pane to Browser.
@@ -67,7 +67,9 @@ public enum ControlInstall {
 
     Sending to, reading, capturing output from or waiting on a session you opened shows it as controlled while it is working.
 
-    When the user asks to see work from another worktree or folder in Review, run `berth review add <path>`. When the user asks to review or check out a PR in Berth, use `berth show-pr` to show it in their current tab. To delegate work to another agent, use the `delegate_task` tool, not the CLI. If the user asks for a separate working session, open it with `berth open-session --cwd <worktree> --background -- "<prompt>"` so each session shows in the sidebar.
+    When the user asks to see work from another worktree or folder in Review, run `berth review add <path>`. When the user asks to review or check out a PR in Berth, use `berth show-pr` to show it in their current tab.
+
+    Use `delegate_task` for subagent work whose result comes back to you. When the user asks to hand off, hand over or start a new session, use `berth open-session --agent <agent> --cwd <dir> -- "<prompt>"`. Put all context in the prompt and omit `--background` so the user lands in the session and runs it themselves. Do not wait for the session or report on its work.
 
     When the user asks where something changed (for example "where were the lib changes?"), mark it instead of only listing paths, then say briefly what you marked. Give each mark a note that says why the lines matter. Clear stale marks first with `berth review marks clear`. When the user asks what changed since a commit, mark with `--base <that ref>`. For "since my last review" use `--base last-review`, which resolves to the user's latest submitted review on the session's pull request.
 
@@ -85,7 +87,7 @@ public enum ControlInstall {
 
     Use `berth sim` for every UI action on the simulator (boot, tap, type, swipe, snapshot), never raw `simctl` or `axe` for taps or typing, so the user sees the same device in Berth’s Simulator pane. Raw `simctl` and `xcodebuild` are fine for building, installing and reading logs. Snapshot first, then tap by `--label` or `--id`. The first sim command in a session may wait up to 2 minutes for the user’s approval and AXe’s first call can take 15 seconds, so don’t retry meanwhile. If access was denied or the Simulator is off, tell the user.
 
-    You can only send to and close terminal and session tabs you opened. Close them when you are done with them. Output of a command that has exited is gone, so redirect it to a file if you need it.
+    You can only send to and close terminal and session tabs you opened. Close terminal tabs when you are done with them. Output of a command that has exited is gone, so redirect it to a file if you need it.
     """
 
     public static let compactHookCommand = #"[ -z "$BERTH_TAB_ID" ] || grep -q '"agent_id":' || berth compacting >/dev/null 2>&1; true"#

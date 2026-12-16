@@ -491,18 +491,20 @@ struct ControlTests {
         let openSyntax = "berth open-session [--agent claude|codex|antigravity] [--cwd <dir>] [--background] [--json] [-- <prompt words>]"
         #expect(ControlCommand.usage.contains(openSyntax))
         #expect(ControlInstall.skill.contains(openSyntax))
-        #expect(ControlInstall.skill.contains("A session you open joins your task automatically."))
+        #expect(ControlInstall.skill.contains("opens an independent session"))
         #expect(ControlInstall.skill.contains("shows it as controlled"))
         let showSyntax = "berth show-pr <number|url> [--repo <path>] [--json]"
         #expect(ControlCommand.usage.contains(showSyntax))
         #expect(ControlInstall.skill.contains(showSyntax))
-        #expect(ControlInstall.skill.contains("If the user asks for a separate working session"))
+        let handoffSyntax = #"berth open-session --agent <agent> --cwd <dir> -- "<prompt>""#
+        #expect(ControlInstall.skill.contains(handoffSyntax))
+        #expect(ControlCommand.usage.contains(handoffSyntax))
         #expect(ControlInstall.hookCommand.contains("berth show-pr"))
+        #expect(ControlInstall.hookCommand.contains("When the user asks to hand off, hand over or start a new session"))
         #expect(ControlInstall.hookCommand.hasPrefix(#"[ -z "$BERTH_TAB_ID" ] || printf '"#))
         #expect(!ControlInstall.hookCommand.contains("\n"))
         #expect(ControlInstall.hookCommand.count(where: { $0 == "%" }) == 1 && ControlInstall.hookCommand.contains("%s"))
         #expect(ControlInstall.hookCommand.count(where: { $0 == "'" }) == 2)
-        #expect(ControlInstall.skill.contains(#"berth open-session --cwd <worktree> --background -- "<prompt>""#))
     }
 
     @Test func openPathRequestReachesTheHandler() async throws {

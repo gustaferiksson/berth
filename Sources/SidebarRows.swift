@@ -324,23 +324,13 @@ struct TabRow: View {
 struct ChildRow: View {
     let title: String
     let harness: Harness
-    var state: RowState?
-    var isUnread = false
-    var isOpen = false
-    var isControlled = false
     let since: Date
-    var isDelegate = false
-    var isNested = true
+    let isNested: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            if isDelegate {
-                HarnessGlyph(harness: harness)
-                    .frame(width: StatusSlot.width)
-            } else {
-                StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
-                HarnessGlyph(harness: harness)
-            }
+            HarnessGlyph(harness: harness)
+                .frame(width: StatusSlot.width)
             Text(title)
                 .font(.callout)
                 .foregroundStyle(.secondary)

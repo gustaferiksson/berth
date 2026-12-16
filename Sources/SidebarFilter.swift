@@ -79,12 +79,11 @@ extension Store {
         } else {
             let pinned = pinnedSessions.filter { !liveIDs.contains($0.id) }.map { GroupEntry.session($0.id) }
             let entries = (active.map { [$0.entries] } ?? []) + groups.map(\.entries) + [pinned]
-            let children = ((active.map { [$0] } ?? []) + groups).flatMap(\.group.sessions).filter { parentLinks[$0.id] != nil && handoffLinks[$0.id] == nil }
             candidates = entries.joined().compactMap { entry -> SessionSummary? in
                 guard case let .session(id) = entry else { return nil }
 
                 return sessionsByID[id]
-            } + children
+            }
         }
         let parents = waiting.keys.compactMap { item -> SessionSummary? in
             guard case let .session(id) = item else { return nil }
@@ -201,7 +200,7 @@ extension Store {
         }.filter(includesSession)
         let parentIDs = Set(entryIDs + sources.attention.map(\.id) + pinnedSessions.lazy.map(\.id).filter(includesSession))
         let isChild = { (id: String) in
-            !isFiltering && self.handoffLinks[id] == nil && self.parentLinks[id].map { $0 != id && parentIDs.contains($0) } == true
+            !isFiltering && self.isDelegate(id) && self.parentLinks[id].map { $0 != id && parentIDs.contains($0) } == true
         }
         let nests = { (id: String) in isChild(id) && !attention.contains(id) }
         let childIDs = Dictionary(grouping: entryIDs.filter(nests)) { self.parentLinks[$0] ?? "" }
@@ -233,7 +232,7 @@ extension Store {
                     guard !matchingIDs.isEmpty else { return nil }
                     guard task.sessions.count != 1, roots.count != 1 || self.tasks.tasks.first(where: { $0.id == id })?.origin == .local else { return matchingIDs.first.map { .session($0) } }
 
-                    let members = SessionTask.orderedMembers(roots.map(\.id), parentLinks: parentLinks, driven: Set(roots.map(\.id))).filter(Set(matchingIDs).contains)
+                    let members = SessionTask.orderedMembers(roots.map(\.id), parentLinks: parentLinks, driven: Set(roots.map(\.id).filter { isDelegate($0) || handoffLinks[$0] != nil })).filter(Set(matchingIDs).contains)
 
                     let activeIDs = members.filter { memberID in
                         guard let session = sessionsByID[memberID] else { return false }

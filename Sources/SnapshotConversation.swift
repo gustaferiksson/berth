@@ -726,9 +726,9 @@ extension Snapshot {
 
             let parent = Tab(id: id, kind: .claude, cwd: conversationFolder, sessionID: "delegate-parent", terminal: terminal)
             store.tabs.replaceAll(store.tabs.map { $0.id == id ? parent : $0 })
-            store.linkChildTab(child, to: parent)
             let status = DelegateStatus(sessionState: store.liveBySession[session]?.controlState ?? "idle")
             store.delegateStates[child] = DelegateState(delegateID: ControlService.shortID(child), parentTab: id, agent: tab.agent, model: nil, title: delegateTitles[0], startedAt: .now - 60, status: status)
+            store.linkChildTab(child, to: parent)
             store.control.delegates[child] = DelegateRecord(parent: id, agent: tab.agent, title: delegateTitles[0], model: nil, lastStatus: status)
             if view == "side" {
                 guard store.showAgentTab(session) else { fail("delegate side tab needs -reviewEnabled YES") }

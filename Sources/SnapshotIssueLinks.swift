@@ -61,6 +61,7 @@ struct SnapshotIssueLinks {
     }
 
     func prepare(store: Store) async {
+        store.delegateSessionIDs.insert("issue-agy")
         store.setParentLink(child: "issue-agy", parent: "issue-main")
         store.formTasks()
         try? await Task.sleep(for: .milliseconds(500))

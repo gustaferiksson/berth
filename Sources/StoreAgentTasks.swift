@@ -13,7 +13,7 @@ struct PendingUnload: Equatable, Identifiable {
 extension Store {
     func runningChildren(of parent: String) -> [String] {
         parentLinks.filter { $0.value == parent }.keys.sorted().filter { child in
-            guard tab(forSession: child) != nil else { return false }
+            guard isDelegate(child) || handoffLinks[child] != nil, tab(forSession: child) != nil else { return false }
 
             let live = liveBySession[child]
             return live == nil || live?.activity == .working || isWaitingOnUser(live)
@@ -21,7 +21,7 @@ extension Store {
     }
 
     func waitingChildCount(of parent: String, waitingDelegates: Int) -> Int {
-        parentLinks.count { $0.value == parent && !isDelegate($0.key) && isWaitingOnUser(liveBySession[$0.key]) } + waitingDelegates
+        parentLinks.count { $0.value == parent && handoffLinks[$0.key] != nil && isWaitingOnUser(liveBySession[$0.key]) } + waitingDelegates
     }
 
     private func isWaitingOnUser(_ live: LiveSession?) -> Bool {
@@ -37,7 +37,7 @@ extension Store {
             depth = 1
             session = claim.session
         }
-        while depth <= DelegatePolicy.maxDepth, let current = session, let parent = parentLinks[current] {
+        while depth <= DelegatePolicy.maxDepth, let current = session, isDelegate(current) || handoffLinks[current] != nil, let parent = parentLinks[current] {
             depth += 1
             session = parent
         }
@@ -52,7 +52,7 @@ extension Store {
         if let session = sessionID(ofDelegate: delegate.delegateId) { return session }
         guard let parent, let title = delegate.title else { return nil }
 
-        let children = parentLinks.keys.filter { parentLinks[$0] == parent && sessionsByID[$0]?.title == title }
+        let children = parentLinks.keys.filter { parentLinks[$0] == parent && isDelegate($0) && sessionsByID[$0]?.title == title }
         return children.count == 1 ? children.first : nil
     }
 

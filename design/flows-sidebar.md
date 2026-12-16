@@ -12,7 +12,7 @@ Rows have a 28 pt minimum height and draw their own selection and hover fills wi
 
 ### Child rows
 
-Sidebar child rows use a 28 pt line with a harness glyph, title and age. Sessions linked by `berth open-session` keep their status slot, and handoff targets keep their normal session rows. Delegate rows put the harness glyph in the status slot and keep the child indents. They contribute no unread or activity mark to a collapsed task and do not match the Working, Unread, Needs You or Background Shell filters. A waiting delegate promotes the top non-delegate parent to Needs Attention and adds to its orange count, including delegates that have not claimed a session. The parent matches Needs You in every grouping.
+Only delegates nest under their parent. Their rows use a 28 pt line with a harness glyph in the status slot, title and age. CLI-opened sessions and in-app handoff targets use normal session rows with their own status, including sessions with old stored CLI parent links. Delegate rows contribute no unread or activity mark to a collapsed task and do not match the Working, Unread, Needs You or Background Shell filters. A waiting delegate promotes the top non-delegate parent to Needs Attention and adds to its orange count, including delegates that have not claimed a session. The parent matches Needs You in every grouping.
 
 Show Delegates in Settings > Sidebar > Sessions defaults on. Off removes delegate rows from the sidebar and keyboard order, including Done and Snoozed. A typed sidebar filter can still find them. Waiting delegates roll up to their parent in either setting.
 

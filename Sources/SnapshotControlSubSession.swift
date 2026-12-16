@@ -21,8 +21,11 @@ extension Snapshot {
         store.control.update()
         let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "sub-session-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let caller = UUID()
-        store.openShell(cwd: folder.path, command: "exec cat", id: caller)
+        launchCommandOverride = "/bin/cat"
+        let caller = store.openSession(.claude, cwd: folder.path, resuming: "control-fixture-caller", checkout: .main)
+        launchCommandOverride = nil
+        guard let caller else { fail("FAIL: could not open the fixture caller") }
+
         let environment = store.control.environment(for: caller)
         guard !environment.isEmpty else { fail("FAIL: could not start agent control. \(store.control.failure ?? "no environment")") }
 
@@ -49,8 +52,12 @@ extension Snapshot {
             let opened = await berth(["open-session", "--agent", name, "--background", "--cwd", folder.path, "--", "Summarize alpha"])
             launchCommandOverride = nil
             let tab = opened.output
-            check("\(name) open-session in the background", opened.status == 0 && !tab.isEmpty && store.selectedTabID == caller, "[\(opened.status)] \(opened.output)")
-            guard opened.status == 0 else { continue }
+            guard opened.status == 0, let openedTab = store.tabs.first(where: { ControlService.shortID($0.id) == tab }) else {
+                check("\(name) open-session in the background", false, "[\(opened.status)] \(opened.output)")
+                continue
+            }
+
+            check("\(name) open-session in the background", store.selectedTabID == caller && store.parentClaims[openedTab.id] == nil, opened.output)
 
             let waited = await berth(["wait", tab, "--timeout", "90"])
             check("\(name) wait returns idle after the turn, not before it (\(waited.seconds) s)", waited.status == 0 && waited.output == "idle" && waited.seconds >= 1.5, "[\(waited.status)] \(waited.output)")
@@ -67,6 +74,10 @@ extension Snapshot {
             let listed = await berth(["ls", "--json"])
             let entry = (try? JSONDecoder().decode(ControlResponse.self, from: Data(listed.output.utf8)))?.tabs?.first { $0.id == tab }
             check("\(name) ls --json shows status, session id and agent", entry?.status == "idle" && entry?.session != nil && entry?.agent == name && entry?.openedByYou == true, listed.output)
+            let independent = entry?.session.map { session in
+                store.parentLinks[session] == nil && !store.pendingChildJoins.contains(session) && store.task(containing: session) == nil
+            }
+            check("\(name) claimed session has no parent or shared task", independent == true, listed.output)
 
             _ = await berth(["send", tab, "SLOW work"])
             let timedOut = await berth(["wait", tab, "--timeout", "1"])

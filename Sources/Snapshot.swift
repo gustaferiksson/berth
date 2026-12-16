@@ -500,7 +500,7 @@ enum Snapshot {
     }()
 
     static var fixtureSessions: [SessionSummary]? {
-        if let controlTasksFixture { return [controlTasksFixture.parent] + [controlTasksChild].compactMap(\.self) }
+        if let controlTasksFixture { return [controlTasksFixture.parent, controlTasksFixture.delegate] + [controlTasksChild].compactMap(\.self) }
 
         return perfStreamed(sidebarFixtureSessions)
     }

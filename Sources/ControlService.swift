@@ -225,7 +225,6 @@ final class ControlService {
                 pendingTurns[opened] = .now
                 if !startsWithPrompt { Task { await store.deliver(prompt, to: opened) } }
             }
-            if let parent = browserSession(for: caller) { store.linkChildTab(id, to: parent) }
         } else {
             id = UUID()
             let command = request.command.map { ControlExitStatus.wrapping($0, recordingIn: Self.exitsDirectory + "/" + id.uuidString) }
@@ -259,7 +258,6 @@ final class ControlService {
             guard let opened = store.openSession(agent, cwd: path, checkout: .main, selectsTab: false) else { return .failure("Couldn’t open a \(agent.harness.name) session in \(path)") }
 
             id = opened
-            if let parent = browserSession(for: caller) { store.linkChildTab(id, to: parent) }
             openedBy = openedBy.filter { opened in store.tabs.contains { $0.id == opened.key } }
             openedBy[id] = caller
         }
