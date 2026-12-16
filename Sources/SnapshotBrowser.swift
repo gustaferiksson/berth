@@ -2,6 +2,7 @@
 import AppKit
 import BerthCore
 import BerthUI
+import os
 import SwiftUI
 import WebKit
 
@@ -618,18 +619,22 @@ extension Snapshot {
         if let page { store.browser.select(page, in: key) }
         try? await Task.sleep(for: .seconds(1))
 
-        var gains = 0
-        var losses = 0
+        let changes = OSAllocatedUnfairLock(initialState: (gains: 0, losses: 0))
         let observation = window.observe(\.firstResponder, options: [.old, .new]) { _, change in
-            let old = change.oldValue.flatMap(\.self) as? NSTextView
-            let new = change.newValue.flatMap(\.self) as? NSTextView
-            if new?.isFieldEditor == true { gains += 1 }
-            if old?.isFieldEditor == true { losses += 1 }
+            MainActor.assumeIsolated {
+                let gained = (change.newValue.flatMap(\.self) as? NSTextView)?.isFieldEditor == true
+                let lost = (change.oldValue.flatMap(\.self) as? NSTextView)?.isFieldEditor == true
+                changes.withLock { counts in
+                    if gained { counts.gains += 1 }
+                    if lost { counts.losses += 1 }
+                }
+            }
         }
         empty.needsPageFocus = empty.url != nil
         store.browser.select(empty, in: key)
         try? await Task.sleep(for: .seconds(1))
         observation.invalidate()
+        let (gains, losses) = changes.withLock { $0 }
         print("browser tab focus probe \(gains <= 1 && losses == 0 ? "PASS" : "FAIL"): address field focus gained \(gains), lost \(losses), now \(window.firstResponder.map { "\(type(of: $0))" } ?? "nil")")
     }
 

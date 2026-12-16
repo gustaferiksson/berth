@@ -3,6 +3,7 @@ import AppKit
 import BerthCore
 import Foundation
 import GhosttyTerminal
+import os
 
 extension Snapshot {
     static func probeLauncherDelete(store: Store, window: NSWindow) async {
@@ -125,9 +126,10 @@ extension Snapshot {
         if !store.canShowConversation, let view = store.tabs.first(where: { $0.id == store.selectedTabID })?.terminal.attachedPlatformView { window.makeFirstResponder(view) }
         for (index, entry) in entries.enumerated() {
             let before = name(window.firstResponder)
-            var transitions: [String] = []
+            let transitions = OSAllocatedUnfairLock(initialState: [String]())
             let observation = window.observe(\.firstResponder, options: [.old, .new]) { _, change in
-                transitions.append(name(change.newValue.flatMap(\.self)))
+                let responder = change.newValue.flatMap(\.self).map { "\(type(of: $0))" } ?? "nil"
+                transitions.withLock { $0.append(responder) }
             }
 
             entry.open()
@@ -146,7 +148,8 @@ extension Snapshot {
             let lineHeight = editor?.font.map { $0.ascender - $0.descender + $0.leading } ?? 0
             let passed = isField() && store.probeLauncherQuery == text && (editor?.frame.height ?? 0) >= lineHeight
             failures += passed ? 0 : 1
-            print("launcher focus \(entry.label) \(passed ? "PASS" : "FAIL"): before \(before), responders \(transitions), query \(store.probeLauncherQuery.debugDescription), field height \(editor?.frame.height ?? 0) for line height \(lineHeight)")
+            let responders = transitions.withLock { $0 }
+            print("launcher focus \(entry.label) \(passed ? "PASS" : "FAIL"): before \(before), responders \(responders), query \(store.probeLauncherQuery.debugDescription), field height \(editor?.frame.height ?? 0) for line height \(lineHeight)")
             guard index < entries.count - 1 else { break }
 
             store.launcherMode = nil
@@ -233,9 +236,10 @@ extension Snapshot {
                     window.makeFirstResponder(surface)
                 }
                 let previous = window.firstResponder
-                var transitions: [String] = []
+                let transitions = OSAllocatedUnfairLock(initialState: [String]())
                 let observation = window.observe(\.firstResponder, options: [.new]) { _, change in
-                    transitions.append(change.newValue.flatMap(\.self).map { "\(type(of: $0))" } ?? "nil")
+                    let responder = change.newValue.flatMap(\.self).map { "\(type(of: $0))" } ?? "nil"
+                    transitions.withLock { $0.append(responder) }
                 }
                 if racing { tab.terminal.requestFocus() }
                 guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "n", charactersIgnoringModifiers: "n", isARepeat: false, keyCode: 45) else { continue }
@@ -249,7 +253,8 @@ extension Snapshot {
                 observation.invalidate()
                 let passed = halfIsField && isField() && store.launcherMode == .newSession
                 failures += passed ? 0 : 1
-                print("launcher reclaim \(passed ? "PASS" : "FAIL") \(tab.kind) tab, focused first \(name(previous)), pending focus request \(racing): after open \(opened), after 0.5 s \(half), after 2 s \(name(window.firstResponder)), responders \(transitions), launcher \(String(describing: store.launcherMode))")
+                let responders = transitions.withLock { $0 }
+                print("launcher reclaim \(passed ? "PASS" : "FAIL") \(tab.kind) tab, focused first \(name(previous)), pending focus request \(racing): after open \(opened), after 0.5 s \(half), after 2 s \(name(window.firstResponder)), responders \(responders), launcher \(String(describing: store.launcherMode))")
                 store.launcherMode = nil
                 await settle { window.firstResponder === previous }
                 let returned = window.firstResponder === previous
