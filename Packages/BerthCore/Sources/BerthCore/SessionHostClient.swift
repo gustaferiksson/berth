@@ -16,11 +16,7 @@ public final class HostConnection {
         let result = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard result == 0 else {
-            let code = errno
-            close(descriptor)
-            throw SessionHostError.connectFailed(code)
-        }
+        guard result == 0 else { throw SessionHostError.connectFailed(errno) }
     }
 
     deinit {
