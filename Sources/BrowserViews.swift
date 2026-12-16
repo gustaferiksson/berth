@@ -6,7 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-let browserFocusLog = Logger(subsystem: "dev.gustaf.berth", category: "browser-focus")
+nonisolated let browserFocusLog = Logger(subsystem: "dev.gustaf.berth", category: "browser-focus")
 
 struct BrowserPane: View {
     let store: Store
