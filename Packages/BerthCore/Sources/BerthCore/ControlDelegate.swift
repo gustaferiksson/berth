@@ -69,6 +69,7 @@ public struct ControlDelegate: Codable, Equatable, Sendable {
     public var summary: String?
     public var pendingQuestion: String?
     public var note: String?
+    public var deliveryID: UUID?
 
     public init(delegateId: String, status: DelegateStatus, harness: String, title: String? = nil, summary: String? = nil, pendingQuestion: String? = nil, note: String? = nil) {
         self.delegateId = delegateId

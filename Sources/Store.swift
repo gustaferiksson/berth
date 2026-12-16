@@ -717,6 +717,7 @@ final class Store {
             await refreshTask?.value
             await restoreOpenTabs()
             isRestoringTabs = false
+            saveOpenTabs()
         }
     }
 
@@ -2094,7 +2095,9 @@ final class Store {
     private func claimNewSessions() {
         var claimed = Set(tabs.compactMap(\.sessionID))
         for index in tabs.indices where tabs[index].sessionID == nil {
-            guard let claim = tabs[index].agent.harness.claim, let session = claim(tabs[index].cleared?.date ?? tabs[index].opened, tabs[index].cwd, summaries, claimed) else { continue }
+            let tab = tabs[index]
+            let opened = tab.cleared?.date ?? control.delegates[tab.id]?.startedAt ?? tab.opened
+            guard let claim = tab.agent.harness.claim, let session = claim(opened, tab.cwd, summaries, claimed) else { continue }
 
             browser.rekey(from: BrowserModel.key(of: tabs[index]), to: session.id)
             tabs[index].sessionID = session.id
@@ -2341,6 +2344,8 @@ final class Store {
 
     func restoreOpenTabs() async {
         let saved = savedTabs()
+        let journal = control.savedDelegates()
+        defer { control.restoreDelegates(journal) }
         guard !saved.isEmpty else { return }
 
         let threshold = GeneralSettings.unloadIdleThreshold
@@ -2354,6 +2359,8 @@ final class Store {
                 if tab.isSelected == true { selected = id }
                 continue
             }
+            if let record = tab.id.flatMap({ journal?.records[$0] }), record.lastStatus != .takenOver { continue }
+
             if tab.kind == .shell {
                 openShell(cwd: tab.cwd, parent: parent)
             } else {

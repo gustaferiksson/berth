@@ -435,6 +435,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.continueHandoff(userActivity)
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !store.control.submittingWakes.isEmpty else { return .terminateNow }
+
+        store.isTerminating = true
+        let deadline = ContinuousClock.now + .seconds(3)
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [store] timer in
+            let shouldQuit = MainActor.assumeIsolated {
+                store.control.submittingWakes.isEmpty || ContinuousClock.now >= deadline
+            }
+            guard shouldQuit else { return }
+
+            timer.invalidate()
+            MainActor.assumeIsolated { sender.reply(toApplicationShouldTerminate: true) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_: Notification) {
         store.isTerminating = true
         store.saveOpenTabs()
