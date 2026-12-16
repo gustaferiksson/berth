@@ -891,7 +891,7 @@ final class RemoteServer {
                     isPinned: pinned.contains(id),
                     isFlagged: flagged.contains(id),
                     isCompacting: live?.isCompacting == true ? true : nil,
-                    parentID: store.parentLinks[id],
+                    parentID: store.isDelegate(id) || store.handoffLinks[id] != nil ? store.parentLinks[id] : nil,
                     waitingChildren: waiting > 0 ? waiting : nil
                 )
             }

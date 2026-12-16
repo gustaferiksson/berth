@@ -79,7 +79,7 @@ extension Snapshot {
 
             store.control.update()
             let opened = await runControlCLI(tool, arguments: ["open-session", "--agent", target.rawValue] + (UserDefaults.standard.bool(forKey: "snapshotHandoffLiveForeground") ? [] : ["--background"]) + ["--cwd", folder, "--", message], environment: store.control.environment(for: sourceID))
-            report("delegation accepted", opened.status == 0, opened.output)
+            report("open-session accepted", opened.status == 0, opened.output)
         }
         guard let newTab = store.tabs.first(where: { !before.contains($0.id) && $0.kind == .claude }) else { fail("no new tab opened") }
 
@@ -104,7 +104,11 @@ extension Snapshot {
         let title = store.sessionsByID[newSession]?.title
         if parts[0] == "handoff" { report("title carried", title == sourceTitle || store.sessionsByID[newSession]?.titleIsDerived == false, title ?? "none") }
         let sourceTask = store.task(containing: sourceSession)?.id
-        report("same task", sourceTask != nil && store.task(containing: newSession)?.id == sourceTask, "\(sourceTask ?? "none")")
+        if parts[0] == "handoff" {
+            report("same task", sourceTask != nil && store.task(containing: newSession)?.id == sourceTask, "\(sourceTask ?? "none")")
+        } else {
+            report("independent session", store.parentLinks[newSession] == nil && (sourceTask == nil || store.task(containing: newSession)?.id != sourceTask))
+        }
         if parts[0] == "handoff" {
             let inherited = await eventually(20) { store.pinnedSessions.contains { $0.id == newSession } && store.sessionsByID[newSession]?.pullRequests.contains { $0.number == 7 } == true }
             report("pin and pull request inherited", inherited != nil)

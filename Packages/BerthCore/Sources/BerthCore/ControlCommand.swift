@@ -60,6 +60,9 @@ public enum ControlCommand {
            berth read <tab> [--last | --turns <n>] [--json]
            berth close <tab>
            berth wait <tab> [--timeout <seconds>]
+
+    For a user handoff, run berth open-session --agent <agent> --cwd <dir> -- "<prompt>".
+    The user lands in the independent session. Put all context in the prompt.
     """
 
     public struct Invocation: Equatable {

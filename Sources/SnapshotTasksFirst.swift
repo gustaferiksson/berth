@@ -81,6 +81,7 @@ struct SnapshotTasksFirst {
             activity[session.id].map { LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: $0) }
         }
         store.parentLinks = ["b4": "b1", "c2": "c1", "c3": "c1", "d2": "d1"]
+        if Snapshot.delegateSidebar == nil { store.delegateSessionIDs.formUnion(["b4", "c2", "d2"]) }
         for id in ["a3", "c3"] { store.markUnread(id) }
 
         for (title, repo) in [("swift test", "berth"), ("pnpm dev", "web")] {
@@ -91,7 +92,7 @@ struct SnapshotTasksFirst {
         Snapshot.launchCommandOverride = "/bin/cat"
         defer { Snapshot.launchCommandOverride = previousCommand }
         let driven = ["b4", "c2"]
-        for session in sessions where driven.contains(session.id) || session.id == "b2" || session.id == "a1" || Snapshot.delegateSidebar != nil && session.id == "b1" {
+        for session in sessions where driven.contains(session.id) || session.id == "b2" || session.id == "a1" || Snapshot.delegateSidebar != nil && ["b1", "c3"].contains(session.id) {
             guard let tab = store.openSession(session.agent, cwd: session.cwd, resuming: session.id, checkout: .main, selectsTab: session.id == "a1") else {
                 Snapshot.fail("could not open Tasks First fixture tab for \(session.id)")
             }
@@ -148,6 +149,12 @@ struct SnapshotTasksFirst {
             store.showsDelegates = true
             let shown = store.sidebarLayout
             check("\(grouping.rawValue) shows active, Done and Snoozed delegates", fixtures.isSubset(of: listed(shown)) && shown.delegateTabIDs["b4"]?.contains(unclaimed) == true)
+            check("\(grouping.rawValue) the delegate nests", shown.childIDs["b1"]?.contains("b4") == true)
+            check(
+                "\(grouping.rawValue) an old open-session link keeps its own status and row",
+                store.parentLinks["c3"] == "c1" && listed(shown).contains("c3") && !shown.childIDs.values.joined().contains("c3")
+                    && !store.runningChildren(of: "c1").contains("c3")
+            )
             store.showsDelegates = false
             let hidden = store.sidebarLayout
             check("\(grouping.rawValue) hides delegates from sections and shortcuts", fixtures.isDisjoint(with: listed(hidden)) && !store.sidebarOrderedTabs.contains { $0.id == child.id || $0.id == unclaimed })
@@ -157,7 +164,21 @@ struct SnapshotTasksFirst {
                     && !layout.attentionIDs.contains("d2") && !layout.attentionTabIDs.contains(unclaimed)
             })
             let working = store.sidebarLayout(filter: "", status: .working)
-            check("\(grouping.rawValue) handoff and open-session child keep status", ["c2", "c3"].allSatisfy { listed(hidden).contains($0) && listed(working).contains($0) && !store.isDelegate($0) })
+            check("\(grouping.rawValue) the old open-session link still matches Working", listed(working).contains("c3"))
+            check(
+                "\(grouping.rawValue) the in-app handoff keeps its link, task and normal working row",
+                store.handoffLinks["c2"]?.sessionID == "c1" && store.parentLinks["c2"] == "c1"
+                    && store.task(containing: "c2")?.sessionIDs.contains("c1") == true
+                    && listed(hidden).contains("c2") && listed(working).contains("c2") && !shown.childIDs.values.joined().contains("c2")
+            )
+        }
+        if let legacy = store.sessionsByID["c3"] {
+            store.groupingMode = .tasks
+            store.fakeLiveSessions.removeAll { $0.sessionId == legacy.id }
+            store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: legacy.id, cwd: legacy.cwd, status: "waiting"))
+            store.refreshLive()
+            check("the old open-session link waits on its own row", store.sidebarLayout.attentionIDs.contains(legacy.id)
+                && store.waitingChildCount(of: "c1", waitingDelegates: 0) == 0)
         }
         let filtered = store.sidebarLayout(filter: "delegate permissions", status: .all)
         let filteredTabs = (filtered.active.map { [$0] } ?? []) + filtered.groups
@@ -187,7 +208,8 @@ struct SnapshotTasksFirst {
         writer.showsDelegates = false
         let reloaded = Store()
         check("stored identity and toggle reload without in-memory delegation state", reloaded.delegateStates.isEmpty
-            && reloaded.isDelegate("b4") && reloaded.parentLinks["b4"] == "b1" && !reloaded.showsDelegates)
+            && reloaded.isDelegate("b4") && reloaded.parentLinks["b4"] == "b1" && !reloaded.showsDelegates
+            && !reloaded.isDelegate("c3") && reloaded.parentLinks["c3"] == "c1")
 
         store.control.takeOver(child.id)
         let takenOver = store.sidebarLayout(filter: "", status: .working)
