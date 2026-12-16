@@ -57,10 +57,14 @@ extension Store {
     }
 
     func stopChildren(of parent: String) {
-        for child in runningChildren(of: parent) where liveBySession[child] != nil {
+        let children = runningChildren(of: parent).filter { liveBySession[$0] != nil }
+        guard !children.isEmpty else { return }
+
+        for child in children {
             stoppedChildren.insert(child)
             _ = interrupt(child)
         }
+        control.saveDelegates()
     }
 
     func unload(_ ids: [Tab.ID]) {

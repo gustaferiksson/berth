@@ -28,9 +28,11 @@ final class ControlService {
     @ObservationIgnored var startingChildren: [UUID: Int] = [:]
     @ObservationIgnored var pendingTurns: [UUID: Date] = [:]
     @ObservationIgnored var delegates: [UUID: DelegateRecord] = [:]
+    @ObservationIgnored var didRestoreDelegates = false
     @ObservationIgnored var delegateWatchers: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored var wakeQueues: [UUID: [(child: UUID, message: String, report: Int?)]] = [:]
+    @ObservationIgnored var wakeQueues: [UUID: [DelegateWake]] = [:]
     @ObservationIgnored var wakeDeliveries: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var submittingWakes = Set<Tab.ID>()
     @ObservationIgnored private var deferredBrowserSelections: [String: (tab: BrowserTab.ID, visible: BrowserTab.ID?)] = [:]
 
     init(store: Store) {
@@ -83,6 +85,7 @@ final class ControlService {
     }
 
     private func stop() {
+        if server != nil, store.persistsTabs { UserDefaults.standard.removeObject(forKey: DelegateJournal.key) }
         server?.stop()
         server = nil
         try? FileManager.default.removeItem(atPath: Self.directory + "/token")
@@ -120,7 +123,11 @@ final class ControlService {
 
         if request.operation.isTask { return handleTask(request, for: caller) }
 
-        if request.operation.isDelegate { return await handleDelegate(request, for: caller) }
+        if request.operation.isDelegate {
+            guard !store.isRestoringTabs else { return .failure("Berth is still restoring its tabs. Try again in a moment.") }
+
+            return await handleDelegate(request, for: caller)
+        }
 
         if request.operation == .compacting {
             store.markCompacting(tab: caller)

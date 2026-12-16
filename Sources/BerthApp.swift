@@ -435,6 +435,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.continueHandoff(userActivity)
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !store.control.submittingWakes.isEmpty else { return .terminateNow }
+
+        store.isTerminating = true
+        Task {
+            while !store.control.submittingWakes.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_: Notification) {
         store.isTerminating = true
         store.saveOpenTabs()
