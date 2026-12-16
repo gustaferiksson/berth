@@ -45,11 +45,13 @@ struct SidebarSources {
 }
 
 extension Store {
-    func matchesStatus(_ status: SidebarStatus, _ session: SessionSummary) -> Bool {
-        switch status {
+    func matchesStatus(_ status: SidebarStatus, _ session: SessionSummary, waitingDelegates: Int = 0) -> Bool {
+        if status != .all, status != .flagged, isDelegate(session.id) { return false }
+
+        return switch status {
         case .all: true
         case .working: liveBySession[session.id]?.activity == .working
-        case .needsYou: if case .needsInput = liveBySession[session.id]?.activity { true } else { false }
+        case .needsYou: if case .needsInput = liveBySession[session.id]?.activity { true } else { waitingDelegates > 0 }
         case .unread: isUnread(session)
         case .flagged: flaggedIDs.contains(session.id)
         case .shell: backgroundShellIDs.contains(session.id)
@@ -58,10 +60,16 @@ extension Store {
 
     func sidebarCount(_ status: SidebarStatus) -> Int {
         let hidden = Set((archivedSessions + snoozedSessions).map(\.id))
-        return sessionsByID.values.count(where: { !hidden.contains($0.id) && matchesStatus(status, $0) })
+        let waiting = status == .needsYou ? waitingDelegateCounts : [:]
+        let sessions = sessionsByID.values.count { session in
+            let count = waiting[.session(session.id), default: 0]
+            return (showsDelegates || !isDelegate(session.id)) && (!hidden.contains(session.id) || count > 0)
+                && matchesStatus(status, session, waitingDelegates: count)
+        }
+        return sessions + waiting.keys.count { if case .tab = $0 { true } else { false } }
     }
 
-    var sidebarSources: SidebarSources {
+    private func sidebarSources(waiting: [SidebarItem: Int]) -> SidebarSources {
         let active = sidebarActive
         let groups = sidebarGroups
         let liveIDs = activeLiveIDs
@@ -78,10 +86,68 @@ extension Store {
                 return sessionsByID[id]
             } + children
         }
-        let attention = Dictionary(candidates.map { ($0.id, $0) }) { first, _ in first }.values
-            .filter { if case .needsInput = liveBySession[$0.id]?.activity { true } else { false } }
+        let parents = waiting.keys.compactMap { item -> SessionSummary? in
+            guard case let .session(id) = item else { return nil }
+
+            return sessionsByID[id]
+        }
+        let attention = Dictionary((candidates + parents).map { ($0.id, $0) }) { first, _ in first }.values
+            .filter { matchesStatus(.needsYou, $0, waitingDelegates: waiting[.session($0.id), default: 0]) }
             .sorted { ($1.lastPrompt, $0.id) < ($0.lastPrompt, $1.id) }
         return SidebarSources(active: active, groups: groups, attention: attention)
+    }
+
+    var activeLiveIDs: Set<String> { groupingMode == .tasks ? [] : Set(liveSessions.map(\.id)) }
+
+    var sidebarActive: SidebarSource? {
+        guard groupingMode != .tasks else { return nil }
+
+        let starting = unlistedClaudeTabs
+        guard !liveSessions.isEmpty || !starting.isEmpty else { return nil }
+
+        return (SessionGroup(kind: .active, sessions: liveSessions), starting, SessionTask.activeEntries(of: liveSessions, tasks: sessionTasks))
+    }
+
+    private var unlistedClaudeTabs: [Tab] {
+        let listed = Set(activeSessions.map(\.id))
+        return tabs.filter { tab in
+            guard tab.kind == .claude else { return false }
+            guard let id = tab.sessionID else { return true }
+
+            return !listed.contains(id) && (!isDelegate(id, tabID: tab.id) || sessionsByID[id] == nil)
+        }
+    }
+
+    var sidebarGroups: [SidebarSource] {
+        if groupingMode == .tasks {
+            let group = groups.first ?? SessionGroup(kind: .tasks, sessions: [])
+            let starting = unlistedClaudeTabs
+            let entries = SessionTask.taskEntries(of: group.sessions, tasks: sessionTasks)
+            return entries.isEmpty && starting.isEmpty ? [] : [(group, starting, entries)]
+        }
+
+        let liveIDs = activeLiveIDs
+        return groups
+            .map { group in (group, [], SessionTask.entries(of: group.sessions, tasks: sessionTasks, liveIDs: liveIDs)) }
+            .filter { $0.0.custom != nil || !$0.2.isEmpty }
+    }
+
+    func selectTab(number: Int) {
+        let candidates = sidebarOrderedTabs
+        guard !candidates.isEmpty else { return }
+
+        let target = number >= 9 ? candidates[candidates.count - 1] : candidates.indices.contains(number - 1) ? candidates[number - 1] : nil
+        guard let target else { return }
+
+        activate(.tab(target.id))
+    }
+
+    func cycleTab(by offset: Int) {
+        let candidates = sidebarOrderedTabs
+        guard !candidates.isEmpty else { return }
+
+        let current = candidates.firstIndex { $0.id == mainTabID } ?? 0
+        activate(.tab(candidates[(current + offset + candidates.count) % candidates.count].id))
     }
 
     var sidebarLayout: SidebarLayout { sidebarLayout(filter: sidebarFilter, status: sidebarStatus) }
@@ -105,17 +171,25 @@ extension Store {
             + layout.groups.flatMap(groupTabs)
     }
 
-    func sidebarLayout(filter: String, status: SidebarStatus) -> SidebarLayout {
+    func sidebarLayout(filter: String, status: SidebarStatus, showsDelegates: Bool? = nil) -> SidebarLayout {
         let words = filter.split(whereSeparator: \.isWhitespace).map(String.init)
+        let includesDelegates = (showsDelegates ?? self.showsDelegates) || !words.isEmpty
+        let waiting = waitingDelegateCounts
         let matches = { (fields: [String]) in words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } } }
+        let includesSession = { (id: String) in includesDelegates || !self.isDelegate(id) }
+        let matchesSessionStatus = { (session: SessionSummary) in
+            includesSession(session.id) && self.matchesStatus(status, session, waitingDelegates: waiting[.session(session.id), default: 0])
+        }
         let matchesSession = { (session: SessionSummary) in
-            self.matchesStatus(status, session) && (words.isEmpty || matches([session.title, URL(filePath: session.checkout).lastPathComponent] + session.branches + (self.pullRequest(for: session).map { ["#\($0.number)"] } ?? []) + session.issueRefs.map { "#\($0.number)" }))
+            matchesSessionStatus(session) && (words.isEmpty || matches([session.title, URL(filePath: session.checkout).lastPathComponent] + session.branches + (self.pullRequest(for: session).map { ["#\($0.number)"] } ?? []) + session.issueRefs.map { "#\($0.number)" }))
         }
         let isFiltering = !words.isEmpty || status != .all
         let matchesTab = { (tab: Tab) in
-            status == .all && (words.isEmpty || matches([tab.title(terminalTitle: tab.terminal.title, sessionTitle: self.sessionTitle(of: tab)), URL(filePath: tab.folder).lastPathComponent]))
+            (status == .all || status == .needsYou && waiting[.tab(tab.id)] != nil)
+                && (includesDelegates || !self.isDelegate(tab.sessionID, tabID: tab.id))
+                && (words.isEmpty || matches([tab.title(terminalTitle: tab.terminal.title, sessionTitle: self.sessionTitle(of: tab)), URL(filePath: tab.folder).lastPathComponent]))
         }
-        let sources = sidebarSources
+        let sources = sidebarSources(waiting: waiting)
         let source = (sources.active.map { [$0] } ?? []) + sources.groups
         let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
         let attention = Set(sources.attention.map(\.id))
@@ -124,26 +198,38 @@ extension Store {
             case let .session(id): [id]
             case let .task(id): sessionTasksByID[id]?.sessions.map(\.id) ?? []
             }
-        }
-        let parentIDs = Set(entryIDs + sources.attention.map(\.id) + pinnedSessions.map(\.id))
+        }.filter(includesSession)
+        let parentIDs = Set(entryIDs + sources.attention.map(\.id) + pinnedSessions.lazy.map(\.id).filter(includesSession))
         let isChild = { (id: String) in
             !isFiltering && self.handoffLinks[id] == nil && self.parentLinks[id].map { $0 != id && parentIDs.contains($0) } == true
         }
         let nests = { (id: String) in isChild(id) && !attention.contains(id) }
         let childIDs = Dictionary(grouping: entryIDs.filter(nests)) { self.parentLinks[$0] ?? "" }
+        let attentionTabIDs = tabs.filter { waiting[.tab($0.id)] != nil && matchesTab($0) }.map(\.id)
+        let attentionTabs = Set(attentionTabIDs)
+        var delegateTabIDs: [String: [Tab.ID]] = [:]
+        if includesDelegates, !isFiltering {
+            for child in tabs where child.sessionID == nil && isDelegate(nil, tabID: child.id) {
+                guard let parentTab = delegateStates[child.id]?.parentTab, let parent = tabs.first(where: { $0.id == parentTab })?.sessionID,
+                      parentIDs.contains(parent) else { continue }
+
+                delegateTabIDs[parent, default: []].append(child.id)
+            }
+        }
+        let nestedTabs = Set(delegateTabIDs.values.joined())
         let sidebarGroups = source.compactMap { group, tabs, entries -> SidebarLayout.Group? in
-            let tabs = tabs.filter(matchesTab)
+            let tabs = tabs.filter { !attentionTabs.contains($0.id) && !nestedTabs.contains($0.id) && matchesTab($0) }
             let entries = entries.compactMap { entry -> SidebarLayout.Entry? in
                 switch entry {
                 case let .session(id):
-                    return attention.contains(id) || nests(id) || sessionsByID[id].map(matchesSession) == false ? nil : .session(id)
+                    return !includesSession(id) || attention.contains(id) || nests(id) || sessionsByID[id].map(matchesSession) == false ? nil : .session(id)
 
                 case let .task(id):
                     guard let task = sessionTasks.first(where: { $0.id == id }) else { return nil }
 
                     let isTaskMatch = words.isEmpty || matches([task.title] + (task.issue.map { ["#\($0.number)"] } ?? []))
-                    let roots = task.sessions.filter { !isChild($0.id) }
-                    let matchingIDs = roots.filter { !attention.contains($0.id) && matchesStatus(status, $0) && (isTaskMatch || matchesSession($0)) }.map(\.id)
+                    let roots = task.sessions.filter { includesSession($0.id) && !isChild($0.id) }
+                    let matchingIDs = roots.filter { !attention.contains($0.id) && matchesSessionStatus($0) && (isTaskMatch || matchesSession($0)) }.map(\.id)
                     guard !matchingIDs.isEmpty else { return nil }
                     guard task.sessions.count != 1, roots.count != 1 || self.tasks.tasks.first(where: { $0.id == id })?.origin == .local else { return matchingIDs.first.map { .session($0) } }
 
@@ -180,23 +266,17 @@ extension Store {
             )
         }
         let terminalIDs = terminals.filter(matchesTab).map(\.id)
-        let unclaimedDelegates = tabs.filter { $0.sessionID == nil && delegateParent(of: $0.id) != nil && matchesTab($0) }
-        let attentionTabIDs = unclaimedDelegates.filter { delegateStates[$0.id]?.status == .waiting }.map(\.id)
-        let delegateTabIDs = unclaimedDelegates.filter { delegateStates[$0.id]?.status != .waiting }.reduce(into: [String: [Tab.ID]]()) { nested, child in
-            guard let parentTab = delegateStates[child.id]?.parentTab, let parent = tabs.first(where: { $0.id == parentTab })?.sessionID else { return }
-
-            nested[parent, default: []].append(child.id)
-        }
         let liveIDs = activeLiveIDs
         let pinnedIDs = pinnedSessions.filter { !liveIDs.contains($0.id) && !attention.contains($0.id) && matchesSession($0) }.map(\.id)
-        let archivedIDs = archivedSessions.filter(matchesSession).map(\.id)
-        let snoozedIDs = snoozedSessions.filter(matchesSession).map(\.id)
+        let archivedIDs = archivedSessions.filter { matchesSession($0) && !attention.contains($0.id) }.map(\.id)
+        let snoozedIDs = snoozedSessions.filter { matchesSession($0) && !attention.contains($0.id) }.map(\.id)
         let hasHidden = !archivedSessions.isEmpty || !snoozedSessions.isEmpty
         let isEmpty = hasScanned && groups.isEmpty && pinnedSessions.isEmpty && tabs.isEmpty && !hasHidden
         return SidebarLayout(
             terminalIDs: terminalIDs,
             attentionIDs: attentionIDs,
             attentionTabIDs: attentionTabIDs,
+            waitingDelegateCounts: waiting,
             delegateTabIDs: delegateTabIDs,
             childIDs: childIDs,
             pinnedIDs: pinnedIDs,

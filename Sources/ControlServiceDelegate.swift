@@ -229,7 +229,7 @@ extension ControlService {
             if let takeover = takeoverResult(for: id) { return takeover }
 
             store.setDelegate(id, \.pendingQuestion, to: result.pendingQuestion)
-            result.note = "It needs an answer from the user in Berth. Berth shows it under Needs Attention."
+            result.note = "It needs an answer from the user in Berth. Needs Attention shows the parent session with a waiting delegate count."
         }
         guard status == .idle || status == .failed else { return result }
 

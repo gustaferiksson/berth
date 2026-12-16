@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SidebarSettings: View {
     static let showsHeadlessKey = "showsHeadlessSessions"
+    static let showsDelegatesKey = "showsDelegates"
 
     let page: SettingsTab
 
@@ -68,6 +69,9 @@ struct SidebarSettings: View {
             } else if id == .showsHeadlessSessions {
                 Toggle(isOn: $showsHeadless) { SettingLabel(id) }
                     .settingRow(id, key: Self.showsHeadlessKey)
+            } else if id == .showsDelegates {
+                Toggle(isOn: $store.showsDelegates) { SettingLabel(id) }
+                    .settingRow(id, key: Self.showsDelegatesKey)
             } else if id == .richPreviews {
                 Toggle(isOn: $richPreviews) { SettingLabel(id) }
                     .settingRow(id, key: ItemPreviewSetting.key)

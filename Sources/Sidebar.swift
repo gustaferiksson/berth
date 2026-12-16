@@ -1,5 +1,6 @@
 import BerthCore
 import BerthUI
+import GhosttyTerminal
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -45,6 +46,7 @@ struct SidebarLayout: Equatable {
     let terminalIDs: [Tab.ID]
     let attentionIDs: [String]
     let attentionTabIDs: [Tab.ID]
+    let waitingDelegateCounts: [SidebarItem: Int]
     let delegateTabIDs: [String: [Tab.ID]]
     let childIDs: [String: [String]]
     let pinnedIDs: [String]
@@ -364,11 +366,11 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, !layout.attentionIDs.isEmpty || !layout.attentionTabIDs.isEmpty {
                 SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionTabIDs.count + layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
                     ForEach(layout.attentionTabIDs, id: \.self) { id in
-                        TabItem(id: id, select: select)
+                        TabItem(id: id, waitingDelegates: layout.waitingDelegateCounts[.tab(id), default: 0], select: select)
                             .id(SidebarItem.tab(id))
                     }
                     ForEach(layout.attentionIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .attention, select: select)
+                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], select: select)
                             .id(SidebarItem.session(id))
                         ForEach(children(of: id), id: \.self, content: childItem)
                     }
@@ -813,28 +815,28 @@ private struct TabItem: View {
     let id: Tab.ID
     var style = SidebarRowStyle.row
     var childIndent = 0.0
+    var waitingDelegates = 0
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let tab = store.tabs.first { $0.id == id }
+        let isDelegate = tab.map { $0.kind == .claude && store.isDelegate($0.sessionID, tabID: $0.id) } ?? false
         let watch = tab?.sessionID.flatMap { store.pullRequestWatch(for: $0) }
         Group {
             HStack(spacing: 0) {
                 if let tab, tab.kind == .shell {
                     TabRow(tab: tab, live: nil, terminal: tab.terminal)
                         .help((tab.folder as NSString).abbreviatingWithTildeInPath)
-                } else if let tab, style == .child, let delegate = store.delegateStates[id] {
-                    let live = tab.sessionID.flatMap { store.liveBySession[$0] }
-                    let state = store.rowState(of: live) ?? (delegate.status == .waiting ? .needsYou(delegate.pendingQuestion) : delegate.status.isRunning ? .working : nil)
-                    ChildRow(title: store.sessionTitle(of: tab) ?? delegate.title, harness: tab.agent.harness, state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(id), since: delegate.startedAt)
+                } else if let tab, isDelegate {
+                    ChildRow(title: store.sessionTitle(of: tab) ?? tab.title(terminalTitle: tab.terminal.title, sessionTitle: nil), harness: tab.agent.harness, since: tab.opened, isDelegate: true, isNested: style == .child)
                         .padding(.leading, childIndent)
                 } else if let tab {
-                    TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, terminal: tab.terminal)
+                    TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, waitingChildren: waitingDelegates, terminal: tab.terminal)
                 }
             }
-            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: style == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))
+            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: isDelegate || style == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))
             .help(tab?.kind == .shell ? (tab?.folder as NSString?)?.abbreviatingWithTildeInPath ?? "" : "")
             .contextMenu {
                 if store.multiSelection.contains(.tab(id)) {
@@ -877,12 +879,14 @@ private struct SessionItem: View {
     var childIndent = 0.0
     var isDimmed = false
     var isTaskMember = false
+    var waitingDelegates = 0
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let session = store.sessionsByID[id]
+        let isDelegate = store.isDelegate(id)
         let tab = store.tab(forSession: id)
         let live = store.liveBySession[id]
         let isLocked = tab == nil && !store.isRestoringTabs && store.isLockedElsewhere(live)
@@ -892,9 +896,9 @@ private struct SessionItem: View {
         let task = store.task(containing: id)
         Group {
             VStack(alignment: .leading, spacing: 0) {
-                if let session, place == .child {
-                    ChildRow(title: session.title, harness: session.agent.harness, state: store.rowState(of: live), isUnread: store.rowState(of: .session(id)).isUnread, isOpen: tab != nil, isControlled: tab.map { store.controlledTabs.contains($0.id) } ?? false, since: session.lastPrompt)
-                        .padding(.leading, childIndent)
+                if let session, isDelegate || place == .child {
+                    ChildRow(title: session.title, harness: session.agent.harness, state: isDelegate ? nil : store.rowState(of: live), isUnread: !isDelegate && store.rowState(of: .session(id)).isUnread, isOpen: !isDelegate && tab != nil, isControlled: !isDelegate && (tab.map { store.controlledTabs.contains($0.id) } ?? false), since: session.lastPrompt, isDelegate: isDelegate, isNested: place == .child)
+                        .padding(.leading, childIndent + (isTaskMember ? Self.memberIndent : 0))
                         .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                 } else if let session {
                     let presentation = taskPresentation(for: session, in: task, hasPullRequest: !pullRequests.isEmpty)
@@ -917,7 +921,7 @@ private struct SessionItem: View {
                         isSnoozed: place == .snoozed,
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
-                        waitingChildren: store.waitingChildCount(of: id),
+                        waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
                         showsLockedNotice: store.lockedSessionID == id
                     )
                     .padding(.leading, presentation != nil && isTaskMember ? (isDelegatedChild(of: task) ? 2 * Self.memberIndent : Self.memberIndent) : 0)
@@ -925,7 +929,7 @@ private struct SessionItem: View {
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: place == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: isDelegate || place == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")

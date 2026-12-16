@@ -20,8 +20,8 @@ extension Store {
         }
     }
 
-    func waitingChildCount(of parent: String) -> Int {
-        parentLinks.count { $0.value == parent && isWaitingOnUser(liveBySession[$0.key]) } + stalledDelegateCount(of: parent)
+    func waitingChildCount(of parent: String, waitingDelegates: Int) -> Int {
+        parentLinks.count { $0.value == parent && !isDelegate($0.key) && isWaitingOnUser(liveBySession[$0.key]) } + waitingDelegates
     }
 
     private func isWaitingOnUser(_ live: LiveSession?) -> Bool {
@@ -104,6 +104,10 @@ extension Store {
 
         if let childID = child.sessionID, let parentID = parent.sessionID {
             setParentLink(child: childID, parent: parentID)
+            if isDelegate(childID, tabID: id), !delegateSessionIDs.contains(childID) {
+                delegateSessionIDs.insert(childID)
+                syncSidebarRows()
+            }
         } else {
             parentClaims[id] = (parent.id, parent.sessionID)
         }
@@ -121,6 +125,7 @@ extension Store {
 
             parentClaims[id] = nil
             setParentLink(child: child, parent: parent)
+            if isDelegate(child, tabID: id), !delegateSessionIDs.contains(child) { delegateSessionIDs.insert(child) }
         }
     }
 
