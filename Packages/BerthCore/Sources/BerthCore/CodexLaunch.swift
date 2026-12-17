@@ -10,7 +10,7 @@ public enum CodexLaunch {
         let resumes = start == .resume || start == .attach
         let resume = resumes ? " resume \"$\(ClaudeLaunch.sessionVariable)\"" : ""
         let mcp = options.berthMCP && start != .attach ? #" -c "mcp_servers.berth.command=\"$\#(ClaudeLaunch.mcpCommandVariable)\"" -c "mcp_servers.berth.args=[\"mcp\"]" -c "mcp_servers.berth.env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\"]" -c "mcp_servers.berth.default_tools_approval_mode=\"approve\"""# : ""
-        return #"/bin/zsh -ilc '\#(launch) -c "tui.terminal_title=[\"spinner\",\"run-state\"]"\#(mcp)\#(model)\#(effort)\#(resume) || exec /bin/zsh -il'"#
+        return #"/bin/zsh -ilc '\#(launch) -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false\#(mcp)\#(model)\#(effort)\#(resume) || exec /bin/zsh -il'"#
     }
 
     public static func claim(for opened: Date, cwd: String, in sessions: [SessionSummary], excluding claimed: Set<String>) -> SessionSummary? {
