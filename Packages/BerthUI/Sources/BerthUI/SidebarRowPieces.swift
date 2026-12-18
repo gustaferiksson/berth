@@ -132,16 +132,17 @@ public struct StatusSlot: View {
         ZStack {
             Circle()
                 .fill(.quaternary)
+                .frame(width: 14, height: 14)
             Group {
                 if case let .harness(harness) = mark {
                     Image(harness.asset)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 11, height: 11)
+                        .frame(width: 9, height: 9)
                         .accessibilityLabel(harness.name)
                 } else if case let .symbol(name) = mark {
                     Image(systemName: name)
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 8, weight: .medium))
                         .accessibilityHidden(true)
                 }
             }
