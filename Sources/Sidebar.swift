@@ -686,6 +686,7 @@ private struct SidebarList: View, Equatable {
             isExpanded: expansion,
             accessory: singleFolder != nil || custom != nil ? newSessionAccessory(folder: singleFolder, custom: custom) : nil,
             replacementTitle: rename
+            symbol: source.folder == nil ? nil : "folder",
         )
         .contextMenu {
             if let custom {

@@ -607,13 +607,19 @@ struct GroupingTests {
         #expect(groups.map(\.title) == ["acme-web", "First", "Second", "acme-api"])
     }
 
-    @Test func flatModeGroupsByDayNewestFirst() {
+    @Test func flatModeGroupsProjectsThenFoldersOutsideAnyProjectByDay() {
         let day: TimeInterval = 86_400
-        let sessions = [session("old", "/a", ago: 30 * day), session("api", "/b", ago: 3 * day), session("new", "/c"), session("web", "/d", ago: 60), session("yesterday", "/e", ago: 0.5 * day)]
-        let groups = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: [:], now: now, calendar: calendar).groups(sessions)
-        #expect(groups.map(\.id) == ["recent:today", "recent:yesterday", "recent:thisWeek", "recent:older"])
-        #expect(groups.map(\.title) == ["Today", "Yesterday", "This Week", "Older"])
-        #expect(groups[0].sessions.map(\.id) == ["new", "web"])
+        let sessions = [
+            session("old", "/a", ago: 30 * day), session("api", "/b", ago: 3 * day), session("new", "/c"), session("web", "/d", ago: 60), session("yesterday", "/e", ago: 0.5 * day),
+            session("repo-old", "/r/nova", ago: 40 * day), session("repo-new", "/r/web-filters", ago: 2 * day), session("repo-root", "/r/web", ago: 9 * day),
+        ]
+        let roots = ["/r/web-filters": "/r/web", "/r/web": "/r/web", "/r/nova": "/r/nova", "/a": "/a"]
+        let groups = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: roots, gitRoots: ["/r/web", "/r/nova"], now: now, calendar: calendar).groups(sessions)
+        #expect(groups.map(\.id) == ["/r/web", "/r/nova", "recent:today", "recent:thisWeek", "recent:older"])
+        #expect(groups.map(\.title) == ["web", "nova", "Today", "This Week", "Older"])
+        #expect(groups[0].sessions.map(\.id) == ["repo-new", "repo-root"])
+        #expect(groups[2].sessions.map(\.id) == ["new", "web"])
+        #expect(groups[3].sessions.map(\.id) == ["yesterday", "api"])
     }
 
     @Test func movingAGroupStoresEveryCustomSlotInDisplayOrder() {
