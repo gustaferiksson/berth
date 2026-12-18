@@ -26,7 +26,10 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
 - Activity and Repository put live sessions and open Claude tabs without a transcript in Active,
   between Needs Attention and Pinned. A task with a live member sits in Active.
   Reorders wait for the pointer to leave the sidebar.
-- Activity and Tasks use 47 pt session rows in the groups, Active, Needs Attention and Pinned.
+- History rows (the repository and day sections, Snoozed and Done) are one-line 28 pt rows with the title in
+  secondary colour (`HistoryRowLine`); Settings > Sidebar > Extra row line adds a second line with the last activity,
+  project, branch or both, which makes them 47 pt.
+- Activity and Tasks use 47 pt session rows in Active, Needs Attention, Pinned and the Tasks list.
   The title comes first. The second line shows the folder or differing details, with any row PR at the end.
   Terminal, open-tab and Repository session rows use the same two lines as task rows (a Repository row's second line: repository, branch unless main, the agent icon for non-Claude, last activity, pull request).
 - Custom groups and the mode persist in UserDefaults. Snapshots never write them.

@@ -25,7 +25,7 @@ struct SessionRow: View {
     let suggestion: String?
     let issue: IssueRef?
     let isArchived: Bool
-    let isSnoozed: Bool
+    var history: HistoryRowLine?
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
     var waitingChildren = 0
@@ -37,15 +37,21 @@ struct SessionRow: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        taskContent(taskPresentation ?? loosePresentation)
-            .frame(height: SidebarRowLayout.twoLineHeight)
-            .popover(isPresented: Binding(get: { showsLockedNotice }, set: { if !$0 { store.lockedSessionID = nil } }), arrowEdge: .trailing) {
-                Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
-                    .font(.callout)
-                    .frame(width: 280)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(16)
+        Group {
+            if let history {
+                historyContent(history)
+            } else {
+                taskContent(taskPresentation ?? loosePresentation)
             }
+        }
+        .frame(height: history == .off ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight)
+        .popover(isPresented: Binding(get: { showsLockedNotice }, set: { if !$0 { store.lockedSessionID = nil } }), arrowEdge: .trailing) {
+            Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
+                .font(.callout)
+                .frame(width: 280)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16)
+        }
     }
 
     private var loosePresentation: TaskPresentation {
@@ -94,9 +100,42 @@ struct SessionRow: View {
         }
     }
 
+    private func historyContent(_ line: HistoryRowLine) -> some View {
+        let state = store.rowState(of: live)
+        return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
+            HStack(spacing: Self.columnSpacing) {
+                StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
+                titleContent
+                if let handoff { handoffButton(handoff) }
+                Spacer(minLength: 0)
+                flagsAndContext
+                pullRequestOrWatch(state: state)
+                ageAndActions
+            }
+            .frame(height: SidebarRowLayout.titleLineHeight)
+            if line != .off {
+                Text(verbatim: historyDetail(line) ?? "")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, StatusSlot.width + Self.columnSpacing)
+                    .frame(height: SidebarRowLayout.extraLineHeight)
+            }
+        }
+    }
+
+    private func historyDetail(_ line: HistoryRowLine) -> String? {
+        if line == .activity { return session.recap }
+
+        let project = URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent
+        if line == .project { return project }
+        if line == .branch { return session.branch }
+        return [project, session.branch].compactMap(\.self).joined(separator: " · ")
+    }
+
     private var titleContent: some View {
         HStack(spacing: Self.columnSpacing) {
-            RowTitle(title: session.title, isUnread: isUnread, isSecondary: isArchived || isSnoozed, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
+            RowTitle(title: session.title, isUnread: isUnread, isSecondary: history != nil && !isUnread, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
             if let suggestion {
                 RowGlyph(symbol: "sparkle", title: suggestion)
             }
@@ -202,6 +241,7 @@ struct TaskRow: View {
     let task: SessionTask
     let memberIDs: [String]
     let isExpanded: Bool
+    var isOneLine = false
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -232,6 +272,9 @@ struct TaskRow: View {
                         .fixedSize()
                 }
                 Spacer(minLength: 0)
+                if isOneLine, let pullRequest = store.sharedSidebarPullRequests[task.id] {
+                    SidebarPullRequestTag(pullRequest: pullRequest)
+                }
                 if !isExpanded {
                     Text(memberIDs.count, format: .number)
                         .font(.caption.monospacedDigit())
@@ -247,20 +290,22 @@ struct TaskRow: View {
                     .accessibilityHidden(true)
             }
             .frame(height: SidebarRowLayout.titleLineHeight)
-            HStack(spacing: 6) {
-                Text(verbatim: repositories.joined(separator: ", "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let pullRequest = store.sharedSidebarPullRequests[task.id] {
-                    SidebarPullRequestTag(pullRequest: pullRequest)
+            if !isOneLine {
+                HStack(spacing: 6) {
+                    Text(verbatim: repositories.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let pullRequest = store.sharedSidebarPullRequests[task.id] {
+                        SidebarPullRequestTag(pullRequest: pullRequest)
+                    }
                 }
+                .padding(.leading, StatusSlot.width + 6)
+                .frame(height: SidebarRowLayout.extraLineHeight)
             }
-            .padding(.leading, StatusSlot.width + 6)
-            .frame(height: SidebarRowLayout.extraLineHeight)
         }
-        .frame(height: SidebarRowLayout.twoLineHeight)
+        .frame(height: isOneLine ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight)
         .help(isExpanded ? "Collapse task" : "Expand task")
         .accessibilityValue(isExpanded ? "expanded" : "collapsed")
         .accessibilityElement(children: .combine)
