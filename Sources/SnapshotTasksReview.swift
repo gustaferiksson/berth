@@ -177,6 +177,11 @@ extension Snapshot {
         files: [ReviewFile(path: "package.json", oldPath: nil, status: .modified, additions: 2, deletions: 1), ReviewFile(path: "src/runtime.ts", oldPath: nil, status: .added, additions: 14, deletions: nil)]
     )
 
+    static let exportPullRequestFixture = ReviewPullRequestFiles(
+        compare: .range(base: String(repeating: "4", count: 40), head: String(repeating: "5", count: 40)),
+        files: [ReviewFile(path: "Sources/Usage/InvoiceLine.swift", oldPath: nil, status: .added, additions: 81, deletions: nil), ReviewFile(path: "Sources/Usage/UsageCounter.swift", oldPath: nil, status: .modified, additions: 12, deletions: 1)]
+    )
+
     static let tasksReviewManyRepositories = UserDefaults.standard.bool(forKey: "snapshotReviewManyRepos")
 
     static let tasksReviewExtraRepositories: [String] = {

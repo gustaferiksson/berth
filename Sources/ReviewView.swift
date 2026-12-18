@@ -775,9 +775,12 @@ struct ReviewFileList: View {
     }
 
     private var availableScopes: [ReviewScope] {
-        ReviewScope.allCases.filter { scope in
+        let drillsIntoPullRequest = store.task(containing: sessionID).flatMap { store.reviewRepoTabs[$0.id] }.flatMap { ReviewRepoSelection($0).pullRequest } != nil
+        if drillsIntoPullRequest { return [.changes] }
+
+        return ReviewScope.allCases.filter { scope in
             if scope == .commits || scope == .files { return hasOwnRepository }
-            if scope == .edited { return shownRepo == nil || shownRepo == ownRoot && shownStackedPullRequest == nil }
+            if scope == .edited { return shownRepo == nil || shownRepo == ownRoot }
             return true
         }
     }

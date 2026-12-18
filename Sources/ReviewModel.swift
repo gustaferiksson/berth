@@ -383,6 +383,10 @@ final class ReviewModel {
                 pullRequestFiles[location] = Snapshot.stackedPullRequestFixture
                 return Snapshot.stackedPullRequestFixture
             }
+            if Snapshot.output != nil, Snapshot.reviewSections == "three", link.repository == "acme/billing", (51...55).contains(link.number) {
+                pullRequestFiles[location] = Snapshot.exportPullRequestFixture
+                return Snapshot.exportPullRequestFixture
+            }
             if Snapshot.output != nil, Snapshot.reviewSelectedPullRequestNumber == link.number {
                 pullRequestFiles[location] = Snapshot.reviewDiffFixture
                 return Snapshot.reviewDiffFixture
