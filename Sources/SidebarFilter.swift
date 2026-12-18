@@ -175,7 +175,8 @@ extension Store {
         let includesDelegates = (showsDelegates ?? self.showsDelegates) || !words.isEmpty
         let waiting = waitingDelegateCounts
         let matches = { (fields: [String]) in words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } } }
-        let includesSession = { (id: String) in includesDelegates || !self.isDelegate(id) }
+        let handoffSources = words.isEmpty ? Set(handoffLinks.compactMap { sessionsByID[$0.key] == nil ? nil : $0.value.sessionID }) : []
+        let includesSession = { (id: String) in (includesDelegates || !self.isDelegate(id)) && !handoffSources.contains(id) }
         let matchesSessionStatus = { (session: SessionSummary) in
             includesSession(session.id) && self.matchesStatus(status, session, waitingDelegates: waiting[.session(session.id), default: 0])
         }

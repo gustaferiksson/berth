@@ -924,7 +924,7 @@ private struct SessionItem: View {
                         waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
                         showsLockedNotice: store.lockedSessionID == id
                     )
-                    .padding(.leading, presentation != nil && isTaskMember ? (isHandoffMember(of: task) ? 2 * Self.memberIndent : Self.memberIndent) : 0)
+                    .padding(.leading, presentation != nil && isTaskMember ? Self.memberIndent : 0)
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                     .opacity(isDimmed ? 0.5 : 1)
                 }
@@ -937,12 +937,6 @@ private struct SessionItem: View {
                 SessionItemMenu(id: id, place: place, session: session, tab: tab, isWatching: watch != nil)
             }
         }
-    }
-
-    private func isHandoffMember(of task: StoredTask?) -> Bool {
-        guard store.handoffLinks[id] != nil, let parent = store.parentLinks[id], let task else { return false }
-
-        return task.sessionIDs.contains(parent)
     }
 
     private func taskPresentation(for session: SessionSummary, in task: StoredTask?, hasPullRequest: Bool) -> SessionRow.TaskPresentation? {
@@ -967,7 +961,6 @@ private struct SessionItem: View {
         )
         return SessionRow.TaskPresentation(
             detail: detail,
-            isAgentStarted: store.handoffLinks[id] != nil && store.parentLinks[id] != nil,
             showsPullRequest: !isMember || !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         )
     }

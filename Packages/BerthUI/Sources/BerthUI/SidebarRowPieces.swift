@@ -103,74 +103,129 @@ public enum RowState: Equatable {
     }
 }
 
-public struct StatusSlot: View {
-    public static let width = 14.0
+public enum StatusMark {
+    case harness(Harness)
+    case symbol(String)
+}
 
+public struct StatusSlot: View {
+    public static let width = 18.0
+
+    let mark: StatusMark
     let state: RowState?
     let isUnread: Bool
     var isOpen = false
-    var isTerminal = false
     var isControlled = false
+    var handoffSource: Harness?
     @Environment(\.ghosttyTheme) private var theme
 
-    public init(state: RowState?, isUnread: Bool, isOpen: Bool = false, isTerminal: Bool = false, isControlled: Bool = false) {
+    public init(mark: StatusMark, state: RowState?, isUnread: Bool, isOpen: Bool = false, isControlled: Bool = false, handoffSource: Harness? = nil) {
+        self.mark = mark
         self.state = state
         self.isUnread = isUnread
         self.isOpen = isOpen
-        self.isTerminal = isTerminal
         self.isControlled = isControlled
+        self.handoffSource = handoffSource
     }
 
     public var body: some View {
         ZStack {
-            if isTerminal {
-                Image(systemName: "apple.terminal")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary)
-                    .accessibilityHidden(true)
-            } else if case let .needsYou(reason) = state {
-                Circle()
-                    .fill(theme.needsYou)
-                    .frame(width: 6, height: 6)
-                    .help("Needs you\(reason.map { " · \($0)" } ?? "")")
-                    .accessibilityLabel("Needs you")
-            } else if state == .working {
-                if isControlled {
-                    Image(systemName: "link")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Controlled by another session")
-                        .help("Controlled by another session")
-                } else {
-                    WorkingDots(label: "Working")
-                        .scaleEffect(0.875)
+            Circle()
+                .fill(.quaternary)
+            Group {
+                if case let .harness(harness) = mark {
+                    Image(harness.asset)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 11, height: 11)
+                        .accessibilityLabel(harness.name)
+                } else if case let .symbol(name) = mark {
+                    Image(systemName: name)
+                        .font(.system(size: 9, weight: .medium))
+                        .accessibilityHidden(true)
                 }
-            } else if state == .compacting {
-                WorkingDots(label: "Compacting", tint: .blue)
-                    .scaleEffect(0.875)
-            } else if state == .waitingOnTasks {
-                WaitingDot()
-            } else if state == .runningShell, !isUnread {
-                Circle()
-                    .fill(theme.shellAttached)
-                    .frame(width: 6, height: 6)
-                    .help("Background shell running")
-                    .accessibilityLabel("Background shell running")
-            } else if isUnread {
+            }
+            .foregroundStyle(isOpen || state != nil ? Color.primary : Color.secondary)
+            ring
+        }
+        .frame(width: Self.width, height: Self.width)
+        .overlay(alignment: .topTrailing) {
+            if isUnread {
                 Circle()
                     .fill(theme.unread)
-                    .frame(width: 6, height: 6)
+                    .frame(width: 7, height: 7)
+                    .offset(x: 2, y: -2)
                     .help("Unread")
                     .accessibilityLabel("Unread")
-            } else if isOpen {
-                Circle()
-                    .strokeBorder(Color.secondary.opacity(0.5), lineWidth: 1)
-                    .frame(width: 5, height: 5)
-                    .help("Open in a tab")
-                    .accessibilityLabel("Open in a tab")
             }
         }
-        .frame(width: Self.width, height: 16)
+        .overlay(alignment: .bottomLeading) {
+            if let handoffSource {
+                HarnessBadge(harness: handoffSource, size: 10)
+                    .offset(x: -3, y: 3)
+                    .help("Continued from \(handoffSource.name)")
+                    .accessibilityLabel("Continued from \(handoffSource.name)")
+            }
+        }
+        .frame(height: 16)
+    }
+
+    @ViewBuilder private var ring: some View {
+        if case let .needsYou(reason) = state {
+            Circle()
+                .strokeBorder(theme.needsYou, lineWidth: 1.5)
+                .help("Needs you\(reason.map { " · \($0)" } ?? "")")
+                .accessibilityLabel("Needs you")
+        } else if state == .working, isControlled {
+            Circle()
+                .strokeBorder(theme.working, lineWidth: 1.5)
+                .help("Controlled by another session")
+                .accessibilityLabel("Controlled by another session")
+        } else if state == .working || state == .compacting {
+            let color = state == .working ? theme.working : Color.blue
+            Spinning(period: 1.2, isAnimating: true) {
+                Circle()
+                    .inset(by: 0.75)
+                    .trim(from: 0, to: 0.75)
+                    .stroke(AngularGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.75)], center: .center), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            }
+            .help(state == .working ? "Working" : "Compacting")
+            .accessibilityLabel(state == .working ? "Working" : "Compacting")
+        } else if state == .waitingOnTasks {
+            Circle()
+                .strokeBorder(theme.working.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+                .help("Waiting on background tasks")
+                .accessibilityLabel("Waiting on background tasks")
+        } else if state == .runningShell {
+            Circle()
+                .strokeBorder(theme.shellAttached, lineWidth: 1.5)
+                .help("Background shell running")
+                .accessibilityLabel("Background shell running")
+        }
+    }
+}
+
+public struct HarnessBadge: View {
+    let harness: Harness
+    let size: Double
+    var ring: Color?
+
+    public init(harness: Harness, size: Double, ring: Color? = nil) {
+        self.harness = harness
+        self.size = size
+        self.ring = ring
+    }
+
+    public var body: some View {
+        Image(harness.asset)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(Color.primary)
+            .frame(width: size * 0.6, height: size * 0.6)
+            .frame(width: size, height: size)
+            .background(.background, in: .circle)
+            .accessibilityLabel(harness.name)
+            .overlay { Circle().strokeBorder(ring ?? Color.secondary.opacity(0.5), lineWidth: ring == nil ? 0.75 : 1.25) }
     }
 }
 

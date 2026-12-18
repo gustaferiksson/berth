@@ -170,6 +170,7 @@ struct SnapshotTasksFirst {
                 store.handoffLinks["c2"]?.sessionID == "c1" && store.parentLinks["c2"] == "c1"
                     && store.task(containing: "c2")?.sessionIDs.contains("c1") == true
                     && listed(hidden).contains("c2") && listed(working).contains("c2") && !shown.childIDs.values.joined().contains("c2")
+                    && !listed(shown).contains("c1") && !listed(hidden).contains("c1")
             )
         }
         if let legacy = store.sessionsByID["c3"] {

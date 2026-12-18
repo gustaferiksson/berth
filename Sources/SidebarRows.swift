@@ -6,7 +6,6 @@ import SwiftUI
 struct SessionRow: View {
     struct TaskPresentation {
         let detail: TaskRowDetail
-        let isAgentStarted: Bool
         let showsPullRequest: Bool
     }
 
@@ -50,7 +49,7 @@ struct SessionRow: View {
 
     private var loosePresentation: TaskPresentation {
         let detail = TaskRowDetail(session: session, peers: [], repositoryRoots: store.repositoryRoots, hasPullRequest: pullRequest != nil, taskTitle: nil, isInNeedsAttention: false)
-        return TaskPresentation(detail: detail, isAgentStarted: false, showsPullRequest: true)
+        return TaskPresentation(detail: detail, showsPullRequest: true)
     }
 
     private func taskContent(_ presentation: TaskPresentation) -> some View {
@@ -64,33 +63,21 @@ struct SessionRow: View {
         } ?? caption
         return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: Self.columnSpacing) {
-                StatusSlot(state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled)
+                StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness)
                 titleContent
-                if let handoff { handoffButton(handoff) }
                 Spacer(minLength: 0)
                 flagsAndContext
+                pullRequestOrWatch(state: state)
                 ageAndActions
             }
             .frame(height: SidebarRowLayout.titleLineHeight)
-            HStack(spacing: Self.columnSpacing) {
-                if presentation.isAgentStarted {
-                    Image(systemName: "arrow.turn.down.right")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                        .fixedSize()
-                        .help("Started by an agent")
-                        .accessibilityLabel("Started by an agent")
-                }
-                if let agent = detail.agent { HarnessGlyph(harness: agent.harness) }
-                details
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                pullRequestOrWatch(state: state)
-            }
-            .padding(.leading, StatusSlot.width + Self.columnSpacing)
-            .frame(height: SidebarRowLayout.extraLineHeight)
+            details
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, StatusSlot.width + Self.columnSpacing)
+                .frame(height: SidebarRowLayout.extraLineHeight)
         }
     }
 
@@ -105,25 +92,6 @@ struct SessionRow: View {
         .accessibilityValue([session.agent.harness.isOptIn ? session.agent.harness.name : nil, isLocked ? "locked, running in another terminal" : nil].compactMap(\.self).joined(separator: ", "))
     }
 
-    private func handoffButton(_ link: HandoffLink) -> some View {
-        Button { store.reveal(.session(link.sessionID)) } label: {
-            HStack(spacing: 2) {
-                Image(link.source.harness.asset)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 12, height: 12)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 8))
-                    .foregroundStyle(Color.secondary)
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help("Continued from \(link.source.name)")
-        .accessibilityLabel("Continued from \(link.source.name)")
-    }
-
     @ViewBuilder private var flagsAndContext: some View {
         if waitingChildren > 0 { WaitingChildrenBadge(count: waitingChildren, color: theme.needsYou) }
         if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
@@ -131,8 +99,7 @@ struct SessionRow: View {
             RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
                 .accessibilityHidden(true)
         }
-        if let context, let window = ringWindow { ContextRing(context: context, window: window) }
-    }
+        if let context, let window = ringWindow { ContextRing(context: context, window: window) }    }
 
     private var ringWindow: Int? {
         guard let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 else { return nil }
@@ -213,7 +180,7 @@ struct TaskRow: View {
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 if state != nil || isUnread {
-                    StatusSlot(state: state, isUnread: isUnread)
+                    StatusSlot(mark: .symbol("square.stack.3d.up"), state: state, isUnread: isUnread, isOpen: true)
                 } else {
                     Image(systemName: "square.stack.3d.up")
                         .font(.callout)
@@ -272,16 +239,23 @@ private struct SidebarPullRequestTag: View {
     var more = 0
     var isMoreAtLeast = false
     @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
-        var pullRequest = pullRequest
-        if pullRequest.checks == .passed { pullRequest.checks = nil }
-        let checks = [.open, .draft].contains(pullRequest.state) ? pullRequest.checks : nil
-        let label = "Open pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? (isMoreAtLeast ? ", \(more) or more other pull requests on this session" : ", \(more) more on this session") : "")"
-        return PullRequestTag(pullRequest: pullRequest, more: more, isMoreAtLeast: isMoreAtLeast)
-            .fixedSize()
-            .accessibilityLabel(label)
-            .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
+        let checks = [.open, .draft].contains(pullRequest.state) && pullRequest.checks != .passed ? pullRequest.checks : nil
+        let label = "Show pull request #\(pullRequest.number), \(pullRequest.state.rawValue)\(checks.map { ", checks \($0.rawValue)" } ?? "")\(more > 0 ? (isMoreAtLeast ? ", \(more) or more other pull requests on this session" : ", \(more) more on this session") : "")"
+        return Button { store.reveal(pullRequest) } label: {
+            OcticonImage(Octicon(pullRequest.state))
+                .foregroundStyle(pullRequest.state.color(in: theme))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .fixedSize()
+        .help(label)
+        .accessibilityLabel(label)
+        .contextMenu { pullRequest.link.map { RevealMenu(.pullRequest($0)) } }
+        .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
     }
 }
 
@@ -299,7 +273,7 @@ struct TabRow: View {
         let state = store.rowState(of: live)
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
-                StatusSlot(state: state, isUnread: false, isOpen: tab.kind != .shell, isTerminal: tab.kind == .shell, isControlled: store.controlledTabs.contains(tab.id))
+                StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id))
                 RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if waitingChildren > 0 { WaitingChildrenBadge(count: waitingChildren, color: theme.needsYou) }
@@ -329,8 +303,7 @@ struct ChildRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            HarnessGlyph(harness: harness)
-                .frame(width: StatusSlot.width)
+            StatusSlot(mark: .harness(harness), state: nil, isUnread: false)
             Text(title)
                 .font(.callout)
                 .foregroundStyle(.secondary)
