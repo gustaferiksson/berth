@@ -270,7 +270,6 @@ final class Store {
     @ObservationIgnored var addedReviewFolders: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
 
     var reviewRepositoryExpansion: [String: Bool] = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
-    var expandedReviewTasks: Set<String> = []
     var reviewRepoTabs: [String: String] = [:]
     var reviewScopes: [String: String] = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewScopes, forKey: "reviewScopes") } } }
     var reviewModels: [String: ReviewModel] = [:] {

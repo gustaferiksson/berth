@@ -189,7 +189,7 @@ struct ReviewFileList: View {
                 }
                 .onChange(of: [workingPath, model.filesReveal, filesAreExpanded ? "files" : nil], initial: true) {
                     if model.filesReveal != nil {
-                        if let task = store.task(containing: sessionID), shownRepo != nil, shownRepo != ownRoot {
+                        if let task = store.task(containing: sessionID), shownRepo != ownRoot {
                             store.reviewRepoTabs[task.id] = ownRoot
                         }
                         select(.files)
@@ -386,7 +386,7 @@ struct ReviewFileList: View {
     }
 
     var sessionFileOrder: [ReviewDocument] {
-        guard scope == .edited, shownRepo == nil, let filesModel = sessionFilesModel else { return [] }
+        guard scope == .edited, availableScopes.contains(.edited), let filesModel = sessionFilesModel else { return [] }
 
         let files = sessionFiles
         guard changesAsTree else { return files.map(sessionFileDocument) }
@@ -432,30 +432,13 @@ struct ReviewFileList: View {
     }
 
     private var loadedRoots: Set<String> {
-        Set(extras.map(\.repository.root).filter { repositoryExpansion($0).wrappedValue || $0 == shownRepo })
+        Set(extras.map(\.repository.root).filter { isOverview || repositoryExpansion($0).wrappedValue || $0 == shownRepo })
     }
 
     func repositoryExpansion(_ key: String) -> Binding<Bool> {
         Binding {
             store.reviewRepositoryExpansion[key] ?? (key == ownRoot)
         } set: { store.reviewRepositoryExpansion[key] = $0 }
-    }
-
-    func taskCard(_ task: StoredTask) -> some View {
-        let ownRoot = store.repositoryRoot(ofSession: sessionID) ?? model.folder
-        let members = task.sessionIDs.compactMap { store.sessionsByID[$0] }.sorted { $0.lastPrompt > $1.lastPrompt }
-        let relatedEntries = store.sessionsByID[sessionID].map { store.reviewPullRequests(store.relatedPullRequests(of: $0), of: sessionID, excluding: nil) } ?? []
-        return ReviewTaskHeader(
-            title: store.title(of: task),
-            issue: task.issue,
-            members: members,
-            currentID: sessionID,
-            pullRequestCount: (model.changes.map { store.pullRequests(inRoot: nil, of: sessionID, branch: $0.branch).count } ?? 0) + extras.reduce(0) { $0 + store.pullRequests(inRoot: $1.repository.root, of: sessionID, branch: $1.model.branch).count } + relatedEntries.count,
-            repositoryCount: Set((members.compactMap { store.repositoryRoot(ofSession: $0.id) } + [ownRoot] + extras.map(\.repository.root)).map { store.repositories[RepositoryRoot.resolve($0)].flatMap(\.self)?.lowercased() ?? $0 } + relatedEntries.map(\.id.repository)).count,
-            showsRepositories: !showsRepositoryList,
-            isExpanded: Binding(get: { store.expandedReviewTasks.contains(task.id) }, set: { if $0 { store.expandedReviewTasks.insert(task.id) } else { store.expandedReviewTasks.remove(task.id) } }),
-            activate: { store.reveal(.session($0)) }
-        )
     }
 
     func otherIssues(besides primary: IssueRef?) -> [ClosingIssue] {
@@ -531,22 +514,18 @@ struct ReviewFileList: View {
     }
 
     var shownRepo: String? {
-        guard let task = store.task(containing: sessionID), !extras.isEmpty else { return nil }
-
-        let picked = ReviewRepoSelection(store.reviewRepoTabs[task.id] ?? ownRoot).root
-        guard picked != "all" else { return nil }
+        guard let task = store.task(containing: sessionID), let picked = store.reviewRepoTabs[task.id].map({ ReviewRepoSelection($0).root }) else { return nil }
 
         return extras.contains { $0.repository.root == picked } ? picked : ownRoot
     }
 
     var shownStackedPullRequest: ReviewPullRequest? {
         guard let task = store.task(containing: sessionID), let root = shownRepo,
-              let number = ReviewRepoSelection(store.reviewRepoTabs[task.id] ?? ownRoot).pullRequest,
-              let source = repositorySources.first(where: { $0.id == root }),
-              let pullRequest = source.openPullRequests.first(where: { $0.number == number })
+              let number = store.reviewRepoTabs[task.id].flatMap({ ReviewRepoSelection($0).pullRequest })
         else { return nil }
 
-        return ReviewPullRequest(pullRequest: pullRequest, repository: source.repository, root: source.model.changes?.root ?? source.id)
+        let sources = repositorySources
+        return groupedPullRequestEntries.first { sources.indices.contains($0.owner) && sources[$0.owner].id == root && $0.entry.id.number == number }?.entry
     }
 
     func pullRequestBase(_ changes: ReviewChanges, root: String?) -> String? {
@@ -622,18 +601,15 @@ struct ReviewFileList: View {
 
     private func panel(_ changes: ReviewChanges?) -> some View {
         VStack(spacing: 0) {
-            if let changes {
-                header(changes)
-            } else {
-                HStack {
-                    Spacer(minLength: 0)
-                    GlassCapsule {
-                        treeToggle(changes)
-                        refreshButton
-                    }
+            if let task = store.task(containing: sessionID) {
+                if isOverview {
+                    overviewHeader(changes)
+                } else {
+                    backRow(task)
+                    pathBar(changes)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+            } else {
+                pathBar(changes)
             }
             movedFolderNotice
             inspector(changes)
@@ -681,11 +657,15 @@ struct ReviewFileList: View {
 
     private func inspector(_ changes: ReviewChanges?) -> some View {
         VStack(spacing: 0) {
-            if let task = store.task(containing: sessionID) {
-                stackedCards(task)
+            if let task = store.task(containing: sessionID), isOverview {
+                list(name: "review", order: isFiltering ? filteredOrder : []) {
+                    if isFiltering { filteredSections } else { overviewRows(task) }
+                }
+            } else {
+                pullRequestStrip
+                ReviewScopeBar(scopes: availableScopes.map { (scope: $0, count: count(of: $0), isCapped: $0 == .pullRequests && store.pullRequestMemory.isFull(sessionID)) }, selection: scope, select: select)
+                changesList(changes)
             }
-            ReviewScopeBar(scopes: availableScopes.map { (scope: $0, count: count(of: $0), isCapped: $0 == .pullRequests && store.pullRequestMemory.isFull(sessionID)) }, selection: scope, select: select)
-            changesList(changes)
             filterField
         }
     }
@@ -754,8 +734,10 @@ struct ReviewFileList: View {
         } else if isStacked, shownRepo == nil {
             stackedSections(changes)
         } else if let entry = shownStackedPullRequest {
-            ReviewOtherPullRequests(entries: [entry], model: shownModel, changesAsTree: changesAsTree) { _ in .constant(true) }
-                .task(id: entry.id) { await shownModel.expandPullRequest(entry) }
+            if let files = shownModel.pullRequestFiles[entry.location]?.files, !files.isEmpty {
+                ReviewSubheading(title: "Committed", count: files.count, files: files)
+            }
+            ReviewPullRequestFileRows(entry: entry, model: shownModel, changesAsTree: changesAsTree)
         } else if changeCount == 0 {
             let detail = shownModel.changes.flatMap { shown in shown.isDefaultBranch ? nil : shown.base.map { "\(shown.branch) matches \($0)" } }
             ReviewScopeEmpty(title: "No changes", detail: detail, symbol: "plus.forwardslash.minus")
@@ -785,9 +767,7 @@ struct ReviewFileList: View {
             if shownStackedPullRequest == nil { pullRequestCard(changes) }
             threadSection(in: shownModel, root: shownRepo == ownRoot ? nil : shownRepo)
         }
-        if groupsPullRequests {
-            groupedPullRequestRows
-        } else if showsSessionPullRequests {
+        if showsSessionPullRequests {
             sessionPullRequestRows(changes)
         } else {
             ReviewScopeEmpty(title: "No pull requests", detail: "Each repository shows its own under Changes", symbol: "arrow.triangle.pull")
@@ -797,7 +777,7 @@ struct ReviewFileList: View {
     private var availableScopes: [ReviewScope] {
         ReviewScope.allCases.filter { scope in
             if scope == .commits || scope == .files { return hasOwnRepository }
-            if scope == .edited { return shownRepo == nil }
+            if scope == .edited { return shownRepo == nil || shownRepo == ownRoot && shownStackedPullRequest == nil }
             return true
         }
     }
@@ -825,7 +805,7 @@ struct ReviewFileList: View {
     private func count(of scope: ReviewScope) -> Int? {
         let count: Int? = switch scope {
         case .changes: changeCount
-        case .pullRequests: groupsPullRequests ? groupedPullRequestEntries.count : (branchPullRequest == nil ? 0 : 1) + issuePullRequests(in: model.changes).count + (showsSessionPullRequests ? sessionPullRequests(in: model.changes).reduce(0) { $0 + $1.entries.count } : 0)
+        case .pullRequests: (branchPullRequest == nil ? 0 : 1) + issuePullRequests(in: model.changes).count + (showsSessionPullRequests ? sessionPullRequests(in: model.changes).reduce(0) { $0 + $1.entries.count } : 0)
         case .commits: model.changes?.isDefaultBranch == false ? branchCommits.count : nil
         case .files: model.tree.isEmpty ? nil : fileCount(of: model.tree)
         case .edited: allSessionFiles.count
@@ -836,7 +816,9 @@ struct ReviewFileList: View {
     private var shownModel: ReviewModel { extras.first { $0.repository.root == shownRepo }?.model ?? model }
 
     private var changeCount: Int {
-        (shownRepo == nil ? [model] + extras.map(\.model) : [shownModel]).compactMap(\.changes).reduce(0) { $0 + $1.uncommitted.count + $1.committed.count }
+        if let entry = shownStackedPullRequest { return shownModel.pullRequestFiles[entry.location]?.files.count ?? 0 }
+
+        return (shownRepo == nil ? [model] + extras.map(\.model) : [shownModel]).compactMap(\.changes).reduce(0) { $0 + $1.uncommitted.count + $1.committed.count }
     }
 
     private func issuePullRequests(in changes: ReviewChanges?) -> [ReviewPullRequest] {
@@ -1165,25 +1147,82 @@ struct ReviewFileList: View {
         await model.loadPullRequestDetail(repository: pullRequest.repository, number: number, stack: branchStackKey)
     }
 
-    private func header(_ changes: ReviewChanges) -> some View {
+    private func overviewHeader(_ changes: ReviewChanges?) -> some View {
         HStack(spacing: 8) {
+            Text("Overview")
+                .font(.callout.weight(.semibold))
+            Spacer(minLength: 4)
+            if let changes { panelWarnings(changes, in: model) }
+            GlassCapsule {
+                treeToggle(changes)
+                refreshButton
+            }
+        }
+        .padding(.leading, ReviewInset.content)
+        .padding(.trailing, ReviewInset.fill)
+        .padding(.vertical, 6)
+    }
+
+    private func backRow(_ task: StoredTask) -> some View {
+        Button { store.reviewRepoTabs[task.id] = nil } label: {
+            Label("Overview", systemImage: "chevron.left")
+                .labelStyle(CompactLabel())
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .font(.callout)
+        .foregroundStyle(theme.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, ReviewInset.content)
+        .padding(.top, 6)
+        .help("Show the task overview")
+    }
+
+    private func pathBar(_ ownChanges: ReviewChanges?) -> some View {
+        let target = shownModel
+        let changes = target === model ? ownChanges : target.changes
+        let drilled = shownStackedPullRequest
+        let name = shownRepo.flatMap { root in extras.first { $0.repository.root == root }?.repository.name } ?? URL(filePath: ownRoot).lastPathComponent
+        let branchPullRequest = changes.flatMap { changes in
+            target === model ? pullRequest : shownPullRequest(root: shownRepo, branch: changes.branch).flatMap { $0.pullRequest?.headRefName == changes.branch ? $0 : nil }
+        }
+        return HStack(spacing: 8) {
             HStack(spacing: 4) {
-                Text((changes.isDefaultBranch || changes.base == nil) && changes.since == nil ? "\(changes.branch), uncommitted only" : changes.branch)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(minWidth: 48, alignment: .leading)
-                if !changes.isDefaultBranch, let base = changes.base {
-                    baseMenu(base, candidates: changes.bases)
-                        .layoutPriority(1)
+                if changes != nil || drilled != nil {
+                    Label(name, systemImage: "folder")
+                        .labelStyle(CompactLabel())
+                        .font(.caption)
+                        .foregroundStyle(theme.foreground)
+                        .lineLimit(1)
+                        .frame(minWidth: 40, alignment: .leading)
+                        .help(shownRepo ?? ownRoot)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(theme.secondary)
+                        .accessibilityHidden(true)
                 }
-                ReviewSinceMenu(model: model, changes: changes, pullRequest: pullRequest.flatMap { shown in shown.pullRequest.map { (shown.repository, $0.number) } }).layoutPriority(1)
+                if let drilled {
+                    Text(verbatim: "\(drilled.pullRequest.headRefName ?? "#\(drilled.id.number)")\(drilled.pullRequest.baseRefName.map { " → \($0)" } ?? "")")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else if let changes {
+                    Text((changes.isDefaultBranch || changes.base == nil) && changes.since == nil ? "\(changes.branch), uncommitted only" : changes.branch)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(minWidth: 48, alignment: .leading)
+                    if !changes.isDefaultBranch, let base = changes.base {
+                        baseMenu(base, candidates: changes.bases, in: target, pullRequestBase: branchPullRequest?.pullRequest?.baseRefName)
+                            .layoutPriority(1)
+                    }
+                    ReviewSinceMenu(model: target, changes: changes, pullRequest: branchPullRequest.flatMap { shown in shown.pullRequest.map { (shown.repository, $0.number) } }).layoutPriority(1)
+                }
             }
             .font(.caption.monospaced())
             .foregroundStyle(theme.branch)
             Spacer(minLength: 4)
-            panelWarnings(changes)
+            if let changes { panelWarnings(changes, in: target) }
             GlassCapsule {
-                treeToggle(changes)
+                treeToggle(ownChanges)
                 refreshButton
             }
         }
@@ -1193,10 +1232,30 @@ struct ReviewFileList: View {
         .padding(.vertical, 6)
     }
 
-    private func baseMenu(_ base: String, candidates: [ReviewBase]) -> some View {
-        let pullRequestBase = pullRequest?.pullRequest?.baseRefName
-        return Menu {
-            Picker("Compare Against", selection: Binding(get: { base }, set: { model.pickBase($0) })) {
+    private var pullRequestStrip: some View {
+        Group {
+            if let entry = shownStackedPullRequest {
+                ReviewPullRequestStrip(entry: entry, model: shownModel, detail: nil, total: nil)
+            } else if !isStacked || shownRepo != nil, let changes = shownModel.changes {
+                if let found = shownPullRequest(root: shownModel === model ? nil : shownRepo, branch: changes.branch), let pullRequest = found.pullRequest {
+                    ReviewPullRequestStrip(entry: ReviewPullRequest(pullRequest: pullRequest, repository: found.repository, root: changes.root), model: shownModel, detail: shownModel.pullRequestDetails[pullRequest.number], total: pullRequest.headRefName == changes.branch ? changes.total : nil)
+                } else if !changes.isDefaultBranch, let base = changes.base {
+                    ReviewBranchStrip(ahead: (shownModel.status ?? .unknown).ahead, base: base, createPullRequest: shownModel === model ? { store.createPullRequest(sessionID: sessionID, model: model) } : nil, isAgentLive: store.liveBySession[sessionID] != nil)
+                }
+            }
+        }
+        .padding(.horizontal, ReviewInset.fill)
+        .padding(.bottom, 4)
+        .task(id: shownStackedPullRequest?.id) {
+            guard let entry = shownStackedPullRequest else { return }
+
+            await shownModel.expandPullRequest(entry)
+        }
+    }
+
+    private func baseMenu(_ base: String, candidates: [ReviewBase], in target: ReviewModel, pullRequestBase: String?) -> some View {
+        Menu {
+            Picker("Compare Against", selection: Binding(get: { base }, set: { target.pickBase($0) })) {
                 ForEach(candidates, id: \.ref) { candidate in
                     let isPullRequestBase = pullRequestBase.map { candidate.ref == $0 || candidate.ref == "origin/\($0)" } ?? false
                     Text("\(candidate.ref) · \(candidate.distance) \(candidate.distance == 1 ? "commit" : "commits")\(isPullRequestBase ? " · PR base" : "")")
@@ -1223,14 +1282,14 @@ struct ReviewFileList: View {
     }
 
     @ViewBuilder
-    private func panelWarnings(_ changes: ReviewChanges) -> some View {
+    private func panelWarnings(_ changes: ReviewChanges, in target: ReviewModel) -> some View {
         if let fetchError = changes.fetchError {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(theme.needsYou)
                 .help("Couldn’t fetch. Comparing local refs. \(fetchError)")
                 .accessibilityLabel("Fetch failed")
         }
-        if let error = model.error {
+        if let error = target.error {
             let failure = failure(error)
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(theme.needsYou)

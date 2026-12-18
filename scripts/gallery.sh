@@ -66,6 +66,7 @@ screen prs "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment prs -snapshot
 screen pr-page "" VisibleDropTerminalView $WIDTH "$REVIEW $PR -snapshotReviewPullRequestDetails YES"
 screen review-changes "" VisibleDropTerminalView $WIDTH "$REVIEW"
 screen review-pull-requests "" VisibleDropTerminalView $WIDTH "$REVIEW $PR"
+screen review-overview .stack.png "" $WIDTH "-snapshotTasksReview YES -snapshotTasksReviewLinkedRepos YES -snapshotReviewSections three -reviewEnabled YES"
 screen review-tabs-6 .tabs.png "" $WIDTH "$REVIEW $PR $TASKS -snapshotDocumentTabs YES"
 screen review-tabs-12 .open.png VisibleDropTerminalView $WIDTH "$REVIEW -snapshotDocumentTabsOpen $TWELVE"
 screen launcher "" LauncherQueryTextField $WIDTH "$TASKS -reviewEnabled NO -snapshotLauncher billing"

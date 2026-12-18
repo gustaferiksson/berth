@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import SwiftUI
 
 struct ReviewRepositorySource {
@@ -9,18 +10,6 @@ struct ReviewRepositorySource {
     let repository: String
     let model: ReviewModel
     let pullRequests: [PullRequest]
-
-    var openPullRequests: [PullRequest] { pullRequests.filter { [.open, .draft].contains($0.state) } }
-
-    func link(of pullRequest: PullRequest) -> PullRequestLink {
-        PullRequestLink(repository: repository.lowercased(), number: pullRequest.number)
-    }
-
-    func row(showing numbers: Set<Int>? = nil, issue: String? = nil) -> ReviewRepoRow {
-        let shown = openPullRequests.filter { numbers?.contains($0.number) ?? true }
-        let stacked = shown.first.flatMap { $0.headRefName != nil && branch != nil && $0.headRefName != branch ? $0 : nil }
-        return ReviewRepoRow(id: ReviewRepoSelection.id(root: id, issue: issue, pullRequest: stacked?.number), name: name, branch: stacked?.headRefName ?? branch, base: stacked == nil ? shown.first?.baseRefName ?? base : stacked?.baseRefName, pullRequests: shown)
-    }
 }
 
 extension ReviewFileList {
@@ -41,108 +30,6 @@ extension ReviewFileList {
         return Dictionary(pullRequests.flatMap(\.closingIssues).map { ($0.ref, $0) }) { first, _ in first }
     }
 
-    var groupsPullRequests: Bool { isStacked && shownRepo == nil && store.task(containing: sessionID) != nil }
-
-    @ViewBuilder
-    func stackedCards(_ task: StoredTask) -> some View {
-        let sources = repositorySources
-        let members = task.sessionIDs.compactMap { store.sessionsByID[$0] }.sorted { $0.lastPrompt > $1.lastPrompt }
-        let layout = ReviewIssueSections.layout(
-            issues: issueOrder(task),
-            repositories: sources.map { source in ReviewIssueSections.Repository(id: source.id, pullRequests: source.openPullRequests.map { ReviewIssueSections.Entry(link: source.link(of: $0), closes: $0.closingIssues.map(\.ref)) }) },
-            members: members.map { ReviewIssueSections.Member(id: $0.id, issues: store.issues(of: $0)) }
-        )
-        let known = knownIssues
-        let all = ReviewRepoRow(id: "all", name: "All repos", branch: nil, base: nil, pullRequests: [])
-        let picked = store.reviewRepoTabs[task.id] ?? ownRoot
-        let firstCard = Dictionary(layout.sections.flatMap { section in section.rows.map { ($0.id, section.id) } }, uniquingKeysWith: { first, _ in first })
-        let select = { (id: String) in store.reviewRepoTabs[task.id] = id }
-        let menu = { (id: String) in repositoryMenu(ReviewRepoSelection(id).root) }
-        VStack(spacing: 6) {
-            if showsRepositoryList, !layout.sections.isEmpty {
-                ForEach(Array(layout.sections.enumerated()), id: \.element.id) { index, section in
-                    let touching = members.filter { section.sessionIDs.contains($0.id) }
-                    let cardRows = section.rows.compactMap { row in sources.first { $0.id == row.id }?.row(showing: Set(row.pullRequests.map(\.number)), issue: section.id) }
-                    let isOpen = expansion(of: section.id)
-                    VStack(spacing: 0) {
-                        ReviewTaskHeader(
-                            title: section.issue == task.issue ? store.title(of: task) : known[section.issue]?.title ?? "",
-                            issue: section.issue,
-                            members: touching.isEmpty ? members : touching,
-                            currentID: sessionID,
-                            pullRequestCount: section.pullRequestCount,
-                            repositoryCount: section.repositoryCount,
-                            showsRepositories: false,
-                            isExpanded: expansionBinding(index == 0 ? task.id : "\(task.id)|\(section.id)"),
-                            activate: { store.reveal(.session($0)) },
-                            card: isOpen,
-                            checks: ReviewIssueSections.combinedChecks(cardRows.flatMap(\.pullRequests).map(\.checks))
-                        )
-                        if isOpen.wrappedValue {
-                            ReviewRepoRows(
-                                rows: cardRows,
-                                isSelected: { id in
-                                    let row = ReviewRepoSelection(id)
-                                    return id == picked || (ReviewRepoSelection(picked).issue == nil && row.root == picked && firstCard[row.root] == section.id)
-                                },
-                                select: select,
-                                menu: menu
-                            )
-                            .padding(.bottom, 4)
-                        }
-                    }
-                    .modifier(ReviewIssueCardChrome())
-                }
-                ForEach(layout.withoutPullRequests, id: \.key) { ReviewCompactIssueCard(issue: $0, known: known[$0]) }
-                let otherFolders = expansion(of: "otherFolders")
-                VStack(alignment: .leading, spacing: 0) {
-                    if !layout.loose.isEmpty {
-                        Button { otherFolders.wrappedValue.toggle() } label: {
-                            HStack(spacing: 6) {
-                                Text("Other folders")
-                                Spacer(minLength: 0)
-                                Image(systemName: otherFolders.wrappedValue ? "chevron.down" : "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .accessibilityHidden(true)
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 8)
-                            .padding(.bottom, otherFolders.wrappedValue ? 4 : 8)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(otherFolders.wrappedValue ? "Expanded" : "Collapsed")
-                    }
-                    if layout.loose.isEmpty || otherFolders.wrappedValue {
-                        ReviewRepoRows(rows: layout.loose.compactMap { row in sources.first { $0.id == row.id }?.row() } + [all], isSelected: { $0 == (shownRepo ?? "all") && ReviewRepoSelection(picked).issue == nil }, select: select, menu: menu)
-                            .padding(.top, layout.loose.isEmpty ? 4 : 0)
-                        ReviewAddFolderMenu { addFolderItems }
-                    }
-                }
-                .modifier(ReviewIssueCardChrome())
-            } else {
-                VStack(spacing: 0) {
-                    taskCard(task)
-                    if showsRepositoryList {
-                        ReviewRepoRows(rows: sources.map { $0.row() } + [all], isSelected: { $0 == (shownRepo ?? "all") }, select: select, menu: menu)
-                        ReviewAddFolderMenu { addFolderItems }
-                    }
-                }
-                .modifier(ReviewIssueCardChrome())
-                // swiftlint:disable:next foreach_inline_transform - a task links a few issues, and the layout is rebuilt with this body anyway
-                ForEach((layout.sections.map(\.issue) + layout.withoutPullRequests).filter { $0 != task.issue }, id: \.key) { ReviewCompactIssueCard(issue: $0, known: known[$0]) }
-            }
-        }
-        .padding(.horizontal, ReviewInset.fill)
-        .padding(.bottom, 8)
-    }
-
-    private func expansionBinding(_ key: String) -> Binding<Bool> {
-        Binding(get: { store.expandedReviewTasks.contains(key) }, set: { if $0 { store.expandedReviewTasks.insert(key) } else { store.expandedReviewTasks.remove(key) } })
-    }
-
     var groupedPullRequestEntries: [(entry: ReviewPullRequest, owner: Int)] {
         let sources = repositorySources
         let fromRepositories = sources.enumerated().flatMap { index, source in
@@ -155,29 +42,265 @@ extension ReviewFileList {
         return (fromRepositories + shown).filter { seen.insert($0.entry.id).inserted }
     }
 
-    @ViewBuilder var groupedPullRequestRows: some View {
+    var isOverview: Bool { store.task(containing: sessionID) != nil && shownRepo == nil }
+
+    @ViewBuilder
+    func overviewRows(_ task: StoredTask) -> some View {
         let sources = repositorySources
-        let task = store.task(containing: sessionID)
-        let entries = groupedPullRequestEntries.filter { !isFiltering || $0.entry.pullRequest.title.localizedStandardContains(filterQuery) || "#\($0.entry.id.number)".contains(filterQuery) }
-        let origins = store.sessionsByID[sessionID].map(store.issuePullRequestOrigins(of:)) ?? [:]
-        let groups = ReviewIssueSections.groups(issues: task.map(issueOrder) ?? [], pullRequests: entries.map { ReviewIssueSections.Entry(link: $0.entry.id, closes: $0.entry.pullRequest.closingIssues.map(\.ref) + (origins[$0.entry.id].map { [$0] } ?? [])) })
+        let entries = groupedPullRequestEntries
+        let owners = Dictionary(entries.map { ($0.entry.id, $0.owner) }) { first, _ in first }
         let known = knownIssues
-        if groups.isEmpty {
-            ReviewScopeEmpty(title: isFiltering ? "No matching pull requests" : "No pull requests", symbol: "arrow.triangle.pull")
+        let members = task.sessionIDs.compactMap { store.sessionsByID[$0] }
+        let origins = store.sessionsByID[sessionID].map(store.issuePullRequestOrigins(of:)) ?? [:]
+        let groups = ReviewIssueSections.groups(issues: issueOrder(task), pullRequests: entries.map { ReviewIssueSections.Entry(link: $0.entry.id, closes: $0.entry.pullRequest.closingIssues.map(\.ref) + (origins[$0.entry.id].map { [$0] } ?? [])) })
+        let issues = (issueOrder(task) + groups.compactMap(\.issue)).reduce(into: [IssueRef]()) { issues, issue in
+            if !issues.contains(issue) { issues.append(issue) }
         }
-        ForEach(groups, id: \.issue?.key) { group in
-            let title = group.issue.map { issue in "#\(issue.number) \(issue == task?.issue ? task.map(store.title(of:)) ?? "" : known[issue]?.title ?? "")" } ?? "No issue"
-            ReviewSubheading(title: title, count: group.pullRequests.count)
-            let members = entries.filter { group.pullRequests.contains($0.entry.id) }
-            let chunks = Dictionary(grouping: members, by: \.owner).sorted { $0.key < $1.key }
-            ForEach(chunks, id: \.key) { owner, chunk in
-                let source = sources.indices.contains(owner) ? sources[owner] : nil
-                let root = owner > 0 ? source?.id : nil
-                let entries = chunk.map(\.entry).sorted { $0.id.number < $1.id.number }
-                ReviewOtherPullRequests(entries: entries, model: source?.model ?? model, changesAsTree: changesAsTree) { bucket in
-                    expansion(of: "pullRequests." + bucket, defaultExpanded: bucket != RecentBucket.older.rawValue, root: root)
+        let pullRequests = { (issue: IssueRef?) in
+            groups.first { $0.issue == issue }.map { group in entries.map(\.entry).filter { group.pullRequests.contains($0.id) } } ?? []
+        }
+        let showsRepository = Set(entries.map(\.entry.id.repository)).count > 1
+        let open = { (entry: ReviewPullRequest) in drill(into: entry, owner: owners[entry.id] ?? 0, of: task, sources: sources) }
+        let loose = pullRequests(nil)
+        ForEach(Array(issues.enumerated()), id: \.element.key) { index, issue in
+            if index == 1 {
+                ReviewSubheading(title: "Other issues", count: issues.count - 1)
+            }
+            ReviewOverviewIssueCard(
+                issue: issue,
+                known: known[issue],
+                title: issue == task.issue ? store.title(of: task) : known[issue]?.title ?? "",
+                sessionCount: members.count { store.issues(of: $0).contains(issue) },
+                isPrimary: index == 0,
+                pullRequests: ReviewOverviewPullRequestRows(entries: pullRequests(issue), model: model, showsRepository: showsRepository, open: open)
+            )
+            .reviewRow(bottom: 6)
+        }
+        if !loose.isEmpty {
+            ReviewSubheading(title: "Other pull requests", count: loose.count)
+            ReviewOverviewPullRequestRows(entries: loose, model: model, showsRepository: showsRepository, open: open)
+                .padding(.vertical, 4)
+                .modifier(ReviewIssueCardChrome())
+                .reviewRow(bottom: 6)
+        }
+        ReviewSubheading(title: "Repositories", count: sources.count)
+        VStack(spacing: 0) {
+            ForEach(sources, id: \.id) { source in
+                ReviewOverviewRepositoryRow(source: source) { store.reviewRepoTabs[task.id] = source.id }
+                    .contextMenu { repositoryMenu(source.id) }
+            }
+            ReviewAddFolderMenu { addFolderItems }
+        }
+        .padding(.top, 4)
+        .modifier(ReviewIssueCardChrome())
+        .reviewRow(bottom: 8)
+    }
+
+    private func drill(into entry: ReviewPullRequest, owner: Int, of task: StoredTask, sources: [ReviewRepositorySource]) {
+        let source = sources.indices.contains(owner) ? sources[owner] : nil
+        let root = source?.id ?? ownRoot
+        let isCheckout = entry.pullRequest.headRefName != nil && source?.branch == entry.pullRequest.headRefName && source?.repository.lowercased() == entry.id.repository
+        store.reviewRepoTabs[task.id] = isCheckout ? root : ReviewRepoSelection.id(root: root, pullRequest: entry.id.number)
+    }
+}
+
+struct ReviewOverviewIssueCard: View {
+    let issue: IssueRef
+    let known: ClosingIssue?
+    let title: String
+    let sessionCount: Int
+    let isPrimary: Bool
+    let pullRequests: ReviewOverviewPullRequestRows
+    @State private var preview: ItemPreview?
+    @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let state = preview?.issueState ?? known?.state ?? store.state(of: issue)
+        let color = state.color(in: theme)
+        let shownTitle = title.isEmpty ? preview?.title ?? issue.repository : title
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                store.reveal(.issue(issue))
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Label { Text(state.title) } icon: { OcticonImage(Octicon(state)) }
+                            .labelStyle(CompactLabel())
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(color)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(color.opacity(0.16), in: PillKind.issue.shape)
+                        Text(verbatim: "#\(issue.number)")
+                            .monospacedDigit()
+                        if sessionCount > 0 {
+                            Text("· ^[\(sessionCount) session](inflect: true)")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                    Text(shownTitle)
+                        .font(isPrimary ? .headline : .callout.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .help("Show issue \(issue.repository)#\(String(issue.number))")
+            .contextMenu { RevealMenu(.issue(issue)) }
+            if !pullRequests.entries.isEmpty {
+                Divider()
+                    .padding(.horizontal, 10)
+                pullRequests
+                    .padding(.vertical, 4)
+            }
+        }
+        .modifier(ReviewIssueCardChrome())
+        .task(id: issue) {
+            preview = nil
+            guard title.isEmpty, let url = issue.url, let reference = ItemReference(url: url) else { return }
+
+            let loaded = await ItemPreviewCache.shared.preview(for: reference)
+            if !Task.isCancelled { preview = loaded }
+        }
+    }
+}
+
+struct ReviewOverviewPullRequestRows: View {
+    let entries: [ReviewPullRequest]
+    let model: ReviewModel
+    let showsRepository: Bool
+    let open: (ReviewPullRequest) -> Void
+    @State private var showsOlder = false
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let active = entries.filter { [.open, .draft].contains($0.pullRequest.state) }
+        let finished = entries.filter { ![.open, .draft].contains($0.pullRequest.state) }
+            .sorted { ($0.pullRequest.closedAt ?? .distantPast, $0.id.number) > ($1.pullRequest.closedAt ?? .distantPast, $1.id.number) }
+        let recent = finished.prefix(max(3 - active.count, 0))
+        let older = finished.dropFirst(recent.count)
+        let merged = older.count { $0.pullRequest.state == .merged }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(active + recent) { entry in
+                ReviewOverviewPullRequestRow(entry: entry, model: model, showsRepository: showsRepository) { open(entry) }
+            }
+            if !older.isEmpty {
+                Button { showsOlder.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: showsOlder ? "chevron.down" : "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .frame(width: 16)
+                            .accessibilityHidden(true)
+                        Text([merged > 0 ? "\(merged) merged" : nil, older.count > merged ? "\(older.count - merged) closed" : nil].compactMap(\.self).joined(separator: ", "))
+                        Spacer(minLength: 0)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 26)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsOlder ? "Expanded" : "Collapsed")
+                if showsOlder {
+                    ForEach(Array(older)) { entry in
+                        ReviewOverviewPullRequestRow(entry: entry, model: model, showsRepository: showsRepository) { open(entry) }
+                    }
                 }
             }
         }
+    }
+}
+
+private struct ReviewOverviewPullRequestRow: View {
+    let entry: ReviewPullRequest
+    let model: ReviewModel
+    let showsRepository: Bool
+    let open: () -> Void
+    @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let pullRequest = entry.pullRequest
+        let state = pullRequest.state == .open ? pullRequest.reviewDecision?.reviewAppearance(in: theme).label : pullRequest.state.rawValue
+        let caption = ["#\(entry.id.number)", showsRepository ? entry.id.repository.split(separator: "/").last.map(String.init) : nil, state].compactMap(\.self).joined(separator: " · ")
+        Button(action: open) {
+            HStack(spacing: 8) {
+                OcticonImage(Octicon(pullRequest.state))
+                    .foregroundStyle(pullRequest.state.color(in: theme))
+                    .frame(width: 16)
+                    .accessibilityLabel(pullRequest.state.rawValue)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(pullRequest.title)
+                        .lineLimit(1)
+                    Text(verbatim: caption)
+                        .font(.caption)
+                        .foregroundStyle(theme.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                ReviewFileStats(additions: pullRequest.additions, deletions: pullRequest.deletions)
+                    .font(.caption)
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(pullRequest.title)
+        .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .review, store: store))
+        .contextMenu { ReviewPullRequestActions(entry: entry, model: model) }
+    }
+}
+
+private struct ReviewOverviewRepositoryRow: View {
+    let source: ReviewRepositorySource
+    let open: () -> Void
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let changes = source.model.changes
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: "folder")
+                    .foregroundStyle(theme.secondary)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(source.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    ReviewBranchCaption(branch: source.branch, base: source.base)
+                }
+                Spacer(minLength: 4)
+                if let changes {
+                    let total = changes.total
+                    ReviewFileStats(additions: total?.additions ?? changes.uncommitted.compactMap(\.additions).reduce(0, +), deletions: total?.deletions ?? changes.uncommitted.compactMap(\.deletions).reduce(0, +))
+                        .font(.caption)
+                } else if let fileCount = source.model.fileCount {
+                    Text(verbatim: fileCount == 1 ? "1 file" : "\(fileCount) files")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.secondary)
+                    .accessibilityHidden(true)
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Show \(source.name)")
     }
 }
