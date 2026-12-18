@@ -48,11 +48,9 @@ Real glass never renders offscreen.
 
 ## Sidebar position
 
-Sidebar position (Settings > Sidebar, `sidebarPosition`): left is the `NavigationSplitView` sidebar; right is a SwiftUI `.inspector` with its own toolbar toggle (`showsTrailingSidebar`) and width (`trailingSidebarWidth`). `ScrollPocketSeparatorRemover` clears the separator AppKit draws on the inspector's scroll pocket. The `NavigationSplitView` sidebar column's toggle is the system's (trailing edge of the column, after the traffic lights when hidden), removed only when Review is off with `sidebarPosition` right, since that column then has nothing to show; the inspector's toggles are `.primaryAction` items; the PR capsule and ⌘J are separate glass capsules split by a fixed `ToolbarSpacer`.
+Sidebar position (Settings > Sidebar, `sidebarPosition`): left uses the `NavigationSplitView` sidebar. Right uses a SwiftUI inspector with its toggle at the trailing edge. In the right layout, Review's session panel is the leading split column and gets the system sidebar toggle. On the left, the trailing Changes toggle is available when Review is enabled and there is no session switcher.
 
-For a selected Claude tab a session cluster follows (`SessionToolbar.swift`, in the detail column's toolbar with `.automatic` placement; only the panel toggle is `.primaryAction`): a terminal/conversation segmented control (with `conversationEnabled`), the session's PR tag (click opens), a Changes toggle showing `+N −N` (review totals, else `ReviewGit.changes` off main at most every 60 s) that replaces the panel button for Claude tabs, and an always-shown context button (ring and percent, popover with model and tokens); snapshot hooks `-snapshotReviewContext <tokens>`, `-snapshotReviewHidePanel YES`, `-snapshotReviewConversation YES`.
-
-Snapshots can't show the system toggle's placement.
+The conversation button and native pane switcher use navigation placement. The switcher shows Changes and Files when Review is enabled. Trailing actions include an inbox button when pull requests are waiting for review, with the count in help and VoiceOver, plus a context gauge when the selected session's status bar is unavailable. The context popover shows the model, token count and percentage. A fixed toolbar spacer separates the trailing sidebar or Changes toggle from the actions.
 
 ## Scrollers
 
