@@ -49,7 +49,7 @@ struct SessionStatusBar: View {
                         .layoutPriority(1)
                 }
                 if let context, let tokens = context.tokens, let window = context.window, window > 0 {
-                    ContextButton(context: SessionContext(model: context.model, tokens: tokens, window: window), arrowEdge: .top)
+                    ContextButton(context: SessionContext(model: context.model, tokens: tokens, window: window), placement: .statusBar)
                         .buttonStyle(.plain)
                         .lineLimit(1)
                         .layoutPriority(1)

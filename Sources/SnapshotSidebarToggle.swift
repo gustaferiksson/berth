@@ -16,7 +16,7 @@ extension Snapshot {
                 if isTrailing { defaults.set(isOpen, forKey: "showsTrailingSidebar") } else if isOpen { store.showReviewPane(.changes) } else { store.hideSessionPanel() }
                 try? await Task.sleep(for: .seconds(1))
 
-                let items = window.toolbar?.items ?? []
+                let items = window.toolbar?.visibleItems ?? []
                 let toggles = items.filter { $0.toolTip?.contains("Sidebar") == true || $0.toolTip?.contains("Changes") == true }
                 let expected = isTrailing || !store.showsSessionToolbar ? 1 : 0
                 let stepPassed = toggles.count == expected

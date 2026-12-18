@@ -8,94 +8,64 @@ extension Store {
     }
 }
 
-// Items are hidden rather than removed: changing the item set makes AppKit rebuild and relayout the whole window toolbar.
-// A toolbar-less inspector gets no tracking separator, so the window's trailing items would sit over it.
 struct SessionToolbar: ToolbarContent {
     let store: Store
-    let isTrailing: Bool
     let showsItems: Bool
+    let showsPanelToggle: Bool
+    let isReviewEnabled: Bool
+    let isSimulatorEnabled: Bool
 
     var body: some ToolbarContent {
-        // swiftlint:disable:next redundant_discardable_let
-        let _ = PerfCounters.body(Self.self)
-        let showsContext = !showsItems && store.showsSessionToolbar && store.selectedSessionID != nil && !store.selectedStatusBarIsReachable
-        ToolbarItem(placement: .primaryAction) { SelectedContextButton() }
-            .hidden(!showsContext)
-        if !isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction).hidden(!showsContext) }
-        ToolbarItem(placement: isTrailing ? .primaryAction : .navigation) { ConversationButton() }
-            .hidden(showsItems || !store.canShowConversation)
-    }
-}
+        let showsSession = !showsItems && store.showsSessionToolbar
+        let showsContext = showsSession && store.selectedSessionID != nil && !store.selectedStatusBarIsReachable
+        let showsPanel = showsPanelToggle && !showsItems && !store.showsSessionToolbar
+        let conversation = store.selectedConversationIsVisible ? AppAction.showTerminal : .showConversation
+        let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
 
-struct ChangesToolbar: ToolbarContent {
-    let store: Store
-    let switcher: ModeSwitcher
-    let gapWidth: CGFloat
-    let isTrailing: Bool
-    let showsItems: Bool
+        ToolbarItem(placement: .navigation) {
+            Button(conversation.title, systemImage: conversation.symbol) { conversation.perform(on: store) }
+                .help("\(conversation.title) (⌥⌘J)")
+        }
+        .hidden(showsItems || !store.canShowConversation)
 
-    var body: some ToolbarContent {
-        let isHidden = showsItems || !store.showsSessionToolbar
-        if !isTrailing {
-            ToolbarItem(id: "session-mode-gap", placement: .primaryAction) {
-                Color.clear.frame(width: gapWidth, height: 24)
-                    .accessibilityHidden(true)
+        ToolbarItem(id: "session-mode-switcher", placement: .navigation) {
+            ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
+        }
+        .hidden(!showsSession)
+
+        ToolbarItem(placement: .primaryAction) {
+            Button("Pull Requests to Review", systemImage: "tray") {
+                store.launcherRole = .reviewRequested
+                store.launcherMode = .pullRequests
             }
-            .sharedBackgroundVisibility(.hidden)
-            .hidden(isHidden)
+            .accessibilityLabel(Text("^[\(reviewRequests) pull request](inflect: true) to review"))
+            .help(Text("^[\(reviewRequests) pull request](inflect: true) waiting for your review"))
         }
-        ToolbarItem(id: "session-mode-switcher", placement: isTrailing ? .navigation : .primaryAction) { switcher }
-            .hidden(isHidden)
-        if isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction).hidden(isHidden) }
-    }
-}
+        .hidden(reviewRequests == 0)
 
-struct PanelToggleItem: ToolbarContent {
-    let store: Store
-    let isHidden: Bool
-
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) { PanelToggle() }
-            .hidden(isHidden || store.showsSessionToolbar)
-    }
-}
-
-private struct PanelToggle: View {
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        let action = AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges
-        Button(action.title, systemImage: "sidebar.right") { action.perform(on: store) }
-            .help("\(action.title) (⇧⌘R)")
-    }
-}
-
-private struct SelectedContextButton: View {
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        ContextButton(context: store.selectedSessionID.flatMap { store.sessionsByID[$0]?.context })
-    }
-}
-
-private struct ConversationButton: View {
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        let _ = PerfCounters.body(Self.self)
-        let action = store.selectedConversationIsVisible ? AppAction.showTerminal : .showConversation
-
-        Button { action.perform(on: store) } label: {
-            Image(systemName: action.symbol)
+        ToolbarItem(placement: .primaryAction) {
+            ContextButton(context: store.selectedSessionID.flatMap { store.sessionsByID[$0]?.context }, placement: .toolbar)
         }
-        .accessibilityLabel(action.title)
-        .help("\(action.title) (⌥⌘J)")
+        .hidden(!showsContext)
+
+        ToolbarSpacer(.fixed, placement: .primaryAction).hidden(!showsPanel || reviewRequests == 0)
+        ToolbarItem(placement: .primaryAction) {
+            let action = AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges
+            Button(action.title, systemImage: "sidebar.right") { action.perform(on: store) }
+                .help("\(action.title) (⇧⌘R)")
+        }
+        .hidden(!showsPanel)
     }
 }
 
 struct ContextButton: View {
+    enum Placement {
+        case toolbar
+        case statusBar
+    }
+
     let context: SessionContext?
-    var arrowEdge = Edge.bottom
+    let placement: Placement
     @Environment(\.ghosttyTheme) private var theme
     @State private var isShown = false
 
@@ -104,21 +74,28 @@ struct ContextButton: View {
         let fill = context.flatMap { context in context.window.map { Double(context.tokens) / Double($0) } }
         let percent = fill?.formatted(.wholePercent)
         Button { isShown.toggle() } label: {
-            HStack(spacing: 5) {
-                if let context, let window = context.window {
-                    ContextRing(context: context, window: window)
-                        .frame(width: 14)
-                } else {
-                    Circle()
-                        .strokeBorder(Color.primary.opacity(0.2), lineWidth: 2)
-                        .frame(width: 13, height: 13)
-                        .accessibilityLabel("Context unknown")
+            if placement == .toolbar {
+                Label("Context", systemImage: "gauge.with.dots.needle.50percent")
+                    .labelStyle(.iconOnly)
+            } else {
+                HStack(spacing: 5) {
+                    if let context, let window = context.window {
+                        ContextRing(context: context, window: window)
+                            .frame(width: 14)
+                    } else {
+                        Circle()
+                            .strokeBorder(Color.primary.opacity(0.2), lineWidth: 2)
+                            .frame(width: 13, height: 13)
+                            .accessibilityLabel("Context unknown")
+                    }
+                    if let percent { Text(percent).monospacedDigit() }
                 }
-                if let percent { Text(percent).monospacedDigit() }
             }
         }
-        .help("Context")
-        .popover(isPresented: $isShown, arrowEdge: arrowEdge) {
+        .accessibilityLabel("Context")
+        .accessibilityValue(percent ?? "Unknown")
+        .help(percent.map { "Context \($0) full" } ?? "Context")
+        .popover(isPresented: $isShown, arrowEdge: placement == .toolbar ? .bottom : .top) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(context.map { $0.modelName ?? $0.model } ?? "Context")
                     .font(.headline)

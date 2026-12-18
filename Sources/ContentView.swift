@@ -58,12 +58,6 @@ private struct WindowLayout: View, Equatable {
         let matchesTheme = matchesSidebarBackground && windowBackground != .glass
         let sidebarFill = matchesTheme ? store.theme.background?.opacity(1 - min(windowTransparency, WindowBackdrop.maxTransparency)) : nil
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
-        let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
-        let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
-        // The measured toolbar adds 12 pt to the switcher and 8 pt per inset or item boundary.
-        let switcherToolbarWidth = modeSwitcher.minimumWidth + 12
-        // A toolbar item is at least 36 pt wide; the extra 8 pt is the item boundary of the gap item. Whole points only, so the toolbar never relayouts for sub-point drift.
-        let modeGap = isTrailing ? 0 : (max(36, showsPanelSidebar ? min(paneSidebarWidth - switcherToolbarWidth - 2 * 8, 400) : 0) + 8).rounded()
         NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelSidebar ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
             if isTrailing {
                 measuredSessionPanel
@@ -132,26 +126,11 @@ private struct WindowLayout: View, Equatable {
                 .background { WindowTitle(showsItems: showsItems) }
                 .background { SelectedSessionWatchers(showsPanel: showsPanel) }
                 .toolbar {
-                    if reviewRequests > 0 {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                store.launcherRole = .reviewRequested
-                                store.launcherMode = .pullRequests
-                            } label: {
-                                OcticonImage(.pullRequest)
-                            }
-                            .badge(reviewRequests)
-                            .accessibilityLabel(Text("^[\(reviewRequests) pull request](inflect: true) to review"))
-                            .help(Text("^[\(reviewRequests) pull request](inflect: true) waiting for your review"))
-                        }
-                    }
-                    if reviewRequests > 0 {
+                    SessionToolbar(store: store, showsItems: showsItems, showsPanelToggle: isReviewEnabled && !isTrailing, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
+                    if isTrailing, !showsSessions {
                         ToolbarSpacer(.fixed, placement: .primaryAction)
+                        ToolbarItem(placement: .primaryAction) { sessionsToggle }
                     }
-                    SessionToolbar(store: store, isTrailing: isTrailing, showsItems: showsItems)
-                    if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems) }
-                    ChangesToolbar(store: store, switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing, showsItems: showsItems)
-                    if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                 }
         }
         .inspector(isPresented: Binding(get: { isTrailing ? showsSessions : showsPanelSidebar }, set: setInspector)) {

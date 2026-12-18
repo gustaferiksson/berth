@@ -80,7 +80,7 @@ extension Snapshot {
             let elapsed = switchedAt.duration(to: .now).components
             let milliseconds = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
             let sample = ToolbarProbeSample(window: window)
-            let issues = result.record(sample, against: baseline, expectsGap: !isTrailing, expectsStableFrame: expectsStableFrame)
+            let issues = result.record(sample, against: baseline, expectsStableFrame: expectsStableFrame)
             if !issues.isEmpty, result.reported < 3 {
                 result.reported += 1
                 print("\(label) tick=\(result.ticks) ms=\(String(format: "%.2f", milliseconds)) \(issues.joined(separator: ", "))")
@@ -117,17 +117,15 @@ extension Snapshot {
         let layoutFailure = layout.failure(expectsPanel: expectsPanel)
         if let layoutFailure { print("\(label) \(layoutFailure)") }
         let passed = !result.sawFailure && toReached && layoutFailure == nil
-        print("\(label) ticks=\(result.ticks) gone=\(result.gone) hidden=\(result.hidden) zeroSize=\(result.zeroSize) alpha0=\(result.alpha0) itemRecreated=\(result.itemRecreated) gapItemRecreated=\(result.gapItemRecreated) viewRecreated=\(result.viewRecreated) controlRecreated=\(result.controlRecreated) frameChanges=\(result.frameChanges) maxFrameDelta=\(String(format: "%.3f", result.maxFrameDelta)) \(layout.description) \(passed ? "PASS" : "FAIL")")
+        print("\(label) ticks=\(result.ticks) gone=\(result.gone) hidden=\(result.hidden) zeroSize=\(result.zeroSize) alpha0=\(result.alpha0) itemRecreated=\(result.itemRecreated) viewRecreated=\(result.viewRecreated) controlRecreated=\(result.controlRecreated) frameChanges=\(result.frameChanges) maxFrameDelta=\(String(format: "%.3f", result.maxFrameDelta)) \(layout.description) \(passed ? "PASS" : "FAIL")")
         return passed
     }
 }
 
 private func toolbarSwitcher(in window: NSWindow) -> NSToolbarItem? {
-    window.toolbar?.items.first { $0.itemIdentifier.rawValue.contains("session-mode-switcher") }
-}
-
-private func toolbarGap(in window: NSWindow) -> NSToolbarItem? {
-    window.toolbar?.items.first { $0.itemIdentifier.rawValue.contains("session-mode-gap") }
+    window.toolbar?.items.first { item in
+        item.view.flatMap(segmentedControl)?.toolTip(forSegment: 0)?.hasPrefix("\(SessionPane.changes.title) (") == true
+    }
 }
 
 func segmentedControl(in view: NSView) -> NSSegmentedControl? {
@@ -153,37 +151,21 @@ private func selectToolbarPane(_ mode: SessionPane, in window: NSWindow, label: 
 }
 
 private struct ToolbarProbeLayout {
-    let windowWidth: CGFloat
     let isTrailing: Bool
     let switcher: CGRect?
     let panel: CGRect?
-    let buttonsMaxX: CGFloat?
     let title: CGRect?
 
     init(window: NSWindow, isTrailing: Bool) {
-        windowWidth = window.frame.width
-        let titleFrame = Self.titleFrame(in: window)
-        title = titleFrame
+        title = Self.titleFrame(in: window)
         self.isTrailing = isTrailing
-        let switcherItem = toolbarSwitcher(in: window)
-        let gapItem = toolbarGap(in: window)
-        switcher = Self.frame(of: switcherItem?.view, in: window)
+        switcher = Self.frame(of: toolbarSwitcher(in: window)?.view, in: window)
         panel = Self.frame(of: Self.panelView(in: window, isTrailing: isTrailing), in: window)
-        if let switcher {
-            buttonsMaxX = window.toolbar?.items.compactMap { item -> CGFloat? in
-                guard item !== switcherItem, item !== gapItem, let frame = Self.frame(of: item.view, in: window), frame.minX < switcher.minX, let titleFrame, frame.minX > titleFrame.minX else { return nil }
-
-                return frame.maxX
-            }.max()
-        } else {
-            buttonsMaxX = nil
-        }
     }
 
     var description: String {
         func span(_ frame: CGRect) -> String { String(format: "[%.2f,%.2f]", frame.minX, frame.maxX) }
-        let buttons = buttonsMaxX.map { String(format: "%.2f", $0) } ?? "none"
-        return "title=\(title.map(span) ?? "missing") switcher=\(switcher.map(span) ?? "missing") panel=\(panel.map(span) ?? "closed") buttonsMaxX=\(buttons)"
+        return "title=\(title.map(span) ?? "missing") switcher=\(switcher.map(span) ?? "missing") panel=\(panel.map(span) ?? "closed")"
     }
 
     func failure(expectsPanel: Bool) -> String? {
@@ -193,12 +175,8 @@ private struct ToolbarProbeLayout {
 
         if isTrailing {
             if let panel, !(panel.maxX...(panel.maxX + 80)).contains(switcher.minX) { return "switcher is outside the leading edge of the detail column" }
-        } else if let panel {
-            if !(panel.minX...panel.maxX).contains(switcher.maxX) { return "switcher is outside the panel" }
-            if let buttonsMaxX, !((panel.minX - 12)...panel.minX).contains(buttonsMaxX) { return "toolbar buttons are outside the middle column's trailing edge" }
-        } else {
-            if switcher.maxX < windowWidth - 24 { return "switcher is away from the window's trailing edge" }
-            if let buttonsMaxX, buttonsMaxX > switcher.minX { return "toolbar buttons overlap the switcher" }
+        } else if let panel, switcher.maxX > panel.minX {
+            return "switcher overlaps the trailing panel"
         }
         return nil
     }
@@ -245,7 +223,6 @@ private struct ToolbarProbeLayout {
 
 private struct ToolbarProbeSample {
     let item: ObjectIdentifier?
-    let gapItem: ObjectIdentifier?
     let view: ObjectIdentifier?
     let control: ObjectIdentifier?
     let isAttached: Bool
@@ -258,7 +235,6 @@ private struct ToolbarProbeSample {
         let item = toolbarSwitcher(in: window)
         let view = item?.view
         self.item = item.map(ObjectIdentifier.init)
-        gapItem = toolbarGap(in: window).map(ObjectIdentifier.init)
         self.view = view.map(ObjectIdentifier.init)
         control = view.flatMap(segmentedControl).map(ObjectIdentifier.init)
         isAttached = view?.window === window
@@ -276,7 +252,6 @@ private struct ToolbarProbeResult {
     var zeroSize = 0
     var alpha0 = 0
     var itemRecreated = false
-    var gapItemRecreated = false
     var viewRecreated = false
     var controlRecreated = false
     var frameChanges = 0
@@ -284,7 +259,7 @@ private struct ToolbarProbeResult {
     var sawFailure = false
     var reported = 0
 
-    mutating func record(_ sample: ToolbarProbeSample, against baseline: ToolbarProbeSample, expectsGap: Bool, expectsStableFrame: Bool) -> [String] {
+    mutating func record(_ sample: ToolbarProbeSample, against baseline: ToolbarProbeSample, expectsStableFrame: Bool) -> [String] {
         ticks += 1
         var issues: [String] = []
         if !sample.isAttached {
@@ -307,13 +282,6 @@ private struct ToolbarProbeResult {
         if let item = sample.item, item != baseline.item {
             itemRecreated = true
             issues.append("item recreated")
-        }
-        if expectsGap {
-            if sample.gapItem == nil { issues.append("gap item missing") }
-            if let gapItem = sample.gapItem, gapItem != baseline.gapItem {
-                gapItemRecreated = true
-                issues.append("gap item recreated")
-            }
         }
         if let view = sample.view, view != baseline.view {
             viewRecreated = true
