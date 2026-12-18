@@ -28,6 +28,7 @@ struct SessionRow: View {
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
     var waitingChildren = 0
+    var delegates: [DelegateMark] = []
     let showsLockedNotice: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
@@ -93,13 +94,14 @@ struct SessionRow: View {
     }
 
     @ViewBuilder private var flagsAndContext: some View {
-        if waitingChildren > 0 { WaitingChildrenBadge(count: waitingChildren, color: theme.needsYou) }
         if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
         if isLocked {
             RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
                 .accessibilityHidden(true)
         }
-        if let context, let window = ringWindow { ContextRing(context: context, window: window) }    }
+        if let context, let window = ringWindow { ContextRing(context: context, window: window) }
+        if !delegates.isEmpty || waitingChildren > 0 { DelegateCapsule(marks: delegates, waitingCount: waitingChildren) }
+    }
 
     private var ringWindow: Int? {
         guard let context, let window = context.window, window > 0, Double(context.tokens) / Double(window) >= 0.7 else { return nil }
@@ -266,7 +268,6 @@ struct TabRow: View {
     var waitingChildren = 0
     @ObservedObject var terminal: TerminalViewState
     @Environment(Store.self) private var store
-    @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
@@ -276,7 +277,7 @@ struct TabRow: View {
                 StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id))
                 RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if waitingChildren > 0 { WaitingChildrenBadge(count: waitingChildren, color: theme.needsYou) }
+                if waitingChildren > 0 { DelegateCapsule(marks: [], waitingCount: waitingChildren) }
                 if let watch, state == nil {
                     Spacer(minLength: 0)
                     RowGlyph(symbol: "eye", title: watch.title)
@@ -299,7 +300,6 @@ struct ChildRow: View {
     let title: String
     let harness: Harness
     let since: Date
-    let isNested: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -317,7 +317,6 @@ struct ChildRow: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .padding(.leading, isNested ? StatusSlot.width + 6 : 0)
         .frame(height: SidebarRowLayout.childHeight)
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(harness.name) agent")
