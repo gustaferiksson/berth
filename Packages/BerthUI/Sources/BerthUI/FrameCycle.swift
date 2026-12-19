@@ -20,8 +20,8 @@ public struct FrameCycle<Frame: View>: NSViewRepresentable {
         FrameCycleView()
     }
 
-    public func updateNSView(_ view: FrameCycleView<Frame>, context _: Context) {
-        view.update(frames: frames, timing: .init(interval: interval, phase: phase, still: still, isAnimating: isAnimating))
+    public func updateNSView(_ view: FrameCycleView<Frame>, context: Context) {
+        view.update(frames: frames, timing: .init(interval: interval, phase: phase, still: still, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion))
     }
 
     public func sizeThatFits(_: ProposedViewSize, nsView view: FrameCycleView<Frame>, context _: Context) -> CGSize? {
@@ -96,6 +96,7 @@ public final class FrameCycleView<Frame: View>: NSView {
             animation.values = (0..<count).map { $0 == index ? 1 : 0 }
             animation.keyTimes = (0...count).map { NSNumber(value: Double($0) / Double(count)) }
             animation.duration = duration
+            // swiftlint:disable:next repeat_forever - render-server CAAnimation gated on accessibilityReduceMotion and removed when off-window
             animation.repeatCount = .infinity
             animation.isRemovedOnCompletion = false
             animation.timeOffset = (Date.timeIntervalSinceReferenceDate - timing.phase).truncatingRemainder(dividingBy: duration)

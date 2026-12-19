@@ -16,8 +16,8 @@ public struct GradientSweep<Content: View>: NSViewRepresentable {
         GradientSweepView(content: content)
     }
 
-    public func updateNSView(_ view: GradientSweepView<Content>, context _: Context) {
-        view.update(content: content, period: period, isAnimating: isAnimating)
+    public func updateNSView(_ view: GradientSweepView<Content>, context: Context) {
+        view.update(content: content, period: period, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion)
     }
 }
 
@@ -88,6 +88,7 @@ public final class GradientSweepView<Content: View>: NSView {
         let group = CAAnimationGroup()
         group.animations = [start, end]
         group.duration = period
+        // swiftlint:disable:next repeat_forever - render-server CAAnimation gated on accessibilityReduceMotion and removed when off-window
         group.repeatCount = .infinity
         group.isRemovedOnCompletion = false
         group.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)

@@ -299,7 +299,7 @@ custom_rules:
     message: 'The value-less .animation(_:) is deprecated and animates every change. Use .animation(_, value:) or withAnimation.'
   repeat_forever:
     name: Repeating Animation
-    regex: '\.repeatForever\('
+    regex: '\.repeatForever\(|repeatCount\s*=\s*\.infinity'
     message: 'Gate it on accessibilityReduceMotion, or drive it from a TimelineView that pauses.'
 
   # SwiftUI performance
