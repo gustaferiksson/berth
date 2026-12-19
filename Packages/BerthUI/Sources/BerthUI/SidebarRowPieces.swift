@@ -118,6 +118,7 @@ public struct StatusSlot: View {
     var isControlled = false
     var handoffSource: Harness?
     @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(mark: StatusMark, state: RowState?, isUnread: Bool, isOpen: Bool = false, isControlled: Bool = false, handoffSource: Harness? = nil) {
         self.mark = mark
@@ -183,12 +184,9 @@ public struct StatusSlot: View {
                 .help("Controlled by another session")
                 .accessibilityLabel("Controlled by another session")
         } else if state == .working || state == .compacting {
-            let color = state == .working ? theme.working : Color.blue
-            Spinning(period: 1.2, isAnimating: true) {
+            Breathing(period: 1.8, isAnimating: !reduceMotion) {
                 Circle()
-                    .inset(by: 0.75)
-                    .trim(from: 0, to: 0.75)
-                    .stroke(AngularGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.75)], center: .center), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .strokeBorder(state == .working ? theme.working : Color.blue, lineWidth: 1.5)
             }
             .help(state == .working ? "Working" : "Compacting")
             .accessibilityLabel(state == .working ? "Working" : "Compacting")
