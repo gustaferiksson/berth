@@ -3,6 +3,7 @@ import BerthUI
 import Foundation
 
 typealias WaitActivities = [String: (activity: TranscriptActivity, recent: RecentEntries)]
+private typealias WaitSource = (session: LiveSession, agent: Agent, index: any SessionIndex)
 
 struct WaitScanState {
     var activities = WaitActivities()
@@ -20,16 +21,18 @@ extension Store {
             waitScanState.isRequested = true
             return
         }
-        let busy = liveBySession.values.filter { live in
-            guard live.activity == .working || live.status == "waiting" else { return false }
+        let busy = liveBySession.values.compactMap { live -> WaitSource? in
+            guard live.activity == .working || live.status == "waiting",
+                  let agent = sessionsByID[live.sessionId]?.agent ?? (live.pid > 0 ? .claude : nil)
+            else { return nil }
 
-            return sessionsByID[live.sessionId]?.agent.harness.usesTranscriptActivity ?? (live.pid > 0)
+            return (live, agent, sessionIndex(for: agent))
         }
-        guard !busy.isEmpty || !backgroundWaits.isEmpty || !liveLines.isEmpty else { return }
+        guard !busy.isEmpty || !waitScanState.activities.isEmpty || !liveLines.isEmpty else { return }
 
         waitScanState.task = Task { [self] in
-            let (activities, waits, lines) = await Task.detached { [index, cache = waitScanState.activities] in
-                Self.scanBackgroundWaits(of: busy, index: index, cache: cache)
+            let (activities, waits, lines) = await Task.detached { [cache = waitScanState.activities] in
+                Self.scanBackgroundWaits(of: busy, cache: cache)
             }.value
             waitScanState.activities = activities
             if backgroundWaits != waits { backgroundWaits = waits }
@@ -47,24 +50,25 @@ extension Store {
         }
     }
 
-    private nonisolated static func scanBackgroundWaits(of sessions: [LiveSession], index: TranscriptIndex, cache: WaitActivities) -> (WaitActivities, [String: BackgroundWait], [String: LiveLine]) {
+    private nonisolated static func scanBackgroundWaits(of sessions: [WaitSource], cache: WaitActivities) -> (WaitActivities, [String: BackgroundWait], [String: LiveLine]) {
         var activities = WaitActivities()
         var waits: [String: BackgroundWait] = [:]
         var lines: [String: LiveLine] = [:]
-        for session in sessions {
+        for (session, agent, index) in sessions {
             guard let url = index.url(ofSession: session.sessionId) else { continue }
 
             let cached = cache[session.sessionId].flatMap { $0.recent.url == url ? $0 : nil }
             var recent = cached?.recent ?? RecentEntries(url: url)
-            recent.read()
+            let harness = agent.harness
+            lines[session.sessionId] = recent.liveLine(for: session, using: harness)
             var activity = cached?.activity ?? TranscriptActivity(keepsTaskHistory: true)
-            let pid: Int32? = session.pid > 1 ? session.pid : nil
-            let tasks = { () -> [SessionBackgroundTask] in
-                activity.read(url)
-                return activity.backgroundTasks(of: session, in: url, isProcessGone: { output in pid.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false })
+            if harness.usesTranscriptActivity, session.activity == .working {
+                let pid: Int32? = session.pid > 1 ? session.pid : nil
+                waits[session.sessionId] = BackgroundWait(entries: recent.entries) {
+                    activity.read(url)
+                    return activity.backgroundTasks(of: session, in: url, isProcessGone: { output in pid.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false })
+                }
             }
-            if session.activity == .working { waits[session.sessionId] = BackgroundWait(entries: recent.entries, tasks: tasks) }
-            lines[session.sessionId] = LiveLine(live: session, entries: recent.entries)
             activities[session.sessionId] = (activity, recent)
         }
         return (activities, waits, lines)
