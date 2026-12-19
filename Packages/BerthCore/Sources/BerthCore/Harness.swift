@@ -97,6 +97,7 @@ public struct Harness: Sendable {
     public let launchPromptVariable: String?
     public let claim: Claim?
     public let readTranscript: ReadTranscript?
+    let readLiveTranscript: ReadTranscript
     public let readEarlier: ReadEarlier?
     public let searchScan: SearchScan
     public let readEditedPaths: ReadEditedPaths
@@ -138,6 +139,7 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: nil,
         readTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
+        readLiveTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
         readEarlier: { TranscriptTail.readEarlier($0, before: $1, maxBytes: $2) },
         searchScan: TranscriptSearchIndex.claudeScan,
         readEditedPaths: TranscriptEdits.claudePaths,
@@ -169,6 +171,7 @@ public struct Harness: Sendable {
         launchPromptVariable: nil,
         claim: { CodexLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: CodexTranscript.read,
+        readLiveTranscript: { CodexTranscript.read($0, after: $1, queue: $2, tools: .live) },
         readEarlier: CodexTranscript.readEarlier,
         searchScan: CodexTranscript.scan,
         readEditedPaths: TranscriptEdits.codexPaths,
@@ -200,6 +203,7 @@ public struct Harness: Sendable {
         launchPromptVariable: AntigravityLaunch.promptVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: AntigravityTranscript.read,
+        readLiveTranscript: { AntigravityTranscript.read($0, after: $1, queue: $2, failures: []) },
         readEarlier: AntigravityTranscript.readEarlier,
         searchScan: AntigravityTranscript.scan,
         readEditedPaths: TranscriptEdits.antigravityPaths,

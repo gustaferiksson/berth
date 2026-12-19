@@ -1,6 +1,10 @@
 import Foundation
 
 public enum CodexTranscript {
+    enum ToolSource {
+        case calls, completedItems, live
+    }
+
     static let commandField = #"\bcmd\s*:\s*"#
     static let execNames: Set<String> = ["exec_command", "shell", "shell_command", "container.exec"]
 
@@ -174,29 +178,32 @@ public enum CodexTranscript {
         let payload: Payload
     }
 
-    private static func isItemsEra(_ url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+    private static func toolSource(_ url: URL) -> ToolSource {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return .calls }
 
         let head = (try? handle.read(upToCount: CodexRollout.headBytes)) ?? Data()
         try? handle.close()
-        return head.range(of: Data("item_completed".utf8)) != nil
+        return head.range(of: Data("item_completed".utf8)) != nil ? .completedItems : .calls
     }
 
     public static func read(_ url: URL, after offset: Int?, queue: [String]) -> TranscriptTail.Chunk? {
-        let itemsEra = isItemsEra(url)
-        return TranscriptTail.readWindow(url, after: offset) { data, dropFirst, start, continuation in
+        read(url, after: offset, queue: queue, tools: toolSource(url))
+    }
+
+    static func read(_ url: URL, after offset: Int?, queue: [String], tools: ToolSource) -> TranscriptTail.Chunk? {
+        TranscriptTail.readWindow(url, after: offset) { data, dropFirst, start, continuation in
             let consumed = data.lastIndex(of: UInt8(ascii: "\n")).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
             let lines = data.prefix(consumed).split(separator: UInt8(ascii: "\n")).dropFirst(dropFirst ? 1 : 0)
-            let parsed = entries(in: lines.map { Data($0) }, itemsEra: itemsEra)
+            let parsed = entries(in: lines.map { Data($0) }, tools: tools)
             return TranscriptTail.Chunk(entries: parsed.entries, end: start + consumed, isContinuation: continuation, queue: queue, imageLines: [:], isTurnOpen: parsed.isTurnOpen, start: TranscriptTail.loadedStart(of: data, dropFirst: dropFirst, windowStart: start))
         }
     }
 
     public static func readEarlier(_ url: URL, before: Int, maxBytes: Int) -> TranscriptTail.Chunk? {
-        let itemsEra = isItemsEra(url)
+        let tools = toolSource(url)
         return TranscriptTail.readEarlier(url, before: before, maxBytes: maxBytes, boundary: Data(#""type":"compacted""#.utf8)) { data, start in
             let lines = data.split(separator: UInt8(ascii: "\n")).filter { $0.count <= TranscriptActivity.maxLineBytes }.map { Data($0) }
-            return TranscriptTail.Chunk(entries: entries(in: lines, itemsEra: itemsEra).entries, end: before, isContinuation: false, queue: [], imageLines: [:], start: start)
+            return TranscriptTail.Chunk(entries: entries(in: lines, tools: tools).entries, end: before, isContinuation: false, queue: [], imageLines: [:], start: start)
         }
     }
 
@@ -206,7 +213,7 @@ public enum CodexTranscript {
         let itemsEra = data.prefix(CodexRollout.headBytes).range(of: Data("item_completed".utf8)) != nil
         let needles = [toolID, toolID.replacing(/-\d+$/, with: "")].map { Data($0.utf8) }
         let lines = data.split(separator: UInt8(ascii: "\n")).filter { line in needles.contains { line.range(of: $0) != nil } }.map { Data($0) }
-        let parsed = entries(in: lines, itemsEra: itemsEra, textLimit: .max).entries
+        let parsed = entries(in: lines, tools: itemsEra ? .completedItems : .calls, textLimit: .max).entries
         let use = parsed.last { $0.kind == .toolUse && $0.toolID == toolID }
         let result = parsed.last { $0.kind == .toolResult && $0.toolID == toolID }
         guard use != nil || result != nil else { return nil }
@@ -323,7 +330,8 @@ public enum CodexTranscript {
         return hunks.isEmpty ? nil : hunks
     }
 
-    static func entries(in lines: [Data], itemsEra: Bool, textLimit: Int = TranscriptTail.maxText) -> (entries: [RemoteEntry], isTurnOpen: Bool?) {
+    static func entries(in lines: [Data], tools: ToolSource, textLimit: Int = TranscriptTail.maxText) -> (entries: [RemoteEntry], isTurnOpen: Bool?) {
+        let itemsEra = tools == .completedItems
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -344,6 +352,12 @@ public enum CodexTranscript {
             let date = CodexRollout.date(record.timestamp)
             let callID = payload.callID ?? item?.id ?? payload.id
             let id = callID ?? "\(record.timestamp)-0"
+            if tools == .live, record.type == "event_msg" {
+                if CodexRollout.turnEvents.contains(type) || type == "user_message" || item?.type == "UserMessage" {
+                    entries.append(RemoteEntry(id: id, kind: .prompt, text: ""))
+                }
+                continue
+            }
             if record.type == "event_msg" {
                 if type == "task_started" { isTurnOpen = true }
                 if type == "task_complete" || type == "turn_aborted" { isTurnOpen = false }
@@ -467,6 +481,11 @@ public enum CodexTranscript {
                     skippedCall = callID
                     continue
                 }
+                if tools == .live, name == "apply_patch" || name == "exec" && payload.input?.contains("apply_patch") == true,
+                   case let .permission("apply_patch", patch, _, _) = approval(for: payload, decoder: decoder) {
+                    entries.append(RemoteEntry(id: id, kind: .toolUse, text: "", toolID: callID, name: "Edit", filePath: patchPath(in: patch)))
+                    continue
+                }
                 let arguments = payload.arguments ?? ""
                 let values = (try? decoder.decode(Arguments.self, from: Data(arguments.utf8)).strings) ?? [:]
                 if execNames.contains(name) {
@@ -479,6 +498,10 @@ public enum CodexTranscript {
                     let input = payload.input ?? ""
                     let commands = scriptStrings(input, after: commandField, decoder: decoder)
                     let command = commands.isEmpty ? nil : commands.joined(separator: "\n")
+                    if tools == .live, command == nil {
+                        entries.append(RemoteEntry(id: id, kind: .toolUse, text: "", toolID: callID, name: "Script", detail: "Running script"))
+                        continue
+                    }
                     let detail = input.contains("apply_patch") ? "apply_patch" : String((input.split(separator: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "").prefix(120))
                     let raw = command.map { String(decoding: (try? encoder.encode(["command": $0])) ?? Data(), as: UTF8.self) } ?? input
                     entries.append(RemoteEntry(id: id, kind: .toolUse, text: String(raw.prefix(TranscriptTail.maxText)), toolID: callID, name: command == nil ? "Script" : "Bash", command: command.map { String($0.prefix(TranscriptTail.maxText)) }, date: date, detail: command == nil ? detail : nil))
@@ -496,6 +519,10 @@ public enum CodexTranscript {
             }
             guard type == "function_call_output" || type == "custom_tool_call_output", previousSkippedCall == nil || previousSkippedCall != callID else { continue }
 
+            if tools == .live {
+                entries.append(RemoteEntry(id: id, kind: .toolResult, text: "", toolID: callID))
+                continue
+            }
             if case .unrecognized? = payload.output { continue }
 
             var output = payload.output?.text ?? ""

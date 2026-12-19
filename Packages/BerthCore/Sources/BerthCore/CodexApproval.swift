@@ -50,7 +50,13 @@ extension CodexTranscript {
         }
     }
 
-    private static func approval(for call: Payload, decoder: JSONDecoder) -> PendingApproval? {
+    static func patchPath(in patch: String) -> String? {
+        guard let header = patch.firstMatch(of: /(?m)^\*\*\* (?:Update|Add|Delete) File: (.+)$/) else { return nil }
+
+        return String(header.1)
+    }
+
+    static func approval(for call: Payload, decoder: JSONDecoder) -> PendingApproval? {
         let name = call.name ?? ""
         let arguments = Data((call.arguments ?? "").utf8)
         if name == "request_user_input" {
