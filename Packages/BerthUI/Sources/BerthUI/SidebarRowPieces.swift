@@ -84,6 +84,43 @@ public struct RowFill: View {
     }
 }
 
+public enum CardSegment: Equatable {
+    case whole, top, middle, bottom
+}
+
+public struct CardFill: View {
+    let segment: CardSegment
+    let isSelected: Bool
+    let isHighlighted: Bool
+
+    public init(segment: CardSegment, isSelected: Bool, isHighlighted: Bool) {
+        self.segment = segment
+        self.isSelected = isSelected
+        self.isHighlighted = isHighlighted
+    }
+
+    public var body: some View {
+        let top = segment == .whole || segment == .top ? SidebarRowLayout.cardRadius : 0
+        let bottom = segment == .whole || segment == .bottom ? SidebarRowLayout.cardRadius : 0
+        let isWhole = segment == .whole
+        let cardFill = isWhole && isSelected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(isWhole && isHighlighted ? 0.08 : 0.05)
+        UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+            .fill(cardFill)
+            .overlay {
+                if !isWhole, isSelected || isHighlighted {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+                        .padding(.horizontal, 4)
+                        .padding(.top, top > 0 ? 4 : 1)
+                        .padding(.bottom, bottom > 0 ? 4 : 1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, top > 0 ? SidebarRowLayout.cardGap / 2 : 0)
+            .padding(.bottom, bottom > 0 ? SidebarRowLayout.cardGap / 2 : 0)
+    }
+}
+
 public enum RowState: Equatable {
     case working
     case compacting

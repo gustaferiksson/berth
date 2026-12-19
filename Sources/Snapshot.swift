@@ -623,6 +623,7 @@ enum Snapshot {
                 LiveSession(pid: pid, sessionId: session.id, cwd: session.cwd, status: status, waitingFor: reason)
             }
         }
+        store.fakeLiveLines = busyLiveLines
         store.refreshLive()
         for id in ["busy-web-unread", "busy-docs-unread", "busy-desktop-unread"] + fixture.sessions.map(\.id).filter({ $0.hasPrefix("busy-worktree-") }) { store.markUnread(id) }
         for id in ["busy-rounding", "busy-ledger-index"] { store.flag(id) }

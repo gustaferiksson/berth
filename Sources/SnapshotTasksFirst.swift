@@ -80,6 +80,12 @@ struct SnapshotTasksFirst {
         store.fakeLiveSessions = sessions.compactMap { session in
             activity[session.id].map { LiveSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: $0) }
         }
+        store.fakeLiveLines = [
+            "a1": .doing("Editing ProgressRing.swift"),
+            "a2": .waitsFor("Wants to run xcrun simctl push booted"),
+            "b1": .doing("Running swift test"),
+            "l2": .waitsFor("Which state file should the migration keep?"),
+        ]
         store.parentLinks = ["b4": "b1", "c2": "c1", "c3": "c1", "d2": "d1"]
         if Snapshot.delegateSidebar == nil { store.delegateSessionIDs.formUnion(["b4", "c2", "d2"]) }
         for id in ["a3", "c3"] { store.markUnread(id) }
