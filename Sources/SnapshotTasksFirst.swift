@@ -135,37 +135,38 @@ struct SnapshotTasksFirst {
         store.tabs.replaceAll(store.tabs.map { $0.id == unclaimed ? Tab(id: unclaimed, kind: .claude, cwd: child.cwd, sessionID: nil, terminal: $0.terminal) : $0 })
         store.delegateStates[unclaimed] = DelegateState(delegateID: ControlService.shortID(unclaimed), parentTab: child.id, agent: .claude, model: nil, title: "Check delegate permissions", startedAt: .now, status: .waiting)
         store.selectedTabID = child.id
-        store.showsDelegates = mode != "off"
         if mode == "check" { proveDelegateSidebar(store: store, child: child, unclaimed: unclaimed) }
+        store.control.takeOver(child.id)
+        if mode == "check" { proveTakeOver(store: store, child: child) }
+    }
+
+    private func check(_ label: String, _ passes: Bool) {
+        print("delegate sidebar \(passes ? "PASS" : "FAIL") \(label)")
+        if !passes { Snapshot.fail("delegate sidebar \(label)") }
+    }
+
+    private func listed(_ layout: SidebarLayout) -> Set<String> {
+        let entries = ((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.entries)
+        return Set(entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs } + layout.attentionIDs + layout.pinnedIDs + layout.archivedIDs + layout.snoozedIDs)
+    }
+
+    private func tabRows(_ layout: SidebarLayout) -> Set<Tab.ID> {
+        Set(((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.tabIDs) + layout.attentionTabIDs + layout.terminalIDs)
     }
 
     private func proveDelegateSidebar(store: Store, child: Tab, unclaimed: Tab.ID) {
-        func check(_ label: String, _ passes: Bool) {
-            print("delegate sidebar \(passes ? "PASS" : "FAIL") \(label)")
-            if !passes { Snapshot.fail("delegate sidebar \(label)") }
-        }
-        func listed(_ layout: SidebarLayout) -> Set<String> {
-            let entries = ((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.entries)
-            return Set(entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs } + layout.attentionIDs + layout.pinnedIDs + layout.archivedIDs + layout.snoozedIDs)
-        }
-
         let fixtures: Set = ["b4", "d2", "a2", "a3"]
         for grouping in GroupingMode.allCases {
             store.groupingMode = grouping
-            store.showsDelegates = true
-            let shown = store.sidebarLayout
-            check("\(grouping.rawValue) shows Done and Snoozed delegates and the active ones on their parents", fixtures.isSubset(of: listed(shown).union(shown.childIDs.values.joined())) && shown.delegateTabIDs["b4"]?.contains(unclaimed) == true)
-            check("\(grouping.rawValue) the delegate sits on its parent, not in a row", shown.childIDs["b1"]?.contains("b4") == true && !listed(shown).contains("b4"))
+            let layout = store.sidebarLayout
+            check("\(grouping.rawValue) lists no delegate in any section, Done or Snoozed", fixtures.isDisjoint(with: listed(layout)) && !tabRows(layout).contains(unclaimed)
+                && !store.sidebarOrderedTabs.contains { $0.id == child.id || $0.id == unclaimed })
             check(
                 "\(grouping.rawValue) an old open-session link keeps its own status and row",
-                store.parentLinks["c3"] == "c1" && listed(shown).contains("c3") && !shown.childIDs.values.joined().contains("c3")
-                    && !store.runningChildren(of: "c1").contains("c3")
+                store.parentLinks["c3"] == "c1" && listed(layout).contains("c3") && !store.runningChildren(of: "c1").contains("c3")
             )
-            store.showsDelegates = false
-            let hidden = store.sidebarLayout
-            check("\(grouping.rawValue) hides delegates from sections and shortcuts", fixtures.isDisjoint(with: listed(hidden)) && !store.sidebarOrderedTabs.contains { $0.id == child.id || $0.id == unclaimed })
             let needsYou = store.sidebarLayout(filter: "", status: .needsYou)
-            check("\(grouping.rawValue) depth-two waits promote the root in both toggle states", [shown, hidden, needsYou].allSatisfy { layout in
+            check("\(grouping.rawValue) depth-two waits promote the root", [layout, needsYou].allSatisfy { layout in
                 layout.attentionIDs.contains("b1") && layout.waitingDelegateCounts[.session("b1")] == 2
                     && !layout.attentionIDs.contains("d2") && !layout.attentionTabIDs.contains(unclaimed)
             })
@@ -175,8 +176,7 @@ struct SnapshotTasksFirst {
                 "\(grouping.rawValue) the in-app handoff keeps its link, task and normal working row",
                 store.handoffLinks["c2"]?.sessionID == "c1" && store.parentLinks["c2"] == "c1"
                     && store.task(containing: "c2")?.sessionIDs.contains("c1") == true
-                    && listed(hidden).contains("c2") && listed(working).contains("c2") && !shown.childIDs.values.joined().contains("c2")
-                    && !listed(shown).contains("c1") && !listed(hidden).contains("c1")
+                    && listed(layout).contains("c2") && listed(working).contains("c2") && !listed(layout).contains("c1")
             )
         }
         if let legacy = store.sessionsByID["c3"] {
@@ -187,40 +187,49 @@ struct SnapshotTasksFirst {
             check("the old open-session link waits on its own row", store.sidebarLayout.attentionIDs.contains(legacy.id)
                 && store.waitingChildCount(of: "c1", waitingDelegates: 0) == 0)
         }
-        let filtered = store.sidebarLayout(filter: "delegate permissions", status: .all)
-        let filteredTabs = (filtered.active.map { [$0] } ?? []) + filtered.groups
-        check("text filter finds hidden delegates", listed(store.sidebarLayout(filter: "Antigravity browser", status: .all)).contains("b4")
-            && filteredTabs.contains { $0.tabIDs.contains(unclaimed) })
+        check("a text filter never finds delegates", !listed(store.sidebarLayout(filter: "Antigravity browser", status: .all)).contains("b4")
+            && !tabRows(store.sidebarLayout(filter: "delegate permissions", status: .all)).contains(unclaimed))
         check("a selected hidden delegate leaves its parent unselected", !store.rowState(of: .session("b1")).isSelected)
-        store.showsDelegates = true
         if let session = store.sessionsByID["b4"] {
             store.markUnread(session.id)
             check("delegates stay out of activity filters and unread state", !store.isUnread(session)
                 && [SidebarStatus.working, .needsYou, .unread, .shell].allSatisfy { !store.matchesStatus($0, session) })
         }
-        store.showsDelegates = false
+        if case let .sessions(groups, _, _) = store.remote.sessionsMessage {
+            check("the remote session list has no delegates", fixtures.isDisjoint(with: groups.flatMap(\.sessions).map(\.id)))
+        }
+    }
+
+    private func proveTakeOver(store: Store, child: Tab) {
+        let all = store.sidebarLayout
+        let working = store.sidebarLayout(filter: "", status: .working)
+        check("Take Over restores the composer and keeps the child on its parent", store.delegateParent(of: child.id) == nil
+            && store.isDelegate("b4") && store.parentLinks["b4"] == "b1" && store.task(containing: "b4")?.sessionIDs.contains("b1") == true
+            && !store.runningChildren(of: "b1").contains("b4"))
+        check("the taken-over child has no row of its own and marks its parent", !listed(all).contains("b4") && !listed(working).contains("b4")
+            && !tabRows(all).contains(child.id) && !store.sidebarOrderedTabs.contains { $0.id == child.id }
+            && store.takenOverDelegates(of: "b1").map(\.id) == [.session("b4")])
+        if case let .sessions(groups, _, _) = store.remote.sessionsMessage {
+            check("the remote session list has no taken-over child", !groups.flatMap(\.sessions).contains { $0.id == "b4" })
+        }
 
         guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil,
               Bundle.main.bundleIdentifier == "dev.gustaf.berth.delegate-sidebar-probe"
         else { Snapshot.fail("delegate sidebar persistence check needs CFFIXED_USER_HOME and the dev.gustaf.berth.delegate-sidebar-probe bundle identifier") }
 
         let defaults = UserDefaults.standard
-        let keys = ["parentLinks", "delegateSessionIDs", SidebarSettings.showsDelegatesKey]
+        let keys = ["parentLinks", "delegateSessionIDs", "takenOverSessionIDs"]
         let previous = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) } }
 
         let writer = Store()
         writer.parentLinks = store.parentLinks
         writer.delegateSessionIDs = store.delegateSessionIDs
-        writer.showsDelegates = false
+        writer.takenOverSessionIDs = store.takenOverSessionIDs
         let reloaded = Store()
-        check("stored identity and toggle reload without in-memory delegation state", reloaded.delegateStates.isEmpty
-            && reloaded.isDelegate("b4") && reloaded.parentLinks["b4"] == "b1" && !reloaded.showsDelegates
+        check("stored identity and takeover reload without in-memory delegation state", reloaded.delegateStates.isEmpty
+            && reloaded.isDelegate("b4") && reloaded.parentLinks["b4"] == "b1" && reloaded.takenOverSessionIDs == ["b4"]
             && !reloaded.isDelegate("c3") && reloaded.parentLinks["c3"] == "c1")
-
-        store.control.takeOver(child.id)
-        let takenOver = store.sidebarLayout(filter: "", status: .working)
-        check("Take Over restores a normal working row with delegates hidden", listed(takenOver).contains("b4") && !store.isDelegate("b4") && !store.delegateSessionIDs.contains("b4"))
     }
 
     private func proveUnloadCascade(in store: Store) {

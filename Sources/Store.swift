@@ -313,16 +313,6 @@ final class Store {
 
     var sidebarFilter = ""
     var sidebarStatus = SidebarStatus.all
-    var showsDelegates = UserDefaults.standard.object(forKey: SidebarSettings.showsDelegatesKey) as? Bool ?? true {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(showsDelegates, forKey: SidebarSettings.showsDelegatesKey) }
-            if !showsDelegates, let tab = tabs.first(where: { $0.id == mainTabID }), isDelegate(tab.sessionID, tabID: tab.id) {
-                if sidebarCursor != nil { sidebarCursor = nil }
-                if !multiSelection.isEmpty { multiSelection = [] }
-            }
-        }
-    }
-
     var sidebarFilterFocusRequests = 0
     var isSidebarListFocused = false
     var isSidebarFilterFocused = false
@@ -570,11 +560,20 @@ final class Store {
         }
     }
 
+    var takenOverSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "takenOverSessionIDs") ?? []) {
+        didSet {
+            if persistsTabs { UserDefaults.standard.set(takenOverSessionIDs.sorted(), forKey: "takenOverSessionIDs") }
+        }
+    }
+
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
     var parentLinks: [String: String] = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
         didSet {
-            let removed = delegateSessionIDs.filter { oldValue[$0] != nil && parentLinks[$0] == nil }
-            if !removed.isEmpty { delegateSessionIDs.subtract(removed) }
+            let removed = delegateSessionIDs.union(takenOverSessionIDs).filter { oldValue[$0] != nil && parentLinks[$0] == nil }
+            if !removed.isEmpty {
+                delegateSessionIDs.subtract(removed)
+                takenOverSessionIDs.subtract(removed)
+            }
             if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") }
         }
     }
