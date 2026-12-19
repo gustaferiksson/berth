@@ -34,7 +34,7 @@ struct EarlierReaderTests {
         let url = try write(records)
         defer { try? FileManager.default.removeItem(at: url) }
 
-        let whole = CodexTranscript.entries(in: records.map { Data($0.utf8) }, itemsEra: false).entries.map(\.id)
+        let whole = CodexTranscript.entries(in: records.map { Data($0.utf8) }, tools: .calls).entries.map(\.id)
         let tail = try #require(CodexTranscript.read(url, after: nil, queue: []))
         let (ids, chunks) = try walkBack(tail, url: url, maxBytes: 100_000) { CodexTranscript.readEarlier($0, before: $1, maxBytes: $2) }
 

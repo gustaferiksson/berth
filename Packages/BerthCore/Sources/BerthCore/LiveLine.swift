@@ -1,33 +1,44 @@
 import Foundation
 
-public enum LiveLine: Equatable, Sendable {
-    case doing(String)
-    case waitsFor(String)
-
-    public init?(live: LiveSession, entries: [RemoteEntry]) {
-        let step = LiveStep(entries: entries)
+public extension RecentEntries {
+    mutating func liveLine(for live: LiveSession, using harness: Harness) -> LiveLine? {
         switch live.activity {
         case .working:
-            guard let phrase = step.phrase else { return nil }
-
-            self = .doing(phrase)
+            read(using: harness)
+            return LiveStep(entries: entries).phrase.map(LiveLine.doing)
 
         case let .needsInput(reason):
-            self = .waitsFor(Self.request(reason, call: step.openCall))
+            if let readApproval = harness.readApproval {
+                return .waitsFor(LiveLine.request(reason, approval: readApproval(url)))
+            }
+
+            read(using: harness)
+            let call = LiveStep(entries: entries).openCall.map { ToolCall(use: $0, result: nil) }
+            return .waitsFor(LiveLine.request(reason, approval: .resolve(waitingFor: reason, call: call)))
 
         case .shell, .idle:
             return nil
         }
     }
+}
 
-    public static func request(_ waitingFor: String?, call: RemoteEntry?) -> String {
-        let approval = PendingApproval.resolve(waitingFor: waitingFor, call: call.map { ToolCall(use: $0, result: nil) })
+public enum LiveLine: Equatable, Sendable {
+    case doing(String)
+    case waitsFor(String)
+
+    public static func request(_ waitingFor: String?, approval: PendingApproval? = nil) -> String {
         if case let .question(question, _) = approval { return question }
         if case let .questions(questions) = approval, let first = questions.first { return first.text }
         if case .plan = approval { return "Wants approval for a plan" }
         if case let .permission(tool, target, _, _) = approval {
             let kind = ToolKind(name: tool)
             if kind == .command { return "Wants to run \(target.split(whereSeparator: \.isNewline).first ?? "")" }
+            if tool == "apply_patch" {
+                guard let path = CodexTranscript.patchPath(in: target) else { return "Wants to apply a patch" }
+
+                return "Wants to edit \(URL(filePath: path).lastPathComponent)"
+            }
+            if kind == .read { return "Wants to read \(URL(filePath: target).lastPathComponent)" }
             if kind == .edit { return "Wants to edit \(URL(filePath: target).lastPathComponent)" }
             return "Wants to use \(tool)"
         }

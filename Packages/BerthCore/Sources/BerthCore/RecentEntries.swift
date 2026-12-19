@@ -13,8 +13,8 @@ public struct RecentEntries: Sendable {
     }
 
     // Trims to where a fresh tail read stops (readWindow's entry and prompt minimums), which always holds a trailing wait streak whole
-    public mutating func read() {
-        guard let chunk = TranscriptTail.read(url, after: end, queue: queue) else {
+    public mutating func read(using harness: Harness = .claude) {
+        guard let chunk = harness.readLiveTranscript(url, end, queue) else {
             self = Self(url: url)
             return
         }

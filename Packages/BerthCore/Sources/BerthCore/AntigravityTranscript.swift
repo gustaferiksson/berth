@@ -104,7 +104,11 @@ struct AntigravityTranscript: Equatable, Sendable {
     // A database error after the last transcript step is repeated by every read until agy writes another step, so consumers drop error replies they already hold
     static func read(_ url: URL, after offset: Int?, queue: [String]) -> TranscriptTail.Chunk? {
         let failures = AntigravityErrors.database(forTranscript: url).map(AntigravityErrors.failures) ?? []
-        return TranscriptTail.readWindow(url, after: offset) { data, dropFirst, start, continuation in
+        return read(url, after: offset, queue: queue, failures: failures)
+    }
+
+    static func read(_ url: URL, after offset: Int?, queue: [String], failures: [AntigravityErrors.Failure]) -> TranscriptTail.Chunk? {
+        TranscriptTail.readWindow(url, after: offset) { data, dropFirst, start, continuation in
             let newline = UInt8(ascii: "\n")
             let consumed = data.lastIndex(of: newline).map { data.distance(from: data.startIndex, to: $0) + 1 } ?? 0
             let lines = data.prefix(consumed).split(separator: newline, omittingEmptySubsequences: false).dropFirst(dropFirst ? 1 : 0)
