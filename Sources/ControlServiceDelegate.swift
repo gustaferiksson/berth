@@ -494,6 +494,7 @@ extension ControlService {
         defer { if !Task.isCancelled { delegateWatchers[id] = nil } }
 
         var checkedLive: LiveSession?
+        // swiftlint:disable:next polling_loop - runs only while a delegate is in flight; its status joins the live file, transcript and terminal with no single change event
         while !Task.isCancelled, let record = delegates[id], !record.isCancelled, let tab = store.tabs.first(where: { $0.id == id }) {
             let status = await status(of: id)
             guard !Task.isCancelled else { return }

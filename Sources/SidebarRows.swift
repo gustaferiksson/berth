@@ -362,7 +362,6 @@ struct TabRow: View {
     let live: LiveSession?
     var watch: PullRequestWatch?
     var waitingChildren = 0
-    @ObservedObject var terminal: TerminalViewState
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -372,7 +371,7 @@ struct TabRow: View {
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id))
-                RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: tab)))
+                RowTitle(title: tab.title(terminalTitle: tab.label.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let watch, state == nil {
                     Spacer(minLength: 0)

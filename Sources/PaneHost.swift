@@ -1,4 +1,5 @@
 import BerthUI
+import Combine
 import GhosttyTerminal
 import SwiftUI
 
@@ -33,7 +34,7 @@ struct PaneHost: View {
                 .allowsHitTesting(store.sessionPane == .changes || store.sessionPane == .files)
             VStack(spacing: 0) {
                 if let terminal = store.sessionTab.flatMap({ store.paneTerminal(of: $0.id) }) {
-                    TerminalPathBar(tab: terminal, terminal: terminal.terminal)
+                    TerminalPathBar(tab: terminal)
                 }
                 Divider()
                 Color.clear
@@ -56,7 +57,6 @@ private struct TerminalPathBar: View {
     static let height = 22.0
 
     let tab: Tab
-    @ObservedObject var terminal: TerminalViewState
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
@@ -68,7 +68,7 @@ private struct TerminalPathBar: View {
                 .accessibilityHidden(true)
             Image(systemName: "apple.terminal")
                 .accessibilityHidden(true)
-            Text(tab.title(terminalTitle: terminal.title, sessionTitle: nil))
+            Text(tab.title(terminalTitle: tab.label.title, sessionTitle: nil))
                 .foregroundStyle(theme.foreground)
             Spacer(minLength: 0)
         }
@@ -184,7 +184,7 @@ private struct TerminalList: View {
             Section {
                 // swiftlint:disable:next foreach_inline_transform - a List needs a fixed row count per element, and a session owns a few of the window's tabs
                 ForEach(session.map { session in store.tabs.filter { $0.parentTabID == session.id } } ?? []) { tab in
-                    TerminalListRow(tab: tab, terminal: tab.terminal, isSelected: tab.id == shown?.id)
+                    TerminalListRow(tab: tab, isSelected: tab.id == shown?.id)
                 }
             } header: {
                 HStack {
@@ -205,7 +205,6 @@ private struct TerminalList: View {
 
 private struct TerminalListRow: View {
     let tab: Tab
-    @ObservedObject var terminal: TerminalViewState
     let isSelected: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
@@ -216,7 +215,7 @@ private struct TerminalListRow: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(tab.title(terminalTitle: terminal.title, sessionTitle: nil))
+                Text(tab.title(terminalTitle: tab.label.title, sessionTitle: nil))
                     .lineLimit(1)
                 Text((tab.folder as NSString).abbreviatingWithTildeInPath)
                     .font(.caption)
@@ -285,12 +284,12 @@ struct PaneTerminals: View {
 struct SelectsOnFocus: View {
     let store: Store
     let id: Tab.ID
-    @ObservedObject var terminal: TerminalViewState
+    let terminal: TerminalViewState
 
     var body: some View {
         Color.clear
-            .onChange(of: terminal.isFocused) {
-                if terminal.isFocused, store.selectedTabID != id { store.selectedTabID = id }
+            .onReceive(terminal.$isFocused.removeDuplicates().dropFirst()) { isFocused in
+                if isFocused, store.selectedTabID != id { store.selectedTabID = id }
             }
     }
 }

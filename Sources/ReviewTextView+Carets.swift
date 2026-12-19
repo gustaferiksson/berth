@@ -212,6 +212,7 @@ extension ReviewTextView {
         needsDisplay = true
         carets.isBlinkOn = true
         carets.blink?.invalidate()
+        // swiftlint:disable:next polling_loop - AppKit blinks one caret only; this runs while several carets are focused
         carets.blink = carets.ranges.count > 1 ? Timer.scheduledTimer(timeInterval: 0.5, target: self, selector: #selector(blinkCarets), userInfo: nil, repeats: true) : nil
     }
 

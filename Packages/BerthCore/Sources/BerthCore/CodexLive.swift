@@ -1,6 +1,6 @@
 import Foundation
 
-public enum CodexRunState: Sendable {
+public enum CodexRunState: String, Sendable {
     case working, needsInput, ready
 
     public init?(title: String) {
@@ -32,7 +32,7 @@ public enum CodexLive {
             case .needsInput: "waiting"
             case .ready: "idle"
             case nil:
-                if let rollout, rollout.isOpen, (0...300).contains(-rollout.modified.timeIntervalSinceNow) { "busy" } else { "idle" }
+                if let rollout, rollout.isOpen, (0...LiveProbe.busyWindow).contains(-rollout.modified.timeIntervalSinceNow) { "busy" } else { "idle" }
             }
             return LiveSession(
                 pid: 0,
