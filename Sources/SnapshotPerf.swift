@@ -332,6 +332,8 @@ extension Snapshot {
                 (AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges).perform(on: store)
             }
         }
+        if steps.contains("dividersteps") { await measureDividerSteps(store: store, window: window, rounds: rounds) }
+        if steps.contains("togglefps") { await measureToggleFrames(store: store, window: window, rounds: rounds) }
         if steps.contains("keys") { await probeItemKeys(store: store, window: window) }
         if steps.contains("segments") {
             try? await Task.sleep(for: .milliseconds(150))

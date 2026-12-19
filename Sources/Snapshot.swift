@@ -1041,7 +1041,7 @@ enum Snapshot {
         if reviewFolder != nil, let model = store.reviewModels["snapshot-review"] {
             await openReview(store: store, window: window, shownPullRequestClone: shownPullRequestClone, graphCommitIndex: options.graphCommitIndex, expandedPullRequestNumber: options.expandedPullRequestNumber, showsReviewThreads: options.showsReviewThreads, model: model)
             func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-            let shownSides = descendants(window.contentView ?? NSView()).compactMap { $0 as? ReviewTextView }
+            let shownSides = await reviewSides(in: window, views: descendants(window.contentView ?? NSView()))
             let sides = shownSides.count == 1 ? [shownSides[0].unifiedOriginal, shownSides[0]].compactMap(\.self) : shownSides
             let clips = { sides.map { "\($0.enclosingScrollView?.contentView.bounds.minY ?? -1)" }.joined(separator: "/") }
             let save = { (suffix: String) in
@@ -1845,6 +1845,7 @@ enum Snapshot {
         if resize > 0 {
             window.setContentSize(NSSize(width: resize, height: 900))
             try? await Task.sleep(for: .seconds(1))
+            _ = await reviewSides(in: window, views: descendantViews(window.contentView ?? NSView()))
             report("resized")
             save(".resized.png")
         }
