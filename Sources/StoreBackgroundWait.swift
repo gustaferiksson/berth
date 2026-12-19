@@ -33,7 +33,11 @@ extension Store {
             }.value
             waitScanState.activities = activities
             if backgroundWaits != waits { backgroundWaits = waits }
+            #if DEBUG
             let shownLines = lines.merging(fakeLiveLines) { _, fake in fake }
+            #else
+            let shownLines = lines
+            #endif
             if liveLines != shownLines { liveLines = shownLines }
             waitScanState.task = nil
             if waitScanState.isRequested {
