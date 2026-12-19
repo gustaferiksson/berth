@@ -12,7 +12,6 @@ nonisolated struct SessionScan: Sendable {
         let indexes: Indexes
         let summaries: [SessionSummary]
         let roots: [String: String]
-        let gitRoots: Set<String>
         let checkouts: [String: String]
         let catalog: [String: (window: Int?, name: String?)]
     }
@@ -20,7 +19,6 @@ nonisolated struct SessionScan: Sendable {
     let indexes: Indexes
     let enabled: Set<Agent>
     let roots: [String: String]
-    let gitRoots: Set<String>
     let checkouts: [String: String]
     let knownModels: [String: (window: Int?, name: String?)]
     let fixtures: [SessionSummary]?
@@ -74,14 +72,7 @@ nonisolated struct SessionScan: Sendable {
             summary.context = fakeContexts[summary.id] ?? summary.context
             return summary
         }
-        let resolved = Set(summaries.map(\.checkout)).filter { roots[$0] == nil }.map { ($0, RepositoryRoot.repository($0)) }
-        return Result(
-            indexes: indexes,
-            summaries: summaries,
-            roots: roots.merging(resolved.map { folder, root in (folder, root ?? folder) }) { $1 },
-            gitRoots: gitRoots.union(resolved.compactMap(\.1)),
-            checkouts: checkouts,
-            catalog: catalog
-        )
+        let unresolved = Set(summaries.map(\.checkout)).filter { roots[$0] == nil }
+        return Result(indexes: indexes, summaries: summaries, roots: roots.merging(unresolved.map { ($0, RepositoryRoot.resolve($0)) }) { $1 }, checkouts: checkouts, catalog: catalog)
     }
 }
