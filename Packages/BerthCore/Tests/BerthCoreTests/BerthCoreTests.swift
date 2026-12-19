@@ -607,19 +607,22 @@ struct GroupingTests {
         #expect(groups.map(\.title) == ["acme-web", "First", "Second", "acme-api"])
     }
 
-    @Test func flatModeGroupsProjectsThenFoldersOutsideAnyProjectByDay() {
+    @Test func flatModeShowsCustomGroupsThenEverythingElseByDay() {
         let day: TimeInterval = 86_400
+        let billing = CustomGroup(name: "Billing", rules: [FolderRule(path: "/r/billing", includesSubfolders: true)], slot: 5)
+        let empty = CustomGroup(name: "Empty", rules: [FolderRule(path: "/nowhere", includesSubfolders: false)])
         let sessions = [
             session("old", "/a", ago: 30 * day), session("api", "/b", ago: 3 * day), session("new", "/c"), session("web", "/d", ago: 60), session("yesterday", "/e", ago: 0.5 * day),
-            session("repo-old", "/r/nova", ago: 40 * day), session("repo-new", "/r/web-filters", ago: 2 * day), session("repo-root", "/r/web", ago: 9 * day),
+            session("repo-old", "/r/nova", ago: 40 * day), session("repo-new", "/r/web-filters", ago: 2 * day),
+            session("billing-new", "/r/billing/api", ago: 120), session("billing-old", "/r/billing", ago: 9 * day),
         ]
-        let roots = ["/r/web-filters": "/r/web", "/r/web": "/r/web", "/r/nova": "/r/nova", "/a": "/a"]
-        let groups = SessionGrouping(mode: .flat, customGroups: [], repositoryRoots: roots, gitRoots: ["/r/web", "/r/nova"], now: now, calendar: calendar).groups(sessions)
-        #expect(groups.map(\.id) == ["/r/web", "/r/nova", "recent:today", "recent:thisWeek", "recent:older"])
-        #expect(groups.map(\.title) == ["web", "nova", "Today", "This Week", "Older"])
-        #expect(groups[0].sessions.map(\.id) == ["repo-new", "repo-root"])
+        let roots = ["/r/web-filters": "/r/web", "/r/nova": "/r/nova", "/r/billing/api": "/r/billing", "/r/billing": "/r/billing"]
+        let groups = SessionGrouping(mode: .flat, customGroups: [billing, empty], repositoryRoots: roots, now: now, calendar: calendar).groups(sessions)
+        #expect(groups.map(\.title) == ["Billing", "Empty", "Today", "This Week", "Older"])
+        #expect(groups[0].sessions.map(\.id) == ["billing-new", "billing-old"])
         #expect(groups[2].sessions.map(\.id) == ["new", "web"])
-        #expect(groups[3].sessions.map(\.id) == ["yesterday", "api"])
+        #expect(groups[3].sessions.map(\.id) == ["yesterday", "repo-new", "api"])
+        #expect(groups[4].sessions.map(\.id) == ["old", "repo-old"])
     }
 
     @Test func movingAGroupStoresEveryCustomSlotInDisplayOrder() {
