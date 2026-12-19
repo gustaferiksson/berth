@@ -119,7 +119,7 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
             }
             .animation(.easeOut(duration: 0.12), value: showsAccessory)
         }
-        .font(.subheadline.weight(.medium))
+        .font(.subheadline.weight(.semibold))
         .foregroundStyle(tint ?? Color.secondary)
         .frame(minHeight: 20)
         .padding(.trailing, files == nil ? SidebarRowLayout.horizontalInset - Self.listTrailingInset : 1.5)

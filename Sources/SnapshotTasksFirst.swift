@@ -140,7 +140,7 @@ struct SnapshotTasksFirst {
         }
         func listed(_ layout: SidebarLayout) -> Set<String> {
             let entries = ((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.entries)
-            return Set(entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs } + layout.childIDs.values.joined() + layout.attentionIDs + layout.pinnedIDs + layout.archivedIDs + layout.snoozedIDs)
+            return Set(entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs } + layout.attentionIDs + layout.pinnedIDs + layout.archivedIDs + layout.snoozedIDs)
         }
 
         let fixtures: Set = ["b4", "d2", "a2", "a3"]
@@ -148,8 +148,8 @@ struct SnapshotTasksFirst {
             store.groupingMode = grouping
             store.showsDelegates = true
             let shown = store.sidebarLayout
-            check("\(grouping.rawValue) shows active, Done and Snoozed delegates", fixtures.isSubset(of: listed(shown)) && shown.delegateTabIDs["b4"]?.contains(unclaimed) == true)
-            check("\(grouping.rawValue) the delegate nests", shown.childIDs["b1"]?.contains("b4") == true)
+            check("\(grouping.rawValue) shows Done and Snoozed delegates and the active ones on their parents", fixtures.isSubset(of: listed(shown).union(shown.childIDs.values.joined())) && shown.delegateTabIDs["b4"]?.contains(unclaimed) == true)
+            check("\(grouping.rawValue) the delegate sits on its parent, not in a row", shown.childIDs["b1"]?.contains("b4") == true && !listed(shown).contains("b4"))
             check(
                 "\(grouping.rawValue) an old open-session link keeps its own status and row",
                 store.parentLinks["c3"] == "c1" && listed(shown).contains("c3") && !shown.childIDs.values.joined().contains("c3")
@@ -170,6 +170,7 @@ struct SnapshotTasksFirst {
                 store.handoffLinks["c2"]?.sessionID == "c1" && store.parentLinks["c2"] == "c1"
                     && store.task(containing: "c2")?.sessionIDs.contains("c1") == true
                     && listed(hidden).contains("c2") && listed(working).contains("c2") && !shown.childIDs.values.joined().contains("c2")
+                    && !listed(shown).contains("c1") && !listed(hidden).contains("c1")
             )
         }
         if let legacy = store.sessionsByID["c3"] {

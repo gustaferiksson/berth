@@ -754,10 +754,8 @@ extension Snapshot {
         let waiting = children.filter { store.delegateStates[$0]?.status == .waiting }
         let nested = children
         let listed = store.sidebarOrderedTabs.map(\.id)
-        let parentIndex = listed.firstIndex(of: tab.id) ?? listed.endIndex
-        let following = Array(listed.dropFirst(parentIndex + 1).prefix(nested.count))
-        let isNested = !nested.isEmpty && Set(following) == Set(nested) && tab.sessionID.flatMap { layout.delegateTabIDs[$0] }.map(Set.init) == Set(nested)
-        print("delegate child nested \(isNested ? "PASS" : "FAIL") (\(nested.count) children after the parent at \(parentIndex) of \(listed.count), \(grouping))")
+        let isNested = !nested.isEmpty && !listed.contains(where: nested.contains) && tab.sessionID.flatMap { layout.delegateTabIDs[$0] }.map(Set.init) == Set(nested)
+        print("delegate child nested \(isNested ? "PASS" : "FAIL") (\(nested.count) children on the parent's capsule, none of \(listed.count) ordered tabs, \(grouping))")
         let codexWaits = !showsDelegateTrust || waiting.contains(delegateTabs[0].id) && store.delegateStates[delegateTabs[0].id]?.pendingQuestion != nil
         let owner = tab.sessionID.map(SidebarItem.session) ?? .tab(tab.id)
         let inAttention = !waiting.isEmpty && codexWaits && layout.waitingDelegateCounts[owner] == waiting.count

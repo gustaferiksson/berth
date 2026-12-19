@@ -57,33 +57,6 @@ public struct ShowMoreRow: View {
     }
 }
 
-public struct WaitingChildrenBadge: View {
-    let count: Int
-    let color: Color
-
-    public init(count: Int, color: Color) {
-        self.count = count
-        self.color = color
-    }
-
-    public var body: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "bubble.left.and.exclamationmark.bubble.right.fill")
-                .font(.system(size: 9))
-            Text(count, format: .number)
-                .font(.caption2.monospacedDigit())
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1)
-        .background(color.opacity(0.15), in: .capsule)
-        .fixedSize()
-        .help("\(count) of its agents waiting for you")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) of its agents waiting for you")
-    }
-}
-
 public struct RowGlyph: View {
     let symbol: String
     let title: String

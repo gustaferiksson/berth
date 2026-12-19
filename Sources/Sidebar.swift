@@ -265,14 +265,11 @@ private struct SidebarList: View, Equatable {
         case session(String)
         case task(String)
         case member(String)
-        case child(String, indent: Double)
-        case delegate(Tab.ID, indent: Double)
 
-        var item: SidebarItem? {
+        var item: SidebarItem {
             switch self {
-            case let .session(id), let .member(id), let .child(id, _): .session(id)
+            case let .session(id), let .member(id): .session(id)
             case let .task(id): .task(id)
-            case let .delegate(id, _): .tab(id)
             }
         }
     }
@@ -297,7 +294,7 @@ private struct SidebarList: View, Equatable {
     }
 
     private func rows(of entries: [SidebarLayout.Entry], kind: SessionGroup.Kind) -> [Row] {
-        let rows = entries.flatMap { entry -> [Row] in
+        entries.flatMap { entry -> [Row] in
             guard case let .task(id, memberIDs, activeIDs) = entry else { return [.session(entry.id)] }
 
             if !isFiltering, collapsedTasks.split(separator: "\n").contains(Substring(id)) { return [.task(id)] }
@@ -307,41 +304,16 @@ private struct SidebarList: View, Equatable {
             let ordered = kind == .tasks ? memberIDs : active + memberIDs.filter { !activeIDs.contains($0) }
             return [.task(id)] + ordered.map(Row.member)
         }
-
-        return rows.flatMap { row -> [Row] in
-            switch row {
-            case let .session(id): [row] + children(of: id)
-            case let .member(id): [row] + children(of: id, indent: store.usesTaskRows ? SessionItem.memberIndent : 0)
-            default: [row]
-            }
-        }
     }
 
-    private func children(of id: String, indent: Double = 0) -> [Row] {
-        let nested = indent + StatusSlot.width + 6
-        return (layout.childIDs[id] ?? []).flatMap { [Row.child($0, indent: indent)] + children(of: $0, indent: nested) } + (layout.delegateTabIDs[id] ?? []).map { Row.delegate($0, indent: indent) }
-    }
-
-    @ViewBuilder
-    private func childItem(_ row: Row) -> some View {
-        switch row {
-        case let .child(id, indent):
-            SessionItem(id: id, place: .child, childIndent: indent, select: select)
-                .id(SidebarItem.session(id))
-
-        case let .delegate(id, indent):
-            TabItem(id: id, style: .child, childIndent: indent, select: select)
-                .id(SidebarItem.tab(id))
-
-        default:
-            EmptyView()
-        }
+    private func delegates(of id: String) -> [SidebarItem] {
+        (layout.childIDs[id] ?? []).map(SidebarItem.session) + (layout.delegateTabIDs[id] ?? []).map(SidebarItem.tab)
     }
 
     private var activeItems: [SidebarItem] {
         guard let active, !isCollapsed(active.id) else { return [] }
 
-        return active.layout.tabIDs.map(SidebarItem.tab) + rows(of: active.entries, kind: active.layout.source.kind).compactMap(\.item)
+        return active.layout.tabIDs.map(SidebarItem.tab) + rows(of: active.entries, kind: active.layout.source.kind).map(\.item)
     }
 
     private var items: [SidebarItem] {
@@ -349,10 +321,10 @@ private struct SidebarList: View, Equatable {
 
         let isAttentionCollapsed = isCollapsed(Sidebar.attentionID)
         return (isAttentionCollapsed ? [] : layout.attentionTabIDs).map(SidebarItem.tab)
-            + (isAttentionCollapsed ? [] : layout.attentionIDs).flatMap { [Row.session($0)] + children(of: $0) }.compactMap(\.item)
+            + (isAttentionCollapsed ? [] : layout.attentionIDs).map(SidebarItem.session)
             + activeItems
-            + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).flatMap { [Row.session($0)] + children(of: $0) }.compactMap(\.item)
-            + groups.filter { $0.isHeaderless || !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).compactMap(\.item) }
+            + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
+            + groups.filter { $0.isHeaderless || !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).map(\.item) }
             + (isSnoozedExpanded ? layout.snoozedIDs : []).map(SidebarItem.session)
             + (isArchiveExpanded ? layout.archivedIDs : []).map(SidebarItem.session)
     }
@@ -371,9 +343,8 @@ private struct SidebarList: View, Equatable {
                             .id(SidebarItem.tab(id))
                     }
                     ForEach(layout.attentionIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], select: select)
+                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], delegates: delegates(of: id), select: select)
                             .id(SidebarItem.session(id))
-                        ForEach(children(of: id), id: \.self, content: childItem)
                     }
                 }
             }
@@ -383,11 +354,10 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, !layout.pinnedIDs.isEmpty {
                 SidebarSection(title: "Pinned", help: "Pinned sessions", count: layout.pinnedIDs.count, isExpanded: expansion(of: Sidebar.pinnedID)) {
                     ForEach(Array(layout.pinnedIDs.enumerated()), id: \.element) { index, id in
-                        SessionItem(id: id, place: .pinned, select: select)
+                        SessionItem(id: id, place: .pinned, delegates: delegates(of: id), select: select)
                             .id(SidebarItem.session(id))
                             .draggable(PinDrag(id: id))
                             .modifier(GroupDropTarget<PinDrag>(indicatorOffset: 0) { movePin($0, onto: index) })
-                        ForEach(children(of: id), id: \.self, content: childItem)
                     }
                 }
             }
@@ -649,7 +619,7 @@ private struct SidebarList: View, Equatable {
         ForEach(Array(sectionRows.enumerated()), id: \.element) { _, row in
             switch row {
             case let .session(id):
-                SessionItem(id: id, place: place, select: select)
+                SessionItem(id: id, place: place, delegates: delegates(of: id), select: select)
                     .id(SidebarItem.session(id))
 
             case let .task(id):
@@ -658,11 +628,8 @@ private struct SidebarList: View, Equatable {
                     .id(SidebarItem.task(id))
 
             case let .member(id):
-                SessionItem(id: id, place: place, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, select: select)
+                SessionItem(id: id, place: place, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, delegates: delegates(of: id), select: select)
                     .id(SidebarItem.session(id))
-
-            case .child, .delegate:
-                childItem(row)
             }
         }
         if group.hiddenSessions > 0 || expandedGroups.contains(group.id) && group.entries.count > group.layout.visibleLimit {
@@ -810,15 +777,8 @@ private struct SidebarList: View, Equatable {
     }
 }
 
-enum SidebarRowStyle {
-    case row
-    case child
-}
-
 private struct TabItem: View {
     let id: Tab.ID
-    var style = SidebarRowStyle.row
-    var childIndent = 0.0
     var waitingDelegates = 0
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
@@ -834,13 +794,12 @@ private struct TabItem: View {
                     TabRow(tab: tab, live: nil, terminal: tab.terminal)
                         .help((tab.folder as NSString).abbreviatingWithTildeInPath)
                 } else if let tab, isDelegate {
-                    ChildRow(title: store.sessionTitle(of: tab) ?? tab.title(terminalTitle: tab.terminal.title, sessionTitle: nil), harness: tab.agent.harness, since: tab.opened, isNested: style == .child)
-                        .padding(.leading, childIndent)
+                    ChildRow(title: store.sessionTitle(of: tab) ?? tab.title(terminalTitle: tab.terminal.title, sessionTitle: nil), harness: tab.agent.harness, since: tab.opened)
                 } else if let tab {
                     TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, waitingChildren: waitingDelegates, terminal: tab.terminal)
                 }
             }
-            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: isDelegate || style == .child ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))
+            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: isDelegate ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))
             .help(tab?.kind == .shell ? (tab?.folder as NSString?)?.abbreviatingWithTildeInPath ?? "" : "")
             .contextMenu {
                 if store.multiSelection.contains(.tab(id)) {
@@ -874,17 +833,16 @@ private struct SessionItem: View {
         case history
         case snoozed
         case archived
-        case child
     }
 
     static let memberIndent = 12.0
 
     let id: String
     let place: Place
-    var childIndent = 0.0
     var isDimmed = false
     var isTaskMember = false
     var waitingDelegates = 0
+    var delegates: [SidebarItem] = []
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
     @Environment(\.historyRowLine) private var historyRowLine
@@ -904,8 +862,8 @@ private struct SessionItem: View {
         Group {
             VStack(alignment: .leading, spacing: 0) {
                 if let session, isDelegate {
-                    ChildRow(title: session.title, harness: session.agent.harness, since: session.lastPrompt, isNested: place == .child)
-                        .padding(.leading, childIndent + (isTaskMember ? Self.memberIndent : 0))
+                    ChildRow(title: session.title, harness: session.agent.harness, since: session.lastPrompt)
+                        .padding(.leading, isTaskMember ? Self.memberIndent : 0)
                         .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                 } else if let session {
                     let presentation = taskPresentation(for: session, in: task, hasPullRequest: !pullRequests.isEmpty)
@@ -929,9 +887,10 @@ private struct SessionItem: View {
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
                         waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
+                        delegates: store.showsDelegates || waitingDelegates > 0 ? delegates.compactMap(delegateMark) : [],
                         showsLockedNotice: store.lockedSessionID == id
                     )
-                    .padding(.leading, presentation != nil && isTaskMember ? (isHandoffMember(of: task) ? 2 * Self.memberIndent : Self.memberIndent) : 0)
+                    .padding(.leading, presentation != nil && isTaskMember ? Self.memberIndent : 0)
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                     .opacity(isDimmed ? 0.5 : 1)
                 }
@@ -946,10 +905,14 @@ private struct SessionItem: View {
         }
     }
 
-    private func isHandoffMember(of task: StoredTask?) -> Bool {
-        guard store.handoffLinks[id] != nil, let parent = store.parentLinks[id], let task else { return false }
+    private func delegateMark(of item: SidebarItem) -> DelegateMark? {
+        if case let .session(id) = item, let session = store.sessionsByID[id] {
+            let isWaiting = if case .needsYou = store.rowState(of: store.liveBySession[id]) { true } else { false }
+            return DelegateMark(harness: session.agent.harness, isWaiting: isWaiting)
+        }
+        guard case let .tab(id) = item, let tab = store.tabs.first(where: { $0.id == id }) else { return nil }
 
-        return task.sessionIDs.contains(parent)
+        return DelegateMark(harness: tab.agent.harness, isWaiting: store.delegateStates[id]?.status == .waiting)
     }
 
     private func taskPresentation(for session: SessionSummary, in task: StoredTask?, hasPullRequest: Bool) -> SessionRow.TaskPresentation? {
@@ -975,7 +938,6 @@ private struct SessionItem: View {
         )
         return SessionRow.TaskPresentation(
             detail: detail,
-            isAgentStarted: store.handoffLinks[id] != nil && store.parentLinks[id] != nil,
             showsPullRequest: !isMember || !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         )
     }

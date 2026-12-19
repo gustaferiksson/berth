@@ -27,8 +27,9 @@ struct RenderTests {
         }
         try render("status", scheme) {
             HStack(spacing: 14) {
-                StatusSlot(state: .needsYou("Permission prompt"), isUnread: false)
-                StatusSlot(state: nil, isUnread: true)
+                StatusSlot(mark: .harness(Agent.claude.harness), state: .needsYou("Permission prompt"), isUnread: false)
+                StatusSlot(mark: .harness(Agent.codex.harness), state: nil, isUnread: true, isOpen: true, handoffSource: Agent.claude.harness)
+                DelegateCapsule(marks: [DelegateMark(harness: Agent.codex.harness, isWaiting: false), DelegateMark(harness: Agent.claude.harness, isWaiting: true)], waitingCount: 1)
                 ContextRing(context: SessionContext(model: "opus", tokens: 124_000), window: 200_000)
             }
         }

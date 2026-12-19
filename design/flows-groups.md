@@ -30,8 +30,8 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   secondary colour (`HistoryRowLine`); Settings > Sidebar > Extra row line adds a second line with the last activity,
   project, branch or both, which makes them 47 pt.
 - Activity and Tasks use 47 pt session rows in Active, Needs Attention, Pinned and the Tasks list.
-  The title comes first. The second line shows the folder or differing details, with any row PR at the end.
-  Terminal, open-tab and Repository session rows use the same two lines as task rows (a Repository row's second line: repository, branch unless main, the agent icon for non-Claude, last activity, pull request).
+  The title comes first. The second line shows the folder or differing details; any row PR is a glyph on the first line.
+  Terminal, open-tab and Repository session rows use the same two lines as task rows (a Repository row's second line: repository, branch unless main, last activity).
 - Custom groups and the mode persist in UserDefaults. Snapshots never write them.
 - Sidebar layout version 3 switches stored Tasks to Activity once when upgrading from version 2.
   Upgrades from before version 1 still remove `showsCustomGroups` and `showsTriage`, clear obsolete
@@ -101,7 +101,7 @@ Sidebar order is Terminals, Needs Attention, Active (Activity and Repository), P
 
 Custom groups sit among the Activity or Repository groups at `CustomGroup.slot` (`SessionGrouping.place`). The first matching folder rule wins. Dragging a header (UTType `dev.gustaf.berth.group`) or using Move Up/Down writes every custom group's slot (`SessionGrouping.moving`).
 
-Archive and pins run before grouping. Unread is the blue dot and bold title on the row, not a section. Mark as Done is `Store.archive` (row menu, E in the sidebar list, multi-selection, palette). Snooze (`Store.snooze`, `SessionSnooze`, `snoozedSessions` behind `persistsTabs`, pruned after the first scan) hides a session into a collapsed Snoozed section above Archived, keeps its tab, unpins it, and wakes it as unread when its time passes or it enters waiting.
+Archive and pins run before grouping. Unread is the blue badge and bold title on the row, not a section. Mark as Done is `Store.archive` (row menu, E in the sidebar list, multi-selection, palette). Snooze (`Store.snooze`, `SessionSnooze`, `snoozedSessions` behind `persistsTabs`, pruned after the first scan) hides a session into a collapsed Snoozed section above Archived, keeps its tab, unpins it, and wakes it as unread when its time passes or it enters waiting.
 
 Activity sorts a session into its repository's section when `SessionScan` found a git repository above its folder (`gitRoots`), otherwise into a day bucket, and Yesterday folds into This Week (`SessionGrouping.kind`). Activity day groups show 15 entries before Show More. Repository and custom groups show 5. The Tasks list shows 40 entries before Show More. Repository roots are resolved from `.git` once per folder in the scan task and cached. Section ids include the git root path, `custom:<uuid>`, `recent:<bucket>`, and `active`. Sections start expanded and `collapsedGroups` lists the collapsed ones.
 
@@ -115,4 +115,4 @@ It counts in Collapse/Expand All and follows the terminals in `Store.sidebarOrde
 
 ### Unread and flags
 
-Unread and flags (`Store.isUnread`, row menu, Flag / Unflag Current Session in the palette): a session is unread while `lastOutput` is newer than its `seenAt`. `lastOutput` is the last agent output (Claude's last non-sidechain assistant record, Codex's last agent message, agy's last planner response or turn-ending step), so compaction, summaries, titles and file snapshots never mark a session unread. Unread shows as a blue (palette 4) dot in the status slot, never while working or needs-you, nor for the selected tab while Berth is active. Deselecting a tab or Berth resigning active stamps it seen; ids first seen by a scan are seeded as seen now, so launch marks nothing unread. Flags are a set of ids (red palette 1 `flag.fill` left of the row time), kept through archive, pruned when the transcript is gone.
+Unread and flags (`Store.isUnread`, row menu, Flag / Unflag Current Session in the palette): a session is unread while `lastOutput` is newer than its `seenAt`. `lastOutput` is the last agent output (Claude's last non-sidechain assistant record, Codex's last agent message, agy's last planner response or turn-ending step), so compaction, summaries, titles and file snapshots never mark a session unread. Unread shows as a blue (palette 4) badge on the status avatar, never while working or needs-you, nor for the selected tab while Berth is active. Deselecting a tab or Berth resigning active stamps it seen; ids first seen by a scan are seeded as seen now, so launch marks nothing unread. Flags are a set of ids (red palette 1 `flag.fill` left of the row time), kept through archive, pruned when the transcript is gone.

@@ -154,19 +154,16 @@ extension Store {
     var sidebarOrderedTabs: [Tab] {
         let layout = sidebarLayout(filter: "", status: .all)
         let tabsByID = Dictionary(tabs.map { ($0.id, $0) }) { first, _ in first }
-        func withChildren(_ id: String) -> [Tab] {
-            [tab(forSession: id)].compactMap(\.self) + (layout.childIDs[id] ?? []).flatMap(withChildren) + (layout.delegateTabIDs[id] ?? []).compactMap { tabsByID[$0] }
-        }
         let groupTabs = { (group: SidebarLayout.Group) -> [Tab] in
             group.tabIDs.compactMap { tabsByID[$0] } + group.entries.flatMap { entry in
                 switch entry {
                 case let .session(id): [id]
                 case let .task(_, memberIDs, _): memberIDs
                 }
-            }.flatMap(withChildren)
+            }.compactMap(self.tab(forSession:))
         }
-        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.flatMap(withChildren)
-            + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.flatMap(withChildren)
+        return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap(tab(forSession:))
+            + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap(tab(forSession:))
             + layout.groups.flatMap(groupTabs)
     }
 
@@ -175,7 +172,8 @@ extension Store {
         let includesDelegates = (showsDelegates ?? self.showsDelegates) || !words.isEmpty
         let waiting = waitingDelegateCounts
         let matches = { (fields: [String]) in words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } } }
-        let includesSession = { (id: String) in includesDelegates || !self.isDelegate(id) }
+        let handoffSources = words.isEmpty ? Set(handoffLinks.compactMap { sessionsByID[$0.key] == nil ? nil : $0.value.sessionID }) : []
+        let includesSession = { (id: String) in (includesDelegates || !self.isDelegate(id)) && !handoffSources.contains(id) }
         let matchesSessionStatus = { (session: SessionSummary) in
             includesSession(session.id) && self.matchesStatus(status, session, waitingDelegates: waiting[.session(session.id), default: 0])
         }
@@ -192,22 +190,23 @@ extension Store {
         let source = (sources.active.map { [$0] } ?? []) + sources.groups
         let attentionIDs = sources.attention.filter(matchesSession).map(\.id)
         let attention = Set(sources.attention.map(\.id))
-        let entryIDs = source.flatMap(\.entries).flatMap { entry -> [String] in
+        let listedIDs = source.flatMap(\.entries).flatMap { entry -> [String] in
             switch entry {
             case let .session(id): [id]
             case let .task(id): sessionTasksByID[id]?.sessions.map(\.id) ?? []
             }
-        }.filter(includesSession)
+        }
+        let entryIDs = listedIDs.filter(includesSession)
         let parentIDs = Set(entryIDs + sources.attention.map(\.id) + pinnedSessions.lazy.map(\.id).filter(includesSession))
         let isChild = { (id: String) in
             !isFiltering && self.isDelegate(id) && self.parentLinks[id].map { $0 != id && parentIDs.contains($0) } == true
         }
         let nests = { (id: String) in isChild(id) && !attention.contains(id) }
-        let childIDs = Dictionary(grouping: entryIDs.filter(nests)) { self.parentLinks[$0] ?? "" }
+        let childIDs = Dictionary(grouping: listedIDs.filter(nests)) { self.parentLinks[$0] ?? "" }
         let attentionTabIDs = tabs.filter { waiting[.tab($0.id)] != nil && matchesTab($0) }.map(\.id)
         let attentionTabs = Set(attentionTabIDs)
         var delegateTabIDs: [String: [Tab.ID]] = [:]
-        if includesDelegates, !isFiltering {
+        if !isFiltering {
             for child in tabs where child.sessionID == nil && isDelegate(nil, tabID: child.id) {
                 guard let parentTab = delegateStates[child.id]?.parentTab, let parent = tabs.first(where: { $0.id == parentTab })?.sessionID,
                       parentIDs.contains(parent) else { continue }
