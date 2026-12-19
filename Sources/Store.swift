@@ -149,6 +149,8 @@ final class Store {
     var launcherFolders: [Launcher.Folder] = []
     @ObservationIgnored var launcherFoldersTask: Task<Void, Never>?
     @ObservationIgnored var checkoutsByFolder: [String: String] = [:]
+    @ObservationIgnored var existingPaths: Set<String> = []
+    @ObservationIgnored var missingPaths: Set<String> = []
 
     var selectedTabID: Tab.ID? {
         didSet {
@@ -927,6 +929,9 @@ final class Store {
 
         cloneScan = Task {
             let found = await Task.detached { await RepositoryRoot.gitHubSiblingClones(of: roots) }.value
+            let clonePaths = Set(found.values.flatMap(\.keys))
+            existingPaths.formUnion(clonePaths)
+            missingPaths.subtract(clonePaths)
             if siblingClones != found {
                 siblingClones = found
                 prepareReviewModel()
@@ -955,12 +960,12 @@ final class Store {
     func localCheckout(of repository: String) -> String? {
         let repository = repository.lowercased()
         if let root = knownFolders.lazy.compactMap({ self.repositoryRoots[$0.path] }).first(where: { root in
-            (self.repositories[root] ?? nil)?.lowercased() == repository && FileManager.default.fileExists(atPath: root)
+            (self.repositories[root] ?? nil)?.lowercased() == repository && !missingPaths.contains(root)
         }) { return root }
 
         return siblingClones.keys.sorted().lazy
             .flatMap { self.siblingClones[$0, default: [:]].filter { $0.value == repository }.keys.sorted() }
-            .first { FileManager.default.fileExists(atPath: $0) }
+            .first { !missingPaths.contains($0) }
     }
 
     @discardableResult
@@ -1103,6 +1108,9 @@ final class Store {
         let fakeContexts: [String: SessionContext] = [:]
         #endif
         let enabled = Set(Agent.allCases.filter(Self.isEnabled))
+        let extraPaths = Set(addedReviewFolders.values.flatMap(\.self))
+            .union(siblingClones.values.flatMap(\.keys))
+            .union(pullRequestMemory.roots)
         let result = await SessionScan(
             indexes: .init(claude: index, codex: codexIndex, antigravity: antigravityIndex),
             enabled: enabled,
@@ -1111,7 +1119,8 @@ final class Store {
             knownModels: catalogModels,
             fixtures: Snapshot.fixtureSessions,
             fakeContexts: fakeContexts,
-            catalogDirectory: Self.claudeDirectory.appending(path: "cache/model-catalog")
+            catalogDirectory: Self.claudeDirectory.appending(path: "cache/model-catalog"),
+            extraPaths: extraPaths
         ).run()
         let summaries = result.summaries
         let roots = result.roots
@@ -1119,6 +1128,9 @@ final class Store {
         let catalog = result.catalog
         (index, codexIndex, antigravityIndex) = (result.indexes.claude, result.indexes.codex, result.indexes.antigravity)
         guard enabled == Set(Agent.allCases.filter(Self.isEnabled)) else { return }
+
+        existingPaths = result.existingPaths
+        missingPaths = result.missingPaths
 
         refreshConversations()
         self.checkouts = checkouts
@@ -1349,6 +1361,7 @@ final class Store {
 
     private func resumeFolder(of session: SessionSummary) -> String {
         let candidates = (session.originalCwd.map { [$0] } ?? []) + [session.cwd, session.checkout]
+        // swiftlint:disable:next main_thread_file_probe - single check on resuming a session to fall back from a deleted worktree to its checkout
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
     }
 
@@ -1709,8 +1722,11 @@ final class Store {
 
     func resolveReviewPullRequest(number: Int, repository: String?, path: String?, caller: String, session: String) async throws(ReviewPullRequestFailure) -> ReviewPullRequestLocation {
         if let path {
-            var isDirectory: ObjCBool = false
-            guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            let exists = await Task.detached {
+                var isDirectory: ObjCBool = false
+                return path.hasPrefix("/") && assertingOffMain { FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) } && isDirectory.boolValue
+            }.value
+            guard exists else {
                 throw .init(message: "Pass an existing local clone folder to --repo")
             }
 
@@ -1820,7 +1836,7 @@ final class Store {
         let own = sessionsByID[sessionID].flatMap { repositoryRoots[$0.checkout] } ?? RepositoryRoot.resolve(folder)
         let members = task(containing: sessionID)?.sessionIDs.compactMap { sessionsByID[$0] }.sorted { $0.lastPrompt > $1.lastPrompt } ?? []
         let tasked = members.compactMap { member -> ReviewRepository? in
-            guard member.id != sessionID, let root = repositoryRoots[member.checkout], FileManager.default.fileExists(atPath: member.cwd) else { return nil }
+            guard member.id != sessionID, let root = repositoryRoots[member.checkout], !missingPaths.contains(member.cwd) else { return nil }
 
             return ReviewRepository(root: root, folder: member.cwd, isEdited: false)
         }
@@ -1836,7 +1852,9 @@ final class Store {
     }
 
     func openWorktreeFile(_ path: String, in worktree: CheckedOutWorktree, origin: ReviewPullRequestOrigin, from source: ReviewModel) async -> Bool {
-        guard FileManager.default.fileExists(atPath: (worktree.path as NSString).appendingPathComponent(path)),
+        let filePath = (worktree.path as NSString).appendingPathComponent(path)
+        let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: filePath) } }.value
+        guard exists,
               let sessionID = reviewModels.first(where: { $0.value === source })?.key.split(separator: "\n").first.map(String.init)
         else { return false }
 
@@ -2009,6 +2027,7 @@ final class Store {
     }
 
     static func canStartInWorktree(_ agent: Agent, in path: String) -> Bool {
+        // swiftlint:disable:next main_thread_file_probe - single check when launching a session to decide worktree vs main checkout
         agent.harness.supports(.worktrees) && FileManager.default.fileExists(atPath: URL(filePath: RepositoryRoot.resolve(path)).appending(path: ".git").path)
     }
 
@@ -2036,6 +2055,7 @@ final class Store {
             return id
         }
         #endif
+        // swiftlint:disable:next main_thread_file_probe - single check before spawning a terminal pty so a missing folder shows the alert
         guard FileManager.default.fileExists(atPath: cwd) else {
             missingFolder = cwd
             return nil
@@ -2373,7 +2393,8 @@ final class Store {
                 guard let session = activeSessions.first(where: { $0.id == tab.sessionID && $0.agent == (tab.agent ?? .claude) }), !isLockedElsewhere(liveBySession[session.id]) else { continue }
 
                 let folder = resumeFolder(of: session)
-                guard FileManager.default.fileExists(atPath: folder) else { continue }
+                let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: folder) } }.value
+                guard exists else { continue }
 
                 if let live = liveBySession[session.id], orphanedSessionIDs.contains(session.id) {
                     guard live.activity == .idle, await end(orphan: live) else { continue }

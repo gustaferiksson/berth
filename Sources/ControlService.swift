@@ -134,9 +134,9 @@ final class ControlService {
             return ControlResponse()
         }
 
-        if request.operation == .open || request.operation == .openSession { return open(request, for: caller) }
+        if request.operation == .open || request.operation == .openSession { return await open(request, for: caller) }
 
-        if request.operation == .openPath { return openPath(request, for: caller) }
+        if request.operation == .openPath { return await openPath(request, for: caller) }
 
         if request.operation.isSimulator { return await simulator(request, for: caller) }
 
@@ -212,10 +212,13 @@ final class ControlService {
         })
     }
 
-    private func open(_ request: ControlRequest, for caller: UUID) -> ControlResponse {
+    private func open(_ request: ControlRequest, for caller: UUID) async -> ControlResponse {
         let cwd = request.cwd ?? store.tabs.first { $0.id == caller }?.folder ?? NSHomeDirectory()
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDirectory), isDirectory.boolValue else { return .failure("No folder \(cwd)") }
+        let isDirectory = await Task.detached {
+            var flag: ObjCBool = false
+            return assertingOffMain { FileManager.default.fileExists(atPath: cwd, isDirectory: &flag) } && flag.boolValue
+        }.value
+        guard isDirectory else { return .failure("No folder \(cwd)") }
 
         let id: UUID
         let previous = store.selectedTabID
@@ -250,12 +253,16 @@ final class ControlService {
         return ControlResponse(tab: Self.shortID(id))
     }
 
-    private func openPath(_ request: ControlRequest, for caller: UUID) -> ControlResponse {
+    private func openPath(_ request: ControlRequest, for caller: UUID) async -> ControlResponse {
         guard let path = request.path, path.hasPrefix("/") else { return .failure("Missing absolute path") }
 
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return .failure("No such path \(path)") }
-        guard isDirectory.boolValue else { return .failure("\(path) is a file, and Berth opens folders only") }
+        let probe = await Task.detached { () -> (exists: Bool, isDirectory: Bool) in
+            var flag: ObjCBool = false
+            let exists = assertingOffMain { FileManager.default.fileExists(atPath: path, isDirectory: &flag) }
+            return (exists, flag.boolValue)
+        }.value
+        guard probe.exists else { return .failure("No such path \(path)") }
+        guard probe.isDirectory else { return .failure("\(path) is a file, and Berth opens folders only") }
 
         let id: UUID
         if let shown = store.tabs.first(where: { $0.kind == .claude && $0.folder == path }) {
@@ -545,7 +552,8 @@ final class ControlService {
 
         let file = Self.exitsDirectory + "/" + id.uuidString
         let deadline = timeout.map { Date.now.addingTimeInterval($0) }
-        while store.tabs.contains(where: { $0.id == id }), !FileManager.default.fileExists(atPath: file) {
+        while store.tabs.contains(where: { $0.id == id }) {
+            if await Task.detached(operation: { assertingOffMain { FileManager.default.fileExists(atPath: file) } }).value { break }
             if let deadline, Date.now > deadline { return .failure("Timed out") }
 
             try? await Task.sleep(for: .milliseconds(200))

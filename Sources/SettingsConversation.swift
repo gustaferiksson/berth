@@ -22,6 +22,7 @@ struct ConversationSettings: View {
             row(id)
                 .disabled(id != .conversationEnabled && !isConversationEnabled)
         }
+        .task { await tine.refresh() }
     }
 
     @ViewBuilder

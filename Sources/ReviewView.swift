@@ -1518,6 +1518,7 @@ private struct ReviewChangeRow: View {
                 if file.status != .deleted {
                     Button("Open File", systemImage: "doc") { model.open(ReviewDocument(path: file.path, compare: nil)) }
                 }
+                // swiftlint:disable:next main_thread_file_probe - evaluated lazily when opening a single row's context menu
                 if let root = model.changes?.root, file.status != .deleted, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) { store.trashFile(file.path, root: root, in: model) }
@@ -1774,7 +1775,7 @@ struct ReviewDiffColumn: View {
                             FilesImageView(url: URL(filePath: model.changes?.root ?? model.folder).appending(path: path))
                                 .id(path)
                         } else if !isFiles, document.hasVisualDiff, !(document.isSVG && model.svgSourceDocuments.contains(document)) {
-                            ReviewImageDiff(path: path, style: style, reloadToken: workingFileDate(document, in: model), load: { try await model.imageSides(for: document) })
+                            ReviewImageDiff(path: path, style: style, reloadToken: model.loadGeneration, load: { try await model.imageSides(for: document) })
                                 .id(document)
                         } else if let contents = model.contents[document], isReadOnly || model.editors[path] != nil {
                             ReviewDiffPane(
@@ -1881,12 +1882,6 @@ struct ReviewDiffColumn: View {
         guard isFiles else { return model.selectedTab }
 
         return model.selectedTab.flatMap { $0.document.compare == nil && $0.document.pullRequestLink == nil && $0.document.root == nil ? $0 : nil }
-    }
-
-    private func workingFileDate(_ document: ReviewDocument, in model: ReviewModel) -> Date? {
-        guard document.pullRequestLink == nil, document.compare?.isHistorical != true, let root = model.changes?.root else { return nil }
-
-        return try? FileManager.default.attributesOfItem(atPath: URL(filePath: root).appending(path: document.path).path)[.modificationDate] as? Date
     }
 
     private func filesActions(document: ReviewDocument, style: ReviewStyle) -> some View {
@@ -2097,6 +2092,7 @@ private struct ReviewDocumentStrip: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(document.path, forType: .string)
             })
+            // swiftlint:disable:next main_thread_file_probe - evaluated lazily when opening one tab's context menu
             actions.append(DocumentTabAction(title: "Reveal in Files", isEnabled: document.pullRequestLink == nil && model === store.primaryReviewModel && FileManager.default.fileExists(atPath: absolute ?? "")) {
                 model.selectedTabID = id
                 model.filesReveal = document.path

@@ -283,6 +283,7 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
             var isDirectory = ObjCBool(false)
             guard textStorage?.attribute(.attachment, at: index, effectiveRange: nil) != nil,
                   path.hasPrefix("/"),
+                  // swiftlint:disable:next main_thread_file_probe - single click on a mention link, checks file vs folder before opening
                   FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return true }
 
             let file = URL(filePath: path)

@@ -8,10 +8,14 @@ final class TineStatus {
     static let shared = TineStatus()
 
     var isUnsupported = false
+    private(set) var isAvailable = false
 
-    var isAvailable: Bool {
-        FileManager.default.fileExists(atPath: TineClient.defaultSocketPath)
-            || NSWorkspace.shared.urlForApplication(withBundleIdentifier: TineClient.bundleIdentifier) != nil
+    func refresh() async {
+        let available = await Task.detached {
+            assertingOffMain { FileManager.default.fileExists(atPath: TineClient.defaultSocketPath) }
+                || NSWorkspace.shared.urlForApplication(withBundleIdentifier: TineClient.bundleIdentifier) != nil
+        }.value
+        isAvailable = available
     }
 }
 

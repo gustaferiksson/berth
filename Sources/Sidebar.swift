@@ -704,6 +704,7 @@ private struct SidebarList: View, Equatable {
     @ViewBuilder
     private func startItems(_ custom: CustomGroup) -> some View {
         let candidates = store.knownFolders.map(\.path).filter(custom.matches) + custom.rules.filter { !$0.includesSubfolders }.map(\.path)
+        // swiftlint:disable:next main_thread_file_probe - built lazily when opening a custom group's start menu
         let folders = NSOrderedSet(array: candidates).array.compactMap { $0 as? String }.filter { FileManager.default.fileExists(atPath: $0) }
         Section("Start in") {
             ForEach(folders, id: \.self) { folder in

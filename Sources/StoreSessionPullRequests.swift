@@ -94,7 +94,7 @@ extension Store {
         let links = (sessionsByID[sessionID]?.pullRequests ?? []) + otherMembers.flatMap(\.pullRequests)
         let remembered = ([sessionID] + otherMembers.map(\.id)).flatMap { pullRequestMemory.rooted(of: $0) }
         let rememberedRoots = Dictionary(remembered.compactMap { entry -> (String, String)? in
-            guard let root = entry.root, FileManager.default.fileExists(atPath: root) else { return nil }
+            guard let root = entry.root, !missingPaths.contains(root) else { return nil }
 
             return (entry.repository.lowercased(), root)
         }) { first, _ in first }

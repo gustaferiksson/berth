@@ -379,6 +379,7 @@ private struct ConversationAttachmentTile: View {
     let remove: () -> Void
     @Environment(\.displayScale) private var displayScale
     @State private var image: NSImage?
+    @State private var icon: NSImage?
     @State private var loadedFile: URL?
 
     var body: some View {
@@ -389,24 +390,29 @@ private struct ConversationAttachmentTile: View {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
-            } else if isImage, loadedFile != file {
-                Rectangle().fill(.quaternary)
-            } else {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: file.path))
+            } else if let icon, !isImage || loadedFile == file {
+                Image(nsImage: icon)
                     .resizable()
                     .scaledToFit()
                     .padding(8)
                     .background(.quaternary)
+            } else {
+                Rectangle().fill(.quaternary)
             }
         }
         .frame(width: size, height: size)
         .clipShape(.rect(cornerRadius: radius))
         .task(id: file) {
-            guard isImage else { return }
-
-            // scaledToFill crops, so the bound leaves room for a 3:1 image
-            let maxPixelSize = size * displayScale * 3
-            image = await Task.detached { [file] in downsampledImage(contentsOf: file, maxPixelSize: maxPixelSize) }.value
+            if isImage {
+                // scaledToFill crops, so the bound leaves room for a 3:1 image
+                let maxPixelSize = size * displayScale * 3
+                image = await Task.detached { [file] in downsampledImage(contentsOf: file, maxPixelSize: maxPixelSize) }.value
+            } else {
+                image = nil
+            }
+            if image == nil {
+                icon = await Task.detached { [file] in assertingOffMain { NSWorkspace.shared.icon(forFile: file.path) } }.value
+            }
             loadedFile = file
         }
         .overlay(alignment: .bottomLeading) {

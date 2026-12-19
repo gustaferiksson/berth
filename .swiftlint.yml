@@ -310,6 +310,13 @@ custom_rules:
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
     excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|BrowserExtensionShims|BrowserNativeMessaging|GhosttyConfig|SettingsControl)\.swift|BerthUI/(?:CodeHighlighter|VSCodeTheme)\.swift'
     severity: error
+  main_thread_file_probe:
+    name: Main-Thread File Probe
+    regex: '(?:FileManager\.default\.(?:fileExists|attributesOfItem|contentsOfDirectory)\(|NSWorkspace\.shared\.icon\()(?<!(?:Task\.detached|onBlockingThread|assertingOffMain)[^\n]{0,120})'
+    message: 'Disk and LaunchServices calls stall layout. Cache in the model and refresh off the main thread.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/(?:Snapshot\w*|BrowserExtensionShims|BrowserNativeMessaging|GhosttyConfig|SettingsControl)\.swift|BerthUI/(?:CodeHighlighter|VSCodeTheme)\.swift'
+    severity: error
   foreach_inline_transform:
     name: Inline ForEach Transform
     regex: 'ForEach\([^{\n]*\.(?:filter|sorted|map|compactMap|reversed)\b'

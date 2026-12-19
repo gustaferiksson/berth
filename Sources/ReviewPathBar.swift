@@ -7,6 +7,12 @@ struct ReviewPathBar: View {
     let model: ReviewModel
     let document: ReviewDocument
     let style: ReviewStyle
+    @State private var icon: NSImage?
+    @MainActor private static let icons = NSCache<NSString, NSImage>()
+
+    private var fileExtension: String {
+        ((document.path as NSString).lastPathComponent as NSString).pathExtension
+    }
 
     var body: some View {
         let folders = document.path.split(separator: "/").dropLast().enumerated().map { index, name in
@@ -21,6 +27,21 @@ struct ReviewPathBar: View {
         .lineLimit(1)
         .padding(.horizontal, 10)
         .frame(height: 22)
+        .task(id: fileExtension) {
+            let ext = fileExtension
+            if let cached = Self.icons.object(forKey: ext as NSString) {
+                icon = cached
+                return
+            }
+            let loaded = await Task.detached { [ext] in
+                let raw = assertingOffMain { NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data) }
+                let copy = raw.copy() as? NSImage ?? raw
+                copy.size = NSSize(width: 13, height: 13)
+                return copy
+            }.value
+            Self.icons.setObject(loaded, forKey: ext as NSString)
+            icon = loaded
+        }
     }
 
     private func bar(_ folders: [(name: String, children: [ReviewFileTree])]) -> some View {
@@ -57,7 +78,7 @@ struct ReviewPathBar: View {
                 .fixedSize()
                 .help("Choose a changed file")
             } else {
-                segment(title, children: document.pullRequestLink == nil ? children(of: (document.path as NSString).deletingLastPathComponent) : [], icon: NSImage(size: NSSize(width: 13, height: 13), flipped: false) { NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension) ?? .data).draw(in: $0); return true })
+                segment(title, children: document.pullRequestLink == nil ? children(of: (document.path as NSString).deletingLastPathComponent) : [], icon: Self.icons.object(forKey: fileExtension as NSString) ?? icon)
             }
             Spacer(minLength: 8)
             if document.isSVG, document.compare != nil { svgSwitch }

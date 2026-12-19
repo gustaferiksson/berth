@@ -105,6 +105,7 @@ final class ReviewModel {
     private(set) var pullRequestStacks: [ReviewPullRequestStackKey: ReviewPullRequestStack] = [:]
     private(set) var error: (any Error)?
     private(set) var isLoading = false
+    private(set) var loadGeneration = 0
     private(set) var contents: [ReviewDocument: ReviewContents] = [:]
     var blameHead: String? { changes?.head }
     private(set) var language: ReviewLanguage?
@@ -255,6 +256,7 @@ final class ReviewModel {
             status = try? await ReviewGit.branchStatus(of: changes)
             if changes.since == nil { since = nil }
             self.changes = changes
+            loadGeneration += 1
             cachedSummary = nil
             Store.shared.recordRepoStatus(changes, status, in: folder)
             tree = ReviewFileTree.nodes(files)
@@ -266,10 +268,17 @@ final class ReviewModel {
             }
             contents = contents.filter { $0.key == selectedDocument }
 
+            let root = changes.root
+            let knownFiles = Set(files)
+            let uncheckedPaths = Set(tabs.flatMap { $0.history.map(\.path) }).subtracting(knownFiles)
+            let existingExtra = uncheckedPaths.isEmpty ? Set<String>() : await Task.detached {
+                assertingOffMain { Set(uncheckedPaths.filter { FileManager.default.fileExists(atPath: URL(filePath: root).appending(path: $0).path) }) }
+            }.value
+            let presentFiles = knownFiles.union(existingExtra)
             tabs = tabs.compactMap { tab in
-                guard existing(tab.document) != nil else { return nil }
+                guard existing(tab.document, knownFiles: presentFiles) != nil else { return nil }
 
-                return ReviewTab(id: tab.id, history: tab.history.compactMap(existing), index: tab.history[..<tab.index].compactMap(existing).count, isPreview: tab.isPreview)
+                return ReviewTab(id: tab.id, history: tab.history.compactMap { existing($0, knownFiles: presentFiles) }, index: tab.history[..<tab.index].compactMap { existing($0, knownFiles: presentFiles) }.count, isPreview: tab.isPreview)
             }
             for index in tabs.indices {
                 let document = tabs[index].document
@@ -527,11 +536,13 @@ final class ReviewModel {
         tabs[index].isPreview = false
     }
 
-    func existing(_ document: ReviewDocument) -> ReviewDocument? {
+    func existing(_ document: ReviewDocument, knownFiles: Set<String>? = nil) -> ReviewDocument? {
         guard let changes else { return nil }
 
         if document.showsItemDetails || document.pullRequestTab != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
+        if let knownFiles { return knownFiles.contains(document.path) ? ReviewDocument(path: document.path, compare: nil) : nil }
 
+        // swiftlint:disable:next main_thread_file_probe - single check on Back/Forward navigation to a closed tab
         return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
     }
 
