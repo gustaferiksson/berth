@@ -1,3 +1,5 @@
+import BerthCore
+
 extension Snapshot {
     static let busyRecaps = [
         "rounding": "Reconciled 212 of 214 entries and flagged two settlement mismatches for review.",
@@ -10,5 +12,12 @@ extension Snapshot {
         "infra-working": "Rotating the staging database credentials one service at a time.",
         "api-needs": "Found the mismatch in how the raw body is read before signing.",
         "docs-unread": "Wrote the recovery steps and linked them from the export guide.",
+    ]
+
+    static let busyLiveLines: [String: LiveLine] = [
+        "busy-rounding": .waitsFor("Wants to run ./scripts/export.sh"),
+        "busy-web-needs": .waitsFor("Which checkout flow should the test cover first?"),
+        "busy-infra-working": .doing("Editing staging.tfvars"),
+        "busy-mobile-working": .doing("Running xcodebuild"),
     ]
 }

@@ -9,6 +9,10 @@ struct SessionRow: View {
         let showsPullRequest: Bool
     }
 
+    enum Style {
+        case list, card, cardMember
+    }
+
     let session: SessionSummary
     let live: LiveSession?
     let watch: PullRequestWatch?
@@ -30,6 +34,7 @@ struct SessionRow: View {
     var waitingChildren = 0
     var takenOver: [TakenOverDelegate] = []
     let showsLockedNotice: Bool
+    var style = Style.list
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.showsRowActions) private var showsActions
@@ -38,13 +43,17 @@ struct SessionRow: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         Group {
-            if let history {
+            if style == .card {
+                cardContent
+            } else if style == .cardMember {
+                titleLine
+            } else if let history {
                 historyContent(history)
             } else {
                 taskContent(taskPresentation ?? loosePresentation)
             }
         }
-        .frame(height: history == .off ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight)
+        .frame(height: style == .cardMember || style == .list && history == .off ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight)
         .popover(isPresented: Binding(get: { showsLockedNotice }, set: { if !$0 { store.lockedSessionID = nil } }), arrowEdge: .trailing) {
             Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
                 .font(.callout)
@@ -74,15 +83,7 @@ struct SessionRow: View {
             return Text("\(caption)\(separator)\(Text(verbatim: branch).monospaced().foregroundStyle(.tertiary))")
         } ?? caption
         return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
-            HStack(spacing: Self.columnSpacing) {
-                StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness)
-                titleContent
-                Spacer(minLength: 0)
-                flagsAndContext
-                pullRequestOrWatch(state: state)
-                ageAndActions
-            }
-            .frame(height: SidebarRowLayout.titleLineHeight)
+            titleLine
             details
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -93,17 +94,47 @@ struct SessionRow: View {
         }
     }
 
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
+            titleLine
+            liveLine
+                .padding(.leading, StatusSlot.width + Self.columnSpacing)
+                .frame(height: SidebarRowLayout.extraLineHeight)
+        }
+    }
+
+    private var liveLine: LiveLineText {
+        let own = store.rowState(of: live)
+        if case let .needsYou(reason) = own {
+            let request = if case let .waitsFor(text) = store.liveLines[session.id] { text } else { LiveLine.request(reason, call: nil) }
+            return LiveLineText(text: request, tone: .needsYou)
+        }
+        if case .needsYou = state {
+            return LiveLineText(text: waitingChildren == 1 ? "A delegate needs you" : "\(waitingChildren) delegates need you", tone: .needsYou)
+        }
+        if own == .compacting { return LiveLineText(text: "Compacting the conversation", tone: .working) }
+        if own == .working || own == .waitingOnTasks {
+            let doing: String? = if let wait = store.backgroundWaits[session.id] { wait.title } else if case let .doing(text) = store.liveLines[session.id] { text } else { nil }
+            return LiveLineText(text: doing ?? session.recap ?? "Working", tone: .working)
+        }
+        return LiveLineText(text: session.recap ?? historyDetail(.projectAndBranch) ?? "", tone: .settled)
+    }
+
+    private var titleLine: some View {
+        HStack(spacing: Self.columnSpacing) {
+            StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness)
+            titleContent
+            Spacer(minLength: 0)
+            flagsAndContext
+            pullRequestOrWatch(state: state)
+            ageAndActions
+        }
+        .frame(height: SidebarRowLayout.titleLineHeight)
+    }
+
     private func historyContent(_ line: HistoryRowLine) -> some View {
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
-            HStack(spacing: Self.columnSpacing) {
-                StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness)
-                titleContent
-                Spacer(minLength: 0)
-                flagsAndContext
-                pullRequestOrWatch(state: state)
-                ageAndActions
-            }
-            .frame(height: SidebarRowLayout.titleLineHeight)
+            titleLine
             if line != .off {
                 Text(verbatim: historyDetail(line) ?? "")
                     .font(.caption)
@@ -222,6 +253,7 @@ struct TaskRow: View {
     let memberIDs: [String]
     let isExpanded: Bool
     var isOneLine = false
+    var isCard = false
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -245,13 +277,19 @@ struct TaskRow: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                if let issue = task.issue {
+                if !isCard, let issue = task.issue {
                     Text(verbatim: "#\(issue.number)")
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
                 Spacer(minLength: 0)
+                if isCard, let issue = task.issue {
+                    Text(verbatim: "#\(issue.number)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
                 if isOneLine, let pullRequest = store.sharedSidebarPullRequests[task.id] {
                     SidebarPullRequestTag(pullRequest: pullRequest)
                 }
@@ -262,12 +300,14 @@ struct TaskRow: View {
                         .fixedSize()
                         .accessibilityLabel("^[\(memberIDs.count) session](inflect: true)")
                 }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 14)
-                    .accessibilityHidden(true)
+                if !isCard {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 14)
+                        .accessibilityHidden(true)
+                }
             }
             .frame(height: SidebarRowLayout.titleLineHeight)
             if !isOneLine {
@@ -349,6 +389,36 @@ struct TabRow: View {
         }
         .frame(height: SidebarRowLayout.twoLineHeight)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
+    }
+}
+
+private struct LiveLineText: View {
+    enum Tone {
+        case needsYou, working, settled
+    }
+
+    let text: String
+    let tone: Tone
+    @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.subheadline)
+            .foregroundStyle(tone == .needsYou ? theme.needsYou : Color.secondary)
+            .lineLimit(1)
+            .overlay {
+                if tone == .working, !reduceMotion {
+                    GradientSweep(period: 3, isAnimating: true) {
+                        Text(verbatim: text)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

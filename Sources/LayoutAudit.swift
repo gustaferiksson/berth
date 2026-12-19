@@ -13,6 +13,7 @@ enum LayoutAudit {
     private static var observer: (any NSObjectProtocol)?
     private static var updated: [ObjectIdentifier: NSWindow] = [:]
     private static var logged: [ObjectIdentifier: Set<String>] = [:]
+    static var cardFrames: [SidebarItem: CGRect] = [:]
 
     static func violations(in window: NSWindow, image: CGImage?) -> [Violation] {
         guard let root = window.contentView else { return [] }
@@ -49,6 +50,15 @@ enum LayoutAudit {
 
             return (row: row, color: pixel(of: image, at: CGPoint(x: point.x * scale, y: (window.frame.height - point.y) * scale)))
         }
+        let cards = samples.filter { sample in
+            let point = table.convert(table.rect(ofRow: sample.row), to: nil)
+            return cardFrames.values.contains { $0.contains(CGPoint(x: point.midX, y: window.frame.height - point.midY)) }
+        }
+        let others = samples.filter { sample in !cards.contains { $0.row == sample.row } }
+        return highlighted(cards) + highlighted(others)
+    }
+
+    private static func highlighted(_ samples: [(row: Int, color: [Int])]) -> [(row: Int, color: [Int])] {
         let counts = Dictionary(grouping: samples.map { $0.color.map { $0 / 4 } }, by: \.self).mapValues(\.count)
         guard samples.count >= 3, let baseline = counts.max(by: { $0.value < $1.value })?.key else { return [] }
 
