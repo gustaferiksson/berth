@@ -21,18 +21,20 @@ extension Store {
             return
         }
         let busy = liveBySession.values.filter { live in
-            guard live.activity == .working else { return false }
+            guard live.activity == .working || live.status == "waiting" else { return false }
 
             return sessionsByID[live.sessionId]?.agent.harness.usesTranscriptActivity ?? (live.pid > 0)
         }
-        guard !busy.isEmpty || !backgroundWaits.isEmpty else { return }
+        guard !busy.isEmpty || !backgroundWaits.isEmpty || !liveLines.isEmpty else { return }
 
         waitScanState.task = Task { [self] in
-            let (activities, waits) = await Task.detached { [index, cache = waitScanState.activities] in
+            let (activities, waits, lines) = await Task.detached { [index, cache = waitScanState.activities] in
                 Self.scanBackgroundWaits(of: busy, index: index, cache: cache)
             }.value
             waitScanState.activities = activities
             if backgroundWaits != waits { backgroundWaits = waits }
+            let shownLines = lines.merging(fakeLiveLines) { _, fake in fake }
+            if liveLines != shownLines { liveLines = shownLines }
             waitScanState.task = nil
             if waitScanState.isRequested {
                 waitScanState.isRequested = false
@@ -41,9 +43,10 @@ extension Store {
         }
     }
 
-    private nonisolated static func scanBackgroundWaits(of sessions: [LiveSession], index: TranscriptIndex, cache: WaitActivities) -> (WaitActivities, [String: BackgroundWait]) {
+    private nonisolated static func scanBackgroundWaits(of sessions: [LiveSession], index: TranscriptIndex, cache: WaitActivities) -> (WaitActivities, [String: BackgroundWait], [String: LiveLine]) {
         var activities = WaitActivities()
         var waits: [String: BackgroundWait] = [:]
+        var lines: [String: LiveLine] = [:]
         for session in sessions {
             guard let url = index.url(ofSession: session.sessionId) else { continue }
 
@@ -56,9 +59,10 @@ extension Store {
                 activity.read(url)
                 return activity.backgroundTasks(of: session, in: url, isProcessGone: { output in pid.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false })
             }
-            waits[session.sessionId] = BackgroundWait(entries: recent.entries, tasks: tasks)
+            if session.activity == .working { waits[session.sessionId] = BackgroundWait(entries: recent.entries, tasks: tasks) }
+            lines[session.sessionId] = LiveLine(live: session, entries: recent.entries)
             activities[session.sessionId] = (activity, recent)
         }
-        return (activities, waits)
+        return (activities, waits, lines)
     }
 }
