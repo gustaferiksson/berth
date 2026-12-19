@@ -14,7 +14,7 @@ struct SessionRow: View {
     }
 
     let session: SessionSummary
-    let live: LiveSession?
+    let row: SidebarRowState
     let watch: PullRequestWatch?
     let isOpen: Bool
     var isControlled = false
@@ -69,7 +69,7 @@ struct SessionRow: View {
     }
 
     private var state: RowState? {
-        let own = store.rowState(of: live)
+        let own = row.status
         if case .needsYou = own { return own }
         return waitingChildren > 0 ? .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") : own
     }
@@ -104,9 +104,9 @@ struct SessionRow: View {
     }
 
     private var liveLine: LiveLineText {
-        let own = store.rowState(of: live)
+        let own = row.status
         if case let .needsYou(reason) = own {
-            let request = if case let .waitsFor(text) = store.liveLines[session.id] { text } else { LiveLine.request(reason) }
+            let request = if case let .waitsFor(text) = row.line { text } else { LiveLine.request(reason) }
             return LiveLineText(text: request, tone: .needsYou)
         }
         if case .needsYou = state {
@@ -114,7 +114,7 @@ struct SessionRow: View {
         }
         if own == .compacting { return LiveLineText(text: "Compacting the conversation", tone: .working) }
         if own == .working || own == .waitingOnTasks {
-            let doing: String? = if let wait = store.backgroundWaits[session.id] { wait.title } else if case let .doing(text) = store.liveLines[session.id] { text } else { nil }
+            let doing: String? = if let wait = row.wait { wait.title } else if case let .doing(text) = row.line { text } else { nil }
             return LiveLineText(text: doing ?? session.recap ?? "Working", tone: .working)
         }
         return LiveLineText(text: session.recap ?? historyDetail(.projectAndBranch) ?? "", tone: .settled)
@@ -258,9 +258,10 @@ struct TaskRow: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let states = isExpanded ? [] : memberIDs.filter { !store.isDelegate($0) }.compactMap { store.rowState(of: store.liveBySession[$0]) }
+        let states = isExpanded ? [] : memberIDs.filter { !store.isDelegate($0) }.compactMap { store.rowState(of: .session($0)).status }
         let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
-        let isUnread = !isExpanded && state == nil && memberIDs.compactMap { store.sessionsByID[$0] }.contains(where: store.isUnread)
+        let isUnread = !isExpanded && state == nil && memberIDs.contains { store.rowState(of: .session($0)).isUnread }
+        let pullRequest = store.rowState(of: .task(task.id)).sharedPullRequest
         let repositories = TaskRowDetail.repositoryNames(of: task.sessions, repositoryRoots: store.repositoryRoots)
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
@@ -290,7 +291,7 @@ struct TaskRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-                if isOneLine, let pullRequest = store.sharedSidebarPullRequests[task.id] {
+                if isOneLine, let pullRequest {
                     SidebarPullRequestTag(pullRequest: pullRequest)
                 }
                 if !isExpanded {
@@ -317,7 +318,7 @@ struct TaskRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let pullRequest = store.sharedSidebarPullRequests[task.id] {
+                    if let pullRequest {
                         SidebarPullRequestTag(pullRequest: pullRequest)
                     }
                 }
@@ -359,15 +360,14 @@ private struct SidebarPullRequestTag: View {
 
 struct TabRow: View {
     let tab: Tab
-    let live: LiveSession?
+    var status: RowState?
     var watch: PullRequestWatch?
     var waitingChildren = 0
     @Environment(Store.self) private var store
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let own = store.rowState(of: live)
-        let state: RowState? = if case .needsYou = own { own } else if waitingChildren > 0 { .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") } else { own }
+        let state: RowState? = if case .needsYou = status { status } else if waitingChildren > 0 { .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") } else { status }
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id))

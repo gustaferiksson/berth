@@ -195,6 +195,11 @@ custom_rules:
     name: Observed Terminal State
     regex: '@(?:ObservedObject|StateObject)\s+(?:private\s+)?var\s+\w+:\s*TerminalViewState\b'
     message: 'TerminalViewState also publishes surfaceSize and scrollbar, so an observing view re-renders on every resize frame and every line of output. Read tab.label.title or tab.label.workingDirectory, or .onReceive one publisher with removeDuplicates().'
+  store_collection_in_row:
+    name: Store Collection in Row
+    regex: 'store\.(?:liveBySession|sessionsByID|tabs|groups|seenAt|sessionTasksByID|activeSessions)\b'
+    included: 'Sources/Sidebar(?:Rows|TaskRows)?\.swift$'
+    message: 'Reading a Store collection in a sidebar row refreshes every visible row when one session changes. Read the item’s SidebarRowState or pass the value into the row.'
   sidebar_selection_callback:
     name: Sidebar Selection Callback
     regex: '\b(?:SessionItem|TabItem)\([^\n]*\bselect:\s*select\b'

@@ -129,6 +129,7 @@ final class Store {
     var tabs = UniqueList<Tab>() {
         didSet {
             tabsBySessionID = Dictionary(tabs.compactMap { tab in tab.sessionID.map { ($0, tab) } }) { first, _ in first }
+            syncSidebarTabs(from: oldValue)
             requestTabSave()
             requestReviewModelPreparation()
             syncConversations()
@@ -136,7 +137,10 @@ final class Store {
         }
     }
 
-    private var tabsBySessionID: [String: Tab] = [:]
+    private var tabsBySessionID: [String: Tab] = [:] {
+        didSet { syncSidebarValues(tabsBySessionID.mapValues(\.id), from: oldValue.mapValues(\.id), at: \.tabID) }
+    }
+
     @ObservationIgnored private var isReviewPreparationPending = false
     @ObservationIgnored var isTabSavePending = false
     @ObservationIgnored var isSeenSavePending = false
@@ -367,21 +371,44 @@ final class Store {
         }
     }
 
-    private(set) var sessionTasksByID: [String: SessionTask] = [:]
-    private(set) var singleSessionTasksBySessionID: [String: SessionTask] = [:]
-    private(set) var sharedSidebarPullRequests: [String: PullRequest] = [:]
+    private(set) var sessionTasksByID: [String: SessionTask] = [:] {
+        didSet { syncSidebarValues(sessionTasksByID, from: oldValue, at: \.heading, item: SidebarItem.task) }
+    }
+
+    private(set) var singleSessionTasksBySessionID: [String: SessionTask] = [:] {
+        didSet { syncSidebarValues(singleSessionTasksBySessionID.compactMapValues(\.issue), from: oldValue.compactMapValues(\.issue), at: \.issue) }
+    }
+
+    private(set) var sharedSidebarPullRequests: [String: PullRequest] = [:] {
+        didSet { syncSidebarValues(sharedSidebarPullRequests, from: oldValue, at: \.sharedPullRequest, item: SidebarItem.task) }
+    }
+
     private(set) var liveSessions: [SessionSummary] = []
-    private(set) var taskSuggestions: [String: TaskSuggestion] = [:]
+    private(set) var taskSuggestions: [String: TaskSuggestion] = [:] {
+        didSet { syncSidebarValues(taskSuggestions, from: oldValue, at: \.suggestion) }
+    }
+
     private(set) var groups: [SessionGroup] = []
     private(set) var activeSessions: [SessionSummary] = []
     private(set) var archivedSessions: [SessionSummary] = []
     private(set) var snoozedSessions: [SessionSummary] = []
     private(set) var pinnedSessions: [SessionSummary] = []
-    private(set) var sessionsByID: [String: SessionSummary] = [:]
-    private(set) var liveBySession: [String: LiveSession] = [:]
+    private(set) var sessionsByID: [String: SessionSummary] = [:] {
+        didSet { syncSidebarValues(sessionsByID, from: oldValue, at: \.session) }
+    }
+
+    private(set) var liveBySession: [String: LiveSession] = [:] {
+        didSet { syncSidebarValues(liveBySession, from: oldValue, at: \.live) }
+    }
+
     private(set) var backgroundShellIDs: Set<String> = []
-    var backgroundWaits: [String: BackgroundWait] = [:]
-    var liveLines: [String: LiveLine] = [:]
+    var backgroundWaits: [String: BackgroundWait] = [:] {
+        didSet { syncSidebarValues(backgroundWaits, from: oldValue, at: \.wait) }
+    }
+
+    var liveLines: [String: LiveLine] = [:] {
+        didSet { syncSidebarValues(liveLines, from: oldValue, at: \.line) }
+    }
 
     private(set) var turnStarts = TurnStarts()
     @ObservationIgnored var compactions = CompactionTracker()
@@ -506,7 +533,10 @@ final class Store {
         }
     }
 
-    private var tasksBySessionID: [String: StoredTask] = [:]
+    private var tasksBySessionID: [String: StoredTask] = [:] {
+        didSet { syncSidebarValues(tasksBySessionID, from: oldValue, at: \.task) }
+    }
+
     @ObservationIgnored private var formation = TaskFormationMemo()
     @ObservationIgnored private var unreadableTasks: [String] = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
@@ -1274,7 +1304,8 @@ final class Store {
     func sessionTitle(of tab: Tab) -> String? {
         guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title ?? delegateStates[tab.id]?.title }
 
-        return activeSessions.first { $0.id == id }?.title ?? handoffLinks[id]?.title ?? delegateStates[tab.id]?.title
+        let title = archivedSessions.contains { $0.id == id } ? nil : rowState(of: .session(id)).session?.title
+        return title ?? handoffLinks[id]?.title ?? delegateStates[tab.id]?.title
     }
 
     func tab(forSession id: String) -> Tab? {
@@ -1406,28 +1437,6 @@ final class Store {
 
         multiSelection = start <= end ? Array(order[start...end]) : order[end...start].reversed()
         multiSelectionAnchor = anchor
-    }
-
-    var multiSelectedTabs: [Tab] {
-        selectedLast.compactMap { item in
-            if case let .tab(id) = item { return tabs.first { $0.id == id } }
-            guard case let .session(id) = item else { return nil }
-
-            return tab(forSession: id)
-        }
-    }
-
-    var multiSelectedSessions: [SessionSummary] {
-        selectedLast.compactMap { item in
-            guard case let .session(id) = item else { return nil }
-
-            return sessionsByID[id]
-        }
-    }
-
-    private var selectedLast: [SidebarItem] {
-        let current = selection
-        return multiSelection.filter { $0 != current } + multiSelection.filter { $0 == current }
     }
 
     var currentCwd: String {

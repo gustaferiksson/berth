@@ -29,12 +29,12 @@ extension Store {
         #if DEBUG
         if let fixture = fakeWatches[sessionID] { return fixture }
         #endif
-        guard let watch = transcriptWatches[sessionID], let live = liveBySession[sessionID],
+        guard let watch = transcriptWatches[sessionID], let live = rowState(of: .session(sessionID)).live,
               watch.since >= (live.startedAt.map { Date(timeIntervalSince1970: $0 / 1000) } ?? .distantPast),
               Date.now < watch.expiresAt
         else { return nil }
 
-        let session = sessionsByID[sessionID]
+        let session = rowState(of: .session(sessionID)).session
         let repo = watch.repository ?? session.flatMap { repositoryRoots[$0.checkout] }.flatMap { repositories[$0] ?? nil }
         let target = if let number = watch.number {
             repo.flatMap { linkedPullRequests[PullRequestLink(repository: $0.lowercased(), number: number)] }
