@@ -381,7 +381,8 @@ private struct SelectedSessionWatchers: View {
     var body: some View {
         let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
         let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
-        let taskSource = store.backgroundTaskSource
+        let showsTasks = store.shownPane == .tasks || store.selectedConversationIsVisible || store.selectedSubagentTab != nil
+        let taskSource = showsTasks ? store.backgroundTaskSource : nil
         let handoffSessionID = store.selectedSessionID
         Color.clear
             .task(id: reviewRoots) { await store.watchReview(reviewRoots) }

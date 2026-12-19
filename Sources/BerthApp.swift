@@ -440,6 +440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store.isTerminating = true
         let deadline = ContinuousClock.now + .seconds(3)
+        // swiftlint:disable:next polling_loop - waits at most 3 s at quit for wakes in flight
         let timer = Timer(timeInterval: 0.05, repeats: true) { [store] timer in
             let shouldQuit = MainActor.assumeIsolated {
                 store.control.submittingWakes.isEmpty || ContinuousClock.now >= deadline

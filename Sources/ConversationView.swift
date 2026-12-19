@@ -190,6 +190,11 @@ struct ConversationView: View {
             .environment(\.openURL, store.linkOpeningAction)
             .environment(\.promptImageLoader, PromptImageLoader { [model] entryID, index in await model.promptImage(entryID: entryID, index: index) })
             .accessibilityLabel("Conversation")
+            .task(id: isShown) {
+                guard isShown else { return }
+
+                await model.pollProcesses()
+            }
     }
 
     private func transcript(isWorking: Bool, showsStatus: Bool, waitingFor: String??, since: Date?) -> some View {

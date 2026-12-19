@@ -181,6 +181,12 @@ custom_rules:
     name: Unthrottled Terminal Resize
     regex: 'TerminalSurfaceOptions\((?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*resizeThrottleMilliseconds)'
     message: 'libghostty resizes the grid on every frame by default, so a sidebar or panel animation reflows the shown terminal and sends SIGWINCH 11 to 30 times. Pass resizeThrottleMilliseconds (about 100).'
+  polling_loop:
+    name: Polling Loop
+    regex: 'while !Task\.isCancelled|while await \(try\? Task\.sleep|Timer\.scheduledTimer\(|Timer\(timeInterval:'
+    message: 'A loop or repeating timer wakes the main thread even when nothing it feeds is on screen (the Tasks loop woke every second with its pane hidden, Codex tabs every 2 s). Drive it from an event (FileWatcher, a publisher, a one-shot deadline) or from .task on the view that shows the result; if neither fits, disable this line with the reason.'
+    included: 'Sources/'
+    excluded: 'Sources/Snapshot\w*\.swift'
   observable_object_legacy:
     name: Legacy Observation
     regex: '@Published\b|@StateObject\b|@EnvironmentObject\b|:\s*ObservableObject\b|@ObservedObject\b'

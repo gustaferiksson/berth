@@ -307,6 +307,7 @@ private struct BackgroundTaskDetail: View {
             guard task.status == .running, file != nil || needsTranscript && agent == nil else { return }
 
             try? await Task.sleep(for: .milliseconds(600))
+            // swiftlint:disable:next polling_loop - tails a running task only while the Tasks pane shows it
         } while !Task.isCancelled
     }
 }

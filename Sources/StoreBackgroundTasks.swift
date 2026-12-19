@@ -26,6 +26,7 @@ final class BackgroundTaskModel {
     private(set) var source: BackgroundTaskSource?
     private(set) var tasks: [SessionBackgroundTask] = []
     var stoppedIDs: Set<String> = []
+    @ObservationIgnored private(set) var isObserving = false
     @ObservationIgnored private var activity = TranscriptActivity(keepsTaskHistory: true)
 
     func observe(_ source: BackgroundTaskSource, store: Store) async {
@@ -34,6 +35,9 @@ final class BackgroundTaskModel {
             tasks = []
             activity = TranscriptActivity(keepsTaskHistory: true)
         }
+        isObserving = true
+        defer { isObserving = false }
+        // swiftlint:disable:next polling_loop - a background shell exiting writes nothing to watch; this runs only while tasks are on screen
         while !Task.isCancelled {
             let previous = activity
             let live = store.liveBySession[source.sessionID]
@@ -147,7 +151,7 @@ extension Store {
             let tasks = await Task.detached { read(root, url) }.value
             return terminalTasks + tasks.map(SessionBackgroundTask.init)
         }
-        if sessionTab?.sessionID == sessionID, backgroundTaskModel.source == backgroundTaskSource { return backgroundTasks }
+        if sessionTab?.sessionID == sessionID, backgroundTaskModel.isObserving, backgroundTaskModel.source == backgroundTaskSource { return backgroundTasks }
 
         let live = liveBySession[sessionID]
         let claudePID = live?.pid

@@ -124,8 +124,6 @@ final class ConversationModel {
     @ObservationIgnored private var isReading = false
     @ObservationIgnored private var needsRead = false
     @ObservationIgnored private var watcher: FileWatcher?
-    @ObservationIgnored private var shellPolling: Task<Void, Never>?
-    @ObservationIgnored private var foregroundPolling: Task<Void, Never>?
 
     init(tabID: Tab.ID, store: Store) {
         self.tabID = tabID
@@ -641,31 +639,25 @@ final class ConversationModel {
 
             refresh()
         }
-        if harness.supports(.backgroundTasks), harness.readyTerminalProcess != nil {
-            shellPolling = Task { [weak self] in
-                while !Task.isCancelled, let self {
-                    await refreshShellTasks()
-                    try? await Task.sleep(for: .seconds(2))
-                }
-            }
-        }
-        if harness.usesTranscriptActivity {
-            foregroundPolling = Task { [weak self] in
-                while !Task.isCancelled, let self {
-                    await refreshForeground()
-                    try? await Task.sleep(for: .seconds(2))
-                }
-            }
-        }
         refresh()
+    }
+
+    func pollProcesses() async {
+        guard let harness = store.tabs.first(where: { $0.id == tabID })?.agent.harness else { return }
+
+        let pollsShells = harness.supports(.backgroundTasks) && harness.readyTerminalProcess != nil
+        guard pollsShells || harness.usesTranscriptActivity else { return }
+
+        // swiftlint:disable:next polling_loop - process trees have no change event; the conversation view runs this only while it is shown
+        while !Task.isCancelled {
+            if pollsShells { await refreshShellTasks() }
+            if harness.usesTranscriptActivity { await refreshForeground() }
+            try? await Task.sleep(for: .seconds(2))
+        }
     }
 
     func stop() {
         watcher = nil
-        shellPolling?.cancel()
-        shellPolling = nil
-        foregroundPolling?.cancel()
-        foregroundPolling = nil
         needsRead = false
         openSubagent = nil
         notice = nil

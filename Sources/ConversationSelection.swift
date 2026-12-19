@@ -176,6 +176,7 @@ final class ConversationSelection {
         guard autoscroll(with: event), autoscrolling == nil else { return }
 
         autoscrolling = Task { [weak self] in
+            // swiftlint:disable:next polling_loop - autoscrolls only while a drag is held past the edge
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self, let event = lastDrag, autoscroll(with: event) else { break }

@@ -1,6 +1,7 @@
 import AppKit
 import BerthCore
 import BerthUI
+import Combine
 import CoreGraphics
 import Darwin
 import Foundation
@@ -618,8 +619,8 @@ final class Store {
     @ObservationIgnored var isFetchingAntigravityUsage = false
     @ObservationIgnored private var planUsageResetRefetch: Task<Void, Never>?
     @ObservationIgnored private var pullRequestPolling: Task<Void, Never>?
-    @ObservationIgnored private var tabSignalPolling: Task<Void, Never>?
-    @ObservationIgnored private var hostedDirectoryPolling: Task<Void, Never>?
+    @ObservationIgnored private var signalWatches: [Tab.ID: [AnyCancellable]] = [:]
+    @ObservationIgnored var liveExpiry: (date: TimeInterval, task: Task<Void, Never>)?
     @ObservationIgnored private var waitingSessionIDs: Set<String>?
     @ObservationIgnored private var tabTouches: [Tab.ID: Date] = [:]
     @ObservationIgnored private var restoredTabIDs: Set<Tab.ID> = []
@@ -684,6 +685,7 @@ final class Store {
         }
         scheduleSnoozeWake()
         pullRequestPolling = Task { [weak self] in
+            // swiftlint:disable:next polling_loop - GitHub has no push to a local app, so pull requests and usage refresh every 5 minutes
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
                 self?.refreshPullRequests()
@@ -696,20 +698,6 @@ final class Store {
                 await self?.refreshPlanUsage()
                 await self?.refreshCodexUsage()
                 await self?.refreshAntigravityUsage()
-            }
-        }
-        tabSignalPolling?.cancel()
-        tabSignalPolling = Task { [weak self] in
-            while await (try? Task.sleep(for: .seconds(2))) != nil, !Task.isCancelled, let self {
-                if tabs.contains(where: { $0.agent.harness.liveSource == .tabSignals && $0.sessionID != nil }) {
-                    refreshLive()
-                }
-            }
-        }
-        hostedDirectoryPolling?.cancel()
-        hostedDirectoryPolling = Task { [weak self] in
-            while await (try? Task.sleep(for: .seconds(2))) != nil, !Task.isCancelled, let self {
-                await refreshHostedDirectories()
             }
         }
         applyAntigravitySetting()
@@ -730,6 +718,7 @@ final class Store {
             await probeSavedHosts()
             await refreshTask?.value
             await restoreOpenTabs()
+            await refreshHostedDirectories()
             isRestoringTabs = false
             saveOpenTabs()
         }
@@ -1224,6 +1213,7 @@ final class Store {
             refreshConversations()
             applyGroups()
             syncSidebarRows()
+            scheduleLiveExpiry()
         }
         resumeSuspendedConversations()
         // Claude reports `shell` only while idle; a turn shows `busy`, so keep the mark until it reports plain idle.
@@ -2167,6 +2157,10 @@ final class Store {
             resizeThrottleMilliseconds: 100
         )
         terminal.onClose = { _ in onClose() }
+        signalWatches[id] = [
+            terminal.$title.map { [weak self] title in self?.tabs.first { $0.id == id }?.agent.harness.liveTitleState(title) }.removeDuplicates().dropFirst().sink { [weak self] _ in self?.refreshLive() },
+            terminal.$workingDirectory.removeDuplicates().dropFirst().sink { [weak self] _ in Task { await self?.refreshHostedDirectories() } },
+        ]
         return terminal
     }
 
@@ -2295,6 +2289,7 @@ final class Store {
         let sessionID = closingTab?.sessionID
         if !isTerminating, tabs.first(where: { $0.id == id })?.isHosted == true { hangUpHost(of: id) }
         hostChildren[id] = nil
+        signalWatches[id] = nil
         if let pid = sessionID.flatMap({ liveBySession[$0]?.pid }), pid > 0, ProcessAncestry.isDescendant(pid, of: getpid()) {
             for signal in [SIGHUP, SIGTERM] { kill(pid, signal) }
         }

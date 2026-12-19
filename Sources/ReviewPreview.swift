@@ -269,6 +269,7 @@ struct ReviewPreviewView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .task(id: rootPID) {
+            // swiftlint:disable:next polling_loop - listening ports have no change event; runs only while the preview is shown
             while !Task.isCancelled {
                 await preview.refreshPorts(under: rootPID)
                 try? await Task.sleep(for: .seconds(3))

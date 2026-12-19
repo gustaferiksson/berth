@@ -45,6 +45,8 @@ public struct LiveProbe: Sendable {
         }
     }
 
+    public static let busyWindow: TimeInterval = 300
+
     public let directory: URL
     public let tabs: [Tab]
 
@@ -95,6 +97,7 @@ public struct Harness: Sendable {
     public let liveSource: LiveSource
     public let readLive: @Sendable (LiveProbe) -> [LiveSession]
     public let isStatusTitle: @Sendable (String) -> Bool
+    public let liveTitleState: @Sendable (String) -> String?
     public let command: @Sendable (LaunchStart, LaunchOptions) -> String
     public let launchPromptVariable: String?
     public let claim: Claim?
@@ -137,6 +140,7 @@ public struct Harness: Sendable {
             LiveSession.load(from: probe.directory.appending(path: "sessions")) { kill($0, 0) == 0 || errno == EPERM }
         },
         isStatusTitle: { _ in false },
+        liveTitleState: { _ in nil },
         command: ClaudeLaunch.command,
         launchPromptVariable: nil,
         claim: nil,
@@ -169,6 +173,7 @@ public struct Harness: Sendable {
         liveSource: .tabSignals,
         readLive: CodexLive.sessions,
         isStatusTitle: { CodexRunState(title: $0) != nil },
+        liveTitleState: { CodexRunState(title: $0)?.rawValue },
         command: CodexLaunch.command,
         launchPromptVariable: nil,
         claim: { CodexLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
@@ -201,6 +206,7 @@ public struct Harness: Sendable {
         liveSource: .tabSignals,
         readLive: AntigravityLive.sessions,
         isStatusTitle: { _ in false },
+        liveTitleState: { _ in nil },
         command: AntigravityLaunch.command,
         launchPromptVariable: AntigravityLaunch.promptVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
