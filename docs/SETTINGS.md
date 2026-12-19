@@ -22,7 +22,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `startsInWorktree` | `-bool` | `false` | Start new sessions in a git repo with `claude -w`. |
 | `sidebarPosition` | `-string` | `left` | `left` or `right`. |
 | `sidebarFinishedMembers` | `-string` | `show` | What a sidebar task does with idle or finished members: `show`, `dim` or `hide` (an old `count` falls back to `show`). |
-| `sidebarHistoryLine` | `-string` | `off` | Second line on history rows (repository and day sections, Snoozed, Done): `off`, `activity`, `project`, `branch` or `projectAndBranch`. |
+| `sidebarHistoryLine` | `-string` | `off` | Second line on history rows (custom group, repository and day sections, Snoozed, Done): `off`, `activity`, `project`, `branch` or `projectAndBranch`. |
 | `groupingMode` | `-string` | `flat` | `flat` (Activity), `tasks`, or `repository`. Older `project` reads as `repository` and `recent` as `flat`. Read at launch; Settings > Sidebar and View ▸ Group By change it live. |
 | `reviewEnabled` | `-bool` | `false` | Turn on Review (⇧⌘R). |
 | `languageServersEnabled` | `-bool` | `false` | Run language servers in Review. Needs `reviewEnabled`. |
