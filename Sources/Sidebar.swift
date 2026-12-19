@@ -653,14 +653,14 @@ private struct SidebarList: View, Equatable {
             title: source.title,
             help: source.folder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? custom.map { $0.rules.map { ($0.path as NSString).abbreviatingWithTildeInPath }.joined(separator: ", ") } ?? source.title,
             count: group.count,
-            symbol: source.folder == nil ? nil : "folder",
+            symbol: source.folder == nil && custom == nil ? nil : "folder",
             isExpanded: expansion,
             accessory: singleFolder != nil || custom != nil ? newSessionAccessory(folder: singleFolder, custom: custom) : nil,
             replacementTitle: rename
         )
         .contextMenu {
             if let custom {
-                customGroupMenu(custom, at: index, of: groups.count, singleFolder: singleFolder)
+                customGroupMenu(custom, at: index, of: store.groupingMode == .flat ? store.customGroups.count : groups.count, singleFolder: singleFolder)
             } else if let folder = source.folder {
                 folderGroupMenu(group.layout.folders, root: folder, title: source.title)
             }

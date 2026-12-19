@@ -513,7 +513,6 @@ final class Store {
         }
     }
 
-    @ObservationIgnored private var gitRoots: Set<String> = []
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
     private(set) var repositories: [String: String?] = Snapshot.fixtureRepositories {
@@ -785,7 +784,7 @@ final class Store {
         let known = Set(groupOrder)
         groupOrder = folders.filter { !known.contains($0) } + groupOrder.filter(folders.contains)
         let automatic = groupOrder.compactMap { folder in fresh.first { $0.folder == folder } } + fresh.filter { $0.custom == nil && $0.folder == nil }
-        let ordered = SessionGrouping.place(fresh.filter { $0.custom != nil }, among: automatic)
+        let ordered = groupingMode == .flat ? fresh : SessionGrouping.place(fresh.filter { $0.custom != nil }, among: automatic)
         let previous = isPointerInSidebar ? Dictionary(groups.map { ($0.id, $0) }) { first, _ in first } : [:]
         let shownGroups = ordered.map { group in
             guard isPointerInSidebar, let shown = previous[group.id] else { return group }
@@ -873,7 +872,7 @@ final class Store {
     }
 
     var grouping: SessionGrouping {
-        SessionGrouping(mode: groupingMode, customGroups: customGroups, repositoryRoots: repositoryRoots, gitRoots: gitRoots, showsHeadless: UserDefaults.standard.bool(forKey: SidebarSettings.showsHeadlessKey))
+        SessionGrouping(mode: groupingMode, customGroups: customGroups, repositoryRoots: repositoryRoots, showsHeadless: UserDefaults.standard.bool(forKey: SidebarSettings.showsHeadlessKey))
     }
 
     var knownFolders: [(path: String, sessions: Int, lastActivity: Date)] {
@@ -1114,7 +1113,6 @@ final class Store {
             indexes: .init(claude: index, codex: codexIndex, antigravity: antigravityIndex),
             enabled: enabled,
             roots: repositoryRoots,
-            gitRoots: gitRoots,
             checkouts: checkouts,
             knownModels: catalogModels,
             fixtures: Snapshot.fixtureSessions,
@@ -1147,7 +1145,6 @@ final class Store {
         var followed = tasks
         followed.continuing(continued)
         if followed != tasks { tasks = followed }
-        gitRoots = result.gitRoots
         repositoryRoots = roots
         let cwds = Dictionary(self.summaries.map { ($0.id, $0.cwd) }) { first, _ in first }
         for index in tabs.indices {
