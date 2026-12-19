@@ -9,7 +9,6 @@ struct FilesPanel: View {
     var body: some View {
         if let session = store.sessionTab, let review = store.primaryReviewModel {
             FilesList(files: store.filesModel(for: session), review: review)
-                .id(ObjectIdentifier(review))
         } else {
             ContentUnavailableView("Select a Session", systemImage: "folder", description: Text("Its files show here."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,7 +61,7 @@ private struct FilesList: View {
                 return .handled
             }
         }
-        .task(id: root) {
+        .task(id: LoadKey(files: ObjectIdentifier(files), review: ObjectIdentifier(review), root: root)) {
             files.attach(root: root)
             if review.changes == nil { await review.load() }
             guard let selected = files.selected, review.selectedDocument?.path != selected else { return }
@@ -70,6 +69,12 @@ private struct FilesList: View {
             store.openFile(selected, in: files, review: review)
         }
         .task(id: [review.selectedDocument?.path, review.changes?.root]) { await review.loadSelectedContents() }
+    }
+
+    private struct LoadKey: Equatable {
+        let files: ObjectIdentifier
+        let review: ObjectIdentifier
+        let root: String
     }
 
     private var filterBar: some View {

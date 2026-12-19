@@ -310,6 +310,7 @@ struct ConversationView: View {
             ConversationProbe.scrollMetrics = viewport
         }
         #endif
+        // swiftlint:disable:next rekeyed_subtree - TranscriptBlankRecovery increments scrollEpoch only when SwiftUI's ScrollView renders blank
         .id(scrollEpoch)
         .modifier(TranscriptBlankRecovery(logger: transcriptScrollLog, sessionID: tab.sessionID, turnCount: model.turns.count, lastTurnID: model.turns.last?.id, queuedCount: model.queued.count, pendingCount: model.pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
         #if DEBUG

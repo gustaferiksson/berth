@@ -338,6 +338,13 @@ custom_rules:
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
     excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
+  rekeyed_subtree:
+    name: Re-Keyed Subtree
+    regex: '\.id\((?:ObjectIdentifier\(|\w*[eE]poch\b)'
+    message: 'Re-keying a large subtree rebuilds it and its platform views.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
+    severity: error
 
   # SwiftUI modernisation
   navigation_view:

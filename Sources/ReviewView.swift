@@ -31,7 +31,6 @@ struct ReviewPanel: View {
         let _ = PerfCounters.body(Self.self)
         if let model = store.primaryReviewModel, let sessionID = store.selectedSessionID {
             ReviewFileList(sessionID: sessionID, model: model)
-                .id(ObjectIdentifier(model))
         } else {
             ContentUnavailableView("Select a Session", systemImage: "plus.forwardslash.minus", description: Text("Its branch’s changes show here."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -56,13 +55,17 @@ struct ReviewFileList: View {
         let shown = model.changes.flatMap { shownPullRequest(root: nil, branch: $0.branch) }
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .task { await model.load() }
+            .task(id: ObjectIdentifier(model)) {
+                keyboardNavigation = nil
+                folderError = nil
+                movePersistedPanelTab()
+                await model.load()
+            }
             .alert("Can’t Add Folder", isPresented: Binding(get: { folderError != nil }, set: { if !$0 { folderError = nil } })) {
                 Button("OK") {}
             } message: {
                 Text(folderError ?? "")
             }
-            .task { movePersistedPanelTab() }
             .task(id: [model.changes?.branch, pullRequest?.pullRequest?.baseRefName]) {
                 let base = model.changes.flatMap { changes in pullRequest?.pullRequest?.baseRefName.map { (branch: changes.branch, base: $0) } }
                 guard base?.branch != model.pullRequestBase?.branch || base?.base != model.pullRequestBase?.base else { return }
@@ -1935,6 +1938,7 @@ private struct ReviewDocumentStrip: View {
                     .help("\(AppAction.goForward.title) (⌘⇧-)")
             }
             tabBar
+                // swiftlint:disable:next rekeyed_subtree - snaps the 32 pt tab strip on session switch instead of morphing tabs across models
                 .id(ObjectIdentifier(model))
                 .layoutPriority(1)
             if isNarrow, let tab, tab.document.compare != nil || !tab.document.path.isEmpty {

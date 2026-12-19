@@ -764,6 +764,7 @@ struct TerminalAreaTab: View {
             .opacity(showsConversation ? 1 : 0)
             .allowsHitTesting(showsConversation)
             .accessibilityHidden(!showsConversation)
+            // swiftlint:disable:next rekeyed_subtree - TerminalAreaTab is keyed by tab.id; resets per-model scroll and selection only on /clear, handoff or reload
             .id(ObjectIdentifier(model))
         }
     }
