@@ -541,7 +541,8 @@ extension ControlService {
 
         while let tab = store.tabs.first(where: { $0.id == parent }), let queued = wakeQueues[parent], !queued.isEmpty, !Task.isCancelled, !store.isTerminating {
             store.refreshLive()
-            guard let session = tab.sessionID, tab.terminal.surface != nil, store.liveBySession[session]?.controlState == "idle" else {
+            guard let session = tab.sessionID, tab.terminal.surface != nil, let state = store.liveBySession[session]?.controlState,
+                  state == "idle" || state == "working" && tab.agent.harness.supports(.sendsWhileWorking) else {
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }
