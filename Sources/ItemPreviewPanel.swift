@@ -319,6 +319,7 @@ private struct ItemPreviewHost: View {
     let theme: GhosttyTheme
     let onHover: (Bool) -> Void
     let onResize: (CGFloat) -> Void
+    // swiftlint:disable:next geometry_state - measured height of the card content, changes with the content
     @State private var contentHeight: CGFloat = 120
 
     var body: some View {

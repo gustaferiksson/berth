@@ -23,6 +23,7 @@ struct ItemPreviewView: View {
     @Environment(\.openURL) private var openURL
     @State private var checksExpanded: Bool
     @State private var nodes: [MarkdownNode]?
+    // swiftlint:disable:next geometry_state - measured height of the body text, changes with the content
     @State private var bodyHeight: CGFloat = 0
     @State private var launch = LaunchChoice()
 

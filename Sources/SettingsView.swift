@@ -10,6 +10,7 @@ struct SettingsView: View {
         @Bindable var navigation = navigation
         let groups = SettingsSearch.groups(for: navigation.query)
         let hits = groups.flatMap(\.hits)
+        // swiftlint:disable:next overlay_column_insets - the sidebar toggle is removed, so the column never slides
         NavigationSplitView {
             sidebar(groups)
                 .searchable(text: $navigation.query, placement: .sidebar, prompt: "Search")

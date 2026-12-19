@@ -209,12 +209,10 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     }
 
     func show(_ text: NSAttributedString) {
-        guard source !== text else { return }
+        // The fitted heights are keyed by the text instance, so an equal copy keeps the measured one.
+        guard source !== text, source?.isEqual(to: text) != true else { return }
 
-        let previous = source
         source = text
-        guard previous?.isEqual(to: text) != true else { return }
-
         tableLayout = nil
         textStorage?.setAttributedString(text)
         highlight = nil

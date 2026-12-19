@@ -381,9 +381,9 @@ extension Snapshot {
         let pane = split.arrangedSubviews[isPaneLeading ? 0 : 1]
 
         func widths() -> (session: CGFloat, divider: CGFloat, pane: CGFloat, split: CGFloat) {
-            let insets = session.additionalSafeAreaInsets
+            let insets = (controller.splitViewItems[isPaneLeading ? 1 : 0].viewController as? NSHostingController<TerminalArea>)?.rootView.insets ?? EdgeInsets()
             let divider = split.arrangedSubviews[0].convert(split.arrangedSubviews[0].bounds, to: nil)
-            return (session.frame.width - insets.left - insets.right, split.isVertical ? divider.maxX : divider.minY, pane.frame.width, split.bounds.width)
+            return (session.frame.width - insets.leading - insets.trailing, split.isVertical ? divider.maxX : divider.minY, pane.frame.width, split.bounds.width)
         }
 
         let windowSize = window.contentRect(forFrameRect: window.frame).size

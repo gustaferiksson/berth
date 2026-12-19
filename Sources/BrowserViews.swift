@@ -103,7 +103,9 @@ struct BrowserHeader: View {
 
     let browser: BrowserModel
     let tab: BrowserTab?
+    // swiftlint:disable:next geometry_state - the bar width picks compact mode; the pane no longer resizes during column animations
     @State private var width: CGFloat = 0
+    // swiftlint:disable:next geometry_state - sizes the selected pinned tab; the pane no longer resizes during column animations
     @State private var pinnedViewportWidth: CGFloat = 0
     @State private var editingTabID: UUID?
     @State private var pinnedDrag: BrowserTabDrag?
@@ -355,6 +357,7 @@ private struct BrowserSessionTabs: View {
     @Binding var editingTabID: UUID?
     let select: (BrowserTab) -> Void
     @State private var stripWidth = 0.0
+    // swiftlint:disable:next geometry_state - set when a tab closes so the strip keeps its widths under the pointer
     @State private var frozenTabWidth: CGFloat?
     @State private var hasTrailingOverflow = false
     @State private var hoveredTabID: UUID?
@@ -552,6 +555,11 @@ private struct BrowserCloseButton: View {
     }
 }
 
+// The tab's window frame, read only by its drag gesture, so a moving header doesn't re-run the body.
+private final class TabFrame {
+    var value = CGRect.zero
+}
+
 private struct BrowserHeaderTab: View {
     let browser: BrowserModel
     let tab: BrowserTab
@@ -565,7 +573,7 @@ private struct BrowserHeaderTab: View {
     @Binding var editingTabID: UUID?
     let select: () -> Void
     @State private var isHovering = false
-    @State private var frame = CGRect.zero
+    @State private var frame = TabFrame()
     @State private var dragStartsOnControl: Bool?
     @Environment(\.ghosttyTheme) private var theme
 
@@ -589,7 +597,7 @@ private struct BrowserHeaderTab: View {
         }
         .help(tab.displayTitle)
         .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { newFrame in
-            frame = newFrame
+            frame.value = newFrame
             Snapshot.recordTabFrame(newFrame, for: tab.displayTitle)
         }
         .highPriorityGesture(
@@ -698,9 +706,9 @@ private struct BrowserHeaderTab: View {
 
     private func dragChanged(_ value: DragGesture.Value) {
         let startsOnControl = dragStartsOnControl ?? {
-            let start = value.startLocation.x - frame.minX
+            let start = value.startLocation.x - frame.value.minX
             let hasClose = !isPinned && (isSelected || showsTitle)
-            return (hasClose && start < 30) || (isSelected && start > frame.width - 64)
+            return (hasClose && start < 30) || (isSelected && start > frame.value.width - 64)
         }()
         dragStartsOnControl = startsOnControl
         guard !startsOnControl else { return }

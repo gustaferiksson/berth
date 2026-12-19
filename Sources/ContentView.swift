@@ -42,6 +42,7 @@ private struct WindowLayout: View, Equatable {
     @State private var sidebarYieldsToDiff = false
     @State private var keepsSidebarForDiff = false
     @State private var paneSidebarWidth = SessionPanel.idealWidth
+    @State private var panelWidthSettle = SettleTask()
     @State private var previousLauncherScope: LauncherMode?
     @State private var hasShownItems = false
     @Environment(\.openWindow) private var openWindow
@@ -71,15 +72,17 @@ private struct WindowLayout: View, Equatable {
                     .toolbar(removing: isReviewEnabled ? nil : .sidebarToggle)
                     .navigationSplitViewColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
             } else {
-                Sidebar()
-                    .hotReloadable()
-                    .glassSidebarTint(fill: sidebarFill)
-                    .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
-                        guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - leadingSidebarWidth) >= 0.5 else { return }
+                SettledWidth(anchor: .topTrailing, minimum: 220) {
+                    Sidebar()
+                        .hotReloadable()
+                }
+                .glassSidebarTint(fill: sidebarFill)
+                .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
+                    guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - leadingSidebarWidth) >= 0.5 else { return }
 
-                        DispatchQueue.main.async { leadingSidebarWidth = width }
-                    }
-                    .navigationSplitViewColumnWidth(min: 220, ideal: leadingSidebarWidth, max: 440)
+                    DispatchQueue.main.async { leadingSidebarWidth = width }
+                }
+                .navigationSplitViewColumnWidth(min: 220, ideal: leadingSidebarWidth, max: 440)
             }
         } detail: {
             PanedSplit(store: store, browserURL: browserURL, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth, isShown: !showsItems)
@@ -101,6 +104,7 @@ private struct WindowLayout: View, Equatable {
                     if showsItems { hasShownItems = true }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
+                .modifier(SettledColumnInsets())
                 .overlay(alignment: .top) {
                     if let restart = store.updater.pendingRestart {
                         RestartBanner(version: restart.version, deadline: restart.deadline)
@@ -156,20 +160,22 @@ private struct WindowLayout: View, Equatable {
         }
         .inspector(isPresented: Binding(get: { isTrailing ? showsSessions : showsPanelSidebar }, set: setInspector)) {
             if isTrailing {
-                Sidebar()
-                    .hotReloadable()
-                    .listStyle(.sidebar)
-                    .glassSidebarTint(fill: sidebarFill)
-                    .background(ScrollPocketSeparatorRemover())
-                    .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
-                        guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - trailingSidebarWidth) >= 0.5 else { return }
+                SettledWidth(anchor: .topLeading, minimum: 220) {
+                    Sidebar()
+                        .hotReloadable()
+                }
+                .listStyle(.sidebar)
+                .glassSidebarTint(fill: sidebarFill)
+                .background(ScrollPocketSeparatorRemover())
+                .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
+                    guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - trailingSidebarWidth) >= 0.5 else { return }
 
-                        DispatchQueue.main.async { trailingSidebarWidth = width }
-                    }
-                    .inspectorColumnWidth(min: 220, ideal: trailingSidebarWidth, max: 440)
-                    .toolbar {
-                        if showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
-                    }
+                    DispatchQueue.main.async { trailingSidebarWidth = width }
+                }
+                .inspectorColumnWidth(min: 220, ideal: trailingSidebarWidth, max: 440)
+                .toolbar {
+                    if showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
+                }
             } else {
                 measuredSessionPanel
                     .glassSidebarTint(fill: sidebarFill)
@@ -290,16 +296,24 @@ extension WindowLayout {
     }
 
     private var measuredSessionPanel: some View {
-        SessionPanel()
-            .hotReloadable()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                guard showsPanelSidebar, width >= 220 else { return }
+        SettledWidth(anchor: sidebarPosition == .right ? .topTrailing : .topLeading, minimum: 220) {
+            SessionPanel()
+                .hotReloadable()
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            guard showsPanelSidebar, width >= 220 else { return }
 
-                if store.persistsTabs, isDraggedByUser, abs(width - panelSidebarWidth) >= 0.5 { DispatchQueue.main.async { panelSidebarWidth = width } }
-                guard abs(width.rounded() - paneSidebarWidth) >= 1 else { return }
+            if store.persistsTabs, isDraggedByUser, abs(width - panelSidebarWidth) >= 0.5 { DispatchQueue.main.async { panelSidebarWidth = width } }
+            guard abs(width.rounded() - paneSidebarWidth) >= 1 else { return }
 
-                DispatchQueue.main.async { paneSidebarWidth = width.rounded() }
+            let isDragged = isDraggedByUser
+            panelWidthSettle.task?.cancel()
+            panelWidthSettle.task = Task {
+                if !isDragged, await (try? Task.sleep(for: SettleTask.delay)) == nil { return }
+
+                paneSidebarWidth = width.rounded()
             }
+        }
     }
 
     private var isDraggedByUser: Bool {
@@ -461,15 +475,13 @@ private struct PanedSplit: View {
     let isTerminalBelow: Bool
     let browserSidebarWidth: CGFloat
     let isShown: Bool
-    @State private var columnFrame = CGRect.zero
+    @State private var column = PaneColumn()
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         FrozenWhenHidden(isShown: isShown) {
-            TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth) { frame in
-                if columnFrame != frame { columnFrame = frame }
-            }
-            .overlay(alignment: .topLeading) { PaneTerminals(store: store, column: columnFrame) }
+            TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth, column: column)
+                .overlay(alignment: .topLeading) { PaneTerminals(store: store, column: column) }
         }
     }
 }
@@ -486,20 +498,23 @@ private struct TerminalSplit: NSViewControllerRepresentable {
     let isDiffCollapsed: Bool
     let isTerminalBelow: Bool
     let browserSidebarWidth: CGFloat
-    let onColumnFrame: (CGRect) -> Void
+    let column: PaneColumn
 
     func makeNSViewController(context _: Context) -> TerminalSplitController {
         let split = TerminalSplitController()
-        split.onColumnFrame = onColumnFrame
+        split.column = column
         let gap = GapSplitView()
         gap.onDragEnd = { [weak split] in split?.recordUserSize() }
         split.splitView = gap
         split.splitView.identifier = NSUserInterfaceItemIdentifier("terminalSplit")
-        let terminal = NSHostingController(rootView: TerminalArea(store: store))
+        let terminal = NSHostingController(rootView: TerminalArea(store: store, insets: EdgeInsets()))
         let diff = NSHostingController(rootView: PaneHost(store: store))
         store.sessionPaneView = diff.view
         terminal.sizingOptions = []
         diff.sizingOptions = []
+        // The window's sidebar and inspector float over the split while they animate; their safe area would relay out both columns every frame.
+        terminal.safeAreaRegions = []
+        diff.safeAreaRegions = []
         for card in [terminal.view, diff.view] {
             card.wantsLayer = true
             card.layer?.cornerRadius = CardBorder.radius
@@ -520,18 +535,16 @@ private struct TerminalSplit: NSViewControllerRepresentable {
     }
 
     func updateNSViewController(_ split: TerminalSplitController, context _: Context) {
-        split.onColumnFrame = onColumnFrame
+        split.column = column
         split.browserURL = browserURL
         split.browserSidebarWidth = browserSidebarWidth
         split.persistsSizes = store.persistsTabs
         guard let diff = split.diff, let terminal = split.terminal else { return }
 
-        let terminalView = terminal.viewController.view
         let sessionInset = isTerminalBelow ? browserSidebarWidth : 0
-        let insets = NSEdgeInsets(top: 0, left: isDiffLeading ? sessionInset : 0, bottom: 0, right: isDiffLeading ? 0 : sessionInset)
-        let current = terminalView.additionalSafeAreaInsets
-        if current.left != insets.left || current.right != insets.right {
-            DispatchQueue.main.async { terminalView.additionalSafeAreaInsets = insets }
+        let insets = EdgeInsets(top: 0, leading: isDiffLeading ? sessionInset : 0, bottom: 0, trailing: isDiffLeading ? 0 : sessionInset)
+        if let area = terminal.viewController as? NSHostingController<TerminalArea>, area.rootView.insets != insets {
+            DispatchQueue.main.async { area.rootView = TerminalArea(store: store, insets: insets) }
         }
         let leadsDiff = isDiffLeading || isTerminalBelow
         let flipsOrientation = split.splitView.isVertical == isTerminalBelow
@@ -589,7 +602,7 @@ final class TerminalSplitController: NSSplitViewController {
         splitViewItems.first { $0.viewController is NSHostingController<TerminalArea> }
     }
 
-    var onColumnFrame: (CGRect) -> Void = { _ in }
+    var column: PaneColumn?
     var browserURL: URL? { didSet { updateBrowserURL() } }
     var browserSidebarWidth: CGFloat = 0
     var persistsSizes = false
@@ -655,11 +668,12 @@ final class TerminalSplitController: NSSplitViewController {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
 
-            let column = diff.flatMap { $0.isCollapsed ? nil : $0.viewController.view }
-            let rect = column.map { $0.convert($0.bounds, to: view) } ?? .zero
-            if column != nil, rect.width < 1 || rect.height < 1 { return }
+            let columnView = diff.flatMap { $0.isCollapsed ? nil : $0.viewController.view }
+            let rect = columnView.map { $0.convert($0.bounds, to: view) } ?? .zero
+            if columnView != nil, rect.width < 1 || rect.height < 1 { return }
 
-            onColumnFrame(view.isFlipped || rect.isEmpty ? rect : CGRect(x: rect.minX, y: view.bounds.height - rect.maxY, width: rect.width, height: rect.height))
+            let frame = view.isFlipped || rect.isEmpty ? rect : CGRect(x: rect.minX, y: view.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+            if column?.frame != frame { column?.frame = frame }
         }
     }
 
@@ -687,8 +701,9 @@ final class TerminalSplitController: NSSplitViewController {
     }
 }
 
-private struct TerminalArea: View {
+struct TerminalArea: View {
     let store: Store
+    let insets: EdgeInsets
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
@@ -719,6 +734,7 @@ private struct TerminalArea: View {
         }
         .background(store.theme.background ?? Color(nsColor: .textBackgroundColor))
         .overlay { CardBorder() }
+        .safeAreaPadding(insets)
         .environment(store)
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)
@@ -762,10 +778,84 @@ private final class LatestSize {
     var value = CGSize.zero
 }
 
+// The diff column's frame in the split, read only by the pane terminals floating over it.
+@Observable
+final class PaneColumn {
+    var frame = CGRect.zero
+}
+
+// The sidebar and inspector float over the detail and animate its safe area every frame. While a column slides, the content takes a reveal at once and a cover once it settles (a drag only settles), so it lays out once per toggle while the column slides over it, as in Mail and Finder.
+struct SettledColumnInsets: ViewModifier {
+    // A slide moves a column edge at most about 40 pt a frame; a larger change is a jump with no animation.
+    private static let largestSlideStep = 80.0
+
+    @State private var applied: EdgeInsets?
+    @State private var motion = InsetMotion()
+
+    func body(content: Content) -> some View {
+        ColumnInsetPadding(leading: applied?.leading ?? 0, trailing: applied?.trailing ?? 0) { content }
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .onGeometryChange(for: EdgeInsets.self) { EdgeInsets(top: 0, leading: $0.safeAreaInsets.leading, bottom: 0, trailing: $0.safeAreaInsets.trailing) } action: { insets in
+                motion.settle?.cancel()
+                let last = motion.last
+                motion.last = insets
+                guard let current = applied else {
+                    applied = insets
+                    return
+                }
+
+                let isDragged = NSEvent.pressedMouseButtons & 1 != 0
+                let next = EdgeInsets(
+                    top: 0,
+                    leading: Self.edge(current: current.leading, last: last.leading, new: insets.leading, isDragged: isDragged),
+                    bottom: 0,
+                    trailing: Self.edge(current: current.trailing, last: last.trailing, new: insets.trailing, isDragged: isDragged)
+                )
+                if next != current { applied = next }
+                guard next != insets else { return }
+
+                motion.settle = Task {
+                    guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
+
+                    applied = insets
+                }
+            }
+    }
+
+    private static func edge(current: CGFloat, last: CGFloat, new: CGFloat, isDragged: Bool) -> CGFloat {
+        let step = abs(new - last)
+        if step > largestSlideStep { return new }
+        if isDragged || step < 1 { return current }
+
+        return new < current ? 0 : current
+    }
+}
+
+// Reports the content's own size, so the insets never feed back into the split's or the window's sizing.
+private struct ColumnInsetPadding: Layout {
+    let leading: CGFloat
+    let trailing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width.map { max(0, $0 - leading - trailing) }, height: proposal.height)) ?? .zero
+        return CGSize(width: proposal.width.map { max($0, size.width) } ?? size.width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX + leading, y: bounds.minY), proposal: ProposedViewSize(width: max(0, bounds.width - leading - trailing), height: bounds.height))
+    }
+}
+
+private final class InsetMotion {
+    var last = EdgeInsets()
+    var settle: Task<Void, Never>?
+}
+
 private struct FrozenWhenHidden<Content: View>: View {
     let isShown: Bool
     @ViewBuilder let content: Content
     @State private var latest = LatestSize()
+    // swiftlint:disable:next geometry_state - written once when the view hides
     @State private var frozen: CGSize?
 
     var body: some View {

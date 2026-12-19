@@ -243,12 +243,12 @@ private struct TerminalListRow: View {
 // Owned shells must start while the column is collapsed (its view then leaves the window), so they float over the split instead of living in the column.
 struct PaneTerminals: View {
     let store: Store
-    let column: CGRect
-    @State private var size = CGSize.zero
+    let column: PaneColumn
 
     var body: some View {
         let shown = store.sessionPane == .terminal && !store.isHarborShown ? store.sessionTab.flatMap { store.paneTerminal(of: $0.id) } : nil
-        let area = column.isEmpty ? CGRect(origin: .zero, size: size) : CGRect(x: column.minX, y: column.minY + TerminalPathBar.height + 1, width: column.width, height: max(column.height - TerminalPathBar.height - 1, 1))
+        let column = column.frame
+        let area = column.isEmpty ? nil : CGRect(x: column.minX, y: column.minY + TerminalPathBar.height + 1, width: column.width, height: max(column.height - TerminalPathBar.height - 1, 1))
         ZStack(alignment: .topLeading) {
             ZStack {
                 ForEach(store.tabs) { tab in
@@ -264,18 +264,18 @@ struct PaneTerminals: View {
                     }
                 }
             }
-            .frame(width: area.width, height: area.height)
+            .frame(width: area?.width, height: area?.height)
+            .frame(maxWidth: area == nil ? .infinity : nil, maxHeight: area == nil ? .infinity : nil)
             .overlay(alignment: .topTrailing) {
                 if store.isSearchingPaneTerminal {
                     TerminalFindBar()
                         .padding(12)
                 }
             }
-            .padding(.leading, area.minX)
-            .padding(.top, area.minY)
+            .padding(.leading, area?.minX ?? 0)
+            .padding(.top, area?.minY ?? 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .environment(store)
         .environment(\.ghosttyTheme, store.theme)
     }

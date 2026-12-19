@@ -29,9 +29,21 @@ report_frames() {
   ' "$1"
 }
 
+# Budget per sidebar or panel toggle (togglefps) and per sidebar divider sweep (dividersteps): at most 2 dropped frames, no main-thread frame over 16.7 ms, no resize of a shown terminal surface.
+toggle_budget() {
+  [[ -s "$1" ]] || return 0
+  jq -s -r '
+    def round1: (. * 10 | round) / 10;
+    map(. + {fails: ([if .droppedFrames > 2 then "\(.droppedFrames) dropped" else empty end, if .mainPerTickMax > 16.7 then "\(.mainPerTickMax | round1) ms frame" else empty end, if .surfaceFramesShown > 0 then "\(.surfaceFramesShown) shown-surface resizes" else empty end] | join(", "))})
+    | (["| scenario | toggle | direction | dropped frames | main ms per frame, p95 / max | shown-surface resizes | body evals | over budget |", "|---|---|---|---|---|---|---|---|"] + map("| \(.scenario) | \(.toggle) | \(.direction) | \(.droppedFrames) | \(.mainPerTickP95 | round1) / \(.mainPerTickMax | round1) | \(.surfaceFramesShown) | \(.bodyEvals) | \(.fails) |")) | .[]
+  ' "$1"
+  jq -s -e 'all(.droppedFrames <= 2 and .mainPerTickMax <= 16.7 and .surfaceFramesShown == 0)' "$1" > /dev/null || { echo "toggle budget exceeded" >&2; return 1; }
+}
+
 if [[ "${1:-}" == report ]]; then
   report "$2"
   report_frames "$2"
+  toggle_budget "$(dirname "$2")/toggles.jsonl" || true
   exit 0
 fi
 
@@ -56,6 +68,8 @@ SCENARIOS=(
   "working|$WORKING|select,recent,flip,livescroll"
   "working-idle|$WORKING -snapshotPerfIdleSeconds 60|idle60"
   "working-idle-tasks|$WORKING -snapshotBusyLinks YES -snapshotPerfIdleSeconds 60|idle60"
+  "toggle-frames|$QUIET|togglefps"
+  "divider-steps|$QUIET|dividersteps"
 )
 
 TABS_REPO="$OUT/tabs-repo"
@@ -104,6 +118,7 @@ launch() {
   { uptime; ps -Ao pcpu,comm -r | head -8 || true; } > "$OUT/$name-$run.load"
   env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" GIT_CEILING_DIRECTORIES="$OUT" "$APP" -snapshot "$OUT/$name-$run.png" "$@" > "$log" 2> "$log.stderr" || echo "run $run $name failed, see $log.stderr" >&2
   grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
+  grep -E '^perf (toggleframes|dividersteps) [{]' "$log" | sed -E 's/^perf (toggleframes|dividersteps) //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/toggles.jsonl" || true
 }
 
 TABS="-snapshotReview $TABS_REPO -reviewEnabled YES -languageServersEnabled NO -snapshotReviewPullRequest work/export -snapshotReviewIssue YES -snapshotReviewScope pullRequests -snapshotDocumentTabs YES -snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES -snapshotReviewWidth 2200 -snapshotPerf YES -snapshotPerfRounds 3 -snapshotPerfSteps tabs"
@@ -133,7 +148,6 @@ for run in $(seq "$RUNS"); do
       grep -q "^$phase side by side, .*hunks 600, checked 599, misaligned 0, unchanged pairs misaligned 0, off top(ofRow:) 0:" "$OUT/review-wrapped-$run.log" ||
         { echo "FAIL review-wrapped run $run missing or misaligned $phase diff" >&2; exit 1; }
     done
-    sed -n 's/^perf toggleframes //p' "$OUT/review-wrapped-$run.log" | jq -c --argjson run "$run" '. + {run: $run}' >> "$OUT/toggles.jsonl"
   fi
 
   [[ -z "$ONLY" || ",$ONLY," == *",document-tabs,"* ]] || continue
@@ -141,12 +155,13 @@ for run in $(seq "$RUNS"); do
   launch document-tabs "$run" $TABS
 done
 
-{ report "$OUT/rows.jsonl"; echo; report_frames "$OUT/rows.jsonl"; } | tee "$OUT/report.md"
+{ report "$OUT/rows.jsonl"; echo; report_frames "$OUT/rows.jsonl"; echo; toggle_budget "$OUT/toggles.jsonl" || true; } | tee "$OUT/report.md"
 echo "rows and logs in $OUT" >&2
 if [[ -z "$ONLY" || ",$ONLY," == *",review-wrapped,"* ]]; then
-  jq -r '"review-wrapped run \(.run) \(.toggle) \(.direction)  \(.ticks) ticks, \(.droppedFrames) dropped, \(.mainTotalMs) ms main"' "$OUT/toggles.jsonl" | tee -a "$OUT/report.md"
+  jq -r 'select(.scenario == "review-wrapped") | "review-wrapped run \(.run) \(.toggle) \(.direction)  \(.ticks) ticks, \(.droppedFrames) dropped, \(.mainTotalMs) ms main"' "$OUT/toggles.jsonl" | tee -a "$OUT/report.md"
   jq -es --argjson runs "$RUNS" '
-    length == 4 * $runs and (unique_by(.run, .toggle, .direction) | length == 4 * $runs)
+    map(select(.scenario == "review-wrapped")) | length == 4 * $runs and (unique_by(.run, .toggle, .direction) | length == 4 * $runs)
     and all(.ticks > 0 and (.droppedFrames | type == "number" and . <= 2))
   ' "$OUT/toggles.jsonl" >/dev/null || { echo "FAIL review-wrapped requires four measured toggles per run and at most two dropped frames per toggle" >&2; exit 1; }
 fi
+toggle_budget "$OUT/toggles.jsonl" > /dev/null

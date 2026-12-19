@@ -68,11 +68,12 @@ extension Snapshot {
             let scroll = tallestScrollView(in: window)?.frame.width ?? 0
             return (Int(surface), Int(scroll))
         }
+        let only = UserDefaults.standard.string(forKey: "snapshotPerfToggles")?.split(separator: ",").map(String.init)
         let toggles: [(name: String, action: () -> Void)] = [
             ("session sidebar", { sidebarSplit?.toggleSidebar(nil) }),
             ("panel", { (AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges).perform(on: store) }),
         ]
-        for toggle in toggles {
+        for toggle in toggles where only?.contains(where: toggle.name.hasSuffix) != false {
             for index in 0..<(rounds * 2) {
                 let changes = SurfaceFrameCounter(store: store)
                 try? await Task.sleep(for: .milliseconds(400))
@@ -132,34 +133,34 @@ extension Snapshot {
 
         let arranged = split.arrangedSubviews
         print("perf dividersteps arranged \(arranged.map { "\(Int($0.frame.minX))+\(Int($0.frame.width))\($0.isHidden ? " hidden" : "")" }.joined(separator: ", ")) in \(Int(split.bounds.width))")
-        let dividers = arranged.count - 1
-        let moves: [(divider: Int, start: CGFloat, end: CGFloat)] = [
-            (0, arranged[0].frame.maxX, 0),
-            (dividers - 1, arranged[dividers].frame.minX - split.dividerThickness, split.bounds.width),
-        ]
-        for (divider, start, end) in moves where abs(start - end) > 40 && start < split.bounds.width - 40 || divider == 0 && start > 40 {
-            for round in 0..<rounds {
-                let changes = SurfaceFrameCounter(store: store)
-                _ = PerfCounters.drain()
-                var mains: [Double] = []
-                let state = toggleSignposter.beginInterval("toggle", "divider \(divider) round \(round)")
-                for step in Array(0...18) + Array((0...18).reversed()) {
-                    let position = start + (end - start) * CGFloat(step) / 18
-                    let mainStart = mainThreadMilliseconds()
-                    split.setPosition(position, ofDividerAt: divider)
-                    flushDisplay(window)
-                    mains.append(mainThreadMilliseconds() - mainStart)
-                    await Task.yield()
-                }
-                toggleSignposter.endInterval("toggle", state)
-                changes.stop()
-                let counts = PerfCounters.drain()
-                let sorted = mains.sorted()
-                let bodies = counts.bodies.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) \($0.value)" }.joined(separator: ", ")
-                print("perf dividersteps divider \(divider) of \(dividers) (\(Int(start)) to \(Int(end)) pt) round \(round): 38 steps, main per step p50 \(String(format: "%.1f", sorted[19])) p90 \(String(format: "%.1f", sorted[34])) max \(String(format: "%.1f", sorted.last ?? 0)) ms, over 8.3 ms \(mains.count(where: { $0 > 8.33 })), surface frames shown \(changes.shown) hidden \(changes.hidden), bodies \(counts.bodies.values.reduce(0, +)) [\(bodies)]")
+        // The sidebar floats over a full-width detail, so only its own divider moves; dragging it to 0 collapses it.
+        let start = arranged[0].frame.maxX
+        guard start > 40 else { return print("perf dividersteps: sidebar collapsed") }
+
+        for round in 0..<rounds {
+            let changes = SurfaceFrameCounter(store: store)
+            _ = PerfCounters.drain()
+            var mains: [Double] = []
+            let state = toggleSignposter.beginInterval("toggle", "sidebar divider round \(round)")
+            for step in Array(0...18) + Array((0...18).reversed()) {
+                let mainStart = mainThreadMilliseconds()
+                split.setPosition(start * CGFloat(18 - step) / 18, ofDividerAt: 0)
+                flushDisplay(window)
+                mains.append(mainThreadMilliseconds() - mainStart)
+                await Task.yield()
             }
-            split.setPosition(start, ofDividerAt: divider)
-            flushDisplay(window)
+            toggleSignposter.endInterval("toggle", state)
+            changes.stop()
+            let counts = PerfCounters.drain()
+            let sorted = mains.sorted()
+            let bodies = counts.bodies.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+            let row: [String: Any] = [
+                "toggle": "sidebar divider \(Int(start)) to 0 pt", "direction": "round \(round)", "steps": mains.count,
+                "droppedFrames": mains.count(where: { $0 > 1000.0 / 120 }), "mainPerTickP50": sorted[sorted.count / 2], "mainPerTickP95": sorted[sorted.count * 95 / 100], "mainPerTickMax": sorted.last ?? 0,
+                "surfaceFramesShown": changes.shown, "surfaceFramesHidden": changes.hidden, "bodyEvals": counts.bodies.values.reduce(0, +), "topBodies": bodies,
+                "trace": mains.map { String(format: "%.1f", $0) }.joined(separator: " "),
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) { print("perf dividersteps \(json)") }
             try? await Task.sleep(for: .milliseconds(300))
         }
     }
