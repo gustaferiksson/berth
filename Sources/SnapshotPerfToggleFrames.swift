@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Combine
 import GhosttyTerminal
 import os
 import QuartzCore
@@ -93,7 +94,7 @@ extension Snapshot {
                     "mainPerTickP50": mains.isEmpty ? 0 : mains[mains.count / 2], "mainPerTickP95": mains.isEmpty ? 0 : mains[mains.count * 95 / 100],
                     "mainPerTickMax": mains.last ?? 0, "mainTotalMs": mainTotal,
                     "surfaceWidths": Set(ticks.map(\.surfaceWidth)).count, "scrollWidths": Set(ticks.map(\.scrollWidth)).count,
-                    "surfaceFramesShown": changes.shown, "surfaceFramesHidden": changes.hidden,
+                    "surfaceFramesShown": changes.shown, "surfaceFramesHidden": changes.hidden, "gridResizes": changes.grids,
                     "bodyEvals": counts.bodies.values.reduce(0, +), "topBodies": bodies,
                     "notifications": counts.notifications.values.reduce(0, +),
                     "trace": ticks.map { String(format: "%.0f/%.1f/%d/%d", $0.gap, $0.main, $0.surfaceWidth, $0.scrollWidth) }.joined(separator: " "),
@@ -106,6 +107,17 @@ extension Snapshot {
 
 @MainActor
 extension Snapshot {
+    static func startTerminalStream(store: Store) async {
+        guard let shell = store.tabs.last(where: { $0.parentTabID == nil && !store.conversationTabIDs.contains($0.id) }) else { return print("perf termstream: no terminal tab") }
+
+        store.activate(.tab(shell.id))
+        try? await Task.sleep(for: .seconds(1))
+        _ = shell.terminal.paste(text: "while :; do date; sleep 0.05; done")
+        shell.terminal.sendKey(.enter)
+        try? await Task.sleep(for: .seconds(1))
+        print("perf termstream: streaming in \(shell.terminal.title)")
+    }
+
     static func measureDividerSteps(store: Store, window: NSWindow, rounds: Int) async {
         if UserDefaults.standard.string(forKey: "snapshotPerfToggleShows") == "terminal",
            let shell = store.tabs.last(where: { $0.parentTabID == nil && !store.conversationTabIDs.contains($0.id) }) {
@@ -153,7 +165,9 @@ extension Snapshot {
 private final class SurfaceFrameCounter {
     private(set) var shown = 0
     private(set) var hidden = 0
+    private(set) var grids = 0
     private var observers: [any NSObjectProtocol] = []
+    private var gridWatches: [AnyCancellable] = []
 
     init(store: Store) {
         observers = store.tabs.compactMap { tab in
@@ -163,11 +177,17 @@ private final class SurfaceFrameCounter {
                 }
             }
         }
+        gridWatches = store.tabs.map { tab in
+            tab.terminal.$surfaceSize.removeDuplicates().dropFirst().sink { [weak self] _ in
+                if tab.terminal.isSurfaceVisible { self?.grids += 1 }
+            }
+        }
     }
 
     func stop() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        gridWatches = []
     }
 }
 #endif
