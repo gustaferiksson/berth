@@ -333,11 +333,11 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, !layout.attentionIDs.isEmpty || !layout.attentionTabIDs.isEmpty {
                 SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionTabIDs.count + layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
                     ForEach(layout.attentionTabIDs, id: \.self) { id in
-                        TabItem(id: id, waitingDelegates: layout.waitingDelegateCounts[.tab(id), default: 0], select: select)
+                        TabItem(id: id, waitingDelegates: layout.waitingDelegateCounts[.tab(id), default: 0], card: .whole, select: select)
                             .id(SidebarItem.tab(id))
                     }
                     ForEach(layout.attentionIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], select: select)
+                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], card: .whole, select: select)
                             .id(SidebarItem.session(id))
                     }
                 }
@@ -604,25 +604,27 @@ private struct SidebarList: View, Equatable {
 
     @ViewBuilder
     private func groupRows(_ group: Group) -> some View {
+        let isCards = group.layout.source.kind == .active
         ForEach(group.layout.tabIDs, id: \.self) { id in
-            TabItem(id: id, select: select)
+            TabItem(id: id, card: isCards ? .whole : nil, select: select)
                 .id(SidebarItem.tab(id))
         }
         let sectionRows = rows(of: group.entries, kind: group.layout.source.kind)
         let place: SessionItem.Place = [.active, .tasks].contains(group.layout.source.kind) ? .group : .history
-        ForEach(Array(sectionRows.enumerated()), id: \.element) { _, row in
+        ForEach(Array(sectionRows.enumerated()), id: \.element) { index, row in
+            let card = isCards ? cardSegment(at: index, in: sectionRows) : nil
             switch row {
             case let .session(id):
-                SessionItem(id: id, place: place, select: select)
+                SessionItem(id: id, place: place, card: card, select: select)
                     .id(SidebarItem.session(id))
 
             case let .task(id):
                 let memberIDs = group.entries.first { $0.id == id }?.memberIDs ?? []
-                TaskItem(id: id, memberIDs: memberIDs, isExpanded: taskExpansion(of: id), isOneLine: place == .history && historyRowLine == .off, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                TaskItem(id: id, memberIDs: memberIDs, isExpanded: taskExpansion(of: id), isOneLine: place == .history && historyRowLine == .off, card: card, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
                     .id(SidebarItem.task(id))
 
             case let .member(id):
-                SessionItem(id: id, place: place, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, select: select)
+                SessionItem(id: id, place: place, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, card: card, select: select)
                     .id(SidebarItem.session(id))
             }
         }
@@ -633,6 +635,14 @@ private struct SidebarList: View, Equatable {
             }
             ShowMoreRow(isExpanded: isExpanded, hiddenCount: group.hiddenSessions, toggle: toggle)
         }
+    }
+
+    private func cardSegment(at index: Int, in rows: [Row]) -> CardSegment {
+        let isMember = if case .member = rows[index] { true } else { false }
+        let continues = if rows.indices.contains(index + 1), case .member = rows[index + 1] { true } else { false }
+        if isMember { return continues ? .middle : .bottom }
+
+        return continues ? .top : .whole
     }
 
     @ViewBuilder
@@ -774,6 +784,7 @@ private struct SidebarList: View, Equatable {
 private struct TabItem: View {
     let id: Tab.ID
     var waitingDelegates = 0
+    var card: CardSegment?
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
@@ -790,7 +801,7 @@ private struct TabItem: View {
                     TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, waitingChildren: waitingDelegates, terminal: tab.terminal)
                 }
             }
-            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: SidebarRowLayout.twoLineHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, select: { select(.tab(id)) }))
+            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: card == nil ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.cardHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, card: card, select: { select(.tab(id)) }))
             .help(tab?.kind == .shell ? (tab?.folder as NSString?)?.abbreviatingWithTildeInPath ?? "" : "")
             .contextMenu {
                 if store.multiSelection.contains(.tab(id)) {
@@ -832,6 +843,7 @@ private struct SessionItem: View {
     var isDimmed = false
     var isTaskMember = false
     var waitingDelegates = 0
+    var card: CardSegment?
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
     @Environment(\.historyRowLine) private var historyRowLine
@@ -847,6 +859,7 @@ private struct SessionItem: View {
         let pullRequests = session.map(store.pullRequests(of:)) ?? []
         let watch = store.pullRequestWatch(for: id, pullRequests: pullRequests)
         let task = store.task(containing: id)
+        let height = if card == .whole { SidebarRowLayout.cardHeight } else if card != nil || history == .off { SidebarRowLayout.oneLineHeight } else { SidebarRowLayout.twoLineHeight }
         Group {
             VStack(alignment: .leading, spacing: 0) {
                 if let session {
@@ -872,14 +885,15 @@ private struct SessionItem: View {
                         taskPresentation: presentation,
                         waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
                         takenOver: store.takenOverDelegates(of: id),
-                        showsLockedNotice: store.lockedSessionID == id
+                        showsLockedNotice: store.lockedSessionID == id,
+                        style: card == nil ? .list : card == .whole ? .card : .cardMember
                     )
                     .padding(.leading, presentation != nil && isTaskMember ? Self.memberIndent : 0)
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: tab != nil || live != nil ? session.context : nil, isNoticeShown: store.lockedSessionID == id, store: store))
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: history == .off ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: height, card: card) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")
@@ -1164,6 +1178,7 @@ private struct RowChrome: ViewModifier {
     var height = SidebarRowLayout.twoLineHeight
     var close: (() -> Void)?
     var hiddenMembers: [SidebarItem] = []
+    var card: CardSegment?
     let select: () -> Void
     @State private var hover = RowHover()
     @Environment(Store.self) private var store
@@ -1178,6 +1193,7 @@ private struct RowChrome: ViewModifier {
         let showsClose = close != nil && (isHighlighted || isSelected)
         let fill = isSelected ? 0.18 : isHighlighted ? 0.06 : 0
         content
+            .frame(height: card == nil ? nil : height)
             .environment(\.showsRowActions, isHighlighted)
             .padding(.horizontal, SidebarRowLayout.horizontalInset)
             .contentShape(.rect)
@@ -1206,7 +1222,11 @@ private struct RowChrome: ViewModifier {
                 }
             }
             .onContinuousHover(coordinateSpace: .global) { hover.update($0) }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hover.moved(to: $0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                hover.moved(to: frame)
+                LayoutAudit.cardFrames[item] = card == nil ? nil : frame
+            }
+            .onDisappear { LayoutAudit.cardFrames[item] = nil }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
             .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height))
@@ -1216,7 +1236,13 @@ private struct RowChrome: ViewModifier {
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
             .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
-            .listRowBackground(RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: Self.fillInset))
+            .listRowBackground(SwiftUI.Group {
+                if let card {
+                    CardFill(segment: card, isSelected: isSelected, isHighlighted: isHighlighted)
+                } else {
+                    RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: Self.fillInset)
+                }
+            })
             .listRowSeparator(.hidden)
     }
 }
@@ -1274,6 +1300,7 @@ private struct TaskItem: View {
     let memberIDs: [String]
     @Binding var isExpanded: Bool
     var isOneLine = false
+    var card: CardSegment?
     let rename: (SessionTask) -> Void
     let markDone: (SessionTask) -> Void
     let delete: (SessionTask) -> Void
@@ -1285,11 +1312,11 @@ private struct TaskItem: View {
         // A layout container makes the row one static view, so List builds only the visible rows.
         HStack(spacing: 0) {
             if let task {
-                TaskRow(task: task, memberIDs: memberIDs, isExpanded: isExpanded, isOneLine: isOneLine)
+                TaskRow(task: task, memberIDs: memberIDs, isExpanded: isExpanded, isOneLine: isOneLine || card == .top, isCard: card != nil)
             }
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))
-        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id, height: isOneLine ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight, hiddenMembers: isExpanded ? [] : memberIDs.map(SidebarItem.session)) {
+        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id, height: card == .whole ? SidebarRowLayout.cardHeight : isOneLine || card == .top ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight, hiddenMembers: isExpanded ? [] : memberIDs.map(SidebarItem.session), card: card) {
             isExpanded.toggle()
         })
         .contextMenu {

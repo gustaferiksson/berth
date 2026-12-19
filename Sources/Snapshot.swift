@@ -623,6 +623,7 @@ enum Snapshot {
                 LiveSession(pid: pid, sessionId: session.id, cwd: session.cwd, status: status, waitingFor: reason)
             }
         }
+        store.fakeLiveLines = busyLiveLines
         store.refreshLive()
         let acme = (fixture.sessions.first { $0.id == "busy-rounding" }?.checkout as NSString?)?.deletingLastPathComponent ?? ""
         let groups = [("Billing", ["billing"]), ("Platform", ["infra", "api"])].map { CustomGroup(name: $0, rules: $1.map { FolderRule(path: "\(acme)/\($0)", includesSubfolders: false) }) }

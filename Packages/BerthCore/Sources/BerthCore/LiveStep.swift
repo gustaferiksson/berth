@@ -7,15 +7,24 @@ public nonisolated struct LiveStep: Sendable {
     private var end: Int?
     private var open: [RemoteEntry] = []
 
+    public var openCall: RemoteEntry? { open.last }
+
     public init() {}
+
+    public init(entries: [RemoteEntry]) {
+        apply(entries)
+    }
 
     public mutating func read(_ url: URL, using read: Harness.ReadTranscript) {
         guard let chunk = read(url, end, []) else { return }
 
         end = chunk.end
         if !chunk.isContinuation { open.removeAll() }
+        apply(chunk.entries)
+    }
 
-        for entry in chunk.entries {
+    private mutating func apply(_ entries: [RemoteEntry]) {
+        for entry in entries {
             switch entry.kind {
             case .toolUse:
                 let id = entry.toolID ?? entry.id

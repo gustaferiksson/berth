@@ -366,6 +366,7 @@ final class Store {
     private(set) var liveBySession: [String: LiveSession] = [:]
     private(set) var backgroundShellIDs: Set<String> = []
     var backgroundWaits: [String: BackgroundWait] = [:]
+    var liveLines: [String: LiveLine] = [:]
 
     private(set) var turnStarts = TurnStarts()
     @ObservationIgnored var compactions = CompactionTracker()
@@ -622,6 +623,7 @@ final class Store {
     #if DEBUG
     @ObservationIgnored var fakeWaiting: Bool?
     @ObservationIgnored var fakeLiveSessions: [LiveSession] = []
+    @ObservationIgnored var fakeLiveLines: [String: LiveLine] = [:]
     @ObservationIgnored var fakeTerminalTasks: [String: [RemoteTask]] = [:]
     var fakeWatches: [String: PullRequestWatch] = [:]
     @ObservationIgnored var fakeContexts: [String: SessionContext] = [:]
