@@ -2054,6 +2054,9 @@ final class Store {
         if agent == .antigravity, options.trustsFolder, start == .new || start == .newInWorktree {
             environment[AntigravityLaunch.settingsVariable] = AntigravityLaunch.trustingSettings(for: cwd, start: start)
         }
+        if agent == .codex, options.trustsFolder, start == .new || start == .newInWorktree {
+            environment[CodexLaunch.trustVariable] = CodexLaunch.trustingOverride(for: cwd, start: start)
+        }
         #if DEBUG
         let builtCommand = harness.command(start, options)
         Snapshot.launchedCommands.append(builtCommand)
