@@ -106,7 +106,7 @@ struct SessionRow: View {
     private var liveLine: LiveLineText {
         let own = store.rowState(of: live)
         if case let .needsYou(reason) = own {
-            let request = if case let .waitsFor(text) = store.liveLines[session.id] { text } else { LiveLine.request(reason, call: nil) }
+            let request = if case let .waitsFor(text) = store.liveLines[session.id] { text } else { LiveLine.request(reason) }
             return LiveLineText(text: request, tone: .needsYou)
         }
         if case .needsYou = state {
