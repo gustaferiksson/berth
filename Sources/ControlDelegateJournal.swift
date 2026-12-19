@@ -55,7 +55,7 @@ extension ControlService {
         wakeQueues = journal.wakes.filter { hosted[$0.key] != nil }
         for (id, record) in journal.records {
             guard let parent = hosted[record.parent] else {
-                if let session = hosted[id]?.sessionID {
+                if record.lastStatus != .takenOver, let session = hosted[id]?.sessionID {
                     store.parentLinks[session] = nil
                     store.delegateSessionIDs.remove(session)
                 }

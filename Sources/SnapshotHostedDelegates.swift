@@ -188,7 +188,7 @@ extension Snapshot {
             }
 
             let takenOver = await call(.delegateStatus, as: parent, to: takeover)
-            check("taken-over delegate stays independent", takenOver.delegate?.status == .takenOver && store.delegateParent(of: takeover) == nil)
+            check("taken-over delegate leaves the parent's control", takenOver.delegate?.status == .takenOver && store.delegateParent(of: takeover) == nil)
             let pruned = ids.filter { ["cancelled", "missing", "orphanParent"].contains($0.key) }.values
             check("cancelled and missing delegates were pruned", pruned.allSatisfy { store.control.delegates[$0] == nil })
             check("surviving orphan is independent", ids["orphan"].map { store.delegateParent(of: $0) == nil && store.control.delegates[$0] == nil } == true)

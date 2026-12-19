@@ -860,7 +860,7 @@ final class RemoteServer {
     }
 
     var sessionsMessage: RemoteServerMessage {
-        let layout = store.sidebarLayout(filter: "", status: .all, showsDelegates: true)
+        let layout = store.sidebarLayout(filter: "", status: .all)
         let open = Set(store.tabs.compactMap(\.sessionID))
         let pinned = Set(store.pinnedSessions.map(\.id))
         let flagged = store.flaggedIDs
@@ -891,7 +891,7 @@ final class RemoteServer {
                     isPinned: pinned.contains(id),
                     isFlagged: flagged.contains(id),
                     isCompacting: live?.isCompacting == true ? true : nil,
-                    parentID: store.isDelegate(id) || store.handoffLinks[id] != nil ? store.parentLinks[id] : nil,
+                    parentID: store.handoffLinks[id] != nil ? store.parentLinks[id] : nil,
                     waitingChildren: waiting > 0 ? waiting : nil
                 )
             }
