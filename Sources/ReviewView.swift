@@ -1675,6 +1675,7 @@ struct GlassCapsule<Content: View>: View {
             .font(.caption)
             .padding(.horizontal, 3)
             .frame(height: 24)
+            // swiftlint:disable:next glass_in_content - shared toolbar capsule chrome for grouped icon buttons
             .glassEffect(.regular, in: .capsule)
     }
 }

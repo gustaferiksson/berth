@@ -40,6 +40,7 @@ struct ConversationFindBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        // swiftlint:disable:next glass_in_content - floating find bar chrome in the top safeAreaInset
         .glassEffect(.regular, in: .capsule)
         .onChange(of: store.conversationFind?.focusRequests, initial: true) {
             isFocused = true

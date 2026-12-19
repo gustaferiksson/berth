@@ -122,11 +122,6 @@ private struct WindowLayout: View, Equatable {
                 .background {
                     if windowBackground == .theme || matchesTheme, windowTransparency == 0 {
                         (windowChrome ?? .clear).ignoresSafeArea()
-                    } else if windowBackground == .glass {
-                        // The oversized glass rim is clipped offscreen.
-                        Color.clear.glassEffect(.regular, in: .rect)
-                            .scaleEffect(x: 4, y: 1.2)
-                            .ignoresSafeArea()
                     } else if windowBackground == .darker || matchesTheme {
                         (store.theme.background ?? .clear)
                             .opacity(windowTransparency > 0 ? 1 - windowTransparency : 1)
@@ -184,11 +179,11 @@ private struct WindowLayout: View, Equatable {
             }
         }
         .overlay { LauncherOverlay(previousScope: $previousLauncherScope) }
-        .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
+        .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency, usesGlass: windowBackground == .glass) }
         .environment(\.openURL, store.linkOpeningAction)
         .environment(\.ghosttyTheme, store.theme)
         .preferredColorScheme(store.theme.isDark ? .dark : .light)
-        .background(WindowChrome(color: windowChrome, transparency: windowTransparency))
+        .background(WindowChrome(color: windowChrome, transparency: windowTransparency, usesGlass: windowBackground == .glass))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.isAppActive = true
             store.refreshPullRequests()
@@ -955,9 +950,12 @@ struct WindowBackdrop: View {
 
     let chrome: Color?
     let transparency: Double
+    var usesGlass = false
 
     var body: some View {
-        if transparency > 0 {
+        if usesGlass {
+            Rectangle().fill(.regularMaterial)
+        } else if transparency > 0 {
             ZStack {
                 BehindWindowBlur()
                 (chrome ?? Color(nsColor: .windowBackgroundColor)).opacity(1 - min(transparency, Self.maxTransparency))
@@ -984,6 +982,7 @@ private struct BehindWindowBlur: NSViewRepresentable {
 struct WindowChrome: NSViewRepresentable {
     let color: Color?
     var transparency = 0.0
+    var usesGlass = false
 
     func makeNSView(context _: Context) -> NSView { NSView() }
 
@@ -991,9 +990,10 @@ struct WindowChrome: NSViewRepresentable {
         DispatchQueue.main.async {
             guard let window = view.window else { return }
 
-            window.titlebarAppearsTransparent = color != nil
-            window.isOpaque = transparency == 0
-            window.backgroundColor = transparency > 0 ? .clear : color.map(NSColor.init) ?? .windowBackgroundColor
+            let translucent = transparency > 0 || usesGlass
+            window.titlebarAppearsTransparent = color != nil || usesGlass
+            window.isOpaque = !translucent
+            window.backgroundColor = translucent ? .clear : color.map(NSColor.init) ?? .windowBackgroundColor
         }
     }
 }

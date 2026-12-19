@@ -294,6 +294,7 @@ struct ReviewPreviewView: View {
                 .font(.caption)
                 .padding(.horizontal, 8)
                 .frame(height: 24)
+                // swiftlint:disable:next glass_in_content - Preview toolbar address chrome above the web view
                 .glassEffect(.regular, in: .capsule)
                 .onSubmit { Task { await preview.load(preview.address) } }
             if !preview.ports.isEmpty {
@@ -315,6 +316,7 @@ struct ReviewPreviewView: View {
                     .padding(.horizontal, 8)
                     .frame(height: 24)
                     .foregroundStyle(preview.isPicking ? Color.accentColor : theme.secondary)
+                    // swiftlint:disable:next glass_in_content - Preview toolbar pick button chrome above the web view
                     .glassEffect(.regular, in: .capsule)
                     .contentShape(.capsule)
             }

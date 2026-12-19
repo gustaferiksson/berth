@@ -407,6 +407,19 @@ custom_rules:
     name: Custom Bar Background
     regex: '\.toolbarBackground(Visibility)?\('
     message: 'Liquid Glass bars draw their own scroll edge effect. Remove the custom bar background.'
+  window_sized_glass:
+    name: Window-Sized Glass
+    regex: 'Color\.clear\.glassEffect|\.glassEffect\([^\n]*\)\s*\.scaleEffect'
+    message: 'Window-sized or scaled Liquid Glass creates a huge offscreen blur layer. Put the window backdrop in containerBackground(for: .window) once.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
+    severity: error
+  glass_in_content:
+    name: Glass in Content
+    regex: '\.glassEffect\(|GlassEffectContainer'
+    message: 'Liquid Glass belongs on chrome only; conversation and review content stays opaque. If this is a floating chrome control, disable this line with the reason.'
+    included: 'Sources/(?:Conversation|Review)[^/]*\.swift'
+    severity: error
   color_components_literal:
     name: Colour Component Literal
     regex: '\b(Color|NSColor|UIColor)\((red|srgbRed|calibratedRed|deviceRed|displayP3Red|white|hue):'

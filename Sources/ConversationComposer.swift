@@ -56,6 +56,7 @@ struct ConversationComposer: View {
         let slashScope = isShell || slashPicker.query == nil ? nil : ConversationSlashPicker.Scope(folder: folder, agent: harness.agent)
         let fileScope = isShell || filePicker.query == nil ? nil : folder
 
+        // swiftlint:disable:next glass_in_content - floating composer chrome over the scrolling transcript
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
                 if let notice = model.notice {
@@ -64,6 +65,7 @@ struct ConversationComposer: View {
                         .foregroundStyle(theme.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
+                        // swiftlint:disable:next glass_in_content - transient floating notice pill above the composer
                         .glassEffect(.regular, in: .capsule)
                         .task(id: notice) {
                             try? await Task.sleep(for: .seconds(8))
@@ -139,6 +141,7 @@ struct ConversationComposer: View {
                     }
                 }
                 .overlay { shape.strokeBorder(theme.shellAttached.opacity(0.6), lineWidth: 1).opacity(isShell ? 1 : 0).allowsHitTesting(false) }
+                // swiftlint:disable:next glass_in_content - floating composer chrome over the scrolling transcript
                 .glassEffect(.regular, in: shape)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .animation(isDraftEmpty ? nil : animation, value: [isExpanded ? 1 : 0, animatesHeight ? fieldHeight : 0])

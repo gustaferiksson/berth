@@ -18,6 +18,7 @@ struct ConversationApprovalCard: View {
     var body: some View {
         Group {
             if harness.readApproval == nil {
+                // swiftlint:disable:next glass_in_content - floating approval overlay above the composer, not transcript content
                 card.glassEffect(.regular.tint(theme.needsYou.opacity(0.1)), in: .rect(cornerRadius: 26))
             } else {
                 card
@@ -107,36 +108,34 @@ struct ConversationApprovalCard: View {
         case let .question(question, options):
             Text(verbatim: question)
                 .font(.headline)
-            GlassEffectContainer(spacing: 8) {
-                VStack(spacing: 8) {
-                    ForEach(options.enumerated(), id: \.offset) { index, option in
-                        Button {
-                            answer(RemoteKey(rawValue: "digit\(index + 1)") ?? .digit1)
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text(verbatim: "\(index + 1)")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: option.label)
-                                        .font(.body.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    if let detail = option.detail {
-                                        Text(verbatim: detail)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .multilineTextAlignment(.leading)
-                                    }
+            VStack(spacing: 8) {
+                ForEach(options.enumerated(), id: \.offset) { index, option in
+                    Button {
+                        answer(RemoteKey(rawValue: "digit\(index + 1)") ?? .digit1)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(verbatim: "\(index + 1)")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: option.label)
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                if let detail = option.detail {
+                                    Text(verbatim: detail)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
                                 }
-                                Spacer(minLength: 0)
                             }
-                            .padding(.vertical, 2)
+                            Spacer(minLength: 0)
                         }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.roundedRectangle(radius: 10))
-                        .help("Choose \(option.label) (\(index + 1))")
+                        .padding(.vertical, 2)
                     }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle(radius: 10))
+                    .help("Choose \(option.label) (\(index + 1))")
                 }
             }
             if harness.supports(.questionText) {

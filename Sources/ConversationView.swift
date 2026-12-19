@@ -814,12 +814,14 @@ private struct ConversationStatusBar: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
+        // swiftlint:disable:next glass_in_content - floating status controls over the scrolling transcript
         GlassEffectContainer(spacing: 0) {
             HStack(alignment: .bottom, spacing: 10) {
                 if isWorking, !isAtBottom {
                     ConversationWorking(agent: agent, since: since)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
+                        // swiftlint:disable:next glass_in_content - floating working pill above the composer
                         .glassEffect(in: .capsule)
                         .transition(pillTransition)
                 }
@@ -833,6 +835,7 @@ private struct ConversationStatusBar: View {
                             .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
+                    // swiftlint:disable:next glass_in_content - floating jump-to-latest control above the composer
                     .glassEffect(.regular.interactive(), in: .circle)
                     .disabled(showsTasks)
                     .allowsHitTesting(!showsTasks)
@@ -867,11 +870,13 @@ private struct ConversationStatusBar: View {
             .focused($isTaskPanelFocused)
             .onAppear { isTaskPanelFocused = true }
             .onExitCommand { setShowsTasks(false) }
+            // swiftlint:disable:next glass_in_content - floating tasks popover above the composer
             .glassEffect(in: .rect(cornerRadius: 20))
             .glassEffectID("tasks", in: glassNamespace)
             .glassEffectTransition(.matchedGeometry)
         } else {
             taskHeader
+                // swiftlint:disable:next glass_in_content - floating tasks pill above the composer
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .glassEffectID("tasks", in: glassNamespace)
                 .glassEffectTransition(.matchedGeometry)
