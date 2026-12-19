@@ -43,7 +43,7 @@ extension Snapshot {
         switch agent {
         case .claude: LaunchOptions(model: "haiku")
         case .codex: LaunchOptions(model: "gpt-6-luna", effort: "low")
-        case .antigravity: LaunchOptions(model: "claude-sonnet-5-5-low")
+        case .antigravity: LaunchOptions(model: "claude-sonnet-5-5-low", trustsFolder: true)
         }
     }
 
@@ -143,7 +143,8 @@ extension Snapshot {
     }
 
     private static func delegatePrompt(to child: Agent) -> String {
-        #"Call the delegate_task tool from the berth MCP server now with harness "\#(child.rawValue)", model "\#(childModel(for: child))", title "pong" and prompt "Reply with only the word PONG". Do not call any other tool and do not wait for the delegate: end your turn right after delegate_task returns. When a message about the delegated task arrives, reply with only the word RECEIVED."#
+        let isolation = UserDefaults.standard.string(forKey: "snapshotDelegateLiveIsolation").map { #", isolation "\#($0)""# } ?? ""
+        return #"Call the delegate_task tool from the berth MCP server now with harness "\#(child.rawValue)", model "\#(childModel(for: child))"\#(isolation), title "pong" and prompt "Reply with only the word PONG". Do not call any other tool and do not wait for the delegate: end your turn right after delegate_task returns. When a message about the delegated task arrives, reply with only the word RECEIVED."#
     }
 
     private static func idle(_ session: String, store: Store) -> Bool {
@@ -202,9 +203,16 @@ extension Snapshot {
         guard let childID = store.control.delegates.first(where: { $0.value.parent == parent.id })?.key, let child = store.tabs.first(where: { $0.id == childID }) else { teardown(store) }
 
         report("\(label) child opened in the background", child.agent == agentChild && store.selectedTabID == parent.id, "agent \(child.agent.rawValue), selected parent \(store.selectedTabID == parent.id)")
-        if agentChild != .claude {
+        if agentChild == .codex {
             try? await Task.sleep(for: .seconds(8))
             if let tab = store.tabs.first(where: { $0.id == childID }), tab.sessionID == nil { tab.terminal.sendKey(.enter) }
+        }
+        if agentChild == .antigravity {
+            let started = await eventually(90) { store.tabs.first { $0.id == childID }?.sessionID != nil }
+            report("\(label) child started without a key press", started != nil, started.map { "after \(Int($0)) s" } ?? "still unclaimed after 90 s")
+            let settings = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".gemini/antigravity-cli/settings.json")
+            let saved = (try? String(contentsOf: settings, encoding: .utf8)) ?? ""
+            report("\(label) child left agy's saved trust list alone", !saved.contains(URL(filePath: folder).lastPathComponent))
         }
         let woke = await eventually(300) { await receivedWake(store.tabs.first { $0.id == parent.id } ?? child, store: store) }
         let record = store.control.delegates[childID]

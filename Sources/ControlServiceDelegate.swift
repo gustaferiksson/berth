@@ -101,7 +101,7 @@ extension ControlService {
             return .failure(error.message)
         }
 
-        let launch = LaunchOptions(model: options.model, effort: options.effort, startsInPlan: startsInPlan)
+        let launch = LaunchOptions(model: options.model, effort: options.effort, startsInPlan: startsInPlan, trustsFolder: true)
         guard launch.model == options.model, launch.effort == options.effort else { return .failure("model and effort may only hold letters, digits, dots, dashes and underscores") }
 
         let id: Tab.ID
