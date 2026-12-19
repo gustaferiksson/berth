@@ -20,7 +20,9 @@ struct ConversationComposer: View {
     @Environment(\.ghosttyTheme) private var theme
     @Environment(Store.self) private var store
     @State private var isImporting = false
+    // swiftlint:disable:next geometry_state - the composer width, changes once the conversation column settles
     @State private var width: CGFloat = 0
+    // swiftlint:disable:next geometry_state - the field height after the text changes, not a layout size
     @State private var settledHeight: CGFloat = 0
     @State private var measurement = ConversationComposerField.Measurement()
     @State private var slashPicker = ConversationSlashPicker()

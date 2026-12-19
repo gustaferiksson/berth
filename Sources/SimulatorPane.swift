@@ -9,6 +9,7 @@ struct SimulatorPane: View {
     @Environment(\.ghosttyTheme) private var theme
     @State private var isScreenVisible = false
     @State private var hasFrame = false
+    // swiftlint:disable:next geometry_state - the device art aspect, not a measured size
     @State private var aspect: CGFloat?
     @State private var screenWidth = 0.0
     @State private var macDisplay = MacDisplay(screen: NSScreen.main)

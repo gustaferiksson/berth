@@ -298,6 +298,7 @@ private struct DiffLines: View {
 
     private static let pageSize = 300
 
+    // swiftlint:disable:next geometry_state - the sheet width, changes on rotation
     @State private var viewportWidth: CGFloat = 0
     @State private var highlighted: [AttributedString] = []
     @State private var shown = pageSize

@@ -633,6 +633,7 @@ struct CodeBox: View {
     var maxHeight: CGFloat = .infinity
 
     @AppStorage("conversationCodeSize") private var codeSize = "medium"
+    // swiftlint:disable:next geometry_state - measured height of the text, changes with the content
     @State private var height: CGFloat = 0
     @State private var isCopied = false
 

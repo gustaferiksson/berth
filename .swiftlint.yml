@@ -202,6 +202,28 @@ custom_rules:
     name: Hosting Without Sizing Options
     regex: 'let (\w+) = NSHosting(?:View|Controller)\([^\n]*\n(?!(?:[^\n]*\n){0,5}[^\n]*\1\.sizingOptions)'
     message: 'Set sizingOptions on the line after: [] when a frame or panel sizes it, [.intrinsicContentSize] to size from content. The default lets SwiftUI drive min and max sizes, which loops in updateConstraints and crashes.'
+  geometry_state:
+    name: Geometry State
+    regex: '@State (?:private )?var \w+(?:: CG(?:Rect|Size|Float|Point)\b| = CG(?:Rect|Size|Point)\.zero)'
+    message: 'A size or frame in @State re-runs the body on every frame of a resize or column animation (PanedSplit and DocumentTabBar ran 26 to 34 times per panel toggle). Lay out with a Layout, keep it in a non-observed reference (LatestSize) or an @Observable only its reader reads, and write state once it settles; disable this line with the reason when it changes only on discrete events.'
+  scroll_view_content_insets:
+    name: Scroll View Content Insets
+    regex: 'let (\w+) = \w*ScrollView\(\)(?:(?!\1\.automaticallyAdjustsContentInsets)[\s\S]){0,1500}?\1\.documentView ='
+    message: 'The detail ignores the horizontal safe area while a sidebar or inspector slides over it, and a scroll view left to adjust its content insets turns that safe area into a horizontal scroll offset. Set automaticallyAdjustsContentInsets = false.'
+  split_hosting_safe_area:
+    name: Split Hosting Safe Area
+    regex: 'let (\w+) = NSHostingController\((?:(?!\1\.safeAreaRegions)[\s\S]){0,2000}?NSSplitViewItem\(viewController: \1\)'
+    message: 'The window sidebar and inspector float over a split while they animate, and a hosting controller in a split item takes their safe area, re-laying out its SwiftUI tree every frame. Set safeAreaRegions = [] and pass insets as SwiftUI padding.'
+  overlay_column_insets:
+    name: Overlay Column Insets
+    regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
+    message: 'NavigationSplitView and .inspector columns float over the detail and animate its safe area, so the whole detail re-lays out every frame of a toggle (17 frames of 10 to 16 ms). Apply .modifier(SettledColumnInsets()) to the detail content so it lays out once per toggle.'
+    included: 'Sources/'
+  transcript_settled_width:
+    name: Transcript Settled Width
+    regex: 'ScrollView(?:\([^)\n]*\))? \{\s*(?:Lazy)?VStack'
+    message: 'Transcript text reflows every visible reply at each width of a column animation (30 to 47 ms a frame). Wrap the scroll content in SettledWidth so it reflows once the column settles.'
+    included: 'Sources/Conversation[^/]*\.swift'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'

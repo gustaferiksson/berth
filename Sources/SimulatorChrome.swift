@@ -176,6 +176,7 @@ struct SimulatorDeviceFrame<Screen: View>: View {
     let input: (any SimulatorInputBackend)?
     let udid: String?
     @ViewBuilder let screen: Screen
+    // swiftlint:disable:next geometry_state - fits the device art to the pane; the pane no longer resizes during column animations
     @State private var container = CGSize.zero
 
     var body: some View {
