@@ -20,7 +20,8 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     var wrapsLines = false
-    private(set) var wrapExtras: [Int: CGFloat] = [:]
+    private(set) var needsWrapAlignment = false
+    private var wrapPadding: [Int: CGFloat] = [:]
     private(set) var alignedExtras: [Int: CGFloat] = [:] {
         didSet {
             alignedRows = alignedExtras.keys.sorted()
@@ -51,6 +52,10 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     #if DEBUG
+    var isLayingOutWraps: Bool {
+        wrapsLines && (side == nil || needsWrapAlignment || pinnedSize != nil)
+    }
+
     var blameTrace: ((String) -> Void)?
     private var drawnBlameLine: Int?
     #endif
@@ -628,7 +633,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
                     guard start <= span.location || start < NSMaxRange(span) else { return false }
 
                     coloredParagraphs.remove(start)
-                    colorSyntax(in: fragment)
+                    if fragment.layoutFragmentFrame.intersects(visibleRect) { colorSyntax(in: fragment) }
                     return true
                 }
             }
@@ -746,37 +751,54 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         placeDiagnostics()
     }
 
-    @discardableResult
-    func fitWrapWidth() -> Bool {
-        guard let container = textContainer else { return false }
+    func fitWrapWidth() {
+        guard let container = textContainer else { return }
 
         let contentWidth = enclosingScrollView?.contentSize.width ?? 0
         let width = wrapsLines && contentWidth > 80 ? contentWidth - 2 * textContainerInset.width : maxSize.width
-        guard container.size.width != width else { return false }
+        guard container.size.width != width else { return }
 
+        needsWrapAlignment = wrapsLines
+        layoutTask?.cancel()
+        pinnedSize = nil
+        laidLines = 0
         container.size = NSSize(width: width, height: maxSize.height)
         fitLeadingExclusion()
-        return true
     }
 
     func resetWrap() {
-        wrapExtras = [:]
+        wrapPadding = [:]
         alignedExtras = [:]
     }
 
-    func align(to extras: [Int: CGFloat]) {
-        let old = alignedExtras
+    func align(to extras: [Int: CGFloat], wraps: [Int: CGFloat]) {
+        needsWrapAlignment = false
+        let old = wrapPadding
+        wrapPadding = extras
+        for row in side?.rows ?? [] {
+            let padding = extras[row, default: 0] - wraps[row, default: 0]
+            wrapPadding[row] = padding > 0 ? padding : nil
+        }
         alignedExtras = extras
-        reloadParagraphs(changedFrom: old, to: extras)
+        if old != wrapPadding {
+            reloadParagraphs(changedFrom: old, to: wrapPadding)
+        } else {
+            fitHeight()
+        }
     }
 
-    func measureWraps() {
-        guard wrapsLines, let side, side.lineCount == lineStarts.count, let storage = textContentStorage, let manager = textLayoutManager else {
-            wrapExtras = [:]
-            return
-        }
+    func prepareWrapLayout() async {
+        for start in stride(from: laidLines, to: lineStarts.count, by: 32) {
+            guard !Task.isCancelled else { return }
 
-        manager.ensureLayout(for: manager.documentRange)
+            layOut(throughLine: start + 31)
+            await Task.yield()
+        }
+    }
+
+    func measureWraps() -> [Int: CGFloat] {
+        guard wrapsLines, let side, side.lineCount == lineStarts.count, let storage = textContentStorage, let manager = textLayoutManager else { return [:] }
+
         let lineHeight = rowHeight - rowPadding
         var extras: [Int: CGFloat] = [:]
         manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) { fragment in
@@ -797,7 +819,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
                 if lines > 1 { extras[removed.rows[line]] = CGFloat(lines - 1) * lineHeight }
             }
         }
-        wrapExtras = extras
+        return extras
     }
 
     private func space(of rows: Range<Int>) -> CGFloat {
@@ -890,7 +912,21 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         return lineStarts.partitioningIndex { $0 > offset } - 1
     }
 
-    func colorSyntax(in fragment: NSTextLayoutFragment) {
+    override func layout() {
+        super.layout()
+        guard !isStale, let manager = textLayoutManager, let viewport = manager.textViewportLayoutController.viewportRange else { return }
+
+        let bounds = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+        manager.enumerateTextLayoutFragments(from: viewport.location) { fragment in
+            let frame = fragment.layoutFragmentFrame
+            guard frame.minY < bounds.maxY else { return false }
+
+            if frame.maxY > bounds.minY { colorSyntax(in: fragment) }
+            return true
+        }
+    }
+
+    private func colorSyntax(in fragment: NSTextLayoutFragment) {
         guard !isStale, let storage = textContentStorage, let manager = textLayoutManager else { return }
 
         let range = fragment.rangeInElement
@@ -931,7 +967,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         let row = side.rows[line]
         let next = line + 1 < side.rows.count ? side.rows[line + 1] : side.rowCount
         let before = range.location == 0 && !wrapsLines ? space(of: 0..<row) : 0
-        let after = endsLine ? max(space(of: row..<next) - rowHeight - min(wrapExtras[row, default: 0], alignedExtras[row, default: 0]), 0) : 0
+        let after = endsLine ? space(of: (row + 1)..<next) + reserved[row, default: 0] + wrapPadding[row, default: 0] : 0
         let indent = wrapsLines ? min(CGFloat(indentColumns(ofLine: line) ?? 0) * columnWidth, (textContainer?.size.width ?? 0) / 2) : 0
         guard before > 0 || after > 0 || indent > 0 else { return nil }
 
@@ -1112,7 +1148,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         placeDiagnostics()
     }
 
-    func fitHeight() {
+    private func fitHeight() {
         fitLeadingExclusion()
         layOutVisibleRows()
         needsDisplay = true
@@ -1120,11 +1156,10 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     private var rowModelHeight: CGFloat? {
-        guard !wrapsLines else { return nil }
         guard let side else { return CGFloat(lineStarts.count) * rowHeight - rowPadding + 2 * textContainerInset.height }
         guard side.lineCount == lineStarts.count, let last = side.rows.last else { return nil }
 
-        return top(ofRow: last) + rowHeight - rowPadding + textContainerInset.height
+        return top(ofRow: last) + rowHeight + alignedExtras[last, default: 0] - rowPadding + textContainerInset.height
     }
 
     private var widestLineWidth: CGFloat {
@@ -1141,19 +1176,20 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         laidLines = 0
         guard let height = rowModelHeight else {
             pinnedSize = nil
-            manager.ensureLayout(for: manager.documentRange)
+            manager.ensureLayout(for: visibleRect)
             laidLines = lineStarts.count
             return setFrameSize(NSSize(width: frame.width, height: manager.usageBoundsForTextContainer.height + 2 * textContainerInset.height))
         }
 
-        pinnedSize = NSSize(width: widestLineWidth + 2 * textContainerInset.width, height: height)
+        let width = wrapsLines ? enclosingScrollView?.contentSize.width ?? frame.width : widestLineWidth + 2 * textContainerInset.width
+        pinnedSize = NSSize(width: width, height: height)
         setFrameSize(frame.size)
         layOutVisible()
         layoutTask = Task { [weak self] in
             // swiftlint:disable:next polling_loop - lays out 32 lines per turn and ends once the document is laid out
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(1))
-                guard let self, pinnedSize != nil else { return }
+                guard let self, !Task.isCancelled, pinnedSize != nil else { return }
 
                 layOut(throughLine: laidLines + 32)
             }
@@ -1161,7 +1197,13 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
     }
 
     func layOutVisible() {
-        guard pinnedSize != nil, let clip = enclosingScrollView?.contentView.bounds else { return }
+        guard let clip = enclosingScrollView?.contentView.bounds else { return }
+
+        if wrapsLines, pinnedSize == nil {
+            textLayoutManager?.ensureLayout(for: clip.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y))
+            return
+        }
+        guard pinnedSize != nil else { return }
 
         layOut(throughLine: Int(((clip.maxY + clip.height / 4 - textContainerOrigin.y) / rowHeight).rounded(.up)))
     }

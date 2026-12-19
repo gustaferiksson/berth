@@ -220,7 +220,7 @@ struct BerthMCPLaunchTests {
         #expect(command.contains(#"-c "mcp_servers.berth.command=\"$BERTH_MCP_COMMAND\"""#))
         #expect(command.contains(#"mcp_servers.berth.env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\"]"#))
         #expect(command.contains(#"mcp_servers.berth.default_tools_approval_mode=\"approve\""#))
-        #expect(command.hasSuffix(#"-m m || exec /bin/zsh -il'"#))
+        #expect(command.hasSuffix(#"-m m ${BERTH_CODEX_TRUST:+-c} ${BERTH_CODEX_TRUST:+"$BERTH_CODEX_TRUST"} || exec /bin/zsh -il'"#))
     }
 }
 

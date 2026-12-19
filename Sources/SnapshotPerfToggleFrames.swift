@@ -27,7 +27,7 @@ private final class ToggleFrameRecorder: NSObject {
 
     func start() {
         ticks = []
-        last = nil
+        last = CACurrentMediaTime()
         lastMain = Snapshot.mainThreadMilliseconds()
         link = NSScreen.main?.displayLink(target: self, selector: #selector(tick))
         link?.add(to: .main, forMode: .common)
@@ -50,9 +50,13 @@ private final class ToggleFrameRecorder: NSObject {
 
 extension Snapshot {
     private static let toggleSignposter = OSSignposter(subsystem: "com.berth.snapshot", category: .pointsOfInterest)
+    @MainActor private static var measuredToggleFrames = false
 
     @MainActor
     static func measureToggleFrames(store: Store, window: NSWindow, rounds: Int) async {
+        guard !measuredToggleFrames else { return }
+
+        measuredToggleFrames = true
         let sidebarSplit = window.contentView.flatMap(sidebarSplitController)
         if UserDefaults.standard.string(forKey: "snapshotPerfToggleShows") == "terminal",
            let shell = store.tabs.last(where: { $0.parentTabID == nil && !store.conversationTabIDs.contains($0.id) }) {

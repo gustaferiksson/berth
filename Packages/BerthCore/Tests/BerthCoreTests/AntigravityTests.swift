@@ -184,7 +184,7 @@ struct AntigravityTests {
     @Test func newLaunchesPassTheModelAndEffortAndResumesIgnoreThem() {
         let options = LaunchOptions(model: "fixture-model-high", effort: "high")
         let plain = #"/bin/zsh -ilc 'agy ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#
-        #expect(Harness.antigravity.command(.newInWorktree, options) == #"/bin/zsh -ilc 'wt switch --create "agy-$(date +%m%d-%H%M%S)" --no-cd -x agy -- --model fixture-model-high --effort high ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
+        #expect(Harness.antigravity.command(.newInWorktree, options) == #"/bin/zsh -ilc 'wt switch --create "agy-$(date +%m%d-%H%M%S)-$$" --no-cd -x agy -- --model fixture-model-high --effort high ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
         for start in [LaunchStart.new] {
             #expect(Harness.antigravity.command(start, LaunchOptions()) == plain)
             #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --model fixture-model-high --effort high ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
