@@ -4,12 +4,12 @@ import Testing
 
 struct CodexLaunchTests {
     @Test func launchesWithCodexDefaults() {
-        #expect(CodexLaunch.command(.new, LaunchOptions()) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false || exec /bin/zsh -il'"#)
+        #expect(CodexLaunch.command(.new, LaunchOptions()) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false ${BERTH_CODEX_TRUST:+-c} ${BERTH_CODEX_TRUST:+"$BERTH_CODEX_TRUST"} || exec /bin/zsh -il'"#)
     }
 
     @Test func addsOptionsBeforeTheResumeSubcommand() {
         let options = LaunchOptions(model: "fixture_v1.2", effort: "high")
-        #expect(CodexLaunch.command(.new, options) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture_v1.2 -c model_reasoning_effort=high || exec /bin/zsh -il'"#)
+        #expect(CodexLaunch.command(.new, options) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture_v1.2 -c model_reasoning_effort=high ${BERTH_CODEX_TRUST:+-c} ${BERTH_CODEX_TRUST:+"$BERTH_CODEX_TRUST"} || exec /bin/zsh -il'"#)
         #expect(CodexLaunch.command(.resume, options) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture_v1.2 -c model_reasoning_effort=high resume "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)
     }
 
@@ -22,7 +22,19 @@ struct CodexLaunchTests {
 
     @Test func runsCodexWithItsOptionsInsideAWorktree() {
         let options = LaunchOptions(model: "fixture-model", effort: "low")
-        #expect(CodexLaunch.command(.newInWorktree, options) == #"/bin/zsh -ilc 'wt switch --create "codex-$(date +%m%d-%H%M%S)" --no-cd -x codex -- -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture-model -c model_reasoning_effort=low || exec /bin/zsh -il'"#)
+        #expect(CodexLaunch.command(.newInWorktree, options) == #"/bin/zsh -ilc 'wt switch --create "codex-$(date +%m%d-%H%M%S)-$$" --no-cd -x codex -- -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture-model -c model_reasoning_effort=low ${BERTH_CODEX_TRUST:+-c} ${BERTH_CODEX_TRUST:+"$BERTH_CODEX_TRUST"} || exec /bin/zsh -il'"#)
+    }
+
+    @Test func trustsOnlyTheDelegateFolderThroughAPerLaunchOverride() {
+        #expect(CodexLaunch.trustingOverride(for: "/private/tmp/fixture folder", start: .new) == #"projects={ "/private/tmp/fixture folder" = { trust_level = "trusted" } }"#)
+        #expect(CodexLaunch.trustingOverride(for: "/private/tmp/fixture", start: .newInWorktree) == #"projects={ {{ worktree_path | tojson }} = { trust_level = "trusted" } }"#)
+        #expect(!CodexLaunch.command(.resume, LaunchOptions()).contains("BERTH_CODEX_TRUST"))
+    }
+
+    @Test func namesEveryWorktreeAfterItsOwnShell() {
+        for command in [CodexLaunch.command(.newInWorktree, LaunchOptions()), AntigravityLaunch.command(.newInWorktree, LaunchOptions())] {
+            #expect(command.contains(#"$(date +%m%d-%H%M%S)-$$" --no-cd"#))
+        }
     }
 
     @Test func claimsTheEarliestEligibleExactMatch() {
