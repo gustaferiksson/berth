@@ -2035,7 +2035,7 @@ final class Store {
         let id = UUID()
         let mcp = control.mcpEnvironment(for: agent)
         let chosen = options ?? LaunchChoice(agent: agent).options
-        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, startsInPlan: chosen.startsInPlan)
+        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
         #if DEBUG
         if opensAreProbed {
             probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))
@@ -2050,6 +2050,9 @@ final class Store {
         var environment = (session.map { [ClaudeLaunch.sessionVariable: attachID ?? $0] } ?? [:]).merging(mcp) { current, _ in current }
         if let variable = harness.launchPromptVariable, let prompt, start == .new || start == .newInWorktree {
             environment[variable] = prompt
+        }
+        if agent == .antigravity, options.trustsFolder, start == .new || start == .newInWorktree {
+            environment[AntigravityLaunch.settingsVariable] = AntigravityLaunch.trustingSettings(for: cwd, start: start)
         }
         #if DEBUG
         let builtCommand = harness.command(start, options)

@@ -101,7 +101,7 @@ extension ControlService {
             return .failure(error.message)
         }
 
-        let launch = LaunchOptions(model: options.model, effort: options.effort, startsInPlan: startsInPlan)
+        let launch = LaunchOptions(model: options.model, effort: options.effort, startsInPlan: startsInPlan, trustsFolder: true)
         guard launch.model == options.model, launch.effort == options.effort else { return .failure("model and effort may only hold letters, digits, dots, dashes and underscores") }
 
         let id: Tab.ID
@@ -536,7 +536,8 @@ extension ControlService {
 
         while let tab = store.tabs.first(where: { $0.id == parent }), let queued = wakeQueues[parent], !queued.isEmpty, !Task.isCancelled, !store.isTerminating {
             store.refreshLive()
-            guard let session = tab.sessionID, tab.terminal.surface != nil, store.liveBySession[session]?.controlState == "idle" else {
+            guard let session = tab.sessionID, tab.terminal.surface != nil, let state = store.liveBySession[session]?.controlState,
+                  state == "idle" || state == "working" && tab.agent.harness.supports(.sendsWhileWorking) else {
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }

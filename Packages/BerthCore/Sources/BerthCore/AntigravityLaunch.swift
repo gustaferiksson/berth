@@ -2,6 +2,7 @@ import Foundation
 
 public enum AntigravityLaunch {
     public static let promptVariable = "BERTH_PROMPT"
+    public static let settingsVariable = "BERTH_AGY_SETTINGS"
 
     public static func command(_ start: LaunchStart, _ options: LaunchOptions) -> String {
         guard start == .resume || start == .attach else {
@@ -9,10 +10,21 @@ public enum AntigravityLaunch {
             let effort = options.effort.map { " --effort \($0)" } ?? ""
             let mode = options.startsInPlan ? " --mode plan" : ""
             let launch = start == .newInWorktree ? #"wt switch --create "agy-$(date +%m%d-%H%M%S)" --no-cd -x agy --"# : "agy"
-            return "/bin/zsh -ilc '\(launch)\(model)\(effort)\(mode) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
+            let settings = " ${\(settingsVariable):+--settings} ${\(settingsVariable):+\"$\(settingsVariable)\"}"
+            return "/bin/zsh -ilc '\(launch)\(model)\(effort)\(mode)\(settings) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
         }
 
         return "/bin/zsh -ilc 'agy --conversation \"$\(ClaudeLaunch.sessionVariable)\" || exec /bin/zsh -il'"
+    }
+
+    public static func trustingSettings(for folder: String, start: LaunchStart) -> String {
+        guard start != .newInWorktree else { return #"{"trustedWorkspaces":[{{ worktree_path | tojson }}]}"# }
+
+        let resolved = URL(filePath: folder).resolvingSymlinksInPath().path
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let data = try? encoder.encode(["trustedWorkspaces": folder == resolved ? [folder] : [folder, resolved]])
+        return data.map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
     public static func claim(for opened: Date, cwd: String, in sessions: [SessionSummary], excluding claimed: Set<String>) -> SessionSummary? {

@@ -43,7 +43,7 @@ extension Snapshot {
         switch agent {
         case .claude: LaunchOptions(model: "haiku")
         case .codex: LaunchOptions(model: "gpt-6-luna", effort: "low")
-        case .antigravity: LaunchOptions(model: "claude-sonnet-5-5-low")
+        case .antigravity: LaunchOptions(model: "claude-sonnet-5-5-low", trustsFolder: true)
         }
     }
 
@@ -143,7 +143,8 @@ extension Snapshot {
     }
 
     private static func delegatePrompt(to child: Agent) -> String {
-        #"Call the delegate_task tool from the berth MCP server now with harness "\#(child.rawValue)", model "\#(childModel(for: child))", title "pong" and prompt "Reply with only the word PONG". Do not call any other tool and do not wait for the delegate: end your turn right after delegate_task returns. When a message about the delegated task arrives, reply with only the word RECEIVED."#
+        let isolation = UserDefaults.standard.string(forKey: "snapshotDelegateLiveIsolation").map { #", isolation "\#($0)""# } ?? ""
+        return #"Call the delegate_task tool from the berth MCP server now with harness "\#(child.rawValue)", model "\#(childModel(for: child))"\#(isolation), title "pong" and prompt "Reply with only the word PONG". Do not call any other tool and do not wait for the delegate: end your turn right after delegate_task returns. When a message about the delegated task arrives, reply with only the word RECEIVED."#
     }
 
     private static func idle(_ session: String, store: Store) -> Bool {
@@ -202,9 +203,16 @@ extension Snapshot {
         guard let childID = store.control.delegates.first(where: { $0.value.parent == parent.id })?.key, let child = store.tabs.first(where: { $0.id == childID }) else { teardown(store) }
 
         report("\(label) child opened in the background", child.agent == agentChild && store.selectedTabID == parent.id, "agent \(child.agent.rawValue), selected parent \(store.selectedTabID == parent.id)")
-        if agentChild != .claude {
+        if agentChild == .codex {
             try? await Task.sleep(for: .seconds(8))
             if let tab = store.tabs.first(where: { $0.id == childID }), tab.sessionID == nil { tab.terminal.sendKey(.enter) }
+        }
+        if agentChild == .antigravity {
+            let started = await eventually(90) { store.tabs.first { $0.id == childID }?.sessionID != nil }
+            report("\(label) child started without a key press", started != nil, started.map { "after \(Int($0)) s" } ?? "still unclaimed after 90 s")
+            let settings = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".gemini/antigravity-cli/settings.json")
+            let saved = (try? String(contentsOf: settings, encoding: .utf8)) ?? ""
+            report("\(label) child left agy's saved trust list alone", !saved.contains(URL(filePath: folder).lastPathComponent))
         }
         let woke = await eventually(300) { await receivedWake(store.tabs.first { $0.id == parent.id } ?? child, store: store) }
         let record = store.control.delegates[childID]
@@ -323,14 +331,23 @@ extension Snapshot {
                 .replacing("claude --session-id", with: "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude --session-id")
                 .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" \#(commands)"#)
         }
-        let prompt = if name == "wake" {
-            "Output the integers 1 to 1500, one per line, nothing else."
+        let parentAgent = UserDefaults.standard.string(forKey: "snapshotDelegateLiveParent").flatMap(Agent.init(rawValue:)) ?? .claude
+        let codeMode = UserDefaults.standard.bool(forKey: "snapshotDelegateLiveCodeMode")
+        if name == "wake", parentAgent == .claude, !codeMode {
+            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true))
+                .replacing("claude --session-id", with: "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude --session-id")
+                .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" "Bash(sleep 25)""#)
+        }
+        let prompt = if name == "wake", codeMode {
+            "Call the REPL tool once with the code await new Promise(done => setTimeout(done, 100000)) and timeout 150000, then call Poll until that script has finished. Call no other tool. Then reply with only DONE. Do not reply to anything else until the script has finished."
+        } else if name == "wake" {
+            "Run the shell command sleep 25 four times, one call after another, each in the foreground. Run nothing else. Then reply with only DONE. Do not reply to anything else until all four have finished."
         } else if name == "resume" || name == "user-stop" {
             "Reply OK now. For any later Berth delegate result, reply with only RECEIVED. Do not call any tools."
         } else {
             "Reply with only the word ok"
         }
-        guard let parent = await startParent(.claude, folder: folder, store: store, first: prompt) else { fail("the Claude parent never started") }
+        guard let parent = await startParent(parentAgent, folder: folder, store: store, first: prompt) else { fail("the \(parentAgent.name) parent never started") }
 
         let env = environment(for: parent.id, store: store)
         let model = childModel(for: .claude)
@@ -381,11 +398,15 @@ extension Snapshot {
             await report("wake parent busy", eventually(60) { store.refreshLive(); return store.liveBySession[parent.session]?.status == "busy" } != nil)
             let started = await mcpCall("delegate_task", "{\(pong)}", environment: env)
             report("wake delegate started", !started.isError, "id \(delegated(started.text)?.delegateId ?? "none")")
-            let held = await eventually(240) { store.control.wakeQueues[parent.id]?.isEmpty == false && store.liveBySession[parent.session]?.status == "busy" }
-            report("wake held while the parent was busy", held != nil, held.map { "after \(Int($0)) s" } ?? "never queued during the busy turn")
-            let delivered = await eventually(300) { await receivedWake(store.tabs.first { $0.id == parent.id }!, store: store) }
-            let drained = await eventually(15) { store.control.wakeQueues[parent.id] == nil }
-            report("wake delivered once the parent was idle", delivered != nil && drained != nil, delivered.map { "after \(Int($0)) s" } ?? "never")
+            let parentTab = store.tabs.first { $0.id == parent.id }!
+            let childID = store.control.delegates.first { $0.value.parent == parent.id }?.key
+            await report("wake child finished during the parent's turn", eventually(120) { childID.map { store.control.delegates[$0]?.reportedStatus == .idle } == true } != nil, "parent status \(store.liveBySession[parent.session]?.status ?? "none")")
+            let reached = await eventually(300) { await receivedWake(parentTab, store: store) }
+            report("wake reached the busy parent within 40 s", reached.map { $0 < 40 } == true, reached.map { "after \(Int($0)) s" } ?? "never")
+            _ = await eventually(240) { idle(parent.session, store: store) }
+            try? await Task.sleep(for: .seconds(5))
+            let results = await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }
+            report("wake delivered once", results.count == 1 && store.control.wakeQueues[parent.id] == nil, "\(results.count) results")
 
         case "timeout", "slowstart":
             let waited = await mcpCall("delegate_task", #"{\#(pong),"mode":"wait","timeoutSec":\#(name == "timeout" ? 3 : 30)}"#, environment: env)
