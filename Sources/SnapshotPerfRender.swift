@@ -363,6 +363,15 @@ extension Snapshot {
     @MainActor private static var measuredReviewDiff = false
 
     @MainActor
+    static func reviewSides(in window: NSWindow, views: [NSView]) async -> [ReviewTextView] {
+        let sides = views.compactMap { $0 as? ReviewTextView }
+        guard sides.contains(where: \.isLayingOutWraps) else { return sides }
+
+        _ = await waitForConversationDisplay(window: window, label: "wrapped diff") { !sides.contains(where: \.isLayingOutWraps) }
+        return sides
+    }
+
+    @MainActor
     static func measureReviewDiff(store: Store, window: NSWindow, rounds: Int, steps: [Substring]) async {
         guard !measuredReviewDiff else { return }
 
