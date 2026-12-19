@@ -2,6 +2,13 @@ import BerthCore
 import BerthUI
 import Foundation
 
+struct TakenOverDelegate: Identifiable {
+    let id: SidebarItem
+    let title: String
+    let harness: Harness
+    let isWaiting: Bool
+}
+
 struct DelegateState: Equatable {
     let delegateID: String
     let parentTab: Tab.ID
@@ -18,9 +25,39 @@ struct DelegateState: Equatable {
 extension Store {
     func isDelegate(_ session: String?, tabID: Tab.ID? = nil) -> Bool {
         if let session, delegateSessionIDs.contains(session) { return handoffLinks[session] == nil }
-        guard let tabID, let state = delegateStates[tabID] else { return false }
+        guard let tabID, delegateStates[tabID] != nil else { return false }
 
-        return state.status != .takenOver && (session.flatMap { handoffLinks[$0] } == nil)
+        return session.flatMap { handoffLinks[$0] } == nil
+    }
+
+    func takenOverDelegates(of parent: String) -> [TakenOverDelegate] {
+        let sessions = takenOverSessionIDs.filter { parentLinks[$0] == parent }.sorted().compactMap { id -> TakenOverDelegate? in
+            guard let session = sessionsByID[id] else { return nil }
+
+            let isWaiting = if case .needsYou = rowState(of: liveBySession[id]) { true } else { false }
+            return TakenOverDelegate(id: .session(id), title: session.title, harness: session.agent.harness, isWaiting: isWaiting)
+        }
+        let parentTabs = Set(tabs.filter { $0.sessionID == parent }.map(\.id))
+        let unclaimed = tabs.compactMap { tab -> TakenOverDelegate? in
+            guard tab.sessionID == nil, let state = delegateStates[tab.id], state.status == .takenOver, parentTabs.contains(state.parentTab) else { return nil }
+
+            return TakenOverDelegate(id: .tab(tab.id), title: state.title, harness: tab.agent.harness, isWaiting: false)
+        }
+        return sessions + unclaimed
+    }
+
+    func openTakenOver(_ item: SidebarItem) {
+        if case let .session(id) = item {
+            reveal(.agent(id))
+        } else if case let .tab(id) = item {
+            activate(.tab(id))
+        }
+    }
+
+    func activeDelegates(of parent: Tab.ID) -> [(id: Tab.ID, title: String)] {
+        delegateStates.filter { $0.value.parentTab == parent && delegateParent(of: $0.key) != nil }
+            .sorted { $0.value.startedAt < $1.value.startedAt }
+            .map { ($0.key, $0.value.title) }
     }
 
     func delegateParent(of id: Tab.ID) -> Tab? {

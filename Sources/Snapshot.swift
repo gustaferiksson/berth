@@ -624,6 +624,9 @@ enum Snapshot {
             }
         }
         store.refreshLive()
+        let acme = (fixture.sessions.first { $0.id == "busy-rounding" }?.checkout as NSString?)?.deletingLastPathComponent ?? ""
+        let groups = [("Billing", ["billing"]), ("Platform", ["infra", "api"])].map { CustomGroup(name: $0, rules: $1.map { FolderRule(path: "\(acme)/\($0)", includesSubfolders: false) }) }
+        if UserDefaults.standard.string(forKey: "snapshotCustomGroups") == nil { store.customGroups = groups }
         for id in ["busy-web-unread", "busy-docs-unread", "busy-desktop-unread"] + fixture.sessions.map(\.id).filter({ $0.hasPrefix("busy-worktree-") }) { store.markUnread(id) }
         for id in ["busy-rounding", "busy-ledger-index"] { store.flag(id) }
         if UserDefaults.standard.bool(forKey: "snapshotRowHandoff") {

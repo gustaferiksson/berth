@@ -313,16 +313,6 @@ final class Store {
 
     var sidebarFilter = ""
     var sidebarStatus = SidebarStatus.all
-    var showsDelegates = UserDefaults.standard.object(forKey: SidebarSettings.showsDelegatesKey) as? Bool ?? true {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(showsDelegates, forKey: SidebarSettings.showsDelegatesKey) }
-            if !showsDelegates, let tab = tabs.first(where: { $0.id == mainTabID }), isDelegate(tab.sessionID, tabID: tab.id) {
-                if sidebarCursor != nil { sidebarCursor = nil }
-                if !multiSelection.isEmpty { multiSelection = [] }
-            }
-        }
-    }
-
     var sidebarFilterFocusRequests = 0
     var isSidebarListFocused = false
     var isSidebarFilterFocused = false
@@ -513,7 +503,6 @@ final class Store {
         }
     }
 
-    @ObservationIgnored private var gitRoots: Set<String> = []
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
     private(set) var repositories: [String: String?] = Snapshot.fixtureRepositories {
@@ -570,11 +559,20 @@ final class Store {
         }
     }
 
+    var takenOverSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "takenOverSessionIDs") ?? []) {
+        didSet {
+            if persistsTabs { UserDefaults.standard.set(takenOverSessionIDs.sorted(), forKey: "takenOverSessionIDs") }
+        }
+    }
+
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
     var parentLinks: [String: String] = (UserDefaults.standard.string(forKey: "parentLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
         didSet {
-            let removed = delegateSessionIDs.filter { oldValue[$0] != nil && parentLinks[$0] == nil }
-            if !removed.isEmpty { delegateSessionIDs.subtract(removed) }
+            let removed = delegateSessionIDs.union(takenOverSessionIDs).filter { oldValue[$0] != nil && parentLinks[$0] == nil }
+            if !removed.isEmpty {
+                delegateSessionIDs.subtract(removed)
+                takenOverSessionIDs.subtract(removed)
+            }
             if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") }
         }
     }
@@ -785,7 +783,7 @@ final class Store {
         let known = Set(groupOrder)
         groupOrder = folders.filter { !known.contains($0) } + groupOrder.filter(folders.contains)
         let automatic = groupOrder.compactMap { folder in fresh.first { $0.folder == folder } } + fresh.filter { $0.custom == nil && $0.folder == nil }
-        let ordered = SessionGrouping.place(fresh.filter { $0.custom != nil }, among: automatic)
+        let ordered = groupingMode == .flat ? fresh : SessionGrouping.place(fresh.filter { $0.custom != nil }, among: automatic)
         let previous = isPointerInSidebar ? Dictionary(groups.map { ($0.id, $0) }) { first, _ in first } : [:]
         let shownGroups = ordered.map { group in
             guard isPointerInSidebar, let shown = previous[group.id] else { return group }
@@ -873,7 +871,7 @@ final class Store {
     }
 
     var grouping: SessionGrouping {
-        SessionGrouping(mode: groupingMode, customGroups: customGroups, repositoryRoots: repositoryRoots, gitRoots: gitRoots, showsHeadless: UserDefaults.standard.bool(forKey: SidebarSettings.showsHeadlessKey))
+        SessionGrouping(mode: groupingMode, customGroups: customGroups, repositoryRoots: repositoryRoots, showsHeadless: UserDefaults.standard.bool(forKey: SidebarSettings.showsHeadlessKey))
     }
 
     var knownFolders: [(path: String, sessions: Int, lastActivity: Date)] {
@@ -1114,7 +1112,6 @@ final class Store {
             indexes: .init(claude: index, codex: codexIndex, antigravity: antigravityIndex),
             enabled: enabled,
             roots: repositoryRoots,
-            gitRoots: gitRoots,
             checkouts: checkouts,
             knownModels: catalogModels,
             fixtures: Snapshot.fixtureSessions,
@@ -1147,7 +1144,6 @@ final class Store {
         var followed = tasks
         followed.continuing(continued)
         if followed != tasks { tasks = followed }
-        gitRoots = result.gitRoots
         repositoryRoots = roots
         let cwds = Dictionary(self.summaries.map { ($0.id, $0.cwd) }) { first, _ in first }
         for index in tabs.indices {

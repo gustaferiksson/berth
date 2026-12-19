@@ -374,7 +374,7 @@ extension Snapshot {
             let working = await eventually(120) { store.refreshLive(); return store.liveBySession[session]?.status == "busy" }
             report("working delegate is read-only", working != nil && store.delegateParent(of: child.id)?.id == parent.id)
             store.control.takeOver(child.id)
-            report("takeover leaves the turn running", store.liveBySession[session]?.status == "busy" && store.delegateParent(of: child.id) == nil && store.parentLinks[session] == nil && !store.pendingChildJoins.contains(session) && store.control.openedBy[child.id] == nil && store.control.delegateWatchers[child.id] == nil)
+            report("takeover leaves the turn running", store.liveBySession[session]?.status == "busy" && store.delegateParent(of: child.id) == nil && store.parentLinks[session] == parent.session && store.takenOverSessionIDs.contains(session) && store.control.openedBy[child.id] == nil && store.control.delegateWatchers[child.id] == nil)
             let args = #"{"delegateId":"\#(id)"}"#
             for tool in ["delegate_send", "delegate_wait", "delegate_cancel"] {
                 let reply = await mcpCall(tool, tool == "delegate_send" ? #"{"delegateId":"\#(id)","text":"Reply with PONG"}"# : args, environment: env)

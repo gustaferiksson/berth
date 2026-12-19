@@ -405,16 +405,11 @@ extension ControlService {
         store.refreshControlDrives()
         store.setDelegate(id, \.status, to: .takenOver)
         store.setDelegate(id, \.settledAt, to: .now)
-        store.parentClaims[id] = nil
         if store.confirmingUnload?.children.contains(id) == true { store.confirmingUnload = nil }
         if let session = tab.sessionID {
-            store.parentLinks[session] = nil
-            store.pendingChildJoins.remove(session)
             store.stoppedChildren.remove(session)
-            if let parentID = parent.sessionID, store.task(containing: session)?.sessionIDs.contains(parentID) == true {
-                store.removeFromTask(session)
-            }
-            store.unarchive(session)
+            store.delegateSessionIDs.insert(session)
+            store.takenOverSessionIDs.insert(session)
         }
 
         if let result = takeoverResult(for: id) { enqueue(result, from: id, to: parent.id) }

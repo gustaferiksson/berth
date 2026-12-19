@@ -118,6 +118,7 @@ public struct StatusSlot: View {
     var isControlled = false
     var handoffSource: Harness?
     @Environment(\.ghosttyTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(mark: StatusMark, state: RowState?, isUnread: Bool, isOpen: Bool = false, isControlled: Bool = false, handoffSource: Harness? = nil) {
         self.mark = mark
@@ -183,12 +184,9 @@ public struct StatusSlot: View {
                 .help("Controlled by another session")
                 .accessibilityLabel("Controlled by another session")
         } else if state == .working || state == .compacting {
-            let color = state == .working ? theme.working : Color.blue
-            Spinning(period: 1.2, isAnimating: true) {
+            Breathing(period: 1.8, isAnimating: !reduceMotion) {
                 Circle()
-                    .inset(by: 0.75)
-                    .trim(from: 0, to: 0.75)
-                    .stroke(AngularGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.75)], center: .center), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .strokeBorder(state == .working ? theme.working : Color.blue, lineWidth: 1.5)
             }
             .help(state == .working ? "Working" : "Compacting")
             .accessibilityLabel(state == .working ? "Working" : "Compacting")
@@ -227,51 +225,6 @@ public struct HarnessBadge: View {
             .background(.background, in: .circle)
             .accessibilityLabel(harness.name)
             .overlay { Circle().strokeBorder(ring ?? Color.secondary.opacity(0.5), lineWidth: ring == nil ? 0.75 : 1.25) }
-    }
-}
-
-public struct DelegateMark {
-    let harness: Harness
-    let isWaiting: Bool
-
-    public init(harness: Harness, isWaiting: Bool) {
-        self.harness = harness
-        self.isWaiting = isWaiting
-    }
-}
-
-public struct DelegateCapsule: View {
-    let marks: [DelegateMark]
-    let waitingCount: Int
-    @Environment(\.ghosttyTheme) private var theme
-
-    public init(marks: [DelegateMark], waitingCount: Int) {
-        self.marks = marks
-        self.waitingCount = waitingCount
-    }
-
-    public var body: some View {
-        let isWaiting = waitingCount > 0
-        let count = marks.isEmpty ? waitingCount : marks.count
-        let label: LocalizedStringKey = isWaiting ? "^[\(waitingCount) delegate](inflect: true) waiting for you" : "^[\(count) delegate](inflect: true)"
-        HStack(spacing: 3) {
-            HStack(spacing: -4) {
-                ForEach(marks.indices.prefix(3), id: \.self) { index in
-                    HarnessBadge(harness: marks[index].harness, size: 14, ring: marks[index].isWaiting ? theme.needsYou : nil)
-                }
-            }
-            Text(count, format: .number)
-                .font(.caption2.monospacedDigit())
-        }
-        .foregroundStyle(isWaiting ? theme.needsYou : Color.secondary)
-        .padding(.leading, marks.isEmpty ? 5 : 1)
-        .padding(.trailing, 5)
-        .padding(.vertical, 1)
-        .background((isWaiting ? theme.needsYou : Color.primary).opacity(isWaiting ? 0.18 : 0.08), in: .capsule)
-        .fixedSize()
-        .help(label)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
     }
 }
 
