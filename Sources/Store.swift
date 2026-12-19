@@ -33,6 +33,20 @@ struct Tab: Identifiable {
     var cleared: (sessionID: String, date: Date)?
     var isHosted = false
     var taskTitle: String?
+    let label: TerminalLabel
+
+    init(id: UUID, kind: Kind, cwd: String, sessionID: String?, agent: Agent = .claude, parentTabID: Self.ID? = nil, terminal: TerminalViewState, isHosted: Bool = false, taskTitle: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.cwd = cwd
+        self.sessionID = sessionID
+        self.agent = agent
+        self.parentTabID = parentTabID
+        self.terminal = terminal
+        self.isHosted = isHosted
+        self.taskTitle = taskTitle
+        label = TerminalLabel(terminal)
+    }
 }
 
 extension Tab {
@@ -45,7 +59,7 @@ extension Tab {
     }
 
     var folder: String {
-        kind == .shell && !isHosted ? terminal.workingDirectory ?? cwd : cwd
+        kind == .shell && !isHosted ? label.workingDirectory ?? cwd : cwd
     }
 }
 

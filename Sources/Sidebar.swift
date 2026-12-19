@@ -795,10 +795,10 @@ private struct TabItem: View {
         Group {
             HStack(spacing: 0) {
                 if let tab, tab.kind == .shell {
-                    TabRow(tab: tab, live: nil, terminal: tab.terminal)
+                    TabRow(tab: tab, live: nil)
                         .help((tab.folder as NSString).abbreviatingWithTildeInPath)
                 } else if let tab {
-                    TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, waitingChildren: waitingDelegates, terminal: tab.terminal)
+                    TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, waitingChildren: waitingDelegates)
                 }
             }
             .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: card == nil ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.cardHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, card: card, select: { select(.tab(id)) }))

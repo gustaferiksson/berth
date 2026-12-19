@@ -1041,14 +1041,13 @@ private struct ConversationBarInset: ViewModifier {
 
 private struct ConversationDelegateBar: View {
     let parent: Tab
-    @ObservedObject var terminal: TerminalViewState
     let model: ConversationModel
     let isWorking: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
-        let title = parent.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: parent))
+        let title = parent.title(terminalTitle: parent.label.title, sessionTitle: store.sessionTitle(of: parent))
         let open = Button("Open Parent", systemImage: "arrow.up.left") { store.activate(.tab(parent.id)) }
 
         HStack {
@@ -1188,7 +1187,7 @@ private struct ConversationBottomBar: View {
             }
             VStack(spacing: 2) {
                 if let parent {
-                    ConversationDelegateBar(parent: parent, terminal: parent.terminal, model: model, isWorking: isWorking)
+                    ConversationDelegateBar(parent: parent, model: model, isWorking: isWorking)
                 } else {
                     ConversationComposer(model: model, folder: tab.folder, harness: harness, canAttach: canAttach, isShell: isShell, isWorking: isWorking, blocksSending: model.blocksSending(with: live), waiting: denial, focusRequest: composerFocus)
                 }

@@ -183,8 +183,12 @@ custom_rules:
     message: 'libghostty resizes the grid on every frame by default, so a sidebar or panel animation reflows the shown terminal and sends SIGWINCH 11 to 30 times. Pass resizeThrottleMilliseconds (about 100).'
   observable_object_legacy:
     name: Legacy Observation
-    regex: '@Published\b|@StateObject\b|@EnvironmentObject\b|:\s*ObservableObject\b|@ObservedObject(?! var terminal: TerminalViewState)'
-    message: 'Use @Observable with @State, @Bindable and @Environment. Only the libghostty TerminalViewState is an ObservableObject.'
+    regex: '@Published\b|@StateObject\b|@EnvironmentObject\b|:\s*ObservableObject\b|@ObservedObject\b'
+    message: 'Use @Observable with @State, @Bindable and @Environment. Only the libghostty TerminalViewState is an ObservableObject; read it through Tab.label or .onReceive on one publisher.'
+  terminal_state_observed:
+    name: Observed Terminal State
+    regex: '@(?:ObservedObject|StateObject)\s+(?:private\s+)?var\s+\w+:\s*TerminalViewState\b'
+    message: 'TerminalViewState also publishes surfaceSize and scrollbar, so an observing view re-renders on every resize frame and every line of output. Read tab.label.title or tab.label.workingDirectory, or .onReceive one publisher with removeDuplicates().'
   grouped_identifier_number:
     name: Grouped Identifier Number
     regex: '(?:(?:Text|Label|Button|Toggle|Section|LabeledContent|Link|\.help|\.navigationTitle|\.accessibilityLabel|\.accessibilityValue|\.accessibilityHint)\(|String\(localized: )(?:[\w.]+\.map \{ )?"[^"\n]*(?:[#:]\\\((?!String\()|\\\((?![^)]*String\()(?:[\w.]*\.number|(?:[\w.]*\.)?(?:port|pid|line))\))'

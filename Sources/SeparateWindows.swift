@@ -203,7 +203,7 @@ private struct SeparateTabContent: View {
         .clipShape(.rect(cornerRadius: CardBorder.radius, style: .continuous))
         .overlay { CardBorder() }
         .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
-        .background { TabTitle(tab: tab, terminal: tab.terminal, sessionTitle: store.sessionTitle(of: tab)) }
+        .background { TabTitle(tab: tab, sessionTitle: store.sessionTitle(of: tab)) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(window.floats ? "Stop Floating on Top" : "Float on Top", systemImage: window.floats ? "pin.fill" : "pin") { window.floats.toggle() }
