@@ -7,13 +7,7 @@ final class SettleTask {
     var task: Task<Void, Never>?
 }
 
-// When the window's sidebar or inspector stops sliding, so a SettledWidth in another hosting view waits for the column and lays out once.
-@MainActor
-enum ColumnMotion {
-    static var settlesAt = ContinuousClock.now
-}
-
-// Lays its content out at the last settled width while a column animates, then once at the new width; following every frame re-lays out the whole subtree (a transcript reflowed each reply at 30 to 47 ms a frame). Pointer drags and live resizes follow the pointer.
+// Lays its content out at the last settled width while its column animates, then once at the new width; pointer drags and live resizes follow the pointer.
 struct SettledWidth<Content: View>: View {
     var anchor = UnitPoint.top
     var minimum: CGFloat = 0
@@ -37,10 +31,6 @@ struct SettledWidth<Content: View>: View {
                 settle.task = Task {
                     if !isLive {
                         guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
-
-                        while ColumnMotion.settlesAt + SettleTask.delay > .now {
-                            guard await (try? Task.sleep(until: ColumnMotion.settlesAt + SettleTask.delay)) != nil else { return }
-                        }
                     }
                     settled.value = width
                     settles += 1

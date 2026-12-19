@@ -219,11 +219,6 @@ custom_rules:
     regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
     message: 'NavigationSplitView and .inspector columns float over the detail and animate its safe area, so the whole detail re-lays out every frame of a toggle (17 frames of 10 to 16 ms). Apply .modifier(SettledColumnInsets()) to the detail content so it lays out once per toggle.'
     included: 'Sources/'
-  transcript_settled_width:
-    name: Transcript Settled Width
-    regex: 'ScrollView(?:\([^)\n]*\))? \{\s*(?:Lazy)?VStack'
-    message: 'Transcript text reflows every visible reply at each width of a column animation (30 to 47 ms a frame). Wrap the scroll content in SettledWidth so it reflows once the column settles.'
-    included: 'Sources/Conversation[^/]*\.swift'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'

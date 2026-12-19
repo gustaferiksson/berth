@@ -813,7 +813,6 @@ struct SettledColumnInsets: ViewModifier {
                 if next != current { applied = next }
                 guard next != insets else { return }
 
-                ColumnMotion.settlesAt = .now + SettleTask.delay
                 motion.settle = Task {
                     guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
 

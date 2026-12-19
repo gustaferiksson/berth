@@ -161,25 +161,23 @@ struct ConversationSubagentTranscript: View {
 
     var body: some View {
         ScrollView {
-            SettledWidth {
-                VStack(alignment: .leading, spacing: 28) {
-                    ForEach(model.turns) { turn in
-                        let isCurrent = turn.id == model.turns.last?.id
-                        ConversationTurnView(
-                            turn: turn,
-                            isFinished: isFinished || !isCurrent,
-                            isWorking: !isFinished && isCurrent,
-                            agent: model.harness.agent,
-                            waitingFor: nil,
-                            since: turn.prompt?.date,
-                            tasks: [],
-                            details: model.details,
-                            reviewChanges: nil
-                        )
-                    }
+            VStack(alignment: .leading, spacing: 28) {
+                ForEach(model.turns) { turn in
+                    let isCurrent = turn.id == model.turns.last?.id
+                    ConversationTurnView(
+                        turn: turn,
+                        isFinished: isFinished || !isCurrent,
+                        isWorking: !isFinished && isCurrent,
+                        agent: model.harness.agent,
+                        waitingFor: nil,
+                        since: turn.prompt?.date,
+                        tasks: [],
+                        details: model.details,
+                        reviewChanges: nil
+                    )
                 }
-                .frame(maxWidth: theme.messageWidth, alignment: .leading)
             }
+            .frame(maxWidth: theme.messageWidth, alignment: .leading)
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .top)
         }
