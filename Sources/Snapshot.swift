@@ -378,9 +378,9 @@ enum Snapshot {
                 PullRequestBranch(repository: "acme/web", branch: "feat/rounded-totals"): PullRequest?.none,
                 PullRequestBranch(repository: "acme/web", branch: "usage-export"): PullRequest?.none,
             ].merging(reviewing ? [
-                PullRequestBranch(repository: "acme/billing", branch: "usage-export"): PullRequest(number: 61, url: url("acme/billing", 61), title: "Usage export endpoint", state: .open, checks: .passed, closingIssues: usageClosing),
-                PullRequestBranch(repository: "acme/billing", branch: "usage-docs"): PullRequest(number: 62, url: url("acme/billing", 62), title: "Document the usage export", state: .draft, checks: .running, closingIssues: sectionClosing(repository: "acme/billing", number: 62, usage: usageClosing)),
-                PullRequestBranch(repository: "acme/web", branch: "feat/export-button"): PullRequest(number: 89, url: url("acme/web", 89), title: "Usage export in dashboard", state: .open, checks: .failed, closingIssues: reviewSections == nil ? [] : usageClosing),
+                PullRequestBranch(repository: "acme/billing", branch: "usage-export"): PullRequest(number: 61, url: url("acme/billing", 61), title: "Usage export endpoint", state: .open, checks: .passed, closingIssues: usageClosing, reviewDecision: .approved, additions: 244, deletions: 53),
+                PullRequestBranch(repository: "acme/billing", branch: "usage-docs"): PullRequest(number: 62, url: url("acme/billing", 62), title: "Document the usage export", state: .draft, checks: .running, closingIssues: sectionClosing(repository: "acme/billing", number: 62, usage: usageClosing), additions: 31, deletions: 2),
+                PullRequestBranch(repository: "acme/web", branch: "feat/export-button"): PullRequest(number: 89, url: url("acme/web", 89), title: "Usage export in dashboard", state: .open, checks: .failed, closingIssues: reviewSections == nil ? [] : usageClosing, reviewDecision: .reviewRequired, additions: 82, deletions: 4),
                 PullRequestBranch(repository: "acme/infra", branch: "ci-cache"): PullRequest?.none,
             ] : [:]) { $1 },
             TaskState(tasks: [StoredTask(id: "task:fixture-usage", issue: usage, origin: .auto, sessionIDs: ["task-usage-api"], excluded: ["task-removed"])])

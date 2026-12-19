@@ -51,7 +51,6 @@ extension Snapshot {
         ("reviewMarks", { _ = $0.reviewMarks }),
         ("reviewWorktrees", { _ = $0.reviewWorktrees }),
         ("reviewRepositoryExpansion", { _ = $0.reviewRepositoryExpansion }),
-        ("expandedReviewTasks", { _ = $0.expandedReviewTasks }),
         ("reviewRepoTabs", { _ = $0.reviewRepoTabs }),
         ("reviewScopes", { _ = $0.reviewScopes }),
         ("reviewModels", { _ = $0.reviewModels }),

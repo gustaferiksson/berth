@@ -3,142 +3,6 @@ import BerthUI
 import Foundation
 import SwiftUI
 
-struct ReviewTaskHeader: View {
-    let title: String
-    let issue: IssueRef?
-    let members: [SessionSummary]
-    let currentID: String
-    let pullRequestCount: Int
-    let repositoryCount: Int
-    let showsRepositories: Bool
-    @Binding var isExpanded: Bool
-    let activate: (String) -> Void
-    var card: Binding<Bool>?
-    var checks: PullRequestChecks.State?
-    @State private var preview: ItemPreview?
-    @Environment(Store.self) private var store
-    @Environment(\.ghosttyTheme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if let card {
-                Button { card.wrappedValue.toggle() } label: { heading(isCollapsed: !card.wrappedValue) }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(card.wrappedValue ? "Expanded" : "Collapsed")
-            } else {
-                heading(isCollapsed: nil)
-            }
-            Button { isExpanded.toggle() } label: {
-                HStack(spacing: 4) {
-                    Text("^[\(members.count) session](inflect: true) · \(pullRequestCount) \(pullRequestCount == 1 ? "PR" : "PRs") · ^[\(repositoryCount) repo](inflect: true)")
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .accessibilityLabel(isExpanded ? "Hide Sessions" : "Show Sessions")
-                }
-                .font(.caption)
-                .foregroundStyle(Color.secondary)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            if isExpanded, card?.wrappedValue ?? true {
-                ForEach(members.prefix(6)) { member in
-                    let activity = store.liveBySession[member.id]?.activity
-                    Button { activate(member.id) } label: {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(activity == .working ? theme.working : activity.map { if case .needsInput = $0 { true } else { false } } == true ? theme.needsYou : Color.secondary.opacity(0.4))
-                                .frame(width: 7, height: 7)
-                            Text(member.title)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Spacer(minLength: 4)
-                            if showsRepositories {
-                                Text(URL(filePath: member.checkout).lastPathComponent)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.secondary)
-                                    .lineLimit(1)
-                                    .layoutPriority(-1)
-                            }
-                        }
-                        .font(.callout)
-                        .fontWeight(member.id == currentID ? .semibold : .regular)
-                        .frame(height: 22)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help(member.title)
-                }
-                if members.count > 6 {
-                    Text("\(members.count - 6) more")
-                        .font(.caption)
-                        .foregroundStyle(Color.secondary)
-                }
-            }
-        }
-        .padding(.horizontal, ReviewInset.content - ReviewInset.fill)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: issue) {
-            preview = nil
-            guard title.isEmpty, let url = issue?.url, let reference = ItemReference(url: url) else { return }
-
-            let loaded = await ItemPreviewCache.shared.preview(for: reference)
-            if !Task.isCancelled { preview = loaded }
-        }
-    }
-}
-
-private extension ReviewTaskHeader {
-    func heading(isCollapsed: Bool?) -> some View {
-        let shownTitle = title.isEmpty ? preview?.title ?? "" : title
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                if let issue { IssueStatePill(issue: issue) }
-                Spacer(minLength: 0)
-                if let isCollapsed {
-                    if isCollapsed, let checks { ReviewChecksIndicator(state: checks) }
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.secondary)
-                        .accessibilityHidden(true)
-                }
-            }
-            Text(shownTitle)
-                .font(.headline)
-                .multilineTextAlignment(.leading)
-                .lineLimit(2)
-                .help(shownTitle)
-            if let issue {
-                Text(verbatim: issue.repository)
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
-    }
-}
-
-struct ReviewChecksIndicator: View {
-    let state: PullRequestChecks.State
-    @Environment(\.ghosttyTheme) private var theme
-
-    var body: some View {
-        Group {
-            if state == .running {
-                Circle().frame(width: 7, height: 7)
-            } else {
-                Image(systemName: state == .passed ? "checkmark" : "xmark")
-                    .imageScale(.small)
-                    .fontWeight(.bold)
-            }
-        }
-        .foregroundStyle(state == .passed ? theme.working : state == .failed ? theme.closed : theme.needsYou)
-        .accessibilityLabel("Checks \(state.rawValue)")
-        .help("Checks \(state.rawValue) on every pull request in this card")
-    }
-}
-
 struct ReviewIssueCardChrome: ViewModifier {
     @Environment(\.ghosttyTheme) private var theme
 
@@ -149,93 +13,20 @@ struct ReviewIssueCardChrome: ViewModifier {
     }
 }
 
-struct ReviewRepoRow: Identifiable {
-    let id: String
-    let name: String
-    let branch: String?
-    let base: String?
-    let pullRequests: [PullRequest]
-}
-
 struct ReviewRepoSelection: Equatable {
     private static let separator = "\u{1F}"
 
     let root: String
-    let issue: String?
     let pullRequest: Int?
 
     init(_ raw: String) {
         let parts = raw.components(separatedBy: Self.separator)
         root = parts[0]
-        issue = parts.count > 1 ? parts[1] : nil
-        pullRequest = parts.count > 2 ? Int(parts[2]) : nil
+        pullRequest = parts.count > 1 ? Int(parts[1]) : nil
     }
 
-    static func id(root: String, issue: String?, pullRequest: Int?) -> String {
-        [root, issue, pullRequest.map(String.init)].compactMap(\.self).joined(separator: separator)
-    }
-}
-
-struct ReviewRepoRows<RowMenu: View>: View {
-    let rows: [ReviewRepoRow]
-    let isSelected: (String) -> Bool
-    let select: (String) -> Void
-    @ViewBuilder let menu: (String) -> RowMenu
-    @Environment(\.ghosttyTheme) private var theme
-
-    var body: some View {
-        VStack(spacing: 2) {
-            ForEach(rows) { row in
-                HStack(spacing: 8) {
-                    Button { select(row.id) } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: row.id == "all" ? "square.stack.3d.up" : "folder")
-                                .foregroundStyle(theme.secondary)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(row.name)
-                                    .fontWeight(.semibold)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                if row.id != "all" {
-                                    ReviewBranchCaption(branch: row.branch, base: row.base)
-                                }
-                            }
-                            .frame(minWidth: 88, alignment: .leading)
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    if !row.pullRequests.isEmpty {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) {
-                                ForEach(row.pullRequests, id: \.number) { pullRequest in
-                                    PullRequestTag(pullRequest: pullRequest)
-                                }
-                            }
-                            .fixedSize()
-                            Text("\(row.pullRequests.count) PR\(row.pullRequests.count == 1 ? "" : "s")")
-                                .font(.caption)
-                                .foregroundStyle(theme.secondary)
-                                .lineLimit(1)
-                        }
-                        .layoutPriority(1)
-                    }
-                }
-                .font(.callout)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 3)
-                .frame(minHeight: 28)
-                .background(theme.foreground.opacity(isSelected(row.id) ? 0.09 : 0), in: .rect(cornerRadius: 8))
-                .help(row.id == "all" ? "Show every repository" : "Show \(row.name)")
-                .contextMenu { menu(row.id) }
-            }
-        }
-        .padding(.horizontal, 4)
-        #if DEBUG
-        .onChange(of: rows.map { "\($0.id) \(isSelected($0.id))" }, initial: true) { Snapshot.recordRepoRows(rows, isSelected: isSelected) }
-        #endif
+    static func id(root: String, pullRequest: Int) -> String {
+        root + separator + String(pullRequest)
     }
 }
 
@@ -330,7 +121,6 @@ struct ReviewOtherPullRequests: View {
     let changesAsTree: Bool
     let groupExpansion: (String) -> Binding<Bool>
     @State private var unlimited: Set<RecentBucket> = []
-    @Environment(\.ghosttyTheme) private var theme
 
     private static let visibleLimit = 5
 
@@ -389,30 +179,41 @@ struct ReviewOtherPullRequests: View {
             }
             .reviewRow()
             if isExpanded {
-                if model.loadingPullRequests[entry.location] != nil {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Loading Changed Files")
-                        .frame(height: 24)
-                        .reviewRow(leading: ReviewInset.tree)
-                } else if let loaded = model.pullRequestFiles[entry.location], !loaded.files.isEmpty {
-                    if changesAsTree {
-                        let files = Dictionary(loaded.files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-                        ForEach(loaded.tree) { node in
-                            ReviewPullRequestFileNode(node: node, files: files, entry: entry, compare: loaded.compare, model: model)
-                        }
-                    } else {
-                        ForEach(loaded.files, id: \.path) { file in
-                            ReviewPullRequestFileRow(file: file, entry: entry, compare: loaded.compare, model: model)
-                        }
-                    }
-                } else {
-                    Text("No changed files")
-                        .font(.caption)
-                        .foregroundStyle(theme.secondary)
-                        .reviewRow(top: 4, bottom: 4, leading: ReviewInset.tree)
+                ReviewPullRequestFileRows(entry: entry, model: model, changesAsTree: changesAsTree)
+            }
+        }
+    }
+}
+
+struct ReviewPullRequestFileRows: View {
+    let entry: ReviewPullRequest
+    let model: ReviewModel
+    let changesAsTree: Bool
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        if model.loadingPullRequests[entry.location] != nil {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityLabel("Loading Changed Files")
+                .frame(height: 24)
+                .reviewRow(leading: ReviewInset.tree)
+        } else if let loaded = model.pullRequestFiles[entry.location], !loaded.files.isEmpty {
+            if changesAsTree {
+                let files = Dictionary(loaded.files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+                ForEach(loaded.tree) { node in
+                    ReviewPullRequestFileNode(node: node, files: files, entry: entry, compare: loaded.compare, model: model)
+                }
+            } else {
+                ForEach(loaded.files, id: \.path) { file in
+                    ReviewPullRequestFileRow(file: file, entry: entry, compare: loaded.compare, model: model)
                 }
             }
+        } else {
+            Text("No changed files")
+                .font(.caption)
+                .foregroundStyle(theme.secondary)
+                .reviewRow(top: 4, bottom: 4, leading: ReviewInset.tree)
         }
     }
 }
@@ -661,6 +462,11 @@ struct ReviewFileStats: View {
     init(files: [ReviewFile]) {
         additions = files.compactMap(\.additions).reduce(0, +)
         deletions = files.compactMap(\.deletions).reduce(0, +)
+    }
+
+    init(additions: Int?, deletions: Int?) {
+        self.additions = additions
+        self.deletions = deletions
     }
 
     var body: some View {

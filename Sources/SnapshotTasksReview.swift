@@ -4,45 +4,19 @@ import BerthCore
 import GhosttyTerminal
 
 extension Snapshot {
-    @MainActor static var issueCardRows: [String: [(id: String, text: String)]] = [:]
     @MainActor static var shownChangeOrder: [String] = []
 
-    @MainActor
-    static func recordRepoRows(_ rows: [ReviewRepoRow], isSelected: (String) -> Bool) {
-        let key = rows.flatMap(\.pullRequests).map { "#\($0.number)" }.sorted().joined(separator: ",")
-        guard !key.isEmpty else { return }
-
-        issueCardRows[key] = rows.map { ($0.id, "\($0.name) \($0.branch ?? "-") → \($0.base ?? "-") \($0.pullRequests.map { "#\($0.number)" })\(isSelected($0.id) ? " [selected]" : "")") }
-    }
-
-    static func probeStackedIssueRows(store: Store, own: String, save: (String) -> Void) async {
-        guard let task = store.task(containing: own) else { return }
+    static func probeStackedPullRequest(store: Store, own: String, save: (String) -> Void) async {
+        guard let task = store.task(containing: own) else { return print("stacked rows: FAIL, no task") }
 
         try? await Task.sleep(for: .seconds(3))
-        let cards = { await MainActor.run { issueCardRows.sorted { $0.key < $1.key } } }
-        for (key, rows) in await cards() { print("stacked rows \(key): \(rows.map(\.text))") }
-        let stacked = await cards().first { $0.key.contains("#20") }
-        let earlier = await cards().first { !$0.key.contains("#20") && $0.key.contains("#31") }
-        guard let stacked, let earlier, let pick = stacked.value.first(where: { $0.text.hasPrefix("auth ") }) else { return print("stacked rows: FAIL, cards missing") }
-
-        let rowText = pick.text.replacing(" [selected]", with: "")
-        let isRowRight = rowText.hasPrefix("auth chore/pre-node-26 → main ")
-        print("stacked rows: the #644 auth row reads \(rowText), \(isRowRight ? "ok" : "MISMATCH")")
         store.reviewScopes[own] = "changes"
-        store.reviewRepoTabs[task.id] = pick.id
+        store.reviewRepoTabs[task.id] = ReviewRepoSelection.id(root: RepositoryRoot.resolve(tasksReviewFolder + "/auth"), pullRequest: stackedPullRequestNumbers[0])
         try? await Task.sleep(for: .seconds(4))
         save(".stacked.png")
-        let after = await cards()
-        let selected = after.flatMap { card in card.value.filter { $0.text.hasSuffix("[selected]") }.map { "\(card.key): \($0.text)" } }
-        print("stacked rows: selected \(selected)")
-        let isOnlyOneSelected = selected.count == 1 && selected[0].hasPrefix(stacked.key + ":")
-        print("stacked rows: only the #644 auth row is highlighted, \(isOnlyOneSelected ? "ok" : "MISMATCH")")
         let order = await MainActor.run { shownChangeOrder }
         let isDiffRight = Set(order) == Set(stackedPullRequestFixture.files.map(\.path)) && order.count == stackedPullRequestFixture.files.count
-        print("stacked rows: shown files \(order), \(isDiffRight ? "the PR's changes ok" : "MISMATCH, not the PR's changes")")
-        let isEarlierRight = after.first { $0.key == earlier.key }?.value.first { $0.text.hasPrefix("auth ") }?.text.hasPrefix("auth chore/node-26 → chore/pre-node-26 ") == true
-        print("stacked rows: the #642 auth row keeps its checkout, \(isEarlierRight ? "ok" : "MISMATCH")")
-        print("stacked rows: \([isRowRight, isOnlyOneSelected, isDiffRight, isEarlierRight].allSatisfy(\.self) ? "PASS" : "FAIL")")
+        print("stacked rows: shown files \(order), \(isDiffRight ? "PASS" : "FAIL, not the PR's changes")")
     }
 
     static func focusReviewList(in window: NSWindow) {
@@ -164,6 +138,15 @@ extension Snapshot {
             ("acme/docs", 91, "Document invoice usage", .merged, nil),
             ("acme/docs", 92, "Explain the CSV export format", .open, "csv-format"),
         ]
+        if reviewSections == "three" {
+            rows += [
+                ("acme/billing", 51, "Count usage per invoice line", .merged, nil),
+                ("acme/billing", 52, "Add the usage export schema", .merged, nil),
+                ("acme/billing", 53, "Store usage snapshots nightly", .merged, nil),
+                ("acme/billing", 54, "Backfill usage for old invoices", .merged, nil),
+                ("acme/billing", 55, "Stream the usage export", .closed, nil),
+            ]
+        }
         if reviewSections == "single" {
             rows += tasksReviewExtraRepositories.enumerated().map { index, name in ("acme/\(name)", 31 + index * 10, "Move \(name) to Node 26", index.isMultiple(of: 2) ? .open : .draft, "chore/node-26") }
         }
@@ -173,8 +156,10 @@ extension Snapshot {
         var pullRequests = Dictionary(uniqueKeysWithValues: rows.map { row in
             let link = PullRequestLink(repository: row.repository, number: row.number)
             let url = URL(string: "https://github.com/\(row.repository)/pull/\(row.number)")!
-            let closing = sectionClosing(repository: row.repository, number: row.number, usage: [ClosingIssue(ref: IssueRef(repository: "acme/core", number: 642), title: "Update the runtime to Node 26 from 22", state: .open)])
-            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state, baseRefName: row.head == "chore/node-26" ? "chore/pre-node-26" : nil, headRefName: row.head, closingIssues: closing))
+            let isExport = row.repository == "acme/billing" && (51...55).contains(row.number)
+            let closing = isExport ? [ClosingIssue(ref: IssueRef(repository: "acme/billing", number: 57), title: "Usage export for invoices", state: .open)] : sectionClosing(repository: row.repository, number: row.number, usage: [ClosingIssue(ref: IssueRef(repository: "acme/core", number: 642), title: "Update the runtime to Node 26 from 22", state: .open)])
+            let closedAt = [.merged, .closed].contains(row.state) ? Date.now.addingTimeInterval(-Double(row.number) * 3600) : nil
+            return (link, PullRequest(number: row.number, url: url, title: row.title, state: row.state, baseRefName: row.head == "chore/node-26" ? "chore/pre-node-26" : nil, headRefName: row.head, closingIssues: closing, closedAt: closedAt, additions: row.number * 37 % 300 + 6, deletions: row.number * 11 % 40))
         })
         for (index, name) in tasksReviewExtraRepositories.prefix(2).enumerated() {
             let number = stackedPullRequestNumbers[index]
@@ -190,6 +175,11 @@ extension Snapshot {
     static let stackedPullRequestFixture = ReviewPullRequestFiles(
         compare: .range(base: String(repeating: "2", count: 40), head: String(repeating: "3", count: 40)),
         files: [ReviewFile(path: "package.json", oldPath: nil, status: .modified, additions: 2, deletions: 1), ReviewFile(path: "src/runtime.ts", oldPath: nil, status: .added, additions: 14, deletions: nil)]
+    )
+
+    static let exportPullRequestFixture = ReviewPullRequestFiles(
+        compare: .range(base: String(repeating: "4", count: 40), head: String(repeating: "5", count: 40)),
+        files: [ReviewFile(path: "Sources/Usage/InvoiceLine.swift", oldPath: nil, status: .added, additions: 81, deletions: nil), ReviewFile(path: "Sources/Usage/UsageCounter.swift", oldPath: nil, status: .modified, additions: 12, deletions: 1)]
     )
 
     static let tasksReviewManyRepositories = UserDefaults.standard.bool(forKey: "snapshotReviewManyRepos")
@@ -239,7 +229,9 @@ extension Snapshot {
         while Date.now < deadline, store.sessionReviewModels.count < 3 || store.sessionReviewModels.contains(where: { $0.changes == nil && $0.error == nil }) { try? await Task.sleep(for: .milliseconds(100)) }
         if let scope = UserDefaults.standard.string(forKey: "snapshotReviewScope") { store.reviewScopes[own] = scope }
         if let name = UserDefaults.standard.string(forKey: "snapshotReviewRepoTab"), let task = store.task(containing: own) {
-            store.reviewRepoTabs[task.id] = name == "all" ? name : RepositoryRoot.resolve(tasksReviewFolder + "/" + name)
+            let parts = name.split(separator: "#").map(String.init)
+            let root = RepositoryRoot.resolve(tasksReviewFolder + "/" + parts[0])
+            store.reviewRepoTabs[task.id] = if name == "overview" { nil } else if parts.count == 2, let number = Int(parts[1]) { ReviewRepoSelection.id(root: root, pullRequest: number) } else { root }
         }
         try? await Task.sleep(for: .seconds(2))
         print("transcript of \(own): \(store.index.url(ofSession: own)?.lastPathComponent ?? "not indexed") (claude directory \(Store.claudeDirectory.path)), edited repositories \(store.editedRepositories[own]?.keys.map { URL(filePath: $0).lastPathComponent } ?? [])")
@@ -260,7 +252,7 @@ extension Snapshot {
         let models = [("billing", store.reviewModels[own]), ("web", store.reviewModels[key("web")]), ("infra", store.reviewModels[key("infra")])]
         if let task = store.task(containing: own) {
             let members = task.sessionIDs.compactMap { store.sessionsByID[$0] }
-            print("task card: \(store.title(of: task)) | issue \(task.issue.map { "\($0.repository)#\($0.number)" } ?? "none") | members \(members.map(\.id)) | PRs \(store.pullRequestCount(of: members, in: task)) | members shown \(store.expandedReviewTasks.contains(task.id))")
+            print("task card: \(store.title(of: task)) | issue \(task.issue.map { "\($0.repository)#\($0.number)" } ?? "none") | members \(members.map(\.id)) | PRs \(store.pullRequestCount(of: members, in: task))")
         } else {
             print("task card: none")
         }
@@ -278,7 +270,7 @@ extension Snapshot {
         describeRepositories("at start")
         save(".stack.png")
         if reviewSections == "single", UserDefaults.standard.bool(forKey: "snapshotReviewStackedRows") {
-            await probeStackedIssueRows(store: store, own: own, save: save)
+            await probeStackedPullRequest(store: store, own: own, save: save)
             return
         }
         let repositoryRows = { (label: String) in
@@ -399,15 +391,6 @@ extension Snapshot {
         describeRepositories("web collapsed")
         save(".web-collapsed.png")
         store.reviewRepositoryExpansion[webRoot] = nil
-        if let task = store.task(containing: own) {
-            await click("chevron", 1)
-            print("after clicking the card's chevron: members shown \(store.expandedReviewTasks.contains(task.id))")
-            save(".card-folded.png")
-            await click("chevron", 1)
-            print("after clicking it again: members shown \(store.expandedReviewTasks.contains(task.id))")
-            await click("member", 1)
-            print("after clicking the current member's row: selected session \(store.selectedSessionID ?? "-"), tabs \(store.tabs.count)")
-        }
         models.first { $0.0 == "infra" }?.1?.comments = [ReviewComment(id: "infra-comment", path: "cache.yml", line: 1, endLine: 1, text: "Pin the cache version.", snippet: "cache: v1")]
         models.first { $0.0 == "billing" }?.1?.comments = [ReviewComment(id: "billing-comment", path: "src/csv.swift", line: 1, endLine: 1, text: "Quote the header row.", snippet: "func csv() {}", compare: .committed)]
         try? await Task.sleep(for: .seconds(1))
