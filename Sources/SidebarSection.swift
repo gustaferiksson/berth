@@ -47,6 +47,7 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
     let count: Int?
     var tint: Color?
     var files: [ReviewFile]?
+    var symbol: String?
     @Binding var isExpanded: Bool
     let accessory: Accessory?
     let replacementTitle: ReplacementTitle?
@@ -78,6 +79,11 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
                 } label: {
                     HStack(spacing: 6) {
                         chevron
+                        if let symbol {
+                            Image(systemName: symbol)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
                         Text(title)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -95,7 +101,7 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
             }
 
             ZStack(alignment: .trailing) {
-                if replacementTitle == nil, !isExpanded || showsHeadersAsRows, let count {
+                if replacementTitle == nil, !isExpanded || showsHeadersAsRows || symbol != nil, let count {
                     Text(count, format: .number)
                         .font(.caption.monospacedDigit())
                         .fixedSize()

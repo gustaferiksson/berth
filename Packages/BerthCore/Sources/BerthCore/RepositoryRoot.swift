@@ -2,9 +2,11 @@ import Foundation
 
 public enum RepositoryRoot {
     public static func resolve(_ folder: String) -> String {
-        guard let repository = enclosingRepository(folder) else { return folder }
+        repository(folder) ?? folder
+    }
 
-        return repository.mainCheckout ?? repository.root.path
+    public static func repository(_ folder: String) -> String? {
+        enclosingRepository(folder).map { $0.mainCheckout ?? $0.root.path }
     }
 
     public static func checkout(_ folder: String) -> String {

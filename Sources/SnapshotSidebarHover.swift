@@ -163,7 +163,7 @@ struct SnapshotRowHeightProbe: ViewModifier {
             return 1
         }
 
-        print("row heights uniform PASS (\(rows.count) rows at \(Int(SidebarRowLayout.twoLineHeight)) pt, \(heights.count - rows.count) child rows at \(Int(SidebarRowLayout.childHeight)) pt)")
+        print("row heights uniform PASS (\(rows.count) rows at \(Int(SidebarRowLayout.twoLineHeight)) pt, \(heights.count - rows.count) one-line and child rows at \(Int(SidebarRowLayout.oneLineHeight)) pt)")
         return 0
     }
 }

@@ -131,15 +131,17 @@ public struct SessionGrouping: Sendable {
     public let mode: GroupingMode
     public let customGroups: [CustomGroup]
     public let repositoryRoots: [String: String]
+    public let gitRoots: Set<String>
     public let showsHeadless: Bool
     public let now: Date
     public let calendar: Calendar
     private let recentBoundaries: RecentBucket.Boundaries?
 
-    public init(mode: GroupingMode, customGroups: [CustomGroup], repositoryRoots: [String: String], showsHeadless: Bool = false, now: Date = .now, calendar: Calendar = .current) {
+    public init(mode: GroupingMode, customGroups: [CustomGroup], repositoryRoots: [String: String], gitRoots: Set<String> = [], showsHeadless: Bool = false, now: Date = .now, calendar: Calendar = .current) {
         self.mode = mode
         self.customGroups = customGroups
         self.repositoryRoots = repositoryRoots
+        self.gitRoots = gitRoots
         self.showsHeadless = showsHeadless
         self.now = now
         self.calendar = calendar
@@ -153,8 +155,11 @@ public struct SessionGrouping: Sendable {
     public func kind(forFolder folder: String, lastPrompt: Date) -> SessionGroup.Kind {
         if mode == .tasks { return .tasks }
         if let group = customGroups.first(where: { $0.matches(folder) }) { return .custom(group) }
-        if let recentBoundaries { return .recent(recentBoundaries.bucket(for: lastPrompt)) }
-        return .folder(repositoryRoots[folder] ?? folder)
+        let root = repositoryRoots[folder] ?? folder
+        guard let recentBoundaries, !gitRoots.contains(root) else { return .folder(root) }
+
+        let bucket = recentBoundaries.bucket(for: lastPrompt)
+        return .recent(bucket == .yesterday ? .thisWeek : bucket)
     }
 
     public func groups(_ sessions: [SessionSummary]) -> [SessionGroup] {
@@ -165,14 +170,10 @@ public struct SessionGrouping: Sendable {
         }
 
         let custom = customGroups.map { SessionGroup(kind: .custom($0), sessions: byKind[.custom($0)] ?? []) }
-        let automatic = byKind.filter { if case .custom = $0.key { false } else { true } }
-            .map { SessionGroup(kind: $0.key, sessions: $0.value) }
-            .sorted { lhs, rhs in
-                guard case let .recent(left) = lhs.kind, case let .recent(right) = rhs.kind else { return lhs.lastPrompt > rhs.lastPrompt }
-
-                return RecentBucket.allCases.firstIndex(of: left)! < RecentBucket.allCases.firstIndex(of: right)!
-            }
-        return Self.place(custom, among: automatic)
+        let folders = byKind.compactMap { kind, sessions in if case .folder = kind { SessionGroup(kind: kind, sessions: sessions) } else { nil } }
+            .sorted { $0.lastPrompt > $1.lastPrompt }
+        let recent = RecentBucket.allCases.compactMap { bucket in byKind[.recent(bucket)].map { SessionGroup(kind: .recent(bucket), sessions: $0) } }
+        return Self.place(custom, among: folders + recent)
     }
 
     public func active(_ sessions: [SessionSummary], live: [String: LiveSession]) -> [SessionSummary] {

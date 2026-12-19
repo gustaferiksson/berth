@@ -14,6 +14,8 @@ nonisolated struct PullRequest: Sendable, Hashable, Codable {
     var reviewDecision: InboxPullRequest.ReviewDecision?
     var closedAt: Date?
     var commentCount = 0
+    var additions: Int?
+    var deletions: Int?
 
     var link: PullRequestLink? { PullRequestLink.parse(url.absoluteString) }
 }
@@ -145,6 +147,8 @@ nonisolated enum PullRequestStatus {
             let closedAt: String?
             let closingIssuesReferences: Closing?
             let comments: Comments?
+            let additions: Int?
+            let deletions: Int?
         }
 
         let data: Payload?
@@ -172,7 +176,7 @@ nonisolated enum PullRequestStatus {
         }
     }
 
-    private static let nodeFields = "number url title state isDraft baseRefName headRefName headRepository { nameWithOwner } statusCheckRollup { state } reviewDecision closedAt comments { totalCount } closingIssuesReferences(first: 5) { nodes { number title state stateReason repository { nameWithOwner } } }"
+    private static let nodeFields = "number url title state isDraft baseRefName headRefName headRepository { nameWithOwner } statusCheckRollup { state } reviewDecision closedAt comments { totalCount } additions deletions closingIssuesReferences(first: 5) { nodes { number title state stateReason repository { nameWithOwner } } }"
 
     static func stack(_ key: ReviewPullRequestStackKey) -> ReviewPullRequestStack? {
         let parts = key.repository.split(separator: "/", omittingEmptySubsequences: false)
@@ -279,7 +283,7 @@ nonisolated enum PullRequestStatus {
 
     private static func pullRequest(_ node: Response.Node) -> PullRequest {
         let state: PullRequestState = node.state == "MERGED" ? .merged : node.state == "CLOSED" ? .closed : node.isDraft ? .draft : .open
-        return PullRequest(number: node.number, url: node.url, title: node.title, state: state, baseRefName: node.baseRefName, headRefName: node.headRefName, checks: node.statusCheckRollup.map { PullRequestChecks.State($0.state) }, closingIssues: node.closingIssuesReferences?.nodes.map { ClosingIssue(ref: IssueRef(repository: $0.repository.nameWithOwner, number: $0.number), title: $0.title, state: IssueState(state: $0.state, reason: $0.stateReason)) } ?? [], reviewDecision: node.reviewDecision.flatMap(InboxPullRequest.ReviewDecision.init(rawValue:)), closedAt: node.closedAt.flatMap { try? Date.ISO8601FormatStyle().parse($0) }, commentCount: node.comments?.totalCount ?? 0)
+        return PullRequest(number: node.number, url: node.url, title: node.title, state: state, baseRefName: node.baseRefName, headRefName: node.headRefName, checks: node.statusCheckRollup.map { PullRequestChecks.State($0.state) }, closingIssues: node.closingIssuesReferences?.nodes.map { ClosingIssue(ref: IssueRef(repository: $0.repository.nameWithOwner, number: $0.number), title: $0.title, state: IssueState(state: $0.state, reason: $0.stateReason)) } ?? [], reviewDecision: node.reviewDecision.flatMap(InboxPullRequest.ReviewDecision.init(rawValue:)), closedAt: node.closedAt.flatMap { try? Date.ISO8601FormatStyle().parse($0) }, commentCount: node.comments?.totalCount ?? 0, additions: node.additions, deletions: node.deletions)
     }
 
     static func inbox() -> [InboxPullRequest]? {

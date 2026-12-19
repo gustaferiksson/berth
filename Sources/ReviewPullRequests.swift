@@ -190,6 +190,97 @@ private struct ReviewPullRequestCardChrome: ViewModifier {
     }
 }
 
+struct ReviewPullRequestStrip: View {
+    let entry: ReviewPullRequest
+    let model: ReviewModel
+    let detail: PullRequestDetail?
+    let total: (additions: Int, deletions: Int)?
+    @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let pullRequest = entry.pullRequest
+        let decision = detail?.reviewDecision.flatMap(InboxPullRequest.ReviewDecision.init(rawValue:)) ?? pullRequest.reviewDecision
+        Button {
+            store.reveal(.pullRequest(entry.id))
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Label {
+                    Text(pullRequest.title)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(theme.foreground)
+                        .lineLimit(1)
+                } icon: {
+                    OcticonImage(Octicon(pullRequest.state))
+                        .foregroundStyle(pullRequest.state.color(in: theme))
+                }
+                .labelStyle(CompactLabel())
+                HStack(spacing: 6) {
+                    Text(verbatim: "#\(entry.id.number)")
+                        .monospacedDigit()
+                    PullRequestStatePill(pullRequest: pullRequest)
+                    if pullRequest.state == .open, let decision {
+                        Text(decision.reviewAppearance(in: theme).label)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    ReviewFileStats(additions: pullRequest.additions ?? detail?.additions ?? total?.additions, deletions: pullRequest.deletions ?? detail?.deletions ?? total?.deletions)
+                }
+                .font(.caption)
+                .foregroundStyle(theme.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(pullRequest.title)
+        .modifier(ReviewIssueCardChrome())
+        .contextMenu { ReviewPullRequestActions(entry: entry, model: model) }
+    }
+}
+
+struct ReviewBranchStrip: View {
+    let ahead: Int
+    let base: String
+    let createPullRequest: (() -> Void)?
+    let isAgentLive: Bool
+    @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Label { Text("No pull request") } icon: { OcticonImage(.pullRequest) }
+                    .labelStyle(CompactLabel())
+                    .font(.callout)
+                Spacer(minLength: 4)
+                if let createPullRequest, ahead > 0 {
+                    Button("Create", action: createPullRequest)
+                        .controlSize(.small)
+                        .disabled(!isAgentLive)
+                        .help(isAgentLive ? "Paste a prompt asking the agent to push this branch and open a pull request" : "The agent isn’t running in this tab")
+                }
+            }
+            Text(verbatim: "\(ahead) \(ahead == 1 ? "commit" : "commits") ahead of \(base.trimmingPrefix("origin/"))")
+                .font(.caption)
+        }
+        .foregroundStyle(theme.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ReviewIssueCardChrome())
+        .contextMenu {
+            if let createPullRequest {
+                Button("Create Pull Request…", action: createPullRequest)
+                    .disabled(!isAgentLive)
+            }
+            Button("Add Existing Pull Request…") { AppAction.showPullRequestInReview.perform(on: store) }
+        }
+    }
+}
+
 struct ReviewPullRequestEmpty: View {
     let changes: ReviewChanges
     let status: ReviewBranchStatus
@@ -395,7 +486,7 @@ struct ReviewPullRequestStackRows: View {
     }
 }
 
-private struct ReviewPullRequestActions: View {
+struct ReviewPullRequestActions: View {
     let entry: ReviewPullRequest
     let model: ReviewModel
     @AppStorage(ProjectsModel.enabledKey) private var projectsEnabled = false

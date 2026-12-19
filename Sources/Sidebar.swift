@@ -240,6 +240,7 @@ private struct SidebarList: View, Equatable {
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
     @AppStorage("collapsedTasks") private var collapsedTasks = ""
     @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.show
+    @AppStorage(HistoryRowLine.key) private var historyRowLine = HistoryRowLine.off
     @AppStorage("archivedExpanded") private var isArchiveExpanded = false
     @AppStorage("snoozedExpanded") private var isSnoozedExpanded = false
     @State private var expandedGroups = Snapshot.expandedGroups
@@ -388,6 +389,7 @@ private struct SidebarList: View, Equatable {
             }
         }
         .environment(\.sidebarRowSize, .small)
+        .environment(\.historyRowLine, historyRowLine)
         .modifier(FocusableWhenShown(segment: segment, isFocused: $isFocused))
         .focusEffectDisabled()
         .onChange(of: isFocused) { store.isSidebarListFocused = isFocused }
@@ -613,19 +615,20 @@ private struct SidebarList: View, Equatable {
                 .id(SidebarItem.tab(id))
         }
         let sectionRows = rows(of: group.entries, kind: group.layout.source.kind)
+        let place: SessionItem.Place = [.active, .tasks].contains(group.layout.source.kind) ? .group : .history
         ForEach(Array(sectionRows.enumerated()), id: \.element) { _, row in
             switch row {
             case let .session(id):
-                SessionItem(id: id, place: .group, delegates: delegates(of: id), select: select)
+                SessionItem(id: id, place: place, delegates: delegates(of: id), select: select)
                     .id(SidebarItem.session(id))
 
             case let .task(id):
                 let memberIDs = group.entries.first { $0.id == id }?.memberIDs ?? []
-                TaskItem(id: id, memberIDs: memberIDs, isExpanded: taskExpansion(of: id), rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                TaskItem(id: id, memberIDs: memberIDs, isExpanded: taskExpansion(of: id), isOneLine: place == .history && historyRowLine == .off, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
                     .id(SidebarItem.task(id))
 
             case let .member(id):
-                SessionItem(id: id, place: .group, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, delegates: delegates(of: id), select: select)
+                SessionItem(id: id, place: place, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, delegates: delegates(of: id), select: select)
                     .id(SidebarItem.session(id))
             }
         }
@@ -650,6 +653,7 @@ private struct SidebarList: View, Equatable {
             title: source.title,
             help: source.folder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? custom.map { $0.rules.map { ($0.path as NSString).abbreviatingWithTildeInPath }.joined(separator: ", ") } ?? source.title,
             count: group.count,
+            symbol: source.folder == nil ? nil : "folder",
             isExpanded: expansion,
             accessory: singleFolder != nil || custom != nil ? newSessionAccessory(folder: singleFolder, custom: custom) : nil,
             replacementTitle: rename
@@ -826,6 +830,7 @@ private struct SessionItem: View {
         case attention
         case pinned
         case group
+        case history
         case snoozed
         case archived
     }
@@ -840,10 +845,12 @@ private struct SessionItem: View {
     var delegates: [SidebarItem] = []
     let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
+    @Environment(\.historyRowLine) private var historyRowLine
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let session = store.sessionsByID[id]
+        let history = [.history, .snoozed, .archived].contains(place) ? historyRowLine : nil
         let isDelegate = store.isDelegate(id)
         let tab = store.tab(forSession: id)
         let live = store.liveBySession[id]
@@ -876,7 +883,7 @@ private struct SessionItem: View {
                         suggestion: suggestionLabel,
                         issue: store.singleSessionTasksBySessionID[id]?.issue,
                         isArchived: place == .archived,
-                        isSnoozed: place == .snoozed,
+                        history: history,
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
                         waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
@@ -888,7 +895,7 @@ private struct SessionItem: View {
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: isDelegate ? SidebarRowLayout.childHeight : SidebarRowLayout.twoLineHeight) {
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: isDelegate ? SidebarRowLayout.childHeight : history == .off ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight) {
                 select(.session(id))
             })
             .help(place == .snoozed ? snoozeHelp : "")
@@ -912,10 +919,11 @@ private struct SessionItem: View {
         guard store.usesTaskRows else { return nil }
 
         let heading = task.flatMap { store.sessionTasksByID[$0.id] }
-        let isMember = place == .group && isTaskMember
+        let isGrouped = [.group, .history].contains(place)
+        let isMember = isGrouped && isTaskMember
         let members: [SessionSummary] = if isMember {
             heading?.sessions ?? []
-        } else if place == .group {
+        } else if isGrouped {
             []
         } else {
             task?.sessionIDs.compactMap { store.sessionsByID[$0] } ?? []
@@ -1281,6 +1289,7 @@ private struct TaskItem: View {
     let id: String
     let memberIDs: [String]
     @Binding var isExpanded: Bool
+    var isOneLine = false
     let rename: (SessionTask) -> Void
     let markDone: (SessionTask) -> Void
     let delete: (SessionTask) -> Void
@@ -1292,11 +1301,11 @@ private struct TaskItem: View {
         // A layout container makes the row one static view, so List builds only the visible rows.
         HStack(spacing: 0) {
             if let task {
-                TaskRow(task: task, memberIDs: memberIDs, isExpanded: isExpanded)
+                TaskRow(task: task, memberIDs: memberIDs, isExpanded: isExpanded, isOneLine: isOneLine)
             }
         }
         .modifier(TaskHoverTrigger(taskID: id, store: store))
-        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id, hiddenMembers: isExpanded ? [] : memberIDs.map(SidebarItem.session)) {
+        .modifier(RowChrome(item: .task(id), hoverID: task?.title ?? id, height: isOneLine ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight, hiddenMembers: isExpanded ? [] : memberIDs.map(SidebarItem.session)) {
             isExpanded.toggle()
         })
         .contextMenu {
