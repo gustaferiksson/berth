@@ -243,11 +243,13 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
         }
         cachedBlocks = nil
         if let source, let known = Self.fits.object(forKey: source)?[width] as? [CGFloat] {
+            // swiftlint:disable:next whole_document_layout - Replacing table text invalidates the fragments even on a cached fit.
             if reflowsTables { manager.ensureLayout(for: manager.documentRange) }
             fitted = (width, known[0], known[1])
             return known[0]
         }
 
+        // swiftlint:disable:next whole_document_layout - SwiftUI needs the full height of this single message run.
         manager.ensureLayout(for: manager.documentRange)
         let blocks = blocks()
         let height = ceil(max(manager.usageBoundsForTextContainer.maxY, blocks.map(\.rect.maxY).max() ?? 0))

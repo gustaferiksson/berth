@@ -9,7 +9,7 @@ public enum AntigravityLaunch {
             let model = options.model.map { " --model \($0)" } ?? ""
             let effort = options.effort.map { " --effort \($0)" } ?? ""
             let mode = options.startsInPlan ? " --mode plan" : ""
-            let launch = start == .newInWorktree ? #"wt switch --create "agy-$(date +%m%d-%H%M%S)" --no-cd -x agy --"# : "agy"
+            let launch = start == .newInWorktree ? #"wt switch --create "agy-$(date +%m%d-%H%M%S)-$$" --no-cd -x agy --"# : "agy"
             let settings = " ${\(settingsVariable):+--settings} ${\(settingsVariable):+\"$\(settingsVariable)\"}"
             return "/bin/zsh -ilc '\(launch)\(model)\(effort)\(mode)\(settings) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
         }

@@ -228,6 +228,10 @@ custom_rules:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'
     message: 'Reading layoutManager on an NSTextView silently switches it to TextKit 1. Use textLayoutManager, or disable this line on a view built with usingTextLayoutManager: false.'
+  whole_document_layout:
+    name: Whole Document Layout
+    regex: 'ensureLayout\(for:\s*[\w.]*documentRange\)'
+    message: 'Laying out a whole document on every width change stalls sidebar animations. Lay out the visible range and measure wraps once the width settles.'
   line_fragment_padding:
     name: Line Fragment Padding
     regex: 'lineFragmentPadding\s*=\s*(?!0\b|\s)'

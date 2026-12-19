@@ -96,7 +96,7 @@ awk 'BEGIN { for (i = 1; i <= 3000; i++) printf "    let total%d = rows[%d].amou
 git -C "$DIFF_REPO" add -A
 git -C "$DIFF_REPO" commit -qm base
 awk 'BEGIN { for (i = 1; i <= 3000; i++) if (i % 5 == 0) printf "    let total%d = (rows[%d].amount * rate).rounded(scale: 2) // ledger row %d\n", i, i, i; else printf "    let total%d = rows[%d].amount * rate // ledger row %d\n", i, i, i }' > "$DIFF_REPO/Ledger.swift"
-REVIEW="-snapshotReview $DIFF_REPO -snapshotReviewFile Ledger.swift -reviewEnabled YES -languageServersEnabled NO -snapshotReviewWidth 1800 -snapshotPerf YES -snapshotPerfRounds 3 -snapshotPerfSteps diffopen,diffscroll"
+REVIEW="-snapshotReview $DIFF_REPO -snapshotReviewFile Ledger.swift -reviewEnabled YES -languageServersEnabled NO -snapshotReviewWidth 1800 -snapshotPerf YES"
 
 wait_for_load() {
   [[ -n "${MAX_LOAD:-}" ]] || return 0
@@ -116,7 +116,7 @@ launch() {
   mkdir -p "$home/.claude"
   log="$OUT/$name-$run.log"
   { uptime; ps -Ao pcpu,comm -r | head -8 || true; } > "$OUT/$name-$run.load"
-  env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" GIT_CEILING_DIRECTORIES="$OUT" "$APP" -snapshot "$OUT/$name-$run.png" "$@" > "$log" 2>&1 || echo "run $run $name failed, see $log" >&2
+  env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" GIT_CEILING_DIRECTORIES="$OUT" "$APP" -snapshot "$OUT/$name-$run.png" "$@" > "$log" 2> "$log.stderr" || echo "run $run $name failed, see $log.stderr" >&2
   grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
   grep -E '^perf (toggleframes|dividersteps) [{]' "$log" | sed -E 's/^perf (toggleframes|dividersteps) //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/toggles.jsonl" || true
 }
@@ -139,7 +139,15 @@ for run in $(seq "$RUNS"); do
   done
   if [[ -z "$ONLY" || ",$ONLY," == *",review-diff,"* ]]; then
     # shellcheck disable=SC2086
-    launch review-diff "$run" $REVIEW
+    launch review-diff "$run" $REVIEW -snapshotPerfRounds 3 -snapshotPerfSteps diffopen,diffscroll
+  fi
+  if [[ -z "$ONLY" || ",$ONLY," == *",review-wrapped,"* ]]; then
+    # shellcheck disable=SC2086
+    launch review-wrapped "$run" $REVIEW -reviewWrapsLines YES -reviewDiffLayout sideBySide -snapshotReviewResize 2100 -snapshotPerfRounds 1 -snapshotPerfSteps togglefps
+    for phase in review resized; do
+      grep -q "^$phase side by side, .*hunks 600, checked 599, misaligned 0, unchanged pairs misaligned 0, off top(ofRow:) 0:" "$OUT/review-wrapped-$run.log" ||
+        { echo "FAIL review-wrapped run $run missing or misaligned $phase diff" >&2; exit 1; }
+    done
   fi
 
   [[ -z "$ONLY" || ",$ONLY," == *",document-tabs,"* ]] || continue
@@ -149,4 +157,11 @@ done
 
 { report "$OUT/rows.jsonl"; echo; report_frames "$OUT/rows.jsonl"; echo; toggle_budget "$OUT/toggles.jsonl" || true; } | tee "$OUT/report.md"
 echo "rows and logs in $OUT" >&2
+if [[ -z "$ONLY" || ",$ONLY," == *",review-wrapped,"* ]]; then
+  jq -r 'select(.scenario == "review-wrapped") | "review-wrapped run \(.run) \(.toggle) \(.direction)  \(.ticks) ticks, \(.droppedFrames) dropped, \(.mainTotalMs) ms main"' "$OUT/toggles.jsonl" | tee -a "$OUT/report.md"
+  jq -es --argjson runs "$RUNS" '
+    map(select(.scenario == "review-wrapped")) | length == 4 * $runs and (unique_by(.run, .toggle, .direction) | length == 4 * $runs)
+    and all(.ticks > 0 and (.droppedFrames | type == "number" and . <= 2))
+  ' "$OUT/toggles.jsonl" >/dev/null || { echo "FAIL review-wrapped requires four measured toggles per run and at most two dropped frames per toggle" >&2; exit 1; }
+fi
 toggle_budget "$OUT/toggles.jsonl" > /dev/null
