@@ -33,4 +33,46 @@ extension Store {
         UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "openTabs")
         control.saveDelegates()
     }
+
+    func scheduleDefaultsSave(for key: String, _ value: @escaping () -> Any?) {
+        guard persistsTabs else { return }
+
+        pendingDefaultsSaves[key] = { UserDefaults.standard.set(value(), forKey: key) }
+        scheduleDefaultsFlush()
+    }
+
+    func scheduleJSONDefaultsSave(for key: String, _ value: @escaping () -> some Encodable) {
+        guard persistsTabs else { return }
+
+        pendingDefaultsSaves[key] = {
+            if let data = try? JSONEncoder().encode(value()) {
+                UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: key)
+            }
+        }
+        scheduleDefaultsFlush()
+    }
+
+    func flushDefaultsSaves() {
+        defaultsSaveTask?.cancel()
+        defaultsSaveTask = nil
+        guard persistsTabs else {
+            pendingDefaultsSaves.removeAll()
+            return
+        }
+
+        let saves = pendingDefaultsSaves
+        pendingDefaultsSaves.removeAll()
+        for write in saves.values { write() }
+    }
+
+    private func scheduleDefaultsFlush() {
+        guard defaultsSaveTask == nil else { return }
+
+        defaultsSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+
+            self?.flushDefaultsSaves()
+        }
+    }
 }

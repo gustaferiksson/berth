@@ -331,6 +331,13 @@ custom_rules:
     included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
     excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
     severity: error
+  persistence_in_didset:
+    name: Persistence in didSet
+    regex: 'didSet\s*\{[^}\n]*(?:UserDefaults\.standard\.set|JSONEncoder\(\))'
+    message: 'didSet runs on every write. Persist through the debounced writer.'
+    included: '(?:Sources|Packages/BerthUI/Sources|BerthRemote)/'
+    excluded: 'Packages/BerthCore/|Sources/Snapshot\w*\.swift'
+    severity: error
 
   # SwiftUI modernisation
   navigation_view:

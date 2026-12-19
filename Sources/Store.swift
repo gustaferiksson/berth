@@ -140,6 +140,8 @@ final class Store {
     @ObservationIgnored private var isReviewPreparationPending = false
     @ObservationIgnored var isTabSavePending = false
     @ObservationIgnored var isSeenSavePending = false
+    @ObservationIgnored var pendingDefaultsSaves: [String: () -> Void] = [:]
+    @ObservationIgnored var defaultsSaveTask: Task<Void, Never>?
     @ObservationIgnored var sidebarRows: [SidebarItem: SidebarRowState] = [:]
     @ObservationIgnored var selectedSidebarItems: Set<SidebarItem> = []
     @ObservationIgnored var unreadSessionIDs: Set<String> = []
@@ -238,26 +240,20 @@ final class Store {
     }
 
     var showsDeviceFrame: Bool = UserDefaults.standard.object(forKey: SimulatorSettings.deviceFrameKey) as? Bool ?? true {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(showsDeviceFrame, forKey: SimulatorSettings.deviceFrameKey) }
-        }
+        didSet { scheduleDefaultsSave(for: SimulatorSettings.deviceFrameKey) { self.showsDeviceFrame } }
     }
 
     var simulatorScale: SimulatorScale = UserDefaults.standard.string(forKey: "simulatorScale").flatMap(SimulatorScale.init(rawValue:)) ?? .fit {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(simulatorScale.rawValue, forKey: "simulatorScale") }
-        }
+        didSet { scheduleDefaultsSave(for: "simulatorScale") { self.simulatorScale.rawValue } }
     }
 
     var rendersMarkdown = UserDefaults.standard.bool(forKey: "rendersMarkdown") {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(rendersMarkdown, forKey: "rendersMarkdown") }
-        }
+        didSet { scheduleDefaultsSave(for: "rendersMarkdown") { self.rendersMarkdown } }
     }
 
     var showsReviewPanel = UserDefaults.standard.bool(forKey: "showsReviewPanel") {
         didSet {
-            if persistsTabs { UserDefaults.standard.set(showsReviewPanel, forKey: "showsReviewPanel") }
+            scheduleDefaultsSave(for: "showsReviewPanel") { self.showsReviewPanel }
             prepareReviewModel()
             refreshEditedRepositories()
         }
@@ -281,12 +277,12 @@ final class Store {
     var reviewMarks: [String: [ControlReviewMark]] = [:]
     private var openedWorktrees: [String: [String]] = [:]
     var reviewWorktrees: [String: [WorktreeEntry]] = [:]
-    @ObservationIgnored var hiddenReviewRepositories: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.hiddenReviewRepositoriesKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(hiddenReviewRepositories, forKey: Self.hiddenReviewRepositoriesKey) } } }
-    @ObservationIgnored var addedReviewFolders: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
+    @ObservationIgnored var hiddenReviewRepositories: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.hiddenReviewRepositoriesKey) as? [String: [String]] ?? [:] { didSet { scheduleDefaultsSave(for: Self.hiddenReviewRepositoriesKey) { self.hiddenReviewRepositories } } }
+    @ObservationIgnored var addedReviewFolders: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { scheduleDefaultsSave(for: Self.addedReviewFoldersKey) { self.addedReviewFolders } } }
 
-    var reviewRepositoryExpansion: [String: Bool] = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
+    var reviewRepositoryExpansion: [String: Bool] = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { scheduleDefaultsSave(for: "reviewRepositoryExpansion") { self.reviewRepositoryExpansion } } }
     var reviewRepoTabs: [String: String] = [:]
-    var reviewScopes: [String: String] = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewScopes, forKey: "reviewScopes") } } }
+    var reviewScopes: [String: String] = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { scheduleDefaultsSave(for: "reviewScopes") { self.reviewScopes } } }
     var reviewModels: [String: ReviewModel] = [:] {
         didSet {
             for (id, model) in oldValue where reviewModels[id] !== model { model.stopLanguages() }
@@ -295,7 +291,7 @@ final class Store {
     }
 
     @ObservationIgnored var documentTabs: [String: StoredDocumentTabs] = (UserDefaults.standard.string(forKey: "documentTabs")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: StoredDocumentTabs].self, from: $0) } ?? [:] {
-        didSet { if persistsTabs, let data = try? JSONEncoder().encode(documentTabs) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "documentTabs") } }
+        didSet { scheduleJSONDefaultsSave(for: "documentTabs") { self.documentTabs } }
     }
 
     var conversationFind: ConversationFind?
@@ -337,7 +333,7 @@ final class Store {
     var launcherRole: InboxPullRequest.Role?
     var groupingMode: GroupingMode = SidebarLayoutMigration.groupingMode(stored: UserDefaults.standard.string(forKey: "groupingMode")) {
         didSet {
-            if persistsTabs { UserDefaults.standard.set(groupingMode.rawValue, forKey: "groupingMode") }
+            scheduleDefaultsSave(for: "groupingMode") { self.groupingMode.rawValue }
             applyGroups()
         }
     }
@@ -346,15 +342,13 @@ final class Store {
 
     var customGroups: [CustomGroup] = (UserDefaults.standard.string(forKey: "customGroups")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([CustomGroup].self, from: $0) } ?? [] {
         didSet {
-            if persistsTabs, let data = try? JSONEncoder().encode(customGroups) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "customGroups") }
+            scheduleJSONDefaultsSave(for: "customGroups") { self.customGroups }
             applyGroups()
         }
     }
 
     var tasks: TaskState = Snapshot.fixtureTasks ?? TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).state {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(tasks.storage(keeping: unreadableTasks), forKey: "tasks") }
-        }
+        didSet { scheduleDefaultsSave(for: "tasks") { self.tasks.storage(keeping: self.unreadableTasks) } }
     }
 
     private(set) var sessionTasks: [SessionTask] = [] {
@@ -393,19 +387,19 @@ final class Store {
     }
 
     @ObservationIgnored var pullRequestMemory = PullRequestMemory(storage: UserDefaults.standard.string(forKey: "sessionPullRequests")) {
-        didSet { if persistsTabs, pullRequestMemory != oldValue { UserDefaults.standard.set(pullRequestMemory.storage, forKey: "sessionPullRequests") } }
+        didSet { if pullRequestMemory != oldValue { scheduleDefaultsSave(for: "sessionPullRequests") { self.pullRequestMemory.storage } } }
     }
 
     @ObservationIgnored private(set) var listedIDs: [Agent: Set<String>] = Dictionary(uniqueKeysWithValues: Agent.allCases.map { ($0, Set(UserDefaults.standard.stringArray(forKey: "\($0.rawValue)SessionIDs") ?? [])) }) {
         didSet {
-            guard persistsTabs else { return }
-
-            for (agent, ids) in listedIDs where ids != oldValue[agent] { UserDefaults.standard.set(ids.sorted(), forKey: "\(agent.rawValue)SessionIDs") }
+            for (agent, ids) in listedIDs where ids != oldValue[agent] {
+                scheduleDefaultsSave(for: "\(agent.rawValue)SessionIDs") { self.listedIDs[agent]?.sorted() ?? [] }
+            }
         }
     }
 
     var flaggedIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "flaggedSessions") ?? []) {
-        didSet { if persistsTabs { UserDefaults.standard.set(flaggedIDs.sorted(), forKey: "flaggedSessions") } }
+        didSet { scheduleDefaultsSave(for: "flaggedSessions") { self.flaggedIDs.sorted() } }
     }
 
     var isAppActive = true {
@@ -446,7 +440,7 @@ final class Store {
             guard oldValue != issueLinks else { return }
 
             taskSessionInputs += 1
-            if persistsTabs { UserDefaults.standard.set(issueLinks.storage, forKey: "issueLinks") }
+            scheduleDefaultsSave(for: "issueLinks") { self.issueLinks.storage }
             formTasks()
         }
     }
@@ -542,19 +536,19 @@ final class Store {
     @ObservationIgnored private var clonesScannedAt = Date.distantPast
     @ObservationIgnored private var cloneScan: Task<Void, Never>?
     @ObservationIgnored private var archivedAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "archivedSessions") as? [String: Date] ?? [:] {
-        didSet { if persistsTabs { UserDefaults.standard.set(archivedAt, forKey: "archivedSessions") } }
+        didSet { scheduleDefaultsSave(for: "archivedSessions") { self.archivedAt } }
     }
 
     @ObservationIgnored private var snoozes: [String: SessionSnooze] = (UserDefaults.standard.dictionary(forKey: "snoozedSessions") ?? [:]).compactMapValues(SessionSnooze.init(stored:)) {
         didSet {
-            if persistsTabs { UserDefaults.standard.set(snoozes.mapValues(\.stored), forKey: "snoozedSessions") }
+            scheduleDefaultsSave(for: "snoozedSessions") { self.snoozes.mapValues(\.stored) }
             scheduleSnoozeWake()
         }
     }
 
     @ObservationIgnored private var snoozeWake: Task<Void, Never>?
     @ObservationIgnored var pinnedIDs: [String] = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
-        didSet { if persistsTabs { UserDefaults.standard.set(pinnedIDs, forKey: "pinnedSessions") } }
+        didSet { scheduleDefaultsSave(for: "pinnedSessions") { self.pinnedIDs } }
     }
 
     var pendingHandoffs: [Tab.ID: Agent] = [:]
@@ -564,21 +558,17 @@ final class Store {
     var launcherLaunch = LaunchChoice()
     var trackedModes: [Tab.ID: String] = [:]
     var handoffLinks: [String: HandoffLink] = (UserDefaults.standard.string(forKey: "handoffLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: HandoffLink].self, from: $0) } ?? [:] {
-        didSet { if persistsTabs, let data = try? JSONEncoder().encode(handoffLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "handoffLinks") } }
+        didSet { scheduleJSONDefaultsSave(for: "handoffLinks") { self.handoffLinks } }
     }
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
     var delegateStates: [Tab.ID: DelegateState] = [:]
     var delegateSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "delegateSessionIDs") ?? []) {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(delegateSessionIDs.sorted(), forKey: "delegateSessionIDs") }
-        }
+        didSet { scheduleDefaultsSave(for: "delegateSessionIDs") { self.delegateSessionIDs.sorted() } }
     }
 
     var takenOverSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "takenOverSessionIDs") ?? []) {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(takenOverSessionIDs.sorted(), forKey: "takenOverSessionIDs") }
-        }
+        didSet { scheduleDefaultsSave(for: "takenOverSessionIDs") { self.takenOverSessionIDs.sorted() } }
     }
 
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
@@ -589,7 +579,7 @@ final class Store {
                 delegateSessionIDs.subtract(removed)
                 takenOverSessionIDs.subtract(removed)
             }
-            if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") }
+            scheduleJSONDefaultsSave(for: "parentLinks") { self.parentLinks }
         }
     }
 
