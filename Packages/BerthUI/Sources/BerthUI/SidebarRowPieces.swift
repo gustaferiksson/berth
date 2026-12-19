@@ -228,51 +228,6 @@ public struct HarnessBadge: View {
     }
 }
 
-public struct DelegateMark {
-    let harness: Harness
-    let isWaiting: Bool
-
-    public init(harness: Harness, isWaiting: Bool) {
-        self.harness = harness
-        self.isWaiting = isWaiting
-    }
-}
-
-public struct DelegateCapsule: View {
-    let marks: [DelegateMark]
-    let waitingCount: Int
-    @Environment(\.ghosttyTheme) private var theme
-
-    public init(marks: [DelegateMark], waitingCount: Int) {
-        self.marks = marks
-        self.waitingCount = waitingCount
-    }
-
-    public var body: some View {
-        let isWaiting = waitingCount > 0
-        let count = marks.isEmpty ? waitingCount : marks.count
-        let label: LocalizedStringKey = isWaiting ? "^[\(waitingCount) delegate](inflect: true) waiting for you" : "^[\(count) delegate](inflect: true)"
-        HStack(spacing: 3) {
-            HStack(spacing: -4) {
-                ForEach(marks.indices.prefix(3), id: \.self) { index in
-                    HarnessBadge(harness: marks[index].harness, size: 14, ring: marks[index].isWaiting ? theme.needsYou : nil)
-                }
-            }
-            Text(count, format: .number)
-                .font(.caption2.monospacedDigit())
-        }
-        .foregroundStyle(isWaiting ? theme.needsYou : Color.secondary)
-        .padding(.leading, marks.isEmpty ? 5 : 1)
-        .padding(.trailing, 5)
-        .padding(.vertical, 1)
-        .background((isWaiting ? theme.needsYou : Color.primary).opacity(isWaiting ? 0.18 : 0.08), in: .capsule)
-        .fixedSize()
-        .help(label)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-    }
-}
-
 public struct ContextRing: View {
     let context: SessionContext
     let window: Int

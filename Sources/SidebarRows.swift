@@ -28,7 +28,7 @@ struct SessionRow: View {
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
     var waitingChildren = 0
-    var delegates: [DelegateMark] = []
+    var takenOver: [TakenOverDelegate] = []
     let showsLockedNotice: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
@@ -59,8 +59,13 @@ struct SessionRow: View {
         return TaskPresentation(detail: detail, showsPullRequest: true)
     }
 
+    private var state: RowState? {
+        let own = store.rowState(of: live)
+        if case .needsYou = own { return own }
+        return waitingChildren > 0 ? .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") : own
+    }
+
     private func taskContent(_ presentation: TaskPresentation) -> some View {
-        let state = store.rowState(of: live)
         let detail = presentation.detail
         let metadata = [detail.taskTitle, detail.repository, taskPresentation == nil ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
         let caption = Text(verbatim: metadata)
@@ -89,8 +94,7 @@ struct SessionRow: View {
     }
 
     private func historyContent(_ line: HistoryRowLine) -> some View {
-        let state = store.rowState(of: live)
-        return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
+        VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: Self.columnSpacing) {
                 StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness)
                 titleContent
@@ -138,7 +142,15 @@ struct SessionRow: View {
                 .accessibilityHidden(true)
         }
         if let context, let window = ringWindow { ContextRing(context: context, window: window) }
-        if !delegates.isEmpty || waitingChildren > 0 { DelegateCapsule(marks: delegates, waitingCount: waitingChildren) }
+        ForEach(takenOver) { delegate in
+            Button { store.openTakenOver(delegate.id) } label: {
+                HarnessBadge(harness: delegate.harness, size: 14, ring: delegate.isWaiting ? theme.needsYou : nil)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .help("Open “\(delegate.title)”")
+            .accessibilityLabel("Open \(delegate.title)")
+        }
     }
 
     private var ringWindow: Int? {
@@ -315,13 +327,13 @@ struct TabRow: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let state = store.rowState(of: live)
+        let own = store.rowState(of: live)
+        let state: RowState? = if case .needsYou = own { own } else if waitingChildren > 0 { .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") } else { own }
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id))
                 RowTitle(title: tab.title(terminalTitle: terminal.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if waitingChildren > 0 { DelegateCapsule(marks: [], waitingCount: waitingChildren) }
                 if let watch, state == nil {
                     Spacer(minLength: 0)
                     RowGlyph(symbol: "eye", title: watch.title)
@@ -337,33 +349,6 @@ struct TabRow: View {
         }
         .frame(height: SidebarRowLayout.twoLineHeight)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
-    }
-}
-
-struct ChildRow: View {
-    let title: String
-    let harness: Harness
-    let since: Date
-
-    var body: some View {
-        HStack(spacing: 6) {
-            StatusSlot(mark: .harness(harness), state: nil, isUnread: false)
-            Text(title)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(age(since: since))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .frame(height: SidebarRowLayout.childHeight)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue("\(harness.name) agent")
     }
 }
 

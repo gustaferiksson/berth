@@ -67,11 +67,11 @@ extension Snapshot {
         print("PASS Codex tab claimed \(child.id) with no parent or shared task")
         let layout = store.sidebarLayout(filter: "", status: .all)
         let groups = (layout.active.map { [$0] } ?? []) + layout.groups
-        guard groups.flatMap(\.entries).contains(.session(child.id)), !layout.childIDs.values.joined().contains(child.id),
-              store.rowState(of: store.liveBySession[child.id]) != nil, layout.childIDs[parent.id] == [fixture.delegate.id]
-        else { fail("FAIL: the opened session must have a top-level row with status and the delegate must nest") }
+        guard groups.flatMap(\.entries).contains(.session(child.id)), store.rowState(of: store.liveBySession[child.id]) != nil,
+              !groups.flatMap(\.entries).flatMap({ $0.memberIDs + [$0.id] }).contains(fixture.delegate.id)
+        else { fail("FAIL: the opened session must have a top-level row with status and the delegate none") }
 
-        print("PASS the opened session has a top-level row with status and the delegate nests")
+        print("PASS the opened session has a top-level row with status and the delegate has none")
         let deadline = Date.now + 5
         while childTab.terminal.title != readyTitle, Date.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))

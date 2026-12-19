@@ -13,7 +13,7 @@ struct PendingUnload: Equatable, Identifiable {
 extension Store {
     func runningChildren(of parent: String) -> [String] {
         parentLinks.filter { $0.value == parent }.keys.sorted().filter { child in
-            guard isDelegate(child) || handoffLinks[child] != nil, tab(forSession: child) != nil else { return false }
+            guard isDelegate(child) && !takenOverSessionIDs.contains(child) || handoffLinks[child] != nil, tab(forSession: child) != nil else { return false }
 
             let live = liveBySession[child]
             return live == nil || live?.activity == .working || isWaitingOnUser(live)
@@ -130,6 +130,7 @@ extension Store {
             parentClaims[id] = nil
             setParentLink(child: child, parent: parent)
             if isDelegate(child, tabID: id), !delegateSessionIDs.contains(child) { delegateSessionIDs.insert(child) }
+            if delegateStates[id]?.status == .takenOver { takenOverSessionIDs.insert(child) }
         }
     }
 

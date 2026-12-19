@@ -29,7 +29,7 @@ struct RenderTests {
             HStack(spacing: 14) {
                 StatusSlot(mark: .harness(Agent.claude.harness), state: .needsYou("Permission prompt"), isUnread: false)
                 StatusSlot(mark: .harness(Agent.codex.harness), state: nil, isUnread: true, isOpen: true, handoffSource: Agent.claude.harness)
-                DelegateCapsule(marks: [DelegateMark(harness: Agent.codex.harness, isWaiting: false), DelegateMark(harness: Agent.claude.harness, isWaiting: true)], waitingCount: 1)
+                HarnessBadge(harness: Agent.codex.harness, size: 14)
                 ContextRing(context: SessionContext(model: "opus", tokens: 124_000), window: 200_000)
             }
         }
