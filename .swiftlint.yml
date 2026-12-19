@@ -195,6 +195,11 @@ custom_rules:
     name: Observed Terminal State
     regex: '@(?:ObservedObject|StateObject)\s+(?:private\s+)?var\s+\w+:\s*TerminalViewState\b'
     message: 'TerminalViewState also publishes surfaceSize and scrollbar, so an observing view re-renders on every resize frame and every line of output. Read tab.label.title or tab.label.workingDirectory, or .onReceive one publisher with removeDuplicates().'
+  sidebar_selection_callback:
+    name: Sidebar Selection Callback
+    regex: '\b(?:SessionItem|TabItem)\([^\n]*\bselect:\s*select\b'
+    included: 'Sources/Sidebar\.swift$'
+    message: 'Passing the list’s selection method captures the whole layout and invalidates every row when the visible order changes. Let RowChrome handle selection.'
   grouped_identifier_number:
     name: Grouped Identifier Number
     regex: '(?:(?:Text|Label|Button|Toggle|Section|LabeledContent|Link|\.help|\.navigationTitle|\.accessibilityLabel|\.accessibilityValue|\.accessibilityHint)\(|String\(localized: )(?:[\w.]+\.map \{ )?"[^"\n]*(?:[#:]\\\((?!String\()|\\\((?![^)]*String\()(?:[\w.]*\.number|(?:[\w.]*\.)?(?:port|pid|line))\))'

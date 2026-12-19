@@ -333,11 +333,11 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, !layout.attentionIDs.isEmpty || !layout.attentionTabIDs.isEmpty {
                 SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionTabIDs.count + layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
                     ForEach(layout.attentionTabIDs, id: \.self) { id in
-                        TabItem(id: id, waitingDelegates: layout.waitingDelegateCounts[.tab(id), default: 0], card: .whole, select: select)
+                        TabItem(id: id, waitingDelegates: layout.waitingDelegateCounts[.tab(id), default: 0], card: .whole)
                             .id(SidebarItem.tab(id))
                     }
                     ForEach(layout.attentionIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], card: .whole, select: select)
+                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], card: .whole)
                             .id(SidebarItem.session(id))
                     }
                 }
@@ -348,7 +348,7 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, !layout.pinnedIDs.isEmpty {
                 SidebarSection(title: "Pinned", help: "Pinned sessions", count: layout.pinnedIDs.count, isExpanded: expansion(of: Sidebar.pinnedID)) {
                     ForEach(Array(layout.pinnedIDs.enumerated()), id: \.element) { index, id in
-                        SessionItem(id: id, place: .pinned, select: select)
+                        SessionItem(id: id, place: .pinned)
                             .id(SidebarItem.session(id))
                             .draggable(PinDrag(id: id))
                             .modifier(GroupDropTarget<PinDrag>(indicatorOffset: 0) { movePin($0, onto: index) })
@@ -368,7 +368,7 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, !layout.snoozedIDs.isEmpty {
                 SidebarSection(title: "Snoozed", help: "Snoozed sessions", count: layout.snoozedIDs.count, isExpanded: $isSnoozedExpanded) {
                     ForEach(layout.snoozedIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .snoozed, select: select)
+                        SessionItem(id: id, place: .snoozed)
                             .id(SidebarItem.session(id))
                     }
                 }
@@ -376,7 +376,7 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, !layout.archivedIDs.isEmpty {
                 SidebarSection(title: "Done", help: "Done sessions", count: layout.archivedIDs.count, isExpanded: $isArchiveExpanded) {
                     ForEach(layout.archivedIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .archived, select: select)
+                        SessionItem(id: id, place: .archived)
                             .id(SidebarItem.session(id))
                     }
                 }
@@ -384,6 +384,7 @@ private struct SidebarList: View, Equatable {
         }
         .environment(\.sidebarRowSize, .small)
         .environment(\.historyRowLine, historyRowLine)
+        .environment(\.sidebarSelection, SidebarSelection(items: items, isFocused: $isFocused))
         .modifier(FocusableWhenShown(segment: segment, isFocused: $isFocused))
         .focusEffectDisabled()
         .onChange(of: isFocused) { store.isSidebarListFocused = isFocused }
@@ -543,24 +544,6 @@ private struct SidebarList: View, Equatable {
         return .handled
     }
 
-    private func select(_ item: SidebarItem) {
-        let modifiers = NSEvent.modifierFlags
-        if modifiers.contains(.shift) {
-            store.extendMultiSelection(to: item, in: items)
-            isFocused = true
-            return
-        }
-        if modifiers.contains(.command) {
-            store.toggleMultiSelection(item)
-            isFocused = true
-            return
-        }
-
-        store.activate(item)
-        if store.selection != item { isFocused = true }
-        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type), event.clickCount == 2 { store.openInSeparateWindow(item) }
-    }
-
     private func moveGroup(_ id: String, to destination: Int, in groups: [Group]) -> Bool {
         guard let source = groups.firstIndex(where: { $0.id == id && $0.layout.source.custom != nil }) else { return false }
 
@@ -576,7 +559,7 @@ private struct SidebarList: View, Equatable {
     private var terminalsSection: some View {
         SidebarSection(isExpanded: expansion(of: Sidebar.terminalsID)) {
             ForEach(layout.terminalIDs, id: \.self) { id in
-                TabItem(id: id, select: select)
+                TabItem(id: id)
                     .id(SidebarItem.tab(id))
             }
         } header: { expansion in
@@ -606,7 +589,7 @@ private struct SidebarList: View, Equatable {
     private func groupRows(_ group: Group) -> some View {
         let isCards = group.layout.source.kind == .active
         ForEach(group.layout.tabIDs, id: \.self) { id in
-            TabItem(id: id, card: isCards ? .whole : nil, select: select)
+            TabItem(id: id, card: isCards ? .whole : nil)
                 .id(SidebarItem.tab(id))
         }
         let sectionRows = rows(of: group.entries, kind: group.layout.source.kind)
@@ -615,7 +598,7 @@ private struct SidebarList: View, Equatable {
             let card = isCards ? cardSegment(at: index, in: sectionRows) : nil
             switch row {
             case let .session(id):
-                SessionItem(id: id, place: place, card: card, select: select)
+                SessionItem(id: id, place: place, card: card)
                     .id(SidebarItem.session(id))
 
             case let .task(id):
@@ -624,7 +607,7 @@ private struct SidebarList: View, Equatable {
                     .id(SidebarItem.task(id))
 
             case let .member(id):
-                SessionItem(id: id, place: place, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, card: card, select: select)
+                SessionItem(id: id, place: place, isDimmed: finishedMembers == .dim && layout.filter.isEmpty && !group.layout.entries.contains { $0.activeIDs.contains(id) }, isTaskMember: true, card: card)
                     .id(SidebarItem.session(id))
             }
         }
@@ -785,7 +768,6 @@ private struct TabItem: View {
     let id: Tab.ID
     var waitingDelegates = 0
     var card: CardSegment?
-    let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
 
     var body: some View {
@@ -801,7 +783,7 @@ private struct TabItem: View {
                     TabRow(tab: tab, live: tab.sessionID.flatMap { store.liveBySession[$0] }, watch: watch, waitingChildren: waitingDelegates)
                 }
             }
-            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: card == nil ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.cardHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, card: card, select: { select(.tab(id)) }))
+            .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: card == nil ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.cardHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, card: card))
             .help(tab?.kind == .shell ? (tab?.folder as NSString?)?.abbreviatingWithTildeInPath ?? "" : "")
             .contextMenu {
                 if store.multiSelection.contains(.tab(id)) {
@@ -844,7 +826,6 @@ private struct SessionItem: View {
     var isTaskMember = false
     var waitingDelegates = 0
     var card: CardSegment?
-    let select: (SidebarItem) -> Void
     @Environment(Store.self) private var store
     @Environment(\.historyRowLine) private var historyRowLine
 
@@ -893,9 +874,7 @@ private struct SessionItem: View {
                     .opacity(isDimmed ? 0.5 : 1)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: height, card: card) {
-                select(.session(id))
-            })
+            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: height, card: card))
             .help(place == .snoozed ? snoozeHelp : "")
             .contextMenu {
                 SessionItemMenu(id: id, place: place, session: session, tab: tab, isWatching: watch != nil)
@@ -1170,6 +1149,15 @@ private struct GroupDropTarget<Drag: Transferable & Identifiable<String>>: ViewM
     }
 }
 
+private struct SidebarSelection {
+    let items: [SidebarItem]
+    let isFocused: FocusState<Bool>.Binding
+}
+
+private extension EnvironmentValues {
+    @Entry var sidebarSelection: SidebarSelection?
+}
+
 private struct RowChrome: ViewModifier {
     private static let fillInset = 1.0
 
@@ -1179,9 +1167,31 @@ private struct RowChrome: ViewModifier {
     var close: (() -> Void)?
     var hiddenMembers: [SidebarItem] = []
     var card: CardSegment?
-    let select: () -> Void
+    var toggleTask: (() -> Void)?
+    @Environment(\.sidebarSelection) private var selection
     @State private var hover = RowHover()
     @Environment(Store.self) private var store
+
+    private func select() {
+        if let toggleTask { return toggleTask() }
+        guard let selection else { return }
+
+        let modifiers = NSEvent.modifierFlags
+        if modifiers.contains(.shift) {
+            store.extendMultiSelection(to: item, in: selection.items)
+            selection.isFocused.wrappedValue = true
+            return
+        }
+        if modifiers.contains(.command) {
+            store.toggleMultiSelection(item)
+            selection.isFocused.wrappedValue = true
+            return
+        }
+
+        store.activate(item)
+        if store.selection != item { selection.isFocused.wrappedValue = true }
+        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type), event.clickCount == 2 { store.openInSeparateWindow(item) }
+    }
 
     func body(content: Content) -> some View {
         let isSelected = ([item] + hiddenMembers).contains { store.rowState(of: $0).isSelected }
