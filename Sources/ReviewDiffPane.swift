@@ -251,6 +251,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
         }
         [coordinator.draft?.view, coordinator.peek?.view].compactMap(\.self).forEach { $0.removeFromSuperview() }
         coordinator.isDismantled = true
+        coordinator.wrapTask?.cancel()
         coordinator.cards = [:]
         coordinator.threadCards = [:]
         guard coordinator.right.delegate === coordinator else { return }
@@ -291,6 +292,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
         private var reportsCaret = true
         private var hasCurrentLines: Bool { right.side.map { $0.lineCount == right.lineStarts.count } ?? true }
         var isDismantled = false
+        var wrapTask: Task<Void, Never>?
         var cards: [String: ReviewInlineComment] = [:]
         var threadCards: [String: ReviewThreadCard] = [:]
         var draft: (view: ReviewInlineComment, numbered: ReviewTextView, line: Int, editing: String?, replyingTo: String?)?
@@ -314,7 +316,6 @@ private struct ReviewDiffViews: NSViewRepresentable {
             textView.delegate = self
             textView.textContentStorage?.delegate = textView
             if let manager = textView.textLayoutManager, !(manager is ReviewTextLayoutManager) { object_setClass(manager, ReviewTextLayoutManager.self) }
-            textView.textLayoutManager?.renderingAttributesValidator = { [weak textView] _, fragment in textView?.colorSyntax(in: fragment) }
             textView.onLayoutComplete = { [weak self] in
                 self?.fitWidths()
                 self?.documentsDidResize()
@@ -484,6 +485,7 @@ private struct ReviewDiffViews: NSViewRepresentable {
             guard let textView = notification.object as? ReviewTextView, textView === right else { return }
 
             loadedModified = textView.string
+            wrapTask?.cancel()
             if textView.wrapsLines, textView.side?.lineCount == textView.lineStarts.count { realign() }
             closePeek()
             parent?.onEdit(textView.string)
@@ -541,10 +543,29 @@ private struct ReviewDiffViews: NSViewRepresentable {
             return min(proposedMaximumPosition, available - min(200, available / 2))
         }
 
-        @objc private func clipViewDidResize(_: Notification) {
-            left.layOutVisible()
-            right.layOutVisible()
-            if right.wrapsLines, [left, right].map({ $0.fitWrapWidth() }).contains(true) { realign() }
+        @objc private func clipViewDidResize(_ notification: Notification) {
+            guard let clip = notification.object as? NSClipView, let view = clip.documentView as? ReviewTextView else { return }
+
+            if view.wrapsLines {
+                wrapTask?.cancel()
+                wrapTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard let self, !Task.isCancelled else { return }
+
+                    let sides = right.unifiedOriginal == nil ? [left, right] : [right]
+                    for side in sides { side.fitWrapWidth() }
+                    guard sides.contains(where: \.needsWrapAlignment) else { return }
+
+                    for side in sides {
+                        await side.prepareWrapLayout()
+                    }
+                    guard !Task.isCancelled else { return }
+
+                    realign()
+                    layoutInline()
+                }
+            }
+            view.layOutVisible()
             minimap.needsDisplay = true
             ruler.needsDisplay = true
             layoutInline()
@@ -554,16 +575,16 @@ private struct ReviewDiffViews: NSViewRepresentable {
             guard right.wrapsLines else { return }
 
             let isUnified = right.unifiedOriginal != nil
-            if !isUnified { left.measureWraps() }
-            right.measureWraps()
-            let aligned = isUnified ? right.wrapExtras : left.wrapExtras.merging(right.wrapExtras, uniquingKeysWith: max)
-            if !isUnified { left.align(to: aligned) }
-            right.align(to: aligned)
-            for textView in [left, right] where !isUnified || textView === right { textView.fitHeight() }
+            let original = isUnified ? [:] : left.measureWraps()
+            let modified = right.measureWraps()
+            let aligned = original.merging(modified, uniquingKeysWith: max)
+            if !isUnified { left.align(to: aligned, wraps: original) }
+            right.align(to: aligned, wraps: modified)
             documentsDidResize()
         }
 
         private func reload() {
+            wrapTask?.cancel()
             left.resetWrap()
             right.resetWrap()
             left.refresh()
