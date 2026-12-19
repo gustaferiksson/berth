@@ -177,6 +177,10 @@ custom_rules:
     regex: '\.transition\(\.scale\)'
     message: 'A bare .scale grows from 0. Use .scale(scale: 0.95) combined with .opacity.'
   # Bug prevention
+  terminal_resize_unthrottled:
+    name: Unthrottled Terminal Resize
+    regex: 'TerminalSurfaceOptions\((?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*resizeThrottleMilliseconds)'
+    message: 'libghostty resizes the grid on every frame by default, so a sidebar or panel animation reflows the shown terminal and sends SIGWINCH 11 to 30 times. Pass resizeThrottleMilliseconds (about 100).'
   observable_object_legacy:
     name: Legacy Observation
     regex: '@Published\b|@StateObject\b|@EnvironmentObject\b|:\s*ObservableObject\b|@ObservedObject(?! var terminal: TerminalViewState)'

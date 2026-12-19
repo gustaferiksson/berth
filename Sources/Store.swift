@@ -2149,7 +2149,8 @@ final class Store {
             workingDirectory: cwd,
             envVars: environment.merging(control.environment(for: id)) { current, _ in current },
             command: command,
-            waitAfterCommand: false
+            waitAfterCommand: false,
+            resizeThrottleMilliseconds: 100
         )
         terminal.onClose = { _ in onClose() }
         return terminal
