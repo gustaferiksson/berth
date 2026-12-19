@@ -18,13 +18,18 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   Live sessions stay in place unless they are waiting, in which case they move to Needs Attention,
   including sessions in tasks. The Active section is hidden. The list shows 40 entries before Show More,
   counting each task or loose session as one entry.
-- Activity is the default. It uses day groups Today, Yesterday, This Week and Older by `lastPrompt`, newest first,
-  with 15 rows each before Show More. Repository uses one group per git root, merging worktrees
-  and subfolders, with 5 rows before Show More.
+- Activity is the default. Sessions in a git repository get one section per repository root (a folder symbol
+  before the name, the count always shown, 5 rows before Show More); sessions outside any repository fall into
+  Today, This Week and Older by `lastPrompt` below them, newest first, with 15 rows each before Show More.
+  Repository uses one group per git root, merging worktrees and subfolders, and gives a folder outside any
+  repository its own group, with 5 rows before Show More.
 - Activity and Repository put live sessions and open Claude tabs without a transcript in Active,
   between Needs Attention and Pinned. A task with a live member sits in Active.
   Reorders wait for the pointer to leave the sidebar.
-- Activity and Tasks use 47 pt session rows in the groups, Active, Needs Attention and Pinned.
+- History rows (the repository and day sections, Snoozed and Done) are one-line 28 pt rows with the title in
+  secondary colour (`HistoryRowLine`); Settings > Sidebar > Extra row line adds a second line with the last activity,
+  project, branch or both, which makes them 47 pt.
+- Activity and Tasks use 47 pt session rows in Active, Needs Attention, Pinned and the Tasks list.
   The title comes first. The second line shows the folder or differing details, with any row PR at the end.
   Terminal, open-tab and Repository session rows use the same two lines as task rows (a Repository row's second line: repository, branch unless main, the agent icon for non-Claude, last activity, pull request).
 - Custom groups and the mode persist in UserDefaults. Snapshots never write them.
@@ -74,7 +79,7 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   only sessions this group would actually get.
 - Done sessions (archived internally): archived first, so no custom group or mode shows them; Done stays
   at the bottom in every mode.
-- Activity groups are the day buckets (empty ones are hidden), without +.
+- Activity's day buckets (empty ones are hidden) have no +; its repository sections have the folder +.
 - Not a git repo (Repository mode): the folder is its own root.
 - Without `gh`: no PR tags.
 
@@ -98,7 +103,7 @@ Custom groups sit among the Activity or Repository groups at `CustomGroup.slot` 
 
 Archive and pins run before grouping. Unread is the blue dot and bold title on the row, not a section. Mark as Done is `Store.archive` (row menu, E in the sidebar list, multi-selection, palette). Snooze (`Store.snooze`, `SessionSnooze`, `snoozedSessions` behind `persistsTabs`, pruned after the first scan) hides a session into a collapsed Snoozed section above Archived, keeps its tab, unpins it, and wakes it as unread when its time passes or it enters waiting.
 
-Activity day groups show 15 entries before Show More. Repository and custom groups show 5. The Tasks list shows 40 entries before Show More. Repository roots are resolved from `.git` once per folder in the scan task and cached. Section ids include the git root path, `custom:<uuid>`, `recent:<bucket>`, and `active`. Sections start expanded and `collapsedGroups` lists the collapsed ones.
+Activity sorts a session into its repository's section when `SessionScan` found a git repository above its folder (`gitRoots`), otherwise into a day bucket, and Yesterday folds into This Week (`SessionGrouping.kind`). Activity day groups show 15 entries before Show More. Repository and custom groups show 5. The Tasks list shows 40 entries before Show More. Repository roots are resolved from `.git` once per folder in the scan task and cached. Section ids include the git root path, `custom:<uuid>`, `recent:<bucket>`, and `active`. Sections start expanded and `collapsedGroups` lists the collapsed ones.
 
 In Activity and Repository, `Store.sidebarActive` takes live sessions out of Pinned and the groups, and includes open Claude tabs without a transcript. Active counts in Collapse/Expand All and in the ⌘1–9 / ⌃⇥ order. In Tasks, `Store.sidebarActive` is nil and `Store.sidebarGroups` carries the tabs without transcripts.
 

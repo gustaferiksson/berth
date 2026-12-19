@@ -124,7 +124,6 @@ struct ItemSessionRow: View {
             suggestion: nil,
             issue: nil,
             isArchived: isArchived,
-            isSnoozed: false,
             handoff: nil,
             showsLockedNotice: false
         )

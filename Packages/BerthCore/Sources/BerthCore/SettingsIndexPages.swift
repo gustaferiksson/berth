@@ -44,6 +44,7 @@ extension SettingsIndex {
             .row(.finishedMembers, "Finished members", "Show, dim or hide idle and finished sessions in a task", keywords: ["task", "idle", "done", "dim", "hide"], key: "sidebarFinishedMembers"),
         ]),
         SettingSection("Sessions", footer: "Sessions started by scripts and agents with claude -p have no terminal. Berth hides them from the sidebar, tasks, Harbor and Remote, and search and the palette still find them.", [
+            .row(.historyRowLine, "Extra row line", "Add a second line to rows in projects, Today, This Week, Older and Done", keywords: ["second line", "last activity", "project", "branch", "history", "row"], key: "sidebarHistoryLine"),
             .row(.showsHeadlessSessions, "Show Headless Sessions", "Lists sessions started with claude -p that have no terminal", keywords: ["headless", "sdk", "scripts", "claude -p", "hidden"], key: "showsHeadlessSessions"),
             .captioned(.showsDelegates, "Show Delegates", "Lists sessions an agent started with delegate_task under the session that started them", keywords: ["delegate", "subagent", "hidden"], key: "showsDelegates"),
         ]),
