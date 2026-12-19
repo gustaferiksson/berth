@@ -17,7 +17,7 @@ public enum AntigravityLive {
             } else if let step, [1, 2, 8].contains(step.status), tab.interruptedAt.map({ (file?.modified ?? .distantPast) > $0 }) ?? true {
                 "busy"
             } else if let file,
-                      (0...300).contains(now.timeIntervalSince(file.modified)),
+                      (0...LiveProbe.busyWindow).contains(now.timeIntervalSince(file.modified)),
                       tab.interruptedAt.map({ file.modified > $0 }) ?? true,
                       !file.lastStepEndsTurn() {
                 "busy"

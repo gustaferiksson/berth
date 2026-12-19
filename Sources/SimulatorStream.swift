@@ -47,6 +47,7 @@ final class SimulatorStream {
             finish.yield("The live view ended")
         }
         let watchdog = Task {
+            // swiftlint:disable:next polling_loop - a stalled stream sends nothing to observe; runs only while the live view streams
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard ContinuousClock.now - lastReceived > .seconds(15) else { continue }

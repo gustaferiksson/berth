@@ -367,7 +367,7 @@ private struct WindowTitle: View {
         if showsItems {
             Color.clear.navigationTitle(store.itemLists.query.scope.title).navigationSubtitle("")
         } else if let selected = store.tabs.first(where: { $0.id == store.selectedTabID }), !store.isHarborShown {
-            TabTitle(tab: selected, terminal: selected.terminal, sessionTitle: store.sessionTitle(of: selected))
+            TabTitle(tab: selected, sessionTitle: store.sessionTitle(of: selected))
         } else {
             Color.clear.navigationTitle(store.isHarborShown ? "Harbor" : "Berth")
         }
@@ -381,7 +381,8 @@ private struct SelectedSessionWatchers: View {
     var body: some View {
         let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
         let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
-        let taskSource = store.backgroundTaskSource
+        let showsTasks = store.shownPane == .tasks || store.selectedConversationIsVisible || store.selectedSubagentTab != nil
+        let taskSource = showsTasks ? store.backgroundTaskSource : nil
         let handoffSessionID = store.selectedSessionID
         Color.clear
             .task(id: reviewRoots) { await store.watchReview(reviewRoots) }
@@ -795,12 +796,11 @@ private struct FrozenLayout: Layout {
 
 struct TabTitle: View {
     let tab: Tab
-    @ObservedObject var terminal: TerminalViewState
     let sessionTitle: String?
 
     var body: some View {
         Color.clear
-            .navigationTitle(tab.title(terminalTitle: terminal.title, sessionTitle: sessionTitle))
+            .navigationTitle(tab.title(terminalTitle: tab.label.title, sessionTitle: sessionTitle))
             .navigationSubtitle((tab.folder as NSString).abbreviatingWithTildeInPath)
     }
 }

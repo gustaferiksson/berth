@@ -177,10 +177,24 @@ custom_rules:
     regex: '\.transition\(\.scale\)'
     message: 'A bare .scale grows from 0. Use .scale(scale: 0.95) combined with .opacity.'
   # Bug prevention
+  terminal_resize_unthrottled:
+    name: Unthrottled Terminal Resize
+    regex: 'TerminalSurfaceOptions\((?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*resizeThrottleMilliseconds)'
+    message: 'libghostty resizes the grid on every frame by default, so a sidebar or panel animation reflows the shown terminal and sends SIGWINCH 11 to 30 times. Pass resizeThrottleMilliseconds (about 100).'
+  polling_loop:
+    name: Polling Loop
+    regex: 'while !Task\.isCancelled|while await \(try\? Task\.sleep|Timer\.scheduledTimer\(|Timer\(timeInterval:'
+    message: 'A loop or repeating timer wakes the main thread even when nothing it feeds is on screen (the Tasks loop woke every second with its pane hidden, Codex tabs every 2 s). Drive it from an event (FileWatcher, a publisher, a one-shot deadline) or from .task on the view that shows the result; if neither fits, disable this line with the reason.'
+    included: 'Sources/'
+    excluded: 'Sources/Snapshot\w*\.swift'
   observable_object_legacy:
     name: Legacy Observation
-    regex: '@Published\b|@StateObject\b|@EnvironmentObject\b|:\s*ObservableObject\b|@ObservedObject(?! var terminal: TerminalViewState)'
-    message: 'Use @Observable with @State, @Bindable and @Environment. Only the libghostty TerminalViewState is an ObservableObject.'
+    regex: '@Published\b|@StateObject\b|@EnvironmentObject\b|:\s*ObservableObject\b|@ObservedObject\b'
+    message: 'Use @Observable with @State, @Bindable and @Environment. Only the libghostty TerminalViewState is an ObservableObject; read it through Tab.label or .onReceive on one publisher.'
+  terminal_state_observed:
+    name: Observed Terminal State
+    regex: '@(?:ObservedObject|StateObject)\s+(?:private\s+)?var\s+\w+:\s*TerminalViewState\b'
+    message: 'TerminalViewState also publishes surfaceSize and scrollbar, so an observing view re-renders on every resize frame and every line of output. Read tab.label.title or tab.label.workingDirectory, or .onReceive one publisher with removeDuplicates().'
   grouped_identifier_number:
     name: Grouped Identifier Number
     regex: '(?:(?:Text|Label|Button|Toggle|Section|LabeledContent|Link|\.help|\.navigationTitle|\.accessibilityLabel|\.accessibilityValue|\.accessibilityHint)\(|String\(localized: )(?:[\w.]+\.map \{ )?"[^"\n]*(?:[#:]\\\((?!String\()|\\\((?![^)]*String\()(?:[\w.]*\.number|(?:[\w.]*\.)?(?:port|pid|line))\))'

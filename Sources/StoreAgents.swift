@@ -117,4 +117,22 @@ extension Store {
         refresh()
         Task { await refreshAntigravityUsage() }
     }
+
+    func scheduleLiveExpiry() {
+        let now = Date.now.timeIntervalSince1970
+        let expiry = liveBySession.values.filter { $0.kind == "tab" && $0.status == "busy" }.compactMap { $0.statusUpdatedAt.map { $0 / 1000 + LiveProbe.busyWindow } }.filter { $0 > now }.min()
+        guard expiry != liveExpiry?.date else { return }
+
+        liveExpiry?.task.cancel()
+        liveExpiry = nil
+        guard let expiry else { return }
+
+        let task = Task { [weak self] in
+            guard await (try? Task.sleep(for: .seconds(expiry - now + 1))) != nil else { return }
+
+            self?.liveExpiry = nil
+            self?.refreshLive()
+        }
+        liveExpiry = (expiry, task)
+    }
 }

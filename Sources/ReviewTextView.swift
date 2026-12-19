@@ -1186,6 +1186,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         setFrameSize(frame.size)
         layOutVisible()
         layoutTask = Task { [weak self] in
+            // swiftlint:disable:next polling_loop - lays out 32 lines per turn and ends once the document is laid out
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(1))
                 guard let self, !Task.isCancelled, pinnedSize != nil else { return }

@@ -325,6 +325,7 @@ nonisolated enum PullRequestStatus {
         var cursor: String?
         var seenCursors: Set<String> = []
         var itemCount = 0
+        // swiftlint:disable:next polling_loop - pages through one GraphQL query and ends at the last page, no timer
         while !Task.isCancelled {
             let arguments = ProjectQueries.boardArguments(projectID: project.id, cursor: cursor)
             switch projectQuery(arguments, parse: { ProjectQueries.parseBoardPage($0, projectID: project.id, stderr: $1) }) {

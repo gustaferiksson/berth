@@ -312,6 +312,7 @@ extension Snapshot {
             precondition(work >= 0)
             print("perf store rows: \(passes) passes over \(sessions.count) sessions, \(String(format: "%.2f", perPass)) ms per pass, \(String(format: "%.3f", perRow)) ms per row")
         }
+        if steps.contains("termstream") { await startTerminalStream(store: store) }
         if steps.contains("idle") {
             await toggle("idle (no action)", rounds * 2) { _ in }
         }

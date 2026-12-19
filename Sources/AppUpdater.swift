@@ -31,7 +31,22 @@ final class AppUpdater {
     private nonisolated static let swapFailureKey = "updateSwapFailure"
 
     private(set) var status = Status.idle
-    private(set) var staged: (version: String, app: URL)?
+    private(set) var staged: (version: String, app: URL)? {
+        didSet {
+            idleTimer?.invalidate()
+            guard staged != nil else {
+                idleTimer = nil
+                pendingRestart = nil
+                return
+            }
+
+            // swiftlint:disable:next polling_loop - isIdle has no change event; this runs only while an update waits to install
+            idleTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.relaunchIfSettled() }
+            }
+        }
+    }
+
     private(set) var pendingRestart: (version: String, deadline: Date)?
     private(set) var isPostponed = false
     @ObservationIgnored private var newerVersion: String?
@@ -61,9 +76,6 @@ final class AppUpdater {
         }
 
         Self.clearStaging()
-        idleTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.relaunchIfSettled() }
-        }
         // build.sh stamps local builds "<describe>-local", which would otherwise compare older than every release.
         guard !Self.currentVersion.hasSuffix("-local") else { return }
 
@@ -74,6 +86,7 @@ final class AppUpdater {
         } else {
             check()
         }
+        // swiftlint:disable:next polling_loop - one release check a day; GitHub has no push to a local app
         timer = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.check() }
         }
