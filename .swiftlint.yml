@@ -261,6 +261,11 @@ custom_rules:
     name: Representable Measure
     regex: 'func sizeThatFits\(_[^)]*\bnsView \w+: [^)]*\)[^{]*\{(?![^}]*\.coordinator\.)[^}]*\.(?:fittingSize|intrinsicContentSize)\b'
     message: 'A representable''s sizeThatFits runs on every layout pass of its column, and measuring the AppKit control there re-ran the sidebar segmented control''s text layout on every divider step. Keep the measured size in the Coordinator and clear it in updateNSView when the content changes.'
+  menu_title_store_read:
+    name: Menu Title Store Read
+    regex: 'func title\(in store: Store\) -> String \{\s*if store\.'
+    message: 'title(in:) runs for every menu item each time the main menu rebuilds, which every panel toggle does. Reading store.shownPane before checking the action scanned the tabs about a hundred times per rebuild; narrow to the action first.'
+    included: 'Sources/AppAction\.swift'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'
