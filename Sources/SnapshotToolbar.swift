@@ -80,7 +80,7 @@ extension Snapshot {
             let elapsed = switchedAt.duration(to: .now).components
             let milliseconds = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
             let sample = ToolbarProbeSample(window: window)
-            let issues = result.record(sample, against: baseline, expectsGap: !isTrailing, expectsStableFrame: expectsStableFrame)
+            let issues = result.record(sample, against: baseline, expectsGap: !isTrailing && !WindowColumns.isEnabled, expectsStableFrame: expectsStableFrame)
             if !issues.isEmpty, result.reported < 3 {
                 result.reported += 1
                 print("\(label) tick=\(result.ticks) ms=\(String(format: "%.2f", milliseconds)) \(issues.joined(separator: ", "))")
@@ -123,7 +123,8 @@ extension Snapshot {
 }
 
 private func toolbarSwitcher(in window: NSWindow) -> NSToolbarItem? {
-    window.toolbar?.items.first { $0.itemIdentifier.rawValue.contains("session-mode-switcher") }
+    let switchers = window.toolbar?.items.filter { $0.itemIdentifier.rawValue.contains("mode-switcher") } ?? []
+    return switchers.first(where: \.isVisible) ?? switchers.first
 }
 
 private func toolbarGap(in window: NSWindow) -> NSToolbarItem? {
@@ -221,6 +222,15 @@ private struct ToolbarProbeLayout {
     private static func panelView(in window: NSWindow, isTrailing: Bool) -> NSView? {
         guard let root = window.contentView?.superview else { return nil }
 
+        if WindowColumns.isEnabled {
+            func findColumns(in view: NSView) -> NSSplitView? {
+                if let split = view as? NSSplitView, split.delegate is WindowSplitController { return split }
+                return view.subviews.lazy.compactMap(findColumns).first
+            }
+            let columns = findColumns(in: root)?.arrangedSubviews
+            return isTrailing ? columns?.first : columns?.last
+        }
+
         func findSplit(in view: NSView, matching: (NSSplitView) -> Bool) -> NSSplitView? {
             if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count > 1, matching(split) { return split }
             for subview in view.subviews {
@@ -245,6 +255,7 @@ private struct ToolbarProbeLayout {
 
 private struct ToolbarProbeSample {
     let item: ObjectIdentifier?
+    let identifier: String?
     let gapItem: ObjectIdentifier?
     let view: ObjectIdentifier?
     let control: ObjectIdentifier?
@@ -258,6 +269,7 @@ private struct ToolbarProbeSample {
         let item = toolbarSwitcher(in: window)
         let view = item?.view
         self.item = item.map(ObjectIdentifier.init)
+        identifier = item?.itemIdentifier.rawValue
         gapItem = toolbarGap(in: window).map(ObjectIdentifier.init)
         self.view = view.map(ObjectIdentifier.init)
         control = view.flatMap(segmentedControl).map(ObjectIdentifier.init)
@@ -304,7 +316,8 @@ private struct ToolbarProbeResult {
             issues.append("alpha 0")
         }
         if sample.control == nil { issues.append("control missing") }
-        if let item = sample.item, item != baseline.item {
+        let isSameSwitcher = sample.identifier == baseline.identifier
+        if let item = sample.item, item != baseline.item, isSameSwitcher {
             itemRecreated = true
             issues.append("item recreated")
         }
@@ -315,11 +328,11 @@ private struct ToolbarProbeResult {
                 issues.append("gap item recreated")
             }
         }
-        if let view = sample.view, view != baseline.view {
+        if let view = sample.view, view != baseline.view, isSameSwitcher {
             viewRecreated = true
             issues.append("view recreated")
         }
-        if let control = sample.control, control != baseline.control {
+        if let control = sample.control, control != baseline.control, isSameSwitcher {
             controlRecreated = true
             issues.append("control recreated")
         }
