@@ -97,6 +97,24 @@ extension Snapshot {
         return entries.map { ControlSessionRead.turns(from: $0, last: 50) } ?? []
     }
 
+    private static func wakeRecords(of tab: Tab, store: Store) async -> (channel: Int, typed: Int) {
+        guard let session = tab.sessionID, let url = store.sessionIndex(for: tab.agent).url(ofSession: session) else { return (0, 0) }
+
+        return await Task.detached {
+            let lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").filter { $0.contains(DelegatePolicy.resultOpenTag) }
+            return (lines.count { $0.contains(#""kind":"channel""#) }, lines.count { $0.contains(#""kind":"human""#) })
+        }.value
+    }
+
+    private static func reportChannel(_ name: String, parent: Tab.ID, expected: Int, store: Store) async {
+        guard let tab = store.tabs.first(where: { $0.id == parent }), tab.agent.harness.supports(.channelEvents) else { return }
+
+        let records = await wakeRecords(of: tab, store: store)
+        guard channelsOn, featureFlagsOn else { return print("delegate-live INFO \(name) without channels or Claude's feature flags: \(records.channel) channel records, \(records.typed) typed") }
+
+        report("\(name) reached the parent as channel events, never as a user turn", records.channel == expected && records.typed == 0, "\(records.channel) channel records, \(records.typed) typed")
+    }
+
     private static func receivedWake(_ tab: Tab, store: Store) async -> Bool {
         await turns(of: tab, store: store).contains { $0.prompt?.contains("\"delegateId\"") == true }
     }
@@ -221,6 +239,7 @@ extension Snapshot {
             return await turns(of: store.tabs.first { $0.id == parent.id } ?? child, store: store).last?.reply.isEmpty == false
         }
         report("\(label) parent answered the wake", answered != nil)
+        await reportChannel("\(label) result", parent: parent.id, expected: 1, store: store)
         let childSession = await eventually(60) { store.tabs.first { $0.id == childID }?.sessionID != nil } != nil ? store.tabs.first { $0.id == childID }?.sessionID : nil
         let nested = await eventually(60) { childSession.map { store.parentLinks[$0] == parent.session && store.task(containing: $0)?.id == store.task(containing: parent.session)?.id && store.task(containing: $0) != nil } == true }
         report("\(label) nested under the parent and in its task", nested != nil, "parentLink \(childSession.flatMap { store.parentLinks[$0] } == parent.session)")
@@ -320,20 +339,24 @@ extension Snapshot {
         print("delegate-live INFO \(name) status \(live?.status ?? "none") waitingFor \(live?.waitingFor.map { "\"\($0)\"" } ?? "none"), open call \(Turn.turns(from: entries).last?.openCall?.use.name ?? "none"), last call \(lastUse?.name ?? "none") answered \(answered), session keys \(keys)")
     }
 
+    private static let featureFlagsOn = UserDefaults.standard.bool(forKey: "snapshotDelegateLiveFeatureFlags")
+    private static let channelsOn = UserDefaults.standard.bool(forKey: ControlService.channelsKey)
+
     private static func runScenario(_ name: String, folder: String, store: Store) async -> Never {
         if name == "resume" || name == "user-stop" {
             let commands = name == "resume" ? #""Bash(sleep 30)""# : #""Bash(sleep 45)" "Bash(touch delegate-stop-probe)""#
-            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true))
+            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true, berthChannels: channelsOn))
                 .replacing("claude --session-id", with: "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude --session-id")
                 .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" \#(commands)"#)
         }
         let parentAgent = UserDefaults.standard.string(forKey: "snapshotDelegateLiveParent").flatMap(Agent.init(rawValue:)) ?? .claude
         let codeMode = UserDefaults.standard.bool(forKey: "snapshotDelegateLiveCodeMode")
         if name == "wake", parentAgent == .claude, !codeMode {
-            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true))
+            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true, berthChannels: channelsOn))
                 .replacing("claude --session-id", with: "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude --session-id")
                 .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" "Bash(sleep 25)""#)
         }
+        if featureFlagsOn { launchCommandOverride = launchCommandOverride?.replacing("claude --session-id", with: "env -u DO_NOT_TRACK -u DISABLE_TELEMETRY -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC claude --session-id") }
         let prompt = if name == "wake", codeMode {
             "Call the REPL tool once with the code await new Promise(done => setTimeout(done, 100000)) and timeout 150000, then call Poll until that script has finished. Call no other tool. Then reply with only DONE. Do not reply to anything else until the script has finished."
         } else if name == "wake" {
@@ -403,6 +426,7 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(5))
             let results = await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }
             report("wake delivered once", results.count == 1 && store.control.wakeQueues[parent.id] == nil, "\(results.count) results")
+            await reportChannel("wake result", parent: parent.id, expected: 1, store: store)
 
         case "timeout", "slowstart":
             let waited = await mcpCall("delegate_task", #"{\#(pong),"mode":"wait","timeoutSec":\#(name == "timeout" ? 3 : 30)}"#, environment: env)
@@ -484,28 +508,28 @@ extension Snapshot {
         let started = await mcpCall("delegate_task", #"{"title":"Background sleep","prompt":"Run Bash with command sleep 30 and run_in_background true. Once it starts, immediately end your turn with exactly WAITING. Do not poll or call any other tool. When Claude Code automatically notifies you that the background Bash task has completed, reply with exactly PONG.","harness":"claude","model":"haiku"}"#, environment: environment)
         guard let id = delegated(started.text)?.delegateId, let child = store.tabs.first(where: { ControlService.shortID($0.id) == id }), let parentTab = store.tabs.first(where: { $0.id == parent.id }) else { fail("resume delegate never started") }
 
-        let first = await eventually(75) {
-            await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }.contains { $0.delegateId == id && $0.summary == "WAITING" }
+        let background = await eventually(75) {
+            guard let session = store.tabs.first(where: { $0.id == child.id })?.sessionID, idle(session, store: store) else { return false }
+
+            return await turns(of: child, store: store).last?.reply.contains("WAITING") == true
         }
-        let backgroundRunning = if let session = child.sessionID, store.liveBySession[session]?.activity != .shell {
-            await store.backgroundTasks(ofSession: session).contains { $0.status == .running }
-        } else {
-            child.sessionID != nil
-        }
-        report("parent received WAITING while the shell was running", first != nil && backgroundRunning)
+        let status = await mcpCall("delegate_status", #"{"delegateId":"\#(id)"}"#, environment: environment)
+        let early = await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }.filter { $0.delegateId == id }
+        report("idle child with a running background shell still reads as working", background != nil && delegated(status.text)?.status == DelegateStatus.working.rawValue, "status \(delegated(status.text)?.status ?? "none")")
+        report("parent got no result while the background shell ran", early.isEmpty, "\(early.count) results")
         let resumed = await eventually(75) {
             guard let tab = store.tabs.first(where: { $0.id == child.id }), let session = tab.sessionID, idle(session, store: store) else { return false }
 
             return await turns(of: tab, store: store).last?.reply.hasSuffix("PONG") == true
         }
         report("child resumed on its own and answered PONG", resumed != nil)
-        _ = await eventually(20) {
+        _ = await eventually(30) {
             await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }.contains { $0.delegateId == id && $0.summary?.hasSuffix("PONG") == true }
         }
         try? await Task.sleep(for: .seconds(5))
         let results = await turns(of: parentTab, store: store).flatMap { DelegatePolicy.results(in: $0.prompt ?? "") }.filter { $0.delegateId == id }
-        report("parent received both results in order and once each", results.count == 2 && results.first?.summary == "WAITING" && results.last?.summary?.hasSuffix("PONG") == true, "\(results.count) results")
-        report("first result mentions the running background work", results.first?.note?.contains("background work") == true)
+        report("parent received one settled result", results.count == 1 && results.first?.summary?.hasSuffix("PONG") == true && results.first?.note?.contains("background work") != true, "\(results.count) results")
+        await reportChannel("resume result", parent: parent.id, expected: 1, store: store)
 
         let changed = OSAllocatedUnfairLock(initialState: false)
         withObservationTracking {

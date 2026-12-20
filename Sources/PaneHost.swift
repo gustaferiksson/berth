@@ -134,6 +134,7 @@ private struct ModeSegments: NSViewRepresentable {
     final class Coordinator: NSObject {
         var modes: [SessionPane] = []
         var choose: (SessionPane) -> Void = { _ in }
+        var fitting: CGSize?
 
         @objc func pick(_ control: NSSegmentedControl) {
             guard modes.indices.contains(control.selectedSegment) else { return }
@@ -153,14 +154,17 @@ private struct ModeSegments: NSViewRepresentable {
         return control
     }
 
-    func sizeThatFits(_: ProposedViewSize, nsView control: NSSegmentedControl, context _: Context) -> CGSize? {
-        control.intrinsicContentSize
+    func sizeThatFits(_: ProposedViewSize, nsView control: NSSegmentedControl, context: Context) -> CGSize? {
+        let fitting = context.coordinator.fitting ?? control.intrinsicContentSize
+        context.coordinator.fitting = fitting
+        return fitting
     }
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.choose = choose
         if context.coordinator.modes != modes {
             context.coordinator.modes = modes
+            context.coordinator.fitting = nil
             if control.segmentCount != modes.count { control.segmentCount = modes.count }
             for (index, mode) in modes.enumerated() {
                 let keys = ["changes": "⇧⌘D", "files": "⇧⌘E", "browser": "⇧⌘B", "terminal": "⌘J", "tasks": "⇧⌘A", "simulator": "⇧⌘I"][mode.rawValue] ?? ""

@@ -1549,8 +1549,8 @@ final class Store {
     }
 
     var mainTabID: Tab.ID? {
-        let selected = tabs.first { $0.id == selectedTabID }
-        return selected?.parentTabID ?? selected?.id
+        let tabs = tabs
+        return tabs.firstIndex { $0.id == selectedTabID }.map { tabs[$0].parentTabID ?? tabs[$0].id }
     }
 
     var sessionTab: Tab? {
@@ -1559,7 +1559,7 @@ final class Store {
     }
 
     var sessionPane: SessionPane {
-        sessionTab.flatMap { sessionPanes[$0.id] } ?? .changes
+        mainTabID.flatMap { main in tabs.contains { $0.id == main && $0.kind == .claude } ? sessionPanes[main] : nil } ?? .changes
     }
 
     var isSearchingPaneTerminal: Bool {
@@ -2010,7 +2010,7 @@ final class Store {
         let id = UUID()
         let mcp = control.mcpEnvironment(for: agent)
         let chosen = options ?? LaunchChoice(agent: agent).options
-        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
+        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
         #if DEBUG
         if opensAreProbed {
             probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))
@@ -2043,6 +2043,7 @@ final class Store {
         let launch = hostLaunch(command, id: id)
         tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }, isHosted: launch.isHosted))
         applyConversationView(to: id, agent: agent, saved: nil)
+        if harness.supports(.channelEvents), options.berthChannels, start != .attach { Task { await confirmDevelopmentChannels(in: id) } }
         if selectsTab {
             selectedTabID = id
             recentTabIDs = [id] + recentTabIDs.filter { $0 != id }

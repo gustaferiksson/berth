@@ -27,6 +27,8 @@ struct DelegateRecord: Codable {
     var lastSummary: String?
     var settledAt: Date?
     var repliedAt = Date.distantPast
+    var backgroundCheck: (live: LiveSession?, running: Bool, at: Date)?
+    var backgroundSince: Date?
 }
 
 private enum DelegateDelivery {
@@ -36,6 +38,9 @@ private enum DelegateDelivery {
 extension ControlService {
     private static let deliveryWait = 30.0 * 60
     private static let replyRefresh = 5.0
+    private static let backgroundRecheck = 5.0
+    private static let channelPoll = 25.0
+    private static let channelFallback = 20.0
     private static let startedNote = "Running in the background. Berth sends you its result as a message when it finishes, so do not poll with delegate_status or delegate_wait: keep working, or end your turn."
 
     func handleDelegate(_ request: ControlRequest, for caller: Tab.ID) async -> ControlResponse {
@@ -45,6 +50,8 @@ extension ControlService {
         case .capabilities: return await capabilities(for: parent)
 
         case .delegateTask: return await startDelegate(request, from: parent)
+
+        case .delegateInbox: return await channelWakes(for: parent)
 
         case .delegateList:
             let owned = delegates.filter { $0.value.parent == parent.id }.keys.sorted { $0.uuidString < $1.uuidString }
@@ -209,7 +216,34 @@ extension ControlService {
             store.refreshLive()
             return await observedStatus(of: id)
         }
+        if status == .idle, await runsBackgroundWork(id, in: tab) { return .working }
+
         return status
+    }
+
+    private func runsBackgroundWork(_ id: Tab.ID, in tab: Tab) async -> Bool {
+        guard let session = tab.sessionID, let record = delegates[id] else { return false }
+
+        let live = store.liveBySession[session]
+        let running: Bool
+        if let check = record.backgroundCheck, check.live == live, !check.running || Date.now.timeIntervalSince(check.at) < Self.backgroundRecheck {
+            running = check.running
+        } else {
+            running = if live?.activity == .shell {
+                true
+            } else {
+                await store.backgroundTasks(ofSession: session).contains { $0.status == .running && !$0.runsInForeground }
+            }
+            delegates[id]?.backgroundCheck = (live, running, .now)
+        }
+        guard running else {
+            delegates[id]?.backgroundSince = nil
+            return false
+        }
+
+        let since = delegates[id]?.backgroundSince ?? .now
+        delegates[id]?.backgroundSince = since
+        return Date.now.timeIntervalSince(since) < DelegatePolicy.backgroundWorkSeconds
     }
 
     private func unstartedState(of tab: Tab, since sentAt: Date) async -> (status: DelegateStatus, pendingQuestion: String?) {
@@ -285,14 +319,7 @@ extension ControlService {
         }
 
         var result = result
-        if result.status == .idle, let session = tab.sessionID {
-            let hasBackgroundWork = if live?.activity == .shell {
-                true
-            } else {
-                await store.backgroundTasks(ofSession: session).contains { $0.status == .running && !$0.runsInForeground }
-            }
-            if hasBackgroundWork { result.note = DelegatePolicy.backgroundWorkNote }
-        }
+        if result.status == .idle, delegates[id]?.backgroundSince != nil { result.note = DelegatePolicy.backgroundWorkNote }
 
         if let takeover = takeoverResult(for: id) { return takeover }
         guard let record = delegates[id], !Task.isCancelled, !record.isCancelled, record.delivery == nil, record.sentAt == sentAt,
@@ -538,10 +565,10 @@ extension ControlService {
     private func deliverWakes(to parent: Tab.ID) async {
         defer { if !Task.isCancelled { wakeDeliveries[parent] = nil } }
 
+        var idleSince: Date?
         while let tab = store.tabs.first(where: { $0.id == parent }), let queued = wakeQueues[parent], !queued.isEmpty, !Task.isCancelled, !store.isTerminating {
             store.refreshLive()
-            guard let session = tab.sessionID, tab.terminal.surface != nil, let state = store.liveBySession[session]?.controlState,
-                  state == "idle" || state == "working" && tab.agent.harness.supports(.sendsWhileWorking) else {
+            guard let session = tab.sessionID, tab.terminal.surface != nil, let state = store.liveBySession[session]?.controlState else {
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }
@@ -552,18 +579,29 @@ extension ControlService {
             finishWakes(received, to: parent)
             guard store.tab(forSession: session)?.id == parent else { continue }
 
-            let pending = wakeQueues[parent, default: []]
-            if pending.isEmpty { continue }
-
             let now = Date.now
-            if pending.contains(where: { ($0.attemptedAt ?? .distantPast) > now - 5 }) {
+            idleSince = state == "idle" ? idleSince ?? now : nil
+            sendThroughChannel(to: parent, at: now)
+            let channelIsOpen = channelPolls[parent].map { now.timeIntervalSince($0) < Self.channelPoll + 5 } == true
+            let pending = wakeQueues[parent, default: []].filter { wake in
+                guard wake.viaChannel == true else { return !channelIsOpen || wake.attemptedAt != nil }
+                guard let idleSince, let attempted = wake.attemptedAt else { return false }
+
+                return now.timeIntervalSince(max(idleSince, attempted)) >= Self.channelFallback
+            }
+            guard !pending.isEmpty, state == "idle" || state == "working" && tab.agent.harness.supports(.sendsWhileWorking),
+                  !pending.contains(where: { $0.viaChannel != true && ($0.attemptedAt ?? .distantPast) > now - 5 }) else {
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }
 
-            wakeQueues[parent] = pending.map { wake in
+            let ids = Set(pending.map(\.id))
+            wakeQueues[parent] = wakeQueues[parent]?.map { wake in
+                guard ids.contains(wake.id) else { return wake }
+
                 var wake = wake
                 wake.attemptedAt = now
+                wake.viaChannel = false
                 return wake
             }
             saveDelegates()
@@ -588,6 +626,40 @@ extension ControlService {
             wakeQueues[parent] = nil
             saveDelegates()
         }
+    }
+
+    private func channelWakes(for parent: Tab) async -> ControlResponse {
+        guard parent.agent.harness.supports(.channelEvents) else { return .failure("\(parent.agent.harness.name) takes no channel events") }
+
+        let token = UUID()
+        channelPolls[parent.id] = .now
+        channelWaiters.removeValue(forKey: parent.id)?.continuation.resume(returning: ControlResponse(messages: []))
+        return await withCheckedContinuation { continuation in
+            channelWaiters[parent.id] = (token, continuation)
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.channelPoll))
+                guard self?.channelWaiters[parent.id]?.token == token else { return }
+
+                self?.channelWaiters.removeValue(forKey: parent.id)?.continuation.resume(returning: ControlResponse(messages: []))
+            }
+        }
+    }
+
+    private func sendThroughChannel(to parent: Tab.ID, at now: Date) {
+        let fresh = wakeQueues[parent, default: []].filter { $0.attemptedAt == nil }
+        guard !fresh.isEmpty, let waiter = channelWaiters.removeValue(forKey: parent) else { return }
+
+        let ids = Set(fresh.map(\.id))
+        wakeQueues[parent] = wakeQueues[parent]?.map { wake in
+            guard ids.contains(wake.id) else { return wake }
+
+            var wake = wake
+            wake.attemptedAt = now
+            wake.viaChannel = true
+            return wake
+        }
+        saveDelegates()
+        waiter.continuation.resume(returning: ControlResponse(messages: fresh.map(\.message)))
     }
 
     private func finishWakes(_ delivered: [DelegateWake], to parent: Tab.ID) {

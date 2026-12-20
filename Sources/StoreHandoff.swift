@@ -127,4 +127,16 @@ extension Store {
         }
         if !Task.isCancelled, tabs.contains(where: { $0.id == id }) { draftPrompt(prompt, in: id) }
     }
+
+    // Claude asks before it loads a server that is not on the channel allowlist, and Berth's own server never is
+    func confirmDevelopmentChannels(in id: Tab.ID) async {
+        let deadline = Date.now + 300
+        while Date.now < deadline, let tab = tabs.first(where: { $0.id == id }), tab.sessionID.flatMap({ liveBySession[$0] }) == nil {
+            if let lines = tab.terminal.visibleLines, ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
+                tab.terminal.sendKey(.enter)
+                return
+            }
+            guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }
+        }
+    }
 }

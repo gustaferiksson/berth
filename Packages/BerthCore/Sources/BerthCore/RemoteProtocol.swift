@@ -270,6 +270,8 @@ public struct RemoteEntry: Codable, Sendable, Hashable, Identifiable {
         case prompt, reply, toolUse, toolResult
     }
 
+    public static let delegateResultName = "delegate-result"
+
     public let id: String
     public let kind: Kind
     public var text: String

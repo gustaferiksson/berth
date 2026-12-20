@@ -69,6 +69,7 @@ struct SessionView: View {
     @State private var scrollEpoch = 0
     @State private var visibleTranscriptRows: Set<String> = []
     @ScaledMetric(relativeTo: .subheadline) private var scrollButtonHeight: CGFloat = 36
+    // swiftlint:disable:next transcript_edge_state - iOS has no column toggles that reflow the transcript
     @State private var isAtBottom = true
     @State private var hasNewMessages = false
     @State private var isKeyboardUp = false

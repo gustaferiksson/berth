@@ -7,6 +7,7 @@ struct DelegateWake: Codable {
     let message: String
     let report: Int?
     var attemptedAt: Date?
+    var viaChannel: Bool?
 }
 
 struct DelegateJournal: Codable {

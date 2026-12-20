@@ -126,7 +126,7 @@ public enum TranscriptTail {
                   || line.range(of: Data("<local-command-stdout>".utf8)) != nil || line.range(of: Data("<command-name>".utf8)) != nil || line.range(of: diagnosticsMarker) != nil || noticeMarkers.contains(where: { line.range(of: $0) != nil }) || includesCompaction && line.range(of: TranscriptActivity.compactionMarker) != nil,
                   let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   let type = object["type"] as? String,
-                  includeSidechain || object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true || (object["origin"] as? [String: Any])?["kind"] as? String == "peer",
+                  includeSidechain || object["isSidechain"] as? Bool != true, object["isMeta"] as? Bool != true || ["peer", "channel"].contains((object["origin"] as? [String: Any])?["kind"] as? String),
                   let uuid = (object["uuid"] as? String).map({ String($0.prefix(maxText)) })
             else { return [] }
 
@@ -153,6 +153,7 @@ public enum TranscriptTail {
 
             if type == "attachment" {
                 if let attachment = object["attachment"] as? [String: Any], attachment["type"] as? String == "diagnostics" { return diagnostics(in: attachment, id: uuid, date: date) }
+                if let attachment = object["attachment"] as? [String: Any], let wake = channelWake(attachment["prompt"] as? String, origin: attachment["origin"]) { return [prompt(id: uuid, text: wake, date: date, blocks: [])] }
 
                 guard (try? decoder.decode(Record.self, from: Data(line)))?.isQueuedPrompt == true, let attachment = object["attachment"] as? [String: Any] else { return [] }
 
@@ -164,6 +165,7 @@ public enum TranscriptTail {
             guard type == "user" || type == "assistant", let message = object["message"] as? [String: Any] else { return [] }
 
             let blocks = message["content"] as? [[String: Any]] ?? []
+            if type == "user", let wake = channelWake(message["content"] as? String, origin: object["origin"]) { return [prompt(id: uuid, text: wake, date: date, blocks: [])] }
 
             if type == "user", let record = try? decoder.decode(Record.self, from: Data(line)) {
                 let raw = record.message?.content.first(where: { $0.type == "text" })?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -423,6 +425,14 @@ public enum TranscriptTail {
 
     static func thumbnail(of data: Data) -> Data? {
         [(thumbnailPixels, 0.85), (thumbnailPixels, 0.6), (640, 0.5)].lazy.compactMap { TranscriptImages.jpeg(data, maxPixel: $0.0, quality: $0.1) }.first { $0.count <= maxThumbnailBytes }
+    }
+
+    static func channelWake(_ content: String?, origin: Any?) -> String? {
+        guard (origin as? [String: Any])?["kind"] as? String == "channel",
+              let inner = content?.firstMatch(of: /(?s)^\s*<channel source="[^"]*"[^>]*>\s*(.*?)\s*<\/channel>\s*$/)?.1,
+              inner.hasPrefix(DelegatePolicy.resultOpenTag) else { return nil }
+
+        return String(inner)
     }
 
     static func prompt(id: String, text: String, date: Date?, blocks: [[String: Any]]) -> RemoteEntry {

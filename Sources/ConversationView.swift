@@ -28,7 +28,7 @@ struct ConversationView: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var scrollEpoch = 0
     @State private var visibleTranscriptRows: Set<String> = []
-    @State private var isAtBottom = true
+    @State private var scrollPin = ConversationScrollPin()
     @State private var isDropTargeted = false
     @State private var composerFocus = 0
     @State private var bar = ConversationBarHeight()
@@ -137,7 +137,7 @@ struct ConversationView: View {
                     since: since,
                     isWorking: isBusy,
                     isActive: isBusy || waitingFor != nil,
-                    isAtBottom: isAtBottom,
+                    scrollPin: scrollPin,
                     approval: approval,
                     waiting: waiting,
                     denial: denial,
@@ -302,7 +302,9 @@ struct ConversationView: View {
             }
             guard !old.hasSameLayout(as: new) else { return }
 
-            if new.height != old.height, isAtBottom { position.scrollTo(edge: .bottom) } else { isAtBottom = new.isAtBottom }
+            if new.height != old.height, scrollPin.isAtBottom {
+                if position.edge != .bottom { position.scrollTo(edge: .bottom) }
+            } else { scrollPin.isAtBottom = new.isAtBottom }
             if new.isAtTop, !old.isAtTop, !new.isAtBottom, !pausesAutoLoad { Task { await loadEarlier() } }
         }
         #if DEBUG
@@ -314,7 +316,7 @@ struct ConversationView: View {
         .id(scrollEpoch)
         .modifier(TranscriptBlankRecovery(logger: transcriptScrollLog, sessionID: tab.sessionID, turnCount: model.turns.count, lastTurnID: model.turns.last?.id, queuedCount: model.queued.count, pendingCount: model.pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
         #if DEBUG
-        .onChange(of: visibleTranscriptRows.count, initial: true) { ConversationProbe.visibleRows = visibleTranscriptRows.count }
+        .background { TranscriptVisibleRowsProbe(rows: $visibleTranscriptRows) }
         .onDisappear {
             guard isShown else { return }
 
@@ -460,7 +462,7 @@ struct ConversationView: View {
 
     private func scrollToLatest() -> KeyPress.Result {
         withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(edge: .bottom) }
-        isAtBottom = true
+        scrollPin.isAtBottom = true
         return .handled
     }
 }
@@ -482,6 +484,11 @@ private struct QueuedPrompt: View {
         ConversationPrompt(entry: RemoteEntry(id: text, kind: .prompt, text: text), expansionID: "queued:\(text)")
             .opacity(0.5)
     }
+}
+
+@Observable
+final class ConversationScrollPin {
+    var isAtBottom = true
 }
 
 struct ConversationScrollState: Equatable {
@@ -803,7 +810,7 @@ private struct ConversationStatusBar: View {
     let isWorking: Bool
     let tasks: [RemoteTask]
     let model: ConversationModel
-    let isAtBottom: Bool
+    let scrollPin: ConversationScrollPin
     let showsTasks: Bool
     let setShowsTasks: (Bool) -> Void
     let jump: () -> Void
@@ -815,6 +822,7 @@ private struct ConversationStatusBar: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
+        let isAtBottom = scrollPin.isAtBottom
         // swiftlint:disable:next glass_in_content - floating status controls over the scrolling transcript
         GlassEffectContainer(spacing: 0) {
             HStack(alignment: .bottom, spacing: 10) {
@@ -1101,7 +1109,7 @@ private struct ConversationBottomBar: View {
     let since: Date?
     let isWorking: Bool
     let isActive: Bool
-    let isAtBottom: Bool
+    let scrollPin: ConversationScrollPin
     let approval: PendingApproval?
     let waiting: (waitingFor: String?, since: Double?)?
     let denial: (waitingFor: String?, since: Double?)?
@@ -1210,7 +1218,7 @@ private struct ConversationBottomBar: View {
         .padding(.bottom, 8)
         .allowsHitTesting(!presentsTasks)
         .background(alignment: .top) {
-            ConversationStatusBar(agent: tab.agent, since: since, isWorking: isWorking, tasks: tasks, model: model, isAtBottom: isAtBottom, showsTasks: presentsTasks, setShowsTasks: setShowsTasks, jump: jump)
+            ConversationStatusBar(agent: tab.agent, since: since, isWorking: isWorking, tasks: tasks, model: model, scrollPin: scrollPin, showsTasks: presentsTasks, setShowsTasks: setShowsTasks, jump: jump)
                 .alignmentGuide(.top) { $0[.bottom] + 10 }
         }
         .frame(maxWidth: .infinity)
@@ -1220,3 +1228,13 @@ private struct ConversationBottomBar: View {
         .animation(.smooth(duration: 0.2), value: store.pendingHandoffs[tab.id])
     }
 }
+
+#if DEBUG
+private struct TranscriptVisibleRowsProbe: View {
+    @Binding var rows: Set<String>
+
+    var body: some View {
+        Color.clear.onChange(of: rows.count, initial: true) { ConversationProbe.visibleRows = rows.count }
+    }
+}
+#endif

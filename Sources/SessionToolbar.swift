@@ -30,7 +30,7 @@ struct SessionToolbar: ToolbarContent {
 struct ChangesToolbar: ToolbarContent {
     let store: Store
     let switcher: ModeSwitcher
-    let gapWidth: CGFloat
+    let paneSidebarWidth: CGFloat
     let isTrailing: Bool
     let showsItems: Bool
 
@@ -38,8 +38,7 @@ struct ChangesToolbar: ToolbarContent {
         let isHidden = showsItems || !store.showsSessionToolbar
         if !isTrailing {
             ToolbarItem(id: "session-mode-gap", placement: .primaryAction) {
-                Color.clear.frame(width: gapWidth, height: 24)
-                    .accessibilityHidden(true)
+                ModeGap(store: store, switcherWidth: switcher.minimumWidth, paneSidebarWidth: paneSidebarWidth, showsItems: showsItems)
             }
             .sharedBackgroundVisibility(.hidden)
             .hidden(isHidden)
@@ -47,6 +46,23 @@ struct ChangesToolbar: ToolbarContent {
         ToolbarItem(id: "session-mode-switcher", placement: isTrailing ? .navigation : .primaryAction) { switcher }
             .hidden(isHidden)
         if isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction).hidden(isHidden) }
+    }
+}
+
+private struct ModeGap: View {
+    let store: Store
+    let switcherWidth: CGFloat
+    let paneSidebarWidth: CGFloat
+    let showsItems: Bool
+
+    var body: some View {
+        let showsPanelSidebar = store.shownPane.map { $0 != .browser } == true && !showsItems
+        // The measured toolbar adds 12 pt to the switcher and 8 pt per inset or item boundary.
+        let switcherToolbarWidth = switcherWidth + 12
+        // A toolbar item is at least 36 pt wide; the extra 8 pt is the item boundary of the gap item. Whole points only, so the toolbar never relayouts for sub-point drift.
+        let width = (max(36, showsPanelSidebar ? min(paneSidebarWidth - switcherToolbarWidth - 2 * 8, 400) : 0) + 8).rounded()
+        Color.clear.frame(width: width, height: 24)
+            .accessibilityHidden(true)
     }
 }
 

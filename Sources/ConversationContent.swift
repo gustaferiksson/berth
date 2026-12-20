@@ -474,11 +474,14 @@ private struct ConversationProse: View {
                 let pending = run.codeBlocks.filter { !$0.language.isEmpty && run.highlighted[MarkdownAttributedString.highlightKey(language: $0.language, code: $0.code)] == nil }
                 guard !pending.isEmpty else { return }
 
+                let highlightedBefore = run.highlighted.count
                 for block in pending {
                     guard let colored = await ConversationHighlighting.highlighted(block.code, language: block.language, theme: theme) else { continue }
 
                     run.highlighted[MarkdownAttributedString.highlightKey(language: block.language, code: block.code)] = colored
                 }
+                guard run.highlighted.count > highlightedBefore else { return }
+
                 run.rerender(theme: theme)
             }
     }

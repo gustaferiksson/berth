@@ -85,6 +85,21 @@ struct TranscriptTailTests {
         #expect(DelegatePolicy.results(in: parsed.entries[0].text).map(\.delegateId) == ["abcd1234"])
     }
 
+    @Test func readsABerthChannelEventAsADelegateResultAndNoOtherChannelText() throws {
+        let wake = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Fix", summary: "All green"))
+        let event = try String(decoding: JSONSerialization.data(withJSONObject: "<channel source=\"berth\" delegate_id=\"abcd1234\" status=\"idle\">\n\(wake)\n</channel>", options: .fragmentsAllowed), as: UTF8.self)
+        let chat = try String(decoding: JSONSerialization.data(withJSONObject: "<channel source=\"telegram\">\nhello\n</channel>", options: .fragmentsAllowed), as: UTF8.self)
+        let records = [
+            #"{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00.000Z","isMeta":true,"origin":{"kind":"channel","server":"berth"},"message":{"role":"user","content":"# + event + #"}}"#,
+            #"{"type":"attachment","uuid":"u2","timestamp":"2026-12-01T10:01:00.000Z","attachment":{"type":"queued_command","commandMode":"prompt","isMeta":true,"origin":{"kind":"channel","server":"berth"},"prompt":"# + event + #"}}"#,
+            #"{"type":"user","uuid":"u3","timestamp":"2026-12-01T10:02:00.000Z","isMeta":true,"origin":{"kind":"channel","server":"telegram"},"message":{"role":"user","content":"# + chat + #"}}"#,
+        ]
+        let parsed = TranscriptTail.entries(in: Data((records.joined(separator: "\n") + "\n").utf8), dropFirst: false, queue: [])
+
+        #expect(parsed.entries.map(\.kind) == [.prompt, .prompt])
+        #expect(parsed.entries.map { DelegatePolicy.results(in: $0.text).map(\.delegateId) } == [["abcd1234"], ["abcd1234"]])
+    }
+
     @Test func groupsAnAdvisorCallWithTheToolsAroundIt() {
         let data = Data("""
         {"type":"user","uuid":"u1","timestamp":"2026-01-01T10:00:00.000Z","message":{"content":"Plan the lantern"}}

@@ -32,8 +32,10 @@ struct LauncherQueryField: NSViewRepresentable {
         if field.stringValue != text { field.stringValue = text }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView field: LauncherQueryTextField, context _: Context) -> CGSize? {
-        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: field.intrinsicContentSize.height)
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView field: LauncherQueryTextField, context: Context) -> CGSize? {
+        let height = context.coordinator.height ?? field.intrinsicContentSize.height
+        context.coordinator.height = height
+        return CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: height)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -42,6 +44,7 @@ struct LauncherQueryField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: LauncherQueryField
+        var height: CGFloat?
 
         init(parent: LauncherQueryField) {
             self.parent = parent
