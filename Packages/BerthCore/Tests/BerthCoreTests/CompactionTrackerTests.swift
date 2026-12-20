@@ -125,7 +125,8 @@ struct CompactionTrackerTests {
         let (exits, exited) = AsyncStream<Void>.makeStream()
         process.terminationHandler = { _ in exited.finish() }
         try process.run()
-        input.fileHandleForWriting.write(Data(payload.utf8))
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try? input.fileHandleForWriting.write(contentsOf: Data(payload.utf8))
         try input.fileHandleForWriting.close()
         for await _ in exits {}
 
