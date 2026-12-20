@@ -308,6 +308,11 @@ custom_rules:
     message: 'The sidebar and inspector float over the detail and animate its horizontal safe area on every frame of a slide, so content laid out from it re-lays out every frame (hiding the sessions sidebar reflowed the detail in the toggle''s first frame, 29 to 36 ms). Take column insets from SettledColumnInsets, which applies them once the column settles.'
     included: '(?:Sources|Packages/BerthUI/Sources)/'
     excluded: 'Sources/Snapshot'
+  sidebar_list_row_background:
+    name: Sidebar List Row Background
+    regex: '\.listRowBackground\('
+    message: 'List hosts each row background in its own NSHostingView, which takes a geometry, transform and render update on every frame the sidebar slides (about 20 per frame, 1 ms of each 8.3 ms frame). Draw the fill as the row content''s background, as RowChrome does.'
+    included: 'Sources/Sidebar\w*\.swift'
   unchanged_rerender:
     name: Unchanged Re-render
     regex: '^ *\}\n *\w+\.rerender\('
