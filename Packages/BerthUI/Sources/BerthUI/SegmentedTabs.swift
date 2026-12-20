@@ -96,30 +96,42 @@ private struct NativeSegmentedTabs<Value: Hashable>: NSViewRepresentable {
         context.coordinator.parent = self
         control.setAccessibilityLabel(title)
         let size = NSControl.ControlSize(context.environment.controlSize) ?? .regular
-        if control.controlSize != size { control.controlSize = size }
+        if control.controlSize != size {
+            control.controlSize = size
+            context.coordinator.fitting = nil
+        }
         if control.segmentCount != tabs.count {
             control.segmentCount = tabs.count
             context.coordinator.imageKeys = [:]
+            context.coordinator.fitting = nil
         }
 
         for (index, tab) in tabs.enumerated() {
             let text = tab.text(for: label)
-            if control.label(forSegment: index) != text { control.setLabel(text, forSegment: index) }
+            if control.label(forSegment: index) != text {
+                control.setLabel(text, forSegment: index)
+                context.coordinator.fitting = nil
+            }
             let help = tab.help ?? tab.title
             if control.toolTip(forSegment: index) != help { control.setToolTip(help, forSegment: index) }
             let imageKey = "\(label == .symbol ? tab.symbol ?? "" : "")|\(tab.badge.map { "\($0)" } ?? "")"
             if context.coordinator.imageKeys[index] != imageKey {
                 context.coordinator.imageKeys[index] = imageKey
+                context.coordinator.fitting = nil
                 control.setImage(image(for: tab), forSegment: index)
             }
         }
 
         let selected = tabs.firstIndex { $0.value == selection } ?? -1
-        if control.selectedSegment != selected { control.selectedSegment = selected }
+        if control.selectedSegment != selected {
+            control.selectedSegment = selected
+            context.coordinator.fitting = nil
+        }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context _: Context) -> CGSize? {
-        let fitting = control.fittingSize
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context: Context) -> CGSize? {
+        let fitting = context.coordinator.fitting ?? control.fittingSize
+        context.coordinator.fitting = fitting
         guard let width = proposal.width, width.isFinite else { return fitting }
 
         return CGSize(width: width, height: fitting.height)
@@ -142,6 +154,7 @@ private struct NativeSegmentedTabs<Value: Hashable>: NSViewRepresentable {
     final class Coordinator: NSObject {
         var parent: NativeSegmentedTabs
         var imageKeys: [Int: String] = [:]
+        var fitting: CGSize?
 
         init(parent: NativeSegmentedTabs) {
             self.parent = parent

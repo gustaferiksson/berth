@@ -20,12 +20,23 @@ public struct FrameCycle<Frame: View>: NSViewRepresentable {
         FrameCycleView()
     }
 
-    public func updateNSView(_ view: FrameCycleView<Frame>, context _: Context) {
+    public func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    public func updateNSView(_ view: FrameCycleView<Frame>, context: Context) {
+        context.coordinator.fitting = nil
         view.update(frames: frames, timing: .init(interval: interval, phase: phase, still: still, isAnimating: isAnimating))
     }
 
-    public func sizeThatFits(_: ProposedViewSize, nsView view: FrameCycleView<Frame>, context _: Context) -> CGSize? {
-        view.subviews.reduce(.zero) { CGSize(width: max($0.width, $1.intrinsicContentSize.width), height: max($0.height, $1.intrinsicContentSize.height)) }
+    public func sizeThatFits(_: ProposedViewSize, nsView view: FrameCycleView<Frame>, context: Context) -> CGSize? {
+        let fitting = context.coordinator.fitting ?? view.subviews.reduce(.zero) { CGSize(width: max($0.width, $1.intrinsicContentSize.width), height: max($0.height, $1.intrinsicContentSize.height)) }
+        context.coordinator.fitting = fitting
+        return fitting
+    }
+
+    public final class Coordinator {
+        var fitting: CGSize?
     }
 }
 
