@@ -21,7 +21,7 @@ extension Store {
     }
 
     func waitingChildCount(of parent: String, waitingDelegates: Int) -> Int {
-        parentLinks.count { $0.value == parent && handoffLinks[$0.key] != nil && isWaitingOnUser(liveBySession[$0.key]) } + waitingDelegates
+        parentLinks.count { $0.value == parent && handoffLinks[$0.key] != nil && isWaitingOnUser(rowState(of: .session($0.key)).live) } + waitingDelegates
     }
 
     private func isWaitingOnUser(_ live: LiveSession?) -> Bool {
