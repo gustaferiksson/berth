@@ -27,6 +27,8 @@ struct DelegateRecord: Codable {
     var lastSummary: String?
     var settledAt: Date?
     var repliedAt = Date.distantPast
+    var backgroundCheck: (live: LiveSession?, running: Bool, at: Date)?
+    var backgroundSince: Date?
 }
 
 private enum DelegateDelivery {
@@ -36,6 +38,7 @@ private enum DelegateDelivery {
 extension ControlService {
     private static let deliveryWait = 30.0 * 60
     private static let replyRefresh = 5.0
+    private static let backgroundRecheck = 5.0
     private static let channelPoll = 25.0
     private static let channelFallback = 20.0
     private static let startedNote = "Running in the background. Berth sends you its result as a message when it finishes, so do not poll with delegate_status or delegate_wait: keep working, or end your turn."
@@ -210,7 +213,34 @@ extension ControlService {
             store.refreshLive()
             return await observedStatus(of: id)
         }
+        if status == .idle, await runsBackgroundWork(id, in: tab) { return .working }
+
         return status
+    }
+
+    private func runsBackgroundWork(_ id: Tab.ID, in tab: Tab) async -> Bool {
+        guard let session = tab.sessionID, let record = delegates[id] else { return false }
+
+        let live = store.liveBySession[session]
+        let running: Bool
+        if let check = record.backgroundCheck, check.live == live, !check.running || Date.now.timeIntervalSince(check.at) < Self.backgroundRecheck {
+            running = check.running
+        } else {
+            running = if live?.activity == .shell {
+                true
+            } else {
+                await store.backgroundTasks(ofSession: session).contains { $0.status == .running && !$0.runsInForeground }
+            }
+            delegates[id]?.backgroundCheck = (live, running, .now)
+        }
+        guard running else {
+            delegates[id]?.backgroundSince = nil
+            return false
+        }
+
+        let since = delegates[id]?.backgroundSince ?? .now
+        delegates[id]?.backgroundSince = since
+        return Date.now.timeIntervalSince(since) < DelegatePolicy.backgroundWorkSeconds
     }
 
     private func unstartedState(of tab: Tab, since sentAt: Date) async -> (status: DelegateStatus, pendingQuestion: String?) {
@@ -286,14 +316,7 @@ extension ControlService {
         }
 
         var result = result
-        if result.status == .idle, let session = tab.sessionID {
-            let hasBackgroundWork = if live?.activity == .shell {
-                true
-            } else {
-                await store.backgroundTasks(ofSession: session).contains { $0.status == .running && !$0.runsInForeground }
-            }
-            if hasBackgroundWork { result.note = DelegatePolicy.backgroundWorkNote }
-        }
+        if result.status == .idle, delegates[id]?.backgroundSince != nil { result.note = DelegatePolicy.backgroundWorkNote }
 
         if let takeover = takeoverResult(for: id) { return takeover }
         guard let record = delegates[id], !Task.isCancelled, !record.isCancelled, record.delivery == nil, record.sentAt == sentAt,
