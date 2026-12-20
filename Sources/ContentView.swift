@@ -381,7 +381,7 @@ private struct WindowSplit<Sidebar: View, Detail: View>: View {
     var body: some View {
         let _ = leading
         // NavigationSplitView reads the getter right after calling the setter; a value captured in body undoes the change and loops.
-        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility).checkingEcho()) {
+        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility).checkingEcho("column") { $0 == .detailOnly }) {
             sidebar
         } detail: {
             detail
@@ -503,7 +503,7 @@ private struct PanelInspector<Panel: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         let isPresented = showsSessions ?? (store.shownPane.map { $0 != .browser } == true && !showsItems)
-        content.inspector(isPresented: Binding(get: { isPresented }, set: setInspector)) { panel }
+        content.inspector(isPresented: Binding(get: { isPresented }, set: setInspector).checkingEcho("inspector") { $0 }) { panel }
     }
 }
 
