@@ -266,6 +266,14 @@ custom_rules:
     regex: 'func title\(in store: Store\) -> String \{\s*if store\.'
     message: 'title(in:) runs for every menu item each time the main menu rebuilds, which every panel toggle does. Reading store.shownPane before checking the action scanned the tabs about a hundred times per rebuild; narrow to the action first.'
     included: 'Sources/AppAction\.swift'
+  transcript_edge_state:
+    name: Transcript Edge State
+    regex: '@State (?:private )?var isAtBottom\b'
+    message: 'A transcript''s bottom-edge flag in @State re-runs the transcript body, and every visible turn with it, each time a reflow moves the content off its bottom for a frame (2 to 3 ConversationView bodies per panel toggle). Keep it in an @Observable that only its readers read (ConversationScrollPin).'
+  probe_state_read:
+    name: Probe State Read
+    regex: '^\s*\.onChange\(of: [^)\n]*\)[^\n]*\{ ConversationProbe\.\w+ = '
+    message: 'Reading view state for a snapshot probe in a large body makes that body depend on it in DEBUG builds, which perf runs and the hot-reloaded dev build compile (ConversationView re-ran whenever a transcript row scrolled in or out). Read it in a small child that takes the binding.'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'
