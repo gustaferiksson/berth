@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Deletes build output of agent worktrees, never source or the worktree itself.
+# Deletes build output of agent worktrees and removes finished worktrees, never uncommitted work or branches.
 #   subagent  SubagentStop hook: cleans the stopping agent's worktree (reads the hook JSON on stdin)
-#   sweep     SessionStart hook: cleans agent worktrees idle for 6+ hours, stray top-level files, LaunchServices entries of deleted builds, and an oversized CAS
+#   sweep     SessionStart hook: removes clean worktrees idle for 6+ hours whose PR merged (detached and agent ones: whose HEAD is on origin/main or another branch),
+#             unless a live session sits in them; cleans agent worktrees idle for 6+ hours, stray top-level files, LaunchServices entries of deleted builds, and an oversized CAS
 set -u
 
 repo="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -24,8 +25,38 @@ clean_tree() {
   done
 }
 
+finished() {
+  local tree="$1" merged="$2" branch
+  branch="$(git -C "$tree" symbolic-ref --quiet --short HEAD)"
+  [[ -n "$branch" ]] && grep -qxF -- "$branch" <<<"$merged" && return 0
+  [[ -z "$branch" || "$(basename "$tree")" == agent-* ]] || return 1
+  git -C "$tree" merge-base --is-ancestor HEAD origin/main 2>/dev/null && return 0
+  git -C "$tree" for-each-ref --contains HEAD --format='%(refname:short)' refs/heads | grep -qvxF -- "$branch"
+}
+
+remove_finished_trees() {
+  local merged live tree gitdir status
+  merged="$(cd "$repo" && gh pr list --state merged --limit 2000 --json headRefName --jq '.[].headRefName')" || return 0
+  live="$(jq -r '.cwd // empty | . + "/"' "$HOME"/.claude/sessions/*.json 2>/dev/null)"
+
+  for tree in "$trees"/*; do
+    [[ ! -L "$tree" && -f "$tree/.git" ]] || continue
+    gitdir="$(git -C "$tree" rev-parse --absolute-git-dir 2>/dev/null)" || continue
+    [[ ! -e "$gitdir/locked" ]] || continue
+    [[ -z "$(find "$tree" "$gitdir" -mmin -$idle_minutes -print -quit 2>/dev/null)" ]] || continue
+    [[ $'\n'"$live" != *$'\n'"$tree/"* ]] || continue
+    status="$(git -C "$tree" --no-optional-locks status --porcelain 2>/dev/null)" || continue
+    [[ -z "$status" ]] || continue
+    finished "$tree" "$merged" && git -C "$repo" worktree remove "$tree"
+  done
+
+  git -C "$repo" worktree prune
+}
+
 sweep() {
   local tree name
+  remove_finished_trees
+
   for tree in "$trees"/agent-*; do
     name="$(basename "$tree")"
     [[ -z "$(find "$tree" "$common/worktrees/$name" -mmin -$idle_minutes -print -quit 2>/dev/null)" ]] && clean_tree "$tree"
