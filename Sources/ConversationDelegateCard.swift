@@ -47,13 +47,13 @@ struct ConversationDelegateWake: View {
     @Environment(\.conversationDelegates) private var delegates
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(results.enumerated(), id: \.offset) { _, result in
                 if delegates.hasCard(for: result) {
                     Label(DelegatePolicy.returnedCaption(result), systemImage: "arrow.turn.down.left")
                         .font(.caption)
                         .foregroundStyle(theme.secondary)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ConversationDelegateResultCard(result: result)
                 }
