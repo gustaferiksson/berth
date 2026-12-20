@@ -243,6 +243,12 @@ custom_rules:
     regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
     message: 'NavigationSplitView and .inspector columns float over the detail and animate its safe area, so the whole detail re-lays out every frame of a toggle (17 frames of 10 to 16 ms). Apply .modifier(SettledColumnInsets(inspectorWidth:)) to the detail content so it lays out once per toggle, and pass the inspector''s width while it shows: without it the detail took the cover only when the slide settled, a second reflow 400 ms after a panel toggle (77 to 108 ms).'
     included: 'Sources/'
+  window_toolbar_assignment:
+    name: Window Toolbar Assignment
+    regex: '\bwindow\??\.toolbar\s*=(?!=)'
+    message: 'SwiftUI owns the main window''s toolbar, and with -windowSplitController WindowSplitController installs WindowToolbar and puts it back when anything replaces it, so a second writer makes the two fight every update. Add or hide items in WindowToolbar instead.'
+    included: 'Sources/'
+    excluded: 'Sources/(WindowSplit|SeparateWindows)\.swift'
   forced_layout:
     name: Forced Layout
     regex: 'layoutSubtreeIfNeeded\(\)'
