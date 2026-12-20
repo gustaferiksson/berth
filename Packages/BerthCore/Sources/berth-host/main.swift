@@ -6,14 +6,14 @@ let arguments = CommandLine.arguments
 guard arguments.count >= 4,
       let socketPath = try? SessionHost.socketPath(directory: arguments[2], id: arguments[3])
 else {
-    fputs("usage: berth-host new|start <dir> <id> <command> | attach|close|probe <dir> <id>\n", stderr)
+    fputs("usage: berth-host new|start <dir> <id> <command> [build] | attach|close|probe <dir> <id>\n", stderr)
     exit(2)
 }
 
 switch (arguments[1], arguments.count) {
-case ("new", 5), ("start", 5):
+case ("new", 5), ("new", 6), ("start", 5), ("start", 6):
     do {
-        try SessionHost.start(directory: arguments[2], id: arguments[3], command: arguments[4])
+        try SessionHost.start(directory: arguments[2], id: arguments[3], command: arguments[4], build: arguments.count == 6 ? arguments[5] : nil)
     } catch {
         fputs("berth-host: could not start a session host: \(error)\n", stderr)
         exit(1)

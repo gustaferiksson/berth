@@ -193,6 +193,7 @@ public enum SessionHostServer {
 
     private static func finish(status: Int32, clients: [Client], socketPath: String) {
         unlink(socketPath)
+        unlink(socketPath + ".build")
         for client in clients where client.isAttached {
             let frame = HostFrame.exit(status).encoded()
             client.outbox += frame
