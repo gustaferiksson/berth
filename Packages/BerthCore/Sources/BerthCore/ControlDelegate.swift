@@ -144,6 +144,8 @@ public enum DelegatePolicy {
     public static let resultCloseTag = "</berth_delegate_result>"
     public static let takeoverNote = "The user took over this delegate. It will not report back. Do not wait for it or redo its work without asking the user."
     public static let backgroundWorkNote = "The delegate still has background work running. Berth sends another result if it continues."
+    public static let wakeNote = "Berth sent this result of your delegate_task call. The user did not type it. Continue from this result."
+    public static let channelInstructions = "Berth sends the result of each delegate_task call you made as a <channel source=\"berth\"> event holding a <berth_delegate_result> JSON block. Berth sends it, not the user. Read it and continue the work you delegated."
     public static let userStoppedNote = "The user stopped this delegate. It will not report back. Files it changed are still there. Do not restart it or redo its work without asking the user."
     public static let userInterruptedNote = "The user interrupted this delegate's turn. Its session is still open. Ask the user before sending it more work or redoing its work."
 
@@ -196,7 +198,7 @@ public enum DelegatePolicy {
 
     public static func wakeMessage(for delegate: ControlDelegate) -> String {
         var result = delegate
-        result.note = delegate.status == .takenOver ? takeoverNote : delegate.note ?? "Continue from this result."
+        result.note = delegate.status == .takenOver ? takeoverNote : delegate.note ?? wakeNote
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let json = (try? encoder.encode(result)).flatMap { String(bytes: $0, encoding: .utf8) } ?? ""

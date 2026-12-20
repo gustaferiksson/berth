@@ -16,7 +16,7 @@ public enum ControlOp: String, Codable, Sendable {
     case simInstall = "sim-install", simLaunch = "sim-launch", simOpenURL = "sim-openurl", simAppearance = "sim-appearance", simLog = "sim-log"
     case simSnapshot = "sim-snapshot", simTap = "sim-tap", simType = "sim-type", simSwipe = "sim-swipe", simButton = "sim-button"
     case capabilities
-    case delegateTask = "delegate-task", delegateStatus = "delegate-status", delegateWait = "delegate-wait", delegateSend = "delegate-send", delegateCancel = "delegate-cancel", delegateList = "delegate-list"
+    case delegateTask = "delegate-task", delegateStatus = "delegate-status", delegateWait = "delegate-wait", delegateSend = "delegate-send", delegateCancel = "delegate-cancel", delegateList = "delegate-list", delegateInbox = "delegate-inbox"
 
     public var isBrowser: Bool { rawValue.hasPrefix("browser-") }
     public var isSimulator: Bool { rawValue.hasPrefix("sim-") }
@@ -220,8 +220,9 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var delegate: ControlDelegate?
     public var delegates: [ControlDelegate]?
     public var capabilities: ControlCapabilities?
+    public var messages: [String]?
 
-    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil, tasks: [ControlTask]? = nil, ungrouped: [ControlTaskSession]? = nil, state: String? = nil, turns: [ControlTurn]? = nil, pending: String? = nil, delegate: ControlDelegate? = nil, delegates: [ControlDelegate]? = nil, capabilities: ControlCapabilities? = nil) {
+    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil, tasks: [ControlTask]? = nil, ungrouped: [ControlTaskSession]? = nil, state: String? = nil, turns: [ControlTurn]? = nil, pending: String? = nil, delegate: ControlDelegate? = nil, delegates: [ControlDelegate]? = nil, capabilities: ControlCapabilities? = nil, messages: [String]? = nil) {
         self.succeeded = succeeded
         self.error = error
         self.tabs = tabs
@@ -241,6 +242,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.delegate = delegate
         self.delegates = delegates
         self.capabilities = capabilities
+        self.messages = messages
     }
 
     public static func failure(_ message: String) -> Self {

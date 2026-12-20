@@ -33,6 +33,8 @@ final class ControlService {
     @ObservationIgnored var wakeQueues: [UUID: [DelegateWake]] = [:]
     @ObservationIgnored var wakeDeliveries: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var submittingWakes = Set<Tab.ID>()
+    @ObservationIgnored var channelWaiters: [Tab.ID: (token: UUID, continuation: CheckedContinuation<ControlResponse, Never>)] = [:]
+    @ObservationIgnored var channelPolls: [Tab.ID: Date] = [:]
     @ObservationIgnored private var deferredBrowserSelections: [String: (tab: BrowserTab.ID, visible: BrowserTab.ID?)] = [:]
 
     init(store: Store) {
@@ -99,6 +101,9 @@ final class ControlService {
         delegateWatchers = [:]
         wakeQueues = [:]
         wakeDeliveries = [:]
+        for waiter in channelWaiters.values { waiter.continuation.resume(returning: .failure("Agent control is off")) }
+        channelWaiters = [:]
+        channelPolls = [:]
         deferredBrowserSelections = [:]
     }
 

@@ -7,6 +7,10 @@ public enum ClaudeScreenDialog {
         var detail: [String]
     }
 
+    public static func asksToLoadDevelopmentChannels(_ lines: [String]) -> Bool {
+        lines.contains { $0.contains("WARNING: Loading development channels") } && lines.contains { $0.firstMatch(of: /❯\s*1\.\s+I am using this for local development/) != nil }
+    }
+
     private static var option: Regex<(Substring, Substring, Substring)> { /^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$/ }
 
     public static func approval(lines: [String]) -> PendingApproval {

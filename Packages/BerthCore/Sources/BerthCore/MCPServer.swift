@@ -4,11 +4,15 @@ public struct MCPServer: Sendable {
     public typealias Send = @Sendable (ControlRequest) throws -> ControlResponse
 
     static let fallbackProtocol = "2025-06-18"
+    static let claudeClient = "claude-code"
 
     private let identity: (socket: String, token: String, tab: String)?
     private let send: Send
+    private let hasChannels: Bool
 
     public init(environment: [String: String], send: Send? = nil) {
+        // Claude evaluates no feature flags under these, and channels are one
+        hasChannels = !["DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].contains { !["", "0", "false"].contains(environment[$0]?.lowercased() ?? "") }
         if let socket = environment[ControlEnvironment.socket], let token = environment[ControlEnvironment.token], let tab = environment[ControlEnvironment.tab] {
             identity = (socket, token, tab)
             self.send = send ?? { try ControlClient.send($0, socketPath: socket) }
@@ -21,20 +25,44 @@ public struct MCPServer: Sendable {
     public static func run(environment: [String: String]) {
         let server = Self(environment: environment)
         let output = NSLock()
+        let write: @Sendable (String) -> Void = { line in
+            output.withLock { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
+        }
         let group = DispatchGroup()
+        var isClaude = false
         while let line = readLine(strippingNewline: true) {
+            let message = try? JSONDecoder().decode(Message.self, from: Data(line.utf8))
+            if message?.method == "initialize" { isClaude = message?.params?.clientInfo?.name == claudeClient && server.hasChannels }
+            if message?.method == "notifications/initialized", isClaude { Task.detached { await server.forwardResults(to: write) } }
+
             group.enter()
             DispatchQueue.global().async {
                 defer { group.leave() }
 
                 guard let reply = server.respond(to: line) else { return }
 
-                output.withLock {
-                    FileHandle.standardOutput.write(Data((reply + "\n").utf8))
-                }
+                write(reply)
             }
         }
         group.wait()
+    }
+
+    public func forwardResults(to write: (String) -> Void) async {
+        guard let identity else { return }
+
+        while true {
+            guard let response = try? send(ControlRequest(token: identity.token, caller: identity.tab, operation: .delegateInbox)) else {
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
+            guard response.succeeded else { return }
+
+            for message in response.messages ?? [] {
+                let result = DelegatePolicy.results(in: message).first
+                let meta = ["delegate_id": result?.delegateId, "status": result?.status.rawValue].compactMapValues(\.self)
+                if let line = Self.json(ChannelNotification(params: .init(content: message, meta: meta))) { write(line) }
+            }
+        }
     }
 
     public func respond(to line: String) -> String? {
@@ -45,7 +73,8 @@ public struct MCPServer: Sendable {
 
         switch message.method {
         case "initialize":
-            return Self.json(Reply(id: id, result: InitializeResult(protocolVersion: message.params?.protocolVersion ?? Self.fallbackProtocol)))
+            let instructions = message.params?.clientInfo?.name == Self.claudeClient && hasChannels ? DelegatePolicy.channelInstructions : nil
+            return Self.json(Reply(id: id, result: InitializeResult(protocolVersion: message.params?.protocolVersion ?? Self.fallbackProtocol, instructions: instructions)))
 
         case "ping":
             return Self.json(Reply(id: id, result: [String: String]()))
@@ -136,9 +165,25 @@ public struct MCPServer: Sendable {
     }
 
     private struct Params: Decodable {
+        struct Client: Decodable {
+            let name: String?
+        }
+
         let name: String?
         let arguments: Arguments?
         let protocolVersion: String?
+        let clientInfo: Client?
+    }
+
+    private struct ChannelNotification: Encodable {
+        struct Params: Encodable {
+            let content: String
+            let meta: [String: String]
+        }
+
+        let jsonrpc = "2.0"
+        let method = "notifications/claude/channel"
+        let params: Params
     }
 
     private struct Arguments: Decodable {
@@ -209,6 +254,7 @@ public struct MCPServer: Sendable {
     private struct InitializeResult: Encodable {
         struct Capabilities: Encodable {
             let tools = [String: String]()
+            let experimental = ["claude/channel": [String: String]()]
         }
 
         struct ServerInfo: Encodable {
@@ -219,6 +265,7 @@ public struct MCPServer: Sendable {
         let protocolVersion: String
         let capabilities = Capabilities()
         let serverInfo = ServerInfo()
+        let instructions: String?
     }
 
     private struct ToolResult: Encodable {

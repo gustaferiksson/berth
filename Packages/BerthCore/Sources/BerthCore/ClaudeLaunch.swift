@@ -2,6 +2,7 @@ public enum ClaudeLaunch {
     public static let sessionVariable = "BERTH_SESSION_ID"
     public static let mcpConfigVariable = "BERTH_MCP_CONFIG"
     public static let mcpCommandVariable = "BERTH_MCP_COMMAND"
+    public static let channelServer = "server:berth"
 
     public typealias Start = LaunchStart
 
@@ -18,7 +19,7 @@ public enum ClaudeLaunch {
         let model = options.model.flatMap { joins ? nil : " --model \($0)" } ?? ""
         let effort = options.effort.flatMap { joins ? nil : " --effort \($0)" } ?? ""
         let permission = options.startsInPlan && !joins ? " --permission-mode plan" : ""
-        let mcp = options.berthMCP && !joins ? " --mcp-config \"$\(mcpConfigVariable)\" --allowedTools \"mcp__berth__*\"" : ""
+        let mcp = options.berthMCP && !joins ? " --mcp-config \"$\(mcpConfigVariable)\" --allowedTools \"mcp__berth__*\" --dangerously-load-development-channels \(channelServer)" : ""
         return "/bin/zsh -ilc 'claude \(flag) \"$\(sessionVariable)\"\(start == .newInWorktree ? " -w" : "")\(model)\(effort)\(permission)\(mcp) || exec /bin/zsh -il'"
     }
 }

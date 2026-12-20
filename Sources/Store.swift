@@ -2071,6 +2071,7 @@ final class Store {
         let launch = hostLaunch(command, id: id)
         tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }, isHosted: launch.isHosted))
         applyConversationView(to: id, agent: agent, saved: nil)
+        if harness.supports(.channelEvents), options.berthMCP, start != .attach { Task { await confirmDevelopmentChannels(in: id) } }
         if selectsTab {
             selectedTabID = id
             recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
