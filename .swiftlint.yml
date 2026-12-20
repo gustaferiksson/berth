@@ -238,6 +238,11 @@ custom_rules:
     name: Split Hosting Safe Area
     regex: 'let (\w+) = NSHostingController\((?:(?!\1\.safeAreaRegions)[\s\S]){0,2000}?NSSplitViewItem\(viewController: \1\)'
     message: 'The window sidebar and inspector float over a split while they animate, and a hosting controller in a split item takes their safe area, re-laying out its SwiftUI tree every frame. Set safeAreaRegions = [] and pass insets as SwiftUI padding.'
+  inline_column_visibility:
+    name: Inline Column Visibility
+    regex: 'NavigationSplitView\(columnVisibility: Binding\(get: \{[^\n]*\bleadingSessions\b'
+    included: 'Sources/ContentView\.swift'
+    message: 'Constructing the visibility binding in WindowLayout re-evaluates the entire window on sidebar toggles. Read the bindings in WindowSplit.'
   menu_pane_visibility:
     name: Menu Pane Visibility
     regex: '\bshownPane == \.browser\b'

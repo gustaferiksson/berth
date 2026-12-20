@@ -59,9 +59,8 @@ private struct WindowLayout: View, Equatable {
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
         let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
         let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
-        let showsPanelColumn = isTrailing && showsPanelSidebar
         let sessionsWidth: CGFloat? = isTrailing && showsSessions ? trailingSidebarWidth : nil
-        NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelColumn ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
+        WindowSplit(showsPanel: isTrailing ? showsPanelSidebar : nil, visibility: $columnVisibility, yields: $sidebarYieldsToDiff, setVisibility: setLeadingColumn) {
             if isTrailing {
                 measuredSessionPanel
                     .glassSidebarTint(fill: sidebarFill)
@@ -355,6 +354,24 @@ extension WindowLayout {
             setSessions(showsSessions ? .detailOnly : .all)
         }
         .help(showsSessions ? "Hide Sidebar" : "Show Sidebar")
+    }
+}
+
+private struct WindowSplit<Sidebar: View, Detail: View>: View {
+    let showsPanel: Bool?
+    @Binding var visibility: NavigationSplitViewVisibility
+    @Binding var yields: Bool
+    let setVisibility: @MainActor (NavigationSplitViewVisibility) -> Void
+    @ViewBuilder let sidebar: Sidebar
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        let leading = showsPanel.map { $0 ? NavigationSplitViewVisibility.all : .detailOnly } ?? (yields ? .detailOnly : visibility)
+        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility)) {
+            sidebar
+        } detail: {
+            detail
+        }
     }
 }
 
