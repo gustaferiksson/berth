@@ -262,6 +262,11 @@ custom_rules:
     name: Unobserved Column Width
     regex: 'SettledWidthLayout\(width: \w+\.value\b'
     message: 'A width copied from an unobserved reference stays nil until the next body update. Publish the initial width and each settled width to the layout.'
+  unbounded_text_fits:
+    name: Unbounded Text Fits
+    regex: '\b\w+\[width\]\s*=(?!=)|NSMapTable<NSAttributedString, NSMutableDictionary>'
+    included: 'Sources/ConversationTextView\.swift'
+    message: 'Retaining a measurement for every proposed width grows with every divider sweep. Keep a bounded set of recent fits including the table and block geometry.'
   overlay_column_insets:
     name: Overlay Column Insets
     regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
