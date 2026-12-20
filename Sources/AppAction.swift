@@ -720,10 +720,7 @@ enum AppAction: Hashable {
     }
 
     func title(in store: Store) -> String {
-        if store.shownPane == .browser {
-            if self == .nextTab { return "Show Next Browser Tab" }
-            if self == .previousTab { return "Show Previous Browser Tab" }
-        }
+        if [.nextTab, .previousTab].contains(self), store.shownPane == .browser { return self == .nextTab ? "Show Next Browser Tab" : "Show Previous Browser Tab" }
         if store.launcherMode != .palette {
             guard !store.multiSelection.isEmpty, [.archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession].contains(self) else { return title }
 

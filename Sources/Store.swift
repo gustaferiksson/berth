@@ -1546,8 +1546,8 @@ final class Store {
     }
 
     var mainTabID: Tab.ID? {
-        let selected = tabs.first { $0.id == selectedTabID }
-        return selected?.parentTabID ?? selected?.id
+        let tabs = tabs
+        return tabs.firstIndex { $0.id == selectedTabID }.map { tabs[$0].parentTabID ?? tabs[$0].id }
     }
 
     var sessionTab: Tab? {
@@ -1556,7 +1556,7 @@ final class Store {
     }
 
     var sessionPane: SessionPane {
-        sessionTab.flatMap { sessionPanes[$0.id] } ?? .changes
+        mainTabID.flatMap { main in tabs.contains { $0.id == main && $0.kind == .claude } ? sessionPanes[main] : nil } ?? .changes
     }
 
     var isSearchingPaneTerminal: Bool {

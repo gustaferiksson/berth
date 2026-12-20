@@ -8,6 +8,7 @@ import QuartzCore
 @MainActor
 private final class ToggleFrameRecorder: NSObject {
     struct Tick {
+        let start: Double
         let gap: Double
         let main: Double
         let surfaceWidth: Int
@@ -42,7 +43,7 @@ private final class ToggleFrameRecorder: NSObject {
         period = link.duration * 1000
         let main = Snapshot.mainThreadMilliseconds()
         let shown = widths()
-        if let last { ticks.append(Tick(gap: (link.timestamp - last) * 1000, main: main - lastMain, surfaceWidth: shown.surface, scrollWidth: shown.scroll)) }
+        if let last { ticks.append(Tick(start: last * 1_000_000, gap: (link.timestamp - last) * 1000, main: main - lastMain, surfaceWidth: shown.surface, scrollWidth: shown.scroll)) }
         last = link.timestamp
         lastMain = main
     }
@@ -79,6 +80,8 @@ extension Snapshot {
                 try? await Task.sleep(for: .milliseconds(400))
                 _ = PerfCounters.drain()
                 let state = toggleSignposter.beginInterval("toggle", "\(toggle.name) \(index.isMultiple(of: 2) ? "first" : "second")")
+                let samplePath = UserDefaults.standard.string(forKey: "snapshotPerfSample")
+                if samplePath != nil { berth_sampler_begin() }
                 recorder.start()
                 let mainStart = mainThreadMilliseconds()
                 toggle.action()
@@ -89,6 +92,13 @@ extension Snapshot {
                 let counts = PerfCounters.drain()
                 changes.stop()
                 let ticks = recorder.ticks
+                if let samplePath {
+                    let label = "\(toggle.name.filter(\.isLetter))\(index)"
+                    for tick in ticks where tick.main > 1000.0 / 120 {
+                        print("perf toggle frame \(label) \(Int(tick.start)) \(Int(tick.start + tick.gap * 1000)) \(String(format: "%.2f", tick.main))")
+                    }
+                    berth_sampler_dump("\(samplePath)-\(label).txt")
+                }
                 let period = recorder.period > 0 ? recorder.period : 1000.0 / 120
                 let dropped = ticks.reduce(0) { $0 + max(0, Int(($1.gap / period).rounded()) - 1) }
                 let mains = ticks.map(\.main).sorted()
@@ -142,13 +152,18 @@ extension Snapshot {
             _ = PerfCounters.drain()
             var mains: [Double] = []
             let state = toggleSignposter.beginInterval("toggle", "sidebar divider round \(round)")
+            let samplePath = UserDefaults.standard.string(forKey: "snapshotPerfSample")
+            if samplePath != nil { berth_sampler_begin() }
             for step in Array(0...18) + Array((0...18).reversed()) {
                 let mainStart = mainThreadMilliseconds()
+                let wallStart = samplerMicroseconds(mach_absolute_time())
                 split.setPosition(start * CGFloat(18 - step) / 18, ofDividerAt: 0)
                 flushDisplay(window)
                 mains.append(mainThreadMilliseconds() - mainStart)
+                if samplePath != nil, let main = mains.last, main > 1000.0 / 120 { print("perf toggle frame divider\(round) \(wallStart) \(samplerMicroseconds(mach_absolute_time())) \(String(format: "%.2f", main))") }
                 await Task.yield()
             }
+            if let samplePath { berth_sampler_dump("\(samplePath)-divider\(round).txt") }
             toggleSignposter.endInterval("toggle", state)
             changes.stop()
             let counts = PerfCounters.drain()

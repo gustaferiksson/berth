@@ -253,6 +253,32 @@ custom_rules:
     name: Pinned Scroll Request
     regex: 'height != \w+\.height, isAtBottom \{\s*\w+\.scrollTo\(edge:'
     message: 'A scroll view anchored to its bottom with defaultScrollAnchor(.bottom) stays pinned as its content grows. Requesting scrollTo(edge:) on every height change while pinned re-runs the body and re-measures rows several times per layout (8 to 10 ConversationView bodies per panel toggle). Check position.edge first, or disable this line with the reason when only the initial offset is anchored.'
+  unchanged_rerender:
+    name: Unchanged Re-render
+    regex: '^ *\}\n *\w+\.rerender\('
+    message: 'Rendering a markdown run again after a loop that can skip every pass replaces its NSAttributedString even when nothing changed. ConversationTextView keys its measured heights by that instance, so a row holding a code block in a language the highlighter skips laid out its whole document again on every panel toggle. Guard on a change first.'
+  representable_measure:
+    name: Representable Measure
+    regex: 'func sizeThatFits\(_[^)]*\bnsView \w+: [^)]*\)[^{]*\{(?![^}]*\.coordinator\.)[^}]*\.(?:fittingSize|intrinsicContentSize)\b'
+    message: 'A representable''s sizeThatFits runs on every layout pass of its column, and measuring the AppKit control there re-ran the sidebar segmented control''s text layout on every divider step. Keep the measured size in the Coordinator and clear it in updateNSView when the content changes.'
+  menu_title_store_read:
+    name: Menu Title Store Read
+    regex: 'func title\(in store: Store\) -> String \{\s*if store\.'
+    message: 'title(in:) runs for every menu item each time the main menu rebuilds, which every panel toggle does. Reading store.shownPane before checking the action scanned the tabs about a hundred times per rebuild; narrow to the action first.'
+    included: 'Sources/AppAction\.swift'
+  transcript_edge_state:
+    name: Transcript Edge State
+    regex: '@State (?:private )?var isAtBottom\b'
+    message: 'A transcript''s bottom-edge flag in @State re-runs the transcript body, and every visible turn with it, each time a reflow moves the content off its bottom for a frame (2 to 3 ConversationView bodies per panel toggle). Keep it in an @Observable that only its readers read (ConversationScrollPin).'
+  probe_state_read:
+    name: Probe State Read
+    regex: '^\s*\.onChange\(of: [^)\n]*\)[^\n]*\{ ConversationProbe\.\w+ = '
+    message: 'Reading view state for a snapshot probe in a large body makes that body depend on it in DEBUG builds, which perf runs and the hot-reloaded dev build compile (ConversationView re-ran whenever a transcript row scrolled in or out). Read it in a small child that takes the binding.'
+  window_layout_pane_read:
+    name: Window Layout Pane Read
+    regex: 'private struct WindowLayout: View, Equatable \{\n(?:(?!\n\}\n)[\s\S])*?\bshownPane\b'
+    message: 'WindowLayout''s body re-roots every column''s hosting controller when it runs, 23 ms of main thread per panel toggle with nothing to redraw. Read the shown pane in the child or modifier that needs it (PanelInspector, PanedSplit, ModeGap).'
+    included: 'Sources/ContentView\.swift'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'

@@ -359,6 +359,7 @@ private struct TaskStatusLine: View {
 
 struct FollowsLatestOutput: ViewModifier {
     @State private var position = ScrollPosition(edge: .bottom)
+    // swiftlint:disable:next transcript_edge_state - a modifier body; flipping it never re-evaluates the content
     @State private var isAtBottom = true
 
     func body(content: Content) -> some View {
