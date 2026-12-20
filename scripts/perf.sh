@@ -6,6 +6,7 @@ RUNS="${RUNS:-3}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/berth-perf.XXXXXX")}"
 APP="${APP:-$PWD/.build-perf/Build/Products/Release/Berth.app/Contents/MacOS/Berth}"
 ONLY="${ONLY:-}"
+ARGS="${ARGS:-}"
 
 report() {
   jq -s -r '
@@ -116,7 +117,8 @@ launch() {
   mkdir -p "$home/.claude"
   log="$OUT/$name-$run.log"
   { uptime; ps -Ao pcpu,comm -r | head -8 || true; } > "$OUT/$name-$run.load"
-  env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" GIT_CEILING_DIRECTORIES="$OUT" "$APP" -snapshot "$OUT/$name-$run.png" "$@" > "$log" 2> "$log.stderr" || echo "run $run $name failed, see $log.stderr" >&2
+  # shellcheck disable=SC2086
+  env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" GIT_CEILING_DIRECTORIES="$OUT" "$APP" -snapshot "$OUT/$name-$run.png" "$@" $ARGS > "$log" 2> "$log.stderr" || echo "run $run $name failed, see $log.stderr" >&2
   grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
   grep -E '^perf (toggleframes|dividersteps) [{]' "$log" | sed -E 's/^perf (toggleframes|dividersteps) //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/toggles.jsonl" || true
 }
