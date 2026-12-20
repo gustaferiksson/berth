@@ -37,6 +37,11 @@ struct BerthApp: App {
         // Restyling a SwiftUI List's scroll view afterwards re-tiles it inside a SwiftUI update, which crashes outline lists.
         var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         arguments["AppleShowScrollBars"] = "WhenScrolling"
+        // Glass and behind-window blur have nothing behind an offscreen window and render white, so a stored glass setting falls back to the theme backdrop unless a flag asks for it.
+        if Snapshot.output != nil, arguments[WindowBackdrop.backgroundKey] == nil, UserDefaults.standard.string(forKey: WindowBackdrop.backgroundKey) == "glass" {
+            arguments[WindowBackdrop.backgroundKey] = "theme"
+            arguments[WindowBackdrop.transparencyKey] = arguments[WindowBackdrop.transparencyKey] ?? 0.0
+        }
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
 
         LaunchTiming.mark("appInit")
