@@ -58,14 +58,14 @@ struct BerthApp: App {
                 AppAction.checkForUpdates.menuButton(appDelegate.store)
             }
             CommandGroup(after: .newItem) {
-                let newItems: [AppAction] = [.newSession, .pullRequests, .showPullRequestInReview, .searchSessions] + (appDelegate.store.shownPane == .browser ? [.newBrowserTab] : []) + [.newTerminal, .newTerminalForSession, .newGroup]
+                let newItems: [AppAction] = [.newSession, .pullRequests, .showPullRequestInReview, .searchSessions] + (appDelegate.store.isBrowserShown ? [.newBrowserTab] : []) + [.newTerminal, .newTerminalForSession, .newGroup]
                 ForEach(newItems, id: \.self) { action in
                     action.menuButton(appDelegate.store)
                         .disabled(!action.isAvailable(in: appDelegate.store))
                 }
             }
             CommandGroup(replacing: .saveItem) {
-                if appDelegate.store.shownPane == .browser {
+                if appDelegate.store.isBrowserShown {
                     AppAction.closeBrowserTab.menuButton(appDelegate.store)
                 } else {
                     Button("Close") { NSApp.keyWindow?.performClose(nil) }
@@ -94,7 +94,7 @@ struct BerthApp: App {
                 }
             }
             CommandGroup(before: .windowList) {
-                let isBrowser = appDelegate.store.shownPane == .browser
+                let isBrowser = appDelegate.store.isBrowserShown
                 let tabNoun = isBrowser ? "Browser Tab" : "Tab"
                 Button(AppAction.nextTab.title(in: appDelegate.store)) { appDelegate.store.cycleShownTabs(by: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
@@ -325,7 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if !event.isARepeat { action.perform(on: store) }
                 return nil
             }
-            if store.shownPane == .browser {
+            if store.isBrowserShown {
                 if event.keyCode == 53, flags.isEmpty, let tab = store.browser.shownTab, tab.find != nil {
                     tab.closeFind()
                     return nil

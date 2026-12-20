@@ -238,6 +238,16 @@ custom_rules:
     name: Split Hosting Safe Area
     regex: 'let (\w+) = NSHostingController\((?:(?!\1\.safeAreaRegions)[\s\S]){0,2000}?NSSplitViewItem\(viewController: \1\)'
     message: 'The window sidebar and inspector float over a split while they animate, and a hosting controller in a split item takes their safe area, re-laying out its SwiftUI tree every frame. Set safeAreaRegions = [] and pass insets as SwiftUI padding.'
+  menu_pane_visibility:
+    name: Menu Pane Visibility
+    regex: '\bshownPane == \.browser\b'
+    included: 'Sources/(?:AppAction|BerthApp|SessionToolbar)\.swift'
+    message: 'Reading shownPane in browser commands rebuilds unrelated menus on every Changes toggle. Read isBrowserShown instead.'
+  pane_host_visibility:
+    name: Pane Host Visibility
+    regex: 'if store\.shownPane == \.(?:simulator|tasks)\b'
+    included: 'Sources/PaneHost\.swift'
+    message: 'Check the selected mode before reading its visibility so the whole pane skips Changes toggles.'
   overlay_column_insets:
     name: Overlay Column Insets
     regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
@@ -276,7 +286,7 @@ custom_rules:
     message: 'Reading view state for a snapshot probe in a large body makes that body depend on it in DEBUG builds, which perf runs and the hot-reloaded dev build compile (ConversationView re-ran whenever a transcript row scrolled in or out). Read it in a small child that takes the binding.'
   window_layout_pane_read:
     name: Window Layout Pane Read
-    regex: 'private struct WindowLayout: View, Equatable \{\n(?:(?!\n\}\n)[\s\S])*?\bshownPane\b'
+    regex: 'struct (?:WindowLayout: View, Equatable|ContentView: View) \{\n(?:(?!\n\}\n)[\s\S])*?\bshownPane\b'
     message: 'WindowLayout''s body re-roots every column''s hosting controller when it runs, 23 ms of main thread per panel toggle with nothing to redraw. Read the shown pane in the child or modifier that needs it (PanelInspector, PanedSplit, ModeGap).'
     included: 'Sources/ContentView\.swift'
   text_kit_1_layout_manager:

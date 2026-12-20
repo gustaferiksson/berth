@@ -43,8 +43,8 @@ struct PaneHost: View {
             .overlay { CardBorder() }
             .opacity(isTerminal ? 1 : 0)
             if store.sessionPane == .browser { BrowserPane(store: store) }
-            if store.shownPane == .tasks { BackgroundTaskPane(store: store) }
-            if store.shownPane == .simulator { SimulatorPane(store: store) }
+            if store.sessionPane == .tasks, !store.isHarborShown { BackgroundTaskPane(store: store) }
+            if store.sessionPane == .simulator, store.shownPane == .simulator { SimulatorPane(store: store) }
         }
         .hotReloadable()
         .environment(store)

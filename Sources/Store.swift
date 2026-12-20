@@ -2415,6 +2415,10 @@ extension Store {
         }
     }
 
+    var isBrowserShown: Bool {
+        sessionPane == .browser && !isHarborShown
+    }
+
     var shownPane: SessionPane? {
         if isHarborShown { return nil }
         if sessionPane == .simulator { return isSimulatorAvailable ? .simulator : nil }

@@ -4,7 +4,7 @@ import SwiftUI
 
 extension Store {
     var showsSessionToolbar: Bool {
-        !isHarborShown && (selectedSessionID != nil || shownPane == .browser)
+        !isHarborShown && (selectedSessionID != nil || sessionPane == .browser)
     }
 }
 

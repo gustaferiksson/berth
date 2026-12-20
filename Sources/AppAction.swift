@@ -491,7 +491,7 @@ enum AppAction: Hashable {
 
         case .toggleDeviceFrame: store.isSimulatorAvailable
 
-        case .simulatorScale: store.isSimulatorAvailable && store.shownPane == .simulator
+        case .simulatorScale: store.sessionPane == .simulator && store.shownPane == .simulator
 
         case .homeButton, .lockDevice:
             store.bootedSimulatorDevice != nil && store.simulator.input.isAvailable
@@ -503,11 +503,11 @@ enum AppAction: Hashable {
 
         case _ where store.launcherMode == .palette && Self.browser.contains(self): isBrowserActionAvailableInPalette(in: store)
 
-        case .openLocation: store.shownPane == .browser
+        case .openLocation: store.isBrowserShown
 
-        case .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward: store.shownPane == .browser
+        case .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward: store.isBrowserShown
 
-        case .findInPage: store.shownPane == .browser && store.browser.shownTab?.loadedWebView != nil && store.browser.shownTab?.url != nil
+        case .findInPage: store.isBrowserShown && store.browser.shownTab?.loadedWebView != nil && store.browser.shownTab?.url != nil
 
         case .findNextInPage, .findPreviousInPage: Self.findInPage.isAvailable(in: store) && store.browser.shownTab?.find != nil
 
@@ -720,7 +720,7 @@ enum AppAction: Hashable {
     }
 
     func title(in store: Store) -> String {
-        if [.nextTab, .previousTab].contains(self), store.shownPane == .browser { return self == .nextTab ? "Show Next Browser Tab" : "Show Previous Browser Tab" }
+        if [.nextTab, .previousTab].contains(self), store.isBrowserShown { return self == .nextTab ? "Show Next Browser Tab" : "Show Previous Browser Tab" }
         if store.launcherMode != .palette {
             guard !store.multiSelection.isEmpty, [.archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession].contains(self) else { return title }
 
@@ -730,7 +730,7 @@ enum AppAction: Hashable {
         if self == .toggleReviewTree { return UserDefaults.standard.bool(forKey: ReviewModel.changesAsTreeKey) ? "View Changes as List" : "View Changes as Tree" }
         if self == .toggleReviewComments { return store.primaryReviewModel?.showsCommentList == true ? "Hide Review Comments" : "Show Review Comments" }
         if self == .toggleIgnoredFiles { return currentFiles(in: store)?.showsIgnored == true ? "Hide Ignored Files" : "Show Ignored Files" }
-        if self == .showBrowser, store.shownPane == .browser { return "Hide Browser" }
+        if self == .showBrowser, store.isBrowserShown { return "Hide Browser" }
         if self == .showSimulator, store.shownPane == .simulator { return "Hide Simulator" }
         if self == .toggleDeviceFrame, store.showsDeviceFrame { return "Hide Device Frame" }
         guard !store.multiSelection.isEmpty else { return title }
@@ -828,7 +828,7 @@ enum AppAction: Hashable {
     }
 
     func shortcut(in store: Store) -> KeyboardShortcut? {
-        self == .newTerminal && store.shownPane == .browser ? nil : shortcut
+        self == .newTerminal && store.isBrowserShown ? nil : shortcut
     }
 
     func menuButton(_ store: Store) -> some View {

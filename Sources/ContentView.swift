@@ -14,8 +14,7 @@ struct ContentView: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let shownPane = store.shownPane
-        WindowLayout(showsItems: store.sidebarSegment.itemKind != nil, browserURL: shownPane == .browser ? store.browser.shownTab?.url : nil)
+        WindowLayout(showsItems: store.sidebarSegment.itemKind != nil, browserURL: store.isBrowserShown ? store.browser.shownTab?.url : nil)
             .equatable()
     }
 }
