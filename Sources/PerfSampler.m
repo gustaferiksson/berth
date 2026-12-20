@@ -3,6 +3,7 @@
 #import <mach-o/dyld.h>
 #import <mach/mach.h>
 #import <mach/mach_time.h>
+#import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import <pthread.h>
 #import <ptrauth.h>
@@ -87,6 +88,14 @@ void berth_sampler_dump(const char *path) {
         for (int depth = 0; depth < depths[index]; depth++) fprintf(out, " %lx", frames[index * BerthMaxDepth + depth]);
         fputc('\n', out);
     }
+    NSMutableSet<NSNumber *> *addresses = [NSMutableSet set];
+    for (long index = 0; index < total; index++) {
+        for (int depth = 0; depth < depths[index]; depth++) [addresses addObject:@(frames[index * BerthMaxDepth + depth])];
+    }
+    for (NSNumber *address in addresses) {
+        Dl_info info;
+        if (dladdr((void *)address.unsignedLongValue, &info) && info.dli_sname) fprintf(out, "a %lx %s\n", address.unsignedLongValue, info.dli_sname);
+    }
     uint32_t images = _dyld_image_count();
     for (uint32_t image = 0; image < images; image++) {
         fprintf(out, "i %lx %s\n", (uintptr_t)_dyld_get_image_header(image), _dyld_get_image_name(image));
@@ -94,12 +103,44 @@ void berth_sampler_dump(const char *path) {
     fclose(out);
 }
 
-// Counts every NSHostingView layout and its inclusive time per hosting view class, so a toggle shows which SwiftUI roots it re-lays out.
+// Counts every NSHostingView layout and its inclusive time per hosting view class and per input that changed since that view's last layout (size, window origin, safe area or none), so a toggle shows which SwiftUI roots it re-lays out and why.
 static NSMutableDictionary<NSString *, NSMutableArray<NSNumber *> *> *hostingLayouts;
+static NSMutableDictionary<NSString *, NSNumber *> *hostingInvalidations;
+static const void *lastHostingGeometry = &lastHostingGeometry;
 
-void berth_hosting_layouts_install(void) {
+static NSString *hostingLayoutReason(NSView *view) {
+    NSRect inWindow = [view convertRect:view.bounds toView:nil];
+    NSEdgeInsets safe = view.safeAreaInsets;
+    NSArray<NSNumber *> *now = @[@(inWindow.size.width), @(inWindow.size.height), @(inWindow.origin.x), @(inWindow.origin.y), @(safe.top), @(safe.left), @(safe.bottom), @(safe.right)];
+    NSArray<NSNumber *> *before = objc_getAssociatedObject(view, lastHostingGeometry);
+    objc_setAssociatedObject(view, lastHostingGeometry, now, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!before) return @"first";
+    NSMutableArray<NSString *> *changed = [NSMutableArray array];
+    if (![[before subarrayWithRange:NSMakeRange(0, 2)] isEqual:[now subarrayWithRange:NSMakeRange(0, 2)]]) [changed addObject:@"size"];
+    if (![[before subarrayWithRange:NSMakeRange(2, 2)] isEqual:[now subarrayWithRange:NSMakeRange(2, 2)]]) [changed addObject:@"origin"];
+    if (![[before subarrayWithRange:NSMakeRange(4, 4)] isEqual:[now subarrayWithRange:NSMakeRange(4, 4)]]) [changed addObject:@"safe area"];
+    return changed.count ? [changed componentsJoinedByString:@"+"] : @"unchanged";
+}
+
+// Records the callers of setNeedsLayout: on hosting views, behind -snapshotPerfHostingInvalidations, to find who invalidates layouts whose geometry did not change.
+static void installHostingInvalidations(void) {
+    Method method = class_getInstanceMethod([NSView class], @selector(setNeedsLayout:));
+    IMP original = method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^(NSView *view, BOOL needsLayout) {
+        if (needsLayout && hostingLayouts && strstr(object_getClassName(view), "NSHostingView")) {
+            NSArray<NSNumber *> *callers = [NSThread callStackReturnAddresses];
+            NSString *key = [NSString stringWithFormat:@"%s|%@", object_getClassName(view), [[callers subarrayWithRange:NSMakeRange(1, MIN(callers.count - 1, 48))] componentsJoinedByString:@","]];
+            hostingInvalidations[key] = @(hostingInvalidations[key].integerValue + 1);
+        }
+        ((void (*)(id, SEL, BOOL))original)(view, @selector(setNeedsLayout:), needsLayout);
+    }));
+}
+
+void berth_hosting_layouts_install(BOOL tracksInvalidations) {
     if (hostingLayouts) return;
     hostingLayouts = [NSMutableDictionary dictionary];
+    hostingInvalidations = [NSMutableDictionary dictionary];
+    if (tracksInvalidations) installHostingInvalidations();
     mach_timebase_info_data_t timebase;
     mach_timebase_info(&timebase);
     SEL layoutSelector = NSSelectorFromString(@"layout");
@@ -118,8 +159,8 @@ void berth_hosting_layouts_install(void) {
         free(methods);
         if (!layout || [wrapped containsObject:[NSValue valueWithPointer:method_getImplementation(layout)]]) continue;
         IMP original = method_getImplementation(layout);
-        IMP counting = imp_implementationWithBlock(^(id view) {
-            NSString *key = NSStringFromClass(object_getClass(view));
+        IMP counting = imp_implementationWithBlock(^(NSView *view) {
+            NSString *key = [NSString stringWithFormat:@"%@ (%@)", NSStringFromClass(object_getClass(view)), hostingLayoutReason(view)];
             uint64_t start = mach_absolute_time();
             ((void (*)(id, SEL))original)(view, layoutSelector);
             double milliseconds = (double)(mach_absolute_time() - start) * timebase.numer / timebase.denom / 1e6;
@@ -141,3 +182,21 @@ NSString *berth_hosting_layouts_drain(void) {
     [hostingLayouts removeAllObjects];
     return [parts componentsJoinedByString:@", "];
 }
+
+NSString *berth_hosting_invalidations_drain(void) {
+    NSArray<NSString *> *keys = [[hostingInvalidations keysSortedByValueUsingSelector:@selector(compare:)] reverseObjectEnumerator].allObjects;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSString *key in [keys subarrayWithRange:NSMakeRange(0, MIN(keys.count, 8))]) {
+        NSArray<NSString *> *fields = [key componentsSeparatedByString:@"|"];
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        for (NSString *address in [fields[1] componentsSeparatedByString:@","]) {
+            Dl_info info;
+            void *pointer = (void *)(uintptr_t)address.longLongValue;
+            [names addObject:dladdr(pointer, &info) && info.dli_sname ? [@(info.dli_sname) substringToIndex:MIN(strlen(info.dli_sname), 120)] : address];
+        }
+        [parts addObject:[NSString stringWithFormat:@"%@x %@\n    %@", hostingInvalidations[key], fields[0], [names componentsJoinedByString:@"\n    "]]];
+    }
+    [hostingInvalidations removeAllObjects];
+    return [parts componentsJoinedByString:@"\n  "];
+}
+
