@@ -368,6 +368,7 @@ struct FollowsLatestOutput: ViewModifier {
             .onScrollGeometryChange(for: ConversationScrollState.self) { geometry in
                 ConversationScrollState(height: geometry.contentSize.height, isAtBottom: geometry.visibleRect.maxY >= geometry.contentSize.height - 12)
             } action: { old, new in
+                // swiftlint:disable:next pinned_scroll_request - only the initial offset is anchored, so growing output needs the request
                 if old.height != new.height, isAtBottom { position.scrollTo(edge: .bottom) } else { isAtBottom = new.isAtBottom }
             }
     }

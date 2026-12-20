@@ -104,7 +104,7 @@ private struct WindowLayout: View, Equatable {
                     if showsItems { hasShownItems = true }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
-                .modifier(SettledColumnInsets())
+                .modifier(SettledColumnInsets(inspectorWidth: inspectorWidth))
                 .overlay(alignment: .top) {
                     if let restart = store.updater.pendingRestart {
                         RestartBanner(version: restart.version, deadline: restart.deadline)
@@ -293,6 +293,12 @@ extension WindowLayout {
 
     private var showsPanelSidebar: Bool {
         showsColumn && shownPane != .browser && !showsItems
+    }
+
+    private var inspectorWidth: CGFloat? {
+        if sidebarPosition == .right { return showsSessions ? trailingSidebarWidth : nil }
+
+        return showsPanelSidebar ? panelSidebarWidth : nil
     }
 
     private var measuredSessionPanel: some View {
@@ -558,17 +564,16 @@ private struct TerminalSplit: NSViewControllerRepresentable {
         }
         if flipsOrientation {
             split.splitView.adjustSubviews()
+            // swiftlint:disable:next forced_layout - the flip keeps the split's size, and fitDiff reads the panes in their new orientation
             split.splitView.layoutSubtreeIfNeeded()
             split.fitDiff(restoring: true)
         }
-        guard diff.isCollapsed != isDiffCollapsed else { return }
+        split.expandsDiff = !isDiffCollapsed && diff.isCollapsed
+        if split.expandsDiff { split.view.needsLayout = true }
+        guard isDiffCollapsed, !diff.isCollapsed else { return }
 
         terminal.holdingPriority = .defaultLow
-        diff.isCollapsed = isDiffCollapsed
-        guard !isDiffCollapsed else { return }
-
-        split.splitView.layoutSubtreeIfNeeded()
-        split.fitDiff(restoring: true)
+        diff.isCollapsed = true
     }
 }
 
@@ -606,6 +611,7 @@ final class TerminalSplitController: NSSplitViewController {
     var browserURL: URL? { didSet { updateBrowserURL() } }
     var browserSidebarWidth: CGFloat = 0
     var persistsSizes = false
+    var expandsDiff = false
     private var belowRatio = UserDefaults.standard.object(forKey: belowRatioKey) as? Double ?? belowRatioDefault
     private var sessionWidth = UserDefaults.standard.object(forKey: sessionWidthKey) as? Double
     private var laidOutSize = CGSize.zero
@@ -626,6 +632,17 @@ final class TerminalSplitController: NSSplitViewController {
             belowRatio = diff.viewController.view.frame.height / (splitView.bounds.height - splitView.dividerThickness)
             if persistsSizes { UserDefaults.standard.set(belowRatio, forKey: Self.belowRatioKey) }
         }
+    }
+
+    // The diff opens once the split has the width the same update gave it (an inspector toggle changes both) and takes its own width on the next turn, outside the inspector's layout, so the session reflows once.
+    override func viewWillLayout() {
+        super.viewWillLayout()
+        guard expandsDiff, let diff, let terminal else { return }
+
+        expandsDiff = false
+        terminal.holdingPriority = .defaultLow
+        diff.isCollapsed = false
+        DispatchQueue.main.async { [weak self] in self?.fitDiff(restoring: true) }
     }
 
     override func viewDidLayout() {
@@ -784,16 +801,19 @@ final class PaneColumn {
     var frame = CGRect.zero
 }
 
-// The sidebar and inspector float over the detail and animate its safe area every frame. While a column slides, the content takes a reveal at once and a cover once it settles (a drag only settles), so it lays out once per toggle while the column slides over it, as in Mail and Finder.
+// The sidebar and inspector float over the detail and animate its safe area every frame. While a column slides, the content takes a reveal at once and a cover once it settles (a drag only settles), so it lays out once per toggle while the column slides over it, as in Mail and Finder. An inspector toggle takes the inspector's ideal width as its cover in its own frame, so the detail resizes once, together with what the toggle changes in it.
 struct SettledColumnInsets: ViewModifier {
     // A slide moves a column edge at most about 40 pt a frame; a larger change is a jump with no animation.
     private static let largestSlideStep = 80.0
 
+    let inspectorWidth: CGFloat?
     @State private var applied: EdgeInsets?
     @State private var motion = InsetMotion()
+    @State private var coversInspector = false
 
     func body(content: Content) -> some View {
-        ColumnInsetPadding(leading: applied?.leading ?? 0, trailing: applied?.trailing ?? 0) { content }
+        let trailing = applied?.trailing ?? 0
+        ColumnInsetPadding(leading: applied?.leading ?? 0, trailing: coversInspector && trailing == 0 ? inspectorWidth ?? 0 : trailing) { content }
             .ignoresSafeArea(.container, edges: .horizontal)
             .onGeometryChange(for: EdgeInsets.self) { EdgeInsets(top: 0, leading: $0.safeAreaInsets.leading, bottom: 0, trailing: $0.safeAreaInsets.trailing) } action: { insets in
                 motion.settle?.cancel()
@@ -818,8 +838,10 @@ struct SettledColumnInsets: ViewModifier {
                     guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
 
                     applied = insets
+                    coversInspector = false
                 }
             }
+            .onChange(of: inspectorWidth != nil) { coversInspector = inspectorWidth != nil }
     }
 
     private static func edge(current: CGFloat, last: CGFloat, new: CGFloat, isDragged: Bool) -> CGFloat {

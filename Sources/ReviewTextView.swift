@@ -1144,6 +1144,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
             }
         }
         fitHeight()
+        // swiftlint:disable:next forced_layout - TextKit 2 moves its line views only in this pass, so lines under a new card would show through it
         layoutSubtreeIfNeeded()
         placeDiagnostics()
     }

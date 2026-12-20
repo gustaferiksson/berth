@@ -241,8 +241,18 @@ custom_rules:
   overlay_column_insets:
     name: Overlay Column Insets
     regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
-    message: 'NavigationSplitView and .inspector columns float over the detail and animate its safe area, so the whole detail re-lays out every frame of a toggle (17 frames of 10 to 16 ms). Apply .modifier(SettledColumnInsets()) to the detail content so it lays out once per toggle.'
+    message: 'NavigationSplitView and .inspector columns float over the detail and animate its safe area, so the whole detail re-lays out every frame of a toggle (17 frames of 10 to 16 ms). Apply .modifier(SettledColumnInsets(inspectorWidth:)) to the detail content so it lays out once per toggle, and pass the inspector''s width while it shows: without it the detail took the cover only when the slide settled, a second reflow 400 ms after a panel toggle (77 to 108 ms).'
     included: 'Sources/'
+  forced_layout:
+    name: Forced Layout
+    regex: 'layoutSubtreeIfNeeded\(\)'
+    message: 'layoutSubtreeIfNeeded lays the subtree out now, at the size it has before the pending pass gives it its new one, and that pass lays it out again (opening the Changes panel reflowed the conversation at 747 pt and again at 618 pt). Set needsLayout and finish in viewWillLayout or viewDidLayout, or disable this line with the reason when the size is already final.'
+    included: 'Sources/'
+    excluded: 'Sources/Snapshot'
+  pinned_scroll_request:
+    name: Pinned Scroll Request
+    regex: 'height != \w+\.height, isAtBottom \{\s*\w+\.scrollTo\(edge:'
+    message: 'A scroll view anchored to its bottom with defaultScrollAnchor(.bottom) stays pinned as its content grows. Requesting scrollTo(edge:) on every height change while pinned re-runs the body and re-measures rows several times per layout (8 to 10 ConversationView bodies per panel toggle). Check position.edge first, or disable this line with the reason when only the initial offset is anchored.'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'

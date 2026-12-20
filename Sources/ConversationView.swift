@@ -302,7 +302,9 @@ struct ConversationView: View {
             }
             guard !old.hasSameLayout(as: new) else { return }
 
-            if new.height != old.height, isAtBottom { position.scrollTo(edge: .bottom) } else { isAtBottom = new.isAtBottom }
+            if new.height != old.height, isAtBottom {
+                if position.edge != .bottom { position.scrollTo(edge: .bottom) }
+            } else { isAtBottom = new.isAtBottom }
             if new.isAtTop, !old.isAtTop, !new.isAtBottom, !pausesAutoLoad { Task { await loadEarlier() } }
         }
         #if DEBUG
