@@ -1166,6 +1166,7 @@ private extension EnvironmentValues {
 
 private struct RowChrome: ViewModifier {
     private static let fillInset = 1.0
+    private static let listInset = 8.0
 
     let item: SidebarItem
     let hoverID: String
@@ -1212,6 +1213,17 @@ private struct RowChrome: ViewModifier {
             .frame(height: card == nil ? nil : height)
             .environment(\.showsRowActions, isHighlighted)
             .padding(.horizontal, SidebarRowLayout.horizontalInset)
+            .background {
+                SwiftUI.Group {
+                    if let card {
+                        CardFill(segment: card, isSelected: isSelected, isHighlighted: isHighlighted)
+                    } else {
+                        RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: Self.fillInset)
+                    }
+                }
+                // swiftlint:disable:next negative_padding - a fill with no controls, reaching the list edge as the row background did
+                .padding(.leading, -Self.listInset)
+            }
             .contentShape(.rect)
             .onTapGesture(perform: select)
             // swiftlint:disable:next negative_padding - widens the row's hit area back to the list edges, the close button is an overlay added after
@@ -1256,14 +1268,7 @@ private struct RowChrome: ViewModifier {
             #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
-            .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
-            .listRowBackground(SwiftUI.Group {
-                if let card {
-                    CardFill(segment: card, isSelected: isSelected, isHighlighted: isHighlighted)
-                } else {
-                    RowFill(opacity: fill, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: Self.fillInset)
-                }
-            })
+            .listRowInsets(EdgeInsets(top: 0, leading: Self.listInset, bottom: 0, trailing: 0))
             .listRowSeparator(.hidden)
     }
 }

@@ -71,7 +71,8 @@ extension Snapshot {
         }
         let only = UserDefaults.standard.string(forKey: "snapshotPerfToggles")?.split(separator: ",").map(String.init)
         let countsHostingLayouts = UserDefaults.standard.bool(forKey: "snapshotPerfHostingLayouts")
-        if countsHostingLayouts { berth_hosting_layouts_install() }
+        let tracksInvalidations = UserDefaults.standard.bool(forKey: "snapshotPerfHostingInvalidations")
+        if countsHostingLayouts { berth_hosting_layouts_install(tracksInvalidations) }
         let toggles: [(name: String, action: () -> Void)] = [
             ("session sidebar", { sidebarSplit?.toggleSidebar(nil) }),
             ("panel", { (AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges).perform(on: store) }),
@@ -81,7 +82,10 @@ extension Snapshot {
                 let changes = SurfaceFrameCounter(store: store)
                 try? await Task.sleep(for: .milliseconds(400))
                 _ = PerfCounters.drain()
-                if countsHostingLayouts { _ = berth_hosting_layouts_drain() }
+                if countsHostingLayouts {
+                    _ = berth_hosting_layouts_drain()
+                    _ = berth_hosting_invalidations_drain()
+                }
                 let state = toggleSignposter.beginInterval("toggle", "\(toggle.name) \(index.isMultiple(of: 2) ? "first" : "second")")
                 let samplePath = UserDefaults.standard.string(forKey: "snapshotPerfSample")
                 if samplePath != nil { berth_sampler_begin() }
@@ -93,6 +97,7 @@ extension Snapshot {
                 toggleSignposter.endInterval("toggle", state)
                 let mainTotal = mainThreadMilliseconds() - mainStart
                 if countsHostingLayouts { print("perf hosting layouts \(toggle.name) \(index): \(berth_hosting_layouts_drain())") }
+                if tracksInvalidations { print("perf hosting invalidations \(toggle.name) \(index):\n  \(berth_hosting_invalidations_drain())") }
                 let counts = PerfCounters.drain()
                 changes.stop()
                 let ticks = recorder.ticks

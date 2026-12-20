@@ -302,6 +302,17 @@ custom_rules:
     name: Pinned Scroll Request
     regex: 'height != \w+\.height, isAtBottom \{\s*\w+\.scrollTo\(edge:'
     message: 'A scroll view anchored to its bottom with defaultScrollAnchor(.bottom) stays pinned as its content grows. Requesting scrollTo(edge:) on every height change while pinned re-runs the body and re-measures rows several times per layout (8 to 10 ConversationView bodies per panel toggle). Check position.edge first, or disable this line with the reason when only the initial offset is anchored.'
+  animated_column_inset:
+    name: Animated Column Inset
+    regex: 'safeAreaInsets\.(?:leading|trailing)'
+    message: 'The sidebar and inspector float over the detail and animate its horizontal safe area on every frame of a slide, so content laid out from it re-lays out every frame (hiding the sessions sidebar reflowed the detail in the toggle''s first frame, 29 to 36 ms). Take column insets from SettledColumnInsets, which applies them once the column settles.'
+    included: '(?:Sources|Packages/BerthUI/Sources)/'
+    excluded: 'Sources/Snapshot'
+  sidebar_list_row_background:
+    name: Sidebar List Row Background
+    regex: '\.listRowBackground\('
+    message: 'List hosts each row background in its own NSHostingView, which takes a geometry, transform and render update on every frame the sidebar slides (about 20 per frame, 1 ms of each 8.3 ms frame). Draw the fill as the row content''s background, as RowChrome does.'
+    included: 'Sources/Sidebar\w*\.swift'
   unchanged_rerender:
     name: Unchanged Re-render
     regex: '^ *\}\n *\w+\.rerender\('

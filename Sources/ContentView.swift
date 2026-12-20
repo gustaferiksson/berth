@@ -847,37 +847,27 @@ final class PaneColumn {
     var frame = CGRect.zero
 }
 
-// The sidebar and inspector float over the detail and animate its safe area every frame. While a column slides, the content takes a reveal at once and a cover once it settles (a drag only settles), so it lays out once per toggle while the column slides over it, as in Mail and Finder. An inspector toggle takes the inspector's ideal width as its cover in its own frame, so the detail resizes once, together with what the toggle changes in it.
+// The sidebar and inspector float over the detail and animate its safe area every frame. The content takes a column's new inset once it settles, so it lays out once per toggle or drag, at the final width, while the column slides. An inspector toggle takes the inspector's ideal width as its cover in its own frame, so the detail resizes once, together with what the toggle changes in it.
 struct SettledColumnInsets: ViewModifier {
     let inspectorWidth: CGFloat?
     @State private var applied: EdgeInsets?
-    @State private var motion = InsetMotion()
+    @State private var settle = SettleTask()
     @State private var coversInspector = false
 
     func body(content: Content) -> some View {
         let trailing = applied?.trailing ?? 0
         ColumnInsetPadding(leading: applied?.leading ?? 0, trailing: coversInspector && trailing == 0 ? inspectorWidth ?? 0 : trailing) { content }
             .ignoresSafeArea(.container, edges: .horizontal)
+            // swiftlint:disable:next animated_column_inset - the one reader; it applies the insets once the column settles
             .onGeometryChange(for: EdgeInsets.self) { EdgeInsets(top: 0, leading: $0.safeAreaInsets.leading, bottom: 0, trailing: $0.safeAreaInsets.trailing) } action: { insets in
-                motion.settle?.cancel()
-                let last = motion.last
-                motion.last = insets
-                guard let current = applied else {
+                settle.task?.cancel()
+                guard applied != nil else {
                     applied = insets
                     return
                 }
+                guard applied != insets else { return }
 
-                let isDragged = NSEvent.pressedMouseButtons & 1 != 0
-                let next = EdgeInsets(
-                    top: 0,
-                    leading: Self.edge(current: current.leading, last: last.leading, new: insets.leading, isDragged: isDragged),
-                    bottom: 0,
-                    trailing: Self.edge(current: current.trailing, last: last.trailing, new: insets.trailing, isDragged: isDragged)
-                )
-                if next != current { applied = next }
-                guard next != insets else { return }
-
-                motion.settle = Task {
+                settle.task = Task {
                     guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
 
                     applied = insets
@@ -885,13 +875,6 @@ struct SettledColumnInsets: ViewModifier {
                 }
             }
             .onChange(of: inspectorWidth != nil) { coversInspector = inspectorWidth != nil }
-    }
-
-    private static func edge(current: CGFloat, last: CGFloat, new: CGFloat, isDragged: Bool) -> CGFloat {
-        let step = abs(new - last)
-        if isDragged || step < 1 { return current }
-
-        return new < current ? 0 : current
     }
 }
 
@@ -911,11 +894,6 @@ private struct ColumnInsetPadding: Layout {
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         subviews.first?.place(at: CGPoint(x: bounds.minX + leading, y: bounds.minY), proposal: ProposedViewSize(width: max(0, bounds.width - leading - trailing), height: bounds.height))
     }
-}
-
-private final class InsetMotion {
-    var last = EdgeInsets()
-    var settle: Task<Void, Never>?
 }
 
 private struct FrozenWhenHidden<Content: View>: View {

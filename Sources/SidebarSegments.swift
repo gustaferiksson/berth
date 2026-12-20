@@ -71,6 +71,7 @@ private struct ItemScopeRow: View {
     let isSelected: Bool
     let select: () -> Void
     @State private var isHovering = false
+    private static let listInset = 8.0
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
@@ -98,14 +99,17 @@ private struct ItemScopeRow: View {
         }
         .padding(.vertical, SidebarRowLayout.verticalPadding)
         .padding(.horizontal, SidebarRowLayout.horizontalInset)
+        .background {
+            RowFill(opacity: isSelected ? 0.18 : isHovering ? 0.06 : 0, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1)
+                .padding(EdgeInsets(top: 0, leading: -SidebarRowLayout.horizontalInset - Self.listInset, bottom: 0, trailing: -SidebarRowLayout.horizontalInset))
+        }
         .contentShape(.rect)
         .onTapGesture(perform: select)
         .onHover { isHovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, select)
-        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
+        .listRowInsets(EdgeInsets(top: 0, leading: Self.listInset, bottom: 0, trailing: 0))
         .listRowSeparator(.hidden)
-        .listRowBackground(RowFill(opacity: isSelected ? 0.18 : isHovering ? 0.06 : 0, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1))
     }
 }
