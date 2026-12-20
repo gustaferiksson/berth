@@ -53,7 +53,7 @@ nonisolated struct SessionScan: Sendable {
     }
 
     private func resolved(_ refreshed: [SessionSummary], indexes: Indexes) -> Result {
-        let unchecked = Set((fixtures ?? refreshed).map(\.cwd)).filter { checkouts[$0] == nil && assertingOffMain { FileManager.default.fileExists(atPath: $0) } }
+        let unchecked = Set((fixtures ?? refreshed).map(\.cwd)).filter { path in checkouts[path] == nil && assertingOffMain { FileManager.default.fileExists(atPath: path) } }
         let checkouts = checkouts.merging(unchecked.map { ($0, RepositoryRoot.checkout($0)) }) { $1 }
         let missing = Set(refreshed.filter { $0.agent.harness.supports(.contextSize) && $0.context?.window == nil }.compactMap(\.context?.model)).subtracting(knownModels.keys)
         let catalogFiles = missing.isEmpty ? [] : assertingOffMain { (try? FileManager.default.contentsOfDirectory(at: catalogDirectory, includingPropertiesForKeys: nil)) ?? [] }

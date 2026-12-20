@@ -366,43 +366,8 @@ struct Launcher: View {
             folders = promoted + known.filter { $0.path != promoted.first?.path }
             self.matches = rankedFolders()
         }
-        .task(id: mode == .newSession ? store.currentCwd : nil) {
-            guard mode == .newSession else { return }
-
-            let current = store.checkout(of: store.currentCwd)
-            guard current != FileManager.default.homeDirectoryForCurrentUser.path,
-                  !folders.contains(where: { $0.path == current })
-            else { return }
-
-            let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: current) } }.value
-            guard !Task.isCancelled, exists, !folders.contains(where: { $0.path == current }) else { return }
-
-            folders.insert(Folder(path: current, sessions: 0, lastActivity: nil), at: 0)
-            self.matches = rankedFolders()
-        }
-        .task(id: mode == .newSession ? query : "") {
-            guard mode == .newSession else { return }
-
-            let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
-            guard typed.hasPrefix("/") else {
-                if typedFolderPath != nil {
-                    typedFolderPath = nil
-                    matches = rankedFolders()
-                }
-                return
-            }
-
-            let existing = await Task.detached { () -> String? in
-                var isDirectory: ObjCBool = false
-                return assertingOffMain { FileManager.default.fileExists(atPath: typed, isDirectory: &isDirectory) } && isDirectory.boolValue ? URL(filePath: typed).standardizedFileURL.path : nil
-            }.value
-            guard !Task.isCancelled else { return }
-
-            if typedFolderPath != existing {
-                typedFolderPath = existing
-                matches = rankedFolders()
-            }
-        }
+        .task(id: mode == .newSession ? store.currentCwd : nil) { await probeCurrentFolder() }
+        .task(id: mode == .newSession ? query : "") { await probeTypedFolder() }
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { return }
@@ -783,6 +748,45 @@ struct Launcher: View {
             }
             let symbol: LauncherGlyph = if case .failure? = issueResult { "exclamationmark.circle" } else { .octicon(.pullRequest) }
             LauncherMessage(symbol: symbol, title: message, isLoading: issueResult == nil)
+        }
+    }
+
+    private func probeCurrentFolder() async {
+        guard mode == .newSession else { return }
+
+        let current = store.checkout(of: store.currentCwd)
+        guard current != FileManager.default.homeDirectoryForCurrentUser.path,
+              !folders.contains(where: { $0.path == current })
+        else { return }
+
+        let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: current) } }.value
+        guard !Task.isCancelled, exists, !folders.contains(where: { $0.path == current }) else { return }
+
+        folders.insert(Folder(path: current, sessions: 0, lastActivity: nil), at: 0)
+        matches = rankedFolders()
+    }
+
+    private func probeTypedFolder() async {
+        guard mode == .newSession else { return }
+
+        let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+        guard typed.hasPrefix("/") else {
+            if typedFolderPath != nil {
+                typedFolderPath = nil
+                matches = rankedFolders()
+            }
+            return
+        }
+
+        let existing = await Task.detached { () -> String? in
+            var isDirectory: ObjCBool = false
+            return assertingOffMain { FileManager.default.fileExists(atPath: typed, isDirectory: &isDirectory) } && isDirectory.boolValue ? URL(filePath: typed).standardizedFileURL.path : nil
+        }.value
+        guard !Task.isCancelled else { return }
+
+        if typedFolderPath != existing {
+            typedFolderPath = existing
+            matches = rankedFolders()
         }
     }
 

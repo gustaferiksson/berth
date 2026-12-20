@@ -1,3 +1,4 @@
+import BerthCore
 import SwiftUI
 
 struct BrowserExtensionRow: View {
@@ -33,8 +34,8 @@ struct BrowserExtensionRow: View {
 }
 
 extension BrowserExtensionSource {
-    nonisolated static func safariExtensions() async -> [Self] {
-        await Task.detached {
+    static func safariExtensions() async -> [Self] {
+        let urls = await Task.detached {
             let applications = URL(filePath: "/Applications")
             let apps = assertingOffMain { (try? FileManager.default.contentsOfDirectory(at: applications, includingPropertiesForKeys: nil)) ?? [] }
             return apps.filter { $0.pathExtension == "app" }.flatMap { app in
@@ -44,8 +45,8 @@ extension BrowserExtensionSource {
                     let info = Bundle(url: bundle)?.infoDictionary?["NSExtension"] as? [String: Any]
                     return bundle.pathExtension == "appex" && info?["NSExtensionPointIdentifier"] as? String == "com.apple.Safari.web-extension"
                 }
-                .map { Self(url: $0, kind: .safari) }
             }
         }.value
+        return urls.map { Self(url: $0, kind: .safari) }
     }
 }
