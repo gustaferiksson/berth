@@ -7,6 +7,7 @@ import WebKit
 @Observable
 final class ControlService {
     static let enabledKey = "controlEnabled"
+    static let channelsKey = "claudeChannelsEnabled"
     static let directory: String = {
         #if DEBUG
         if let override = UserDefaults.standard.string(forKey: "snapshotControlDirectory") { return override }
@@ -74,8 +75,12 @@ final class ControlService {
         guard server != nil, let command = Self.cliTool?.path else { return [:] }
 
         switch agent {
-        case .claude: return [ClaudeLaunch.mcpConfigVariable: ControlInstall.claudeMCPConfig(command: command)]
+        case .claude:
+            let channels = UserDefaults.standard.bool(forKey: Self.channelsKey) ? [ControlEnvironment.channels: "1"] : [:]
+            return [ClaudeLaunch.mcpConfigVariable: ControlInstall.claudeMCPConfig(command: command)].merging(channels) { current, _ in current }
+
         case .codex: return [ClaudeLaunch.mcpCommandVariable: command]
+
         case .antigravity: return [:]
         }
     }

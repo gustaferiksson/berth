@@ -13,11 +13,13 @@ public struct LaunchOptions: Sendable {
     public let model: String?
     public let effort: String?
     public let berthMCP: Bool
+    public let berthChannels: Bool
     public let startsInPlan: Bool
     public let trustsFolder: Bool
 
-    public init(model: String? = nil, effort: String? = nil, berthMCP: Bool = false, startsInPlan: Bool = false, trustsFolder: Bool = false) {
+    public init(model: String? = nil, effort: String? = nil, berthMCP: Bool = false, berthChannels: Bool = false, startsInPlan: Bool = false, trustsFolder: Bool = false) {
         self.berthMCP = berthMCP
+        self.berthChannels = berthChannels
         self.startsInPlan = startsInPlan
         self.trustsFolder = trustsFolder
         let validValue = /[A-Za-z0-9._-]+/

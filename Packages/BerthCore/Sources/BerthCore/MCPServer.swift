@@ -12,7 +12,7 @@ public struct MCPServer: Sendable {
 
     public init(environment: [String: String], send: Send? = nil) {
         // Claude evaluates no feature flags under these, and channels are one
-        hasChannels = !["DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].contains { !["", "0", "false"].contains(environment[$0]?.lowercased() ?? "") }
+        hasChannels = environment[ControlEnvironment.channels] == "1" && !["DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].contains { !["", "0", "false"].contains(environment[$0]?.lowercased() ?? "") }
         if let socket = environment[ControlEnvironment.socket], let token = environment[ControlEnvironment.token], let tab = environment[ControlEnvironment.tab] {
             identity = (socket, token, tab)
             self.send = send ?? { try ControlClient.send($0, socketPath: socket) }

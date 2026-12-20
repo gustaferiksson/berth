@@ -262,6 +262,7 @@ public enum ControlEnvironment {
     public static let socket = "BERTH_SOCKET"
     public static let tab = "BERTH_TAB_ID"
     public static let token = "BERTH_TOKEN"
+    public static let channels = "BERTH_CHANNELS"
 
     public static func socketPath(directory: String) -> String {
         directory + "/control.sock"

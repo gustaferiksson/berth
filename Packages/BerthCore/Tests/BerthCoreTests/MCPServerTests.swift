@@ -81,14 +81,16 @@ struct MCPServerTests {
     }
 
     @Test func claudeLearnsThatDelegateResultsArriveAsBerthChannelEvents() throws {
-        let mcp = MCPServer(environment: [:])
+        let mcp = MCPServer(environment: [ControlEnvironment.channels: "1"])
         let claude = try #require(mcp.respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
         let codex = try #require(mcp.respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"codex-mcp-client"}}}"#))
 
         #expect(claude.contains(#""experimental":{"claude/channel":{}}"#))
         #expect(claude.contains(#""instructions":"Berth sends the result of each delegate_task call"#))
         #expect(!codex.contains("instructions"))
-        let untracked = try #require(MCPServer(environment: ["DO_NOT_TRACK": "1"]).respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
+        let typed = try #require(MCPServer(environment: [:]).respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
+        #expect(!typed.contains("instructions"))
+        let untracked = try #require(MCPServer(environment: [ControlEnvironment.channels: "1", "DO_NOT_TRACK": "1"]).respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
         #expect(!untracked.contains("instructions"))
     }
 
@@ -229,7 +231,7 @@ struct BerthMCPLaunchTests {
         for await _ in exits {}
         let args = try String(contentsOf: directory.appending(path: "claude.args"), encoding: .utf8).split(separator: "\0", omittingEmptySubsequences: false).dropLast()
 
-        #expect(args == ["--session-id", "session", "--mcp-config", config[...], "--allowedTools", "mcp__berth__*", "--dangerously-load-development-channels", "server:berth"])
+        #expect(args == ["--session-id", "session", "--mcp-config", config[...], "--allowedTools", "mcp__berth__*"])
     }
 
     @Test func planStartsReachClaudeAndAntigravityAsTheirOwnFlags() {
@@ -237,6 +239,12 @@ struct BerthMCPLaunchTests {
         #expect(ClaudeLaunch.command(.attach, LaunchOptions(startsInPlan: true)) == ClaudeLaunch.command(.attach))
         #expect(Harness.antigravity.command(.new, LaunchOptions(startsInPlan: true)).contains(" --mode plan "))
         #expect(!CodexLaunch.command(.new, LaunchOptions(startsInPlan: true)).contains("plan"))
+    }
+
+    @Test func onlyAChannelLaunchLoadsBerthAsADevelopmentChannel() {
+        #expect(ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true, berthChannels: true)).contains(#""mcp__berth__*" --dangerously-load-development-channels server:berth ||"#))
+        #expect(!ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true)).contains("channels"))
+        #expect(!ClaudeLaunch.command(.attach, LaunchOptions(berthMCP: true, berthChannels: true)).contains("channels"))
     }
 
     @Test func attachingAndPlainLaunchesAddNothing() {

@@ -110,7 +110,7 @@ extension Snapshot {
         guard let tab = store.tabs.first(where: { $0.id == parent }), tab.agent.harness.supports(.channelEvents) else { return }
 
         let records = await wakeRecords(of: tab, store: store)
-        guard featureFlagsOn else { return print("delegate-live INFO \(name) without Claude's feature flags: \(records.channel) channel records, \(records.typed) typed") }
+        guard channelsOn, featureFlagsOn else { return print("delegate-live INFO \(name) without channels or Claude's feature flags: \(records.channel) channel records, \(records.typed) typed") }
 
         report("\(name) reached the parent as channel events, never as a user turn", records.channel == expected && records.typed == 0, "\(records.channel) channel records, \(records.typed) typed")
     }
@@ -340,18 +340,19 @@ extension Snapshot {
     }
 
     private static let featureFlagsOn = UserDefaults.standard.bool(forKey: "snapshotDelegateLiveFeatureFlags")
+    private static let channelsOn = UserDefaults.standard.bool(forKey: ControlService.channelsKey)
 
     private static func runScenario(_ name: String, folder: String, store: Store) async -> Never {
         if name == "resume" || name == "user-stop" {
             let commands = name == "resume" ? #""Bash(sleep 30)""# : #""Bash(sleep 45)" "Bash(touch delegate-stop-probe)""#
-            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true))
+            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true, berthChannels: channelsOn))
                 .replacing("claude --session-id", with: "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude --session-id")
                 .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" \#(commands)"#)
         }
         let parentAgent = UserDefaults.standard.string(forKey: "snapshotDelegateLiveParent").flatMap(Agent.init(rawValue:)) ?? .claude
         let codeMode = UserDefaults.standard.bool(forKey: "snapshotDelegateLiveCodeMode")
         if name == "wake", parentAgent == .claude, !codeMode {
-            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true))
+            launchCommandOverride = ClaudeLaunch.command(.new, LaunchOptions(model: "haiku", berthMCP: true, berthChannels: channelsOn))
                 .replacing("claude --session-id", with: "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude --session-id")
                 .replacing(#""mcp__berth__*""#, with: #""mcp__berth__*" "Bash(sleep 25)""#)
         }
