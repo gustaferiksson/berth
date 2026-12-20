@@ -91,27 +91,29 @@ struct SessionView: View {
         let headerAction = HeaderAction(pullRequest: session?.pullRequest, context: activity?.context)
 
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 32) {
-                if client.earlierStart[sessionID] != nil, client.features.contains(RemoteHistoryFeature.name) {
-                    ShowEarlierButton(isLoading: client.loadingEarlier.contains(sessionID)) {
-                        earlierAnchor = turns.first { $0.prompt != nil }?.id ?? turns.first?.id
-                        client.showEarlier(in: sessionID)
+            VStack(alignment: .leading, spacing: 32) {
+                LazyVStack(alignment: .leading, spacing: 32) {
+                    if client.earlierStart[sessionID] != nil, client.features.contains(RemoteHistoryFeature.name) {
+                        ShowEarlierButton(isLoading: client.loadingEarlier.contains(sessionID)) {
+                            earlierAnchor = turns.first { $0.prompt != nil }?.id ?? turns.first?.id
+                            client.showEarlier(in: sessionID)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
-                }
-                ForEach(turns) { turn in
-                    let isLast = turn.id == turns.last?.id
-                    let openCall = isLast ? turn.openCall : nil
-                    TurnView(
-                        sessionID: sessionID,
-                        turn: turn,
-                        isFinished: !isLast || !isBusy,
-                        isWorking: isLast && session?.status == "busy",
-                        turnStartedAt: session?.turnStartedAt,
-                        liveCall: openCall.flatMap { session?.status == "busy" ? .running($0.id) : isWaitingForApproval ? .waiting($0.id) : nil },
-                        openChanges: isLast && client.features.contains(RemoteChangesFeature.name) ? { isShowingChanges = true } : nil
-                    )
-                    .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
+                    ForEach(turns) { turn in
+                        let isLast = turn.id == turns.last?.id
+                        let openCall = isLast ? turn.openCall : nil
+                        TurnView(
+                            sessionID: sessionID,
+                            turn: turn,
+                            isFinished: !isLast || !isBusy,
+                            isWorking: isLast && session?.status == "busy",
+                            turnStartedAt: session?.turnStartedAt,
+                            liveCall: openCall.flatMap { session?.status == "busy" ? .running($0.id) : isWaitingForApproval ? .waiting($0.id) : nil },
+                            openChanges: isLast && client.features.contains(RemoteChangesFeature.name) ? { isShowingChanges = true } : nil
+                        )
+                        .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
+                    }
                 }
                 if !queued.isEmpty || !pending.isEmpty {
                     VStack(alignment: .trailing, spacing: 12) {
