@@ -58,8 +58,14 @@ struct ReviewFileList: View {
             .task(id: ObjectIdentifier(model)) {
                 keyboardNavigation = nil
                 folderError = nil
-                movePersistedPanelTab()
+
+                if !store.showsReviewPanel {
+                    guard model.changes == nil, model.error == nil, await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }
+                }
                 await model.load()
+            }
+            .onChange(of: store.showsReviewPanel ? ObjectIdentifier(model) : nil, initial: true) { _, visible in
+                if visible != nil { movePersistedPanelTab() }
             }
             .alert("Can’t Add Folder", isPresented: Binding(get: { folderError != nil }, set: { if !$0 { folderError = nil } })) {
                 Button("OK") {}
@@ -79,10 +85,18 @@ struct ReviewFileList: View {
                 store.reviewRepoTabs[task.id] = root ?? ownRoot
             }
             .onChange(of: owners.contains { $0.model.hasUnsavedEdits || !$0.model.comments.isEmpty }) { store.prepareReviewModel() }
-            .task(id: selection) { await (store.reviewModel ?? model).loadSelectedContents() }
-            .task(id: extraStates) { await store.prepareReviewRepositories(extras.map { ($0.repository, $0.model) }, loading: loadedRoots, of: sessionID) }
-            .task(id: [shown?.repository, shown?.pullRequest?.number.formatted(), branchStackKey?.head, branchStackKey?.base]) { await loadPullRequestDetail() }
+            .task(id: store.showsReviewPanel ? selection : nil) {
+                if store.showsReviewPanel { await (store.reviewModel ?? model).loadSelectedContents() }
+            }
+            .task(id: store.showsReviewPanel ? extraStates : []) {
+                if store.showsReviewPanel { await store.prepareReviewRepositories(extras.map { ($0.repository, $0.model) }, loading: loadedRoots, of: sessionID) }
+            }
+            .task(id: store.showsReviewPanel ? [shown?.repository, shown?.pullRequest?.number.formatted(), branchStackKey?.head, branchStackKey?.base] : []) {
+                if store.showsReviewPanel { await loadPullRequestDetail() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                guard store.showsReviewPanel else { return }
+
                 Task {
                     for owner in owners {
                         guard let branch = owner.model.changes?.branch,
@@ -1867,9 +1881,11 @@ struct ReviewDiffColumn: View {
         .background(Color(nsColor: style.background))
         .overlay { CardBorder() }
         .environment(\.colorScheme, style.isDark ? .dark : .light)
-        .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { measuredNarrow = $0 }
-        .task(id: [measuredNarrow, store.showsReviewPanel && !store.isHarborShown]) {
-            guard await (try? Task.sleep(for: .milliseconds(50))) != nil, store.showsReviewPanel, !store.isHarborShown else { return }
+        .onGeometryChange(for: Bool?.self) { $0.size.width > 0 ? $0.size.width < 760 : nil } action: { narrow in
+            if let narrow { measuredNarrow = narrow }
+        }
+        .task(id: measuredNarrow) {
+            guard await (try? Task.sleep(for: .milliseconds(50))) != nil else { return }
 
             isNarrow = measuredNarrow
         }

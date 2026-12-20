@@ -41,6 +41,7 @@ private struct WindowLayout: View, Equatable {
     @State private var keepsSidebarForDiff = false
     @State private var paneSidebarWidth = SessionPanel.idealWidth
     @State private var panelWidthSettle = SettleTask()
+    @State private var panel = PanelHost()
     @State private var previousLauncherScope: LauncherMode?
     @State private var hasShownItems = false
     @Environment(\.openWindow) private var openWindow
@@ -154,6 +155,14 @@ private struct WindowLayout: View, Equatable {
                 }
         }
         .modifier(PanelInspector(showsSessions: isTrailing ? showsSessions : nil, showsItems: showsItems, setInspector: setInspector) { inspectorPanel(sidebarFill: sidebarFill) })
+        .background(alignment: .trailing) {
+            if isReviewEnabled {
+                PanelSlot(panel: panel, store: store, placement: .hidden)
+                    .frame(width: panelSidebarWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .overlay { LauncherOverlay(previousScope: $previousLauncherScope) }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency, usesGlass: windowBackground == .glass) }
         .environment(\.openURL, store.linkOpeningAction)
@@ -281,8 +290,7 @@ extension WindowLayout {
 
     private var measuredSessionPanel: some View {
         SettledWidth(anchor: sidebarPosition == .right ? .topTrailing : .topLeading, minimum: 220) {
-            SessionPanel()
-                .hotReloadable()
+            PanelSlot(panel: panel, store: store, placement: .column)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             guard showsPanelSidebar, width >= 220 else { return }
@@ -688,6 +696,12 @@ final class TerminalSplitController: NSSplitViewController {
         let isInitialLayout = laidOutSize == .zero
         let shouldFit = !splitView.isVertical || sessionWidth != nil || terminal?.holdingPriority != Self.sessionHoldingPriority || windowWidthChanged
         laidOutSize = splitView.bounds.size
+        // Builds the collapsed pane's view graph at launch, which the first Changes open otherwise pays for (about 50 ms).
+        if isInitialLayout, diff?.isCollapsed == true, let host = diff?.viewController as? NSHostingController<PaneHost>,
+           UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) {
+            let size = CGSize(width: Self.diffWidthDefault, height: laidOutSize.height)
+            DispatchQueue.main.async { _ = host.sizeThatFits(in: size) }
+        }
         if shouldFit {
             DispatchQueue.main.async { [weak self] in self?.fitDiff(restoring: isInitialLayout || self?.sessionWidth != nil && self?.splitView.isVertical == true) }
         }

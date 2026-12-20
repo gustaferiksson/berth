@@ -258,11 +258,26 @@ custom_rules:
     regex: 'if store\.shownPane == \.(?:simulator|tasks)\b'
     included: 'Sources/PaneHost\.swift'
     message: 'Check the selected mode before reading its visibility so the whole pane skips Changes toggles.'
+  diff_visibility_sizing:
+    name: Diff Visibility Sizing
+    regex: '\.task\(id: \[measuredNarrow, store\.showsReviewPanel'
+    included: 'Sources/ReviewView\.swift'
+    message: 'Size the diff from nonzero geometry changes. Watching panel visibility rebuilds the diff even when its width stays the same.'
   intermediate_column_inset:
     name: Intermediate Column Inset
     regex: 'if step > \w+ \{ return new \}'
     included: 'Sources/ContentView\.swift'
     message: 'A slow frame can skip several animation steps. Taking that jump as a final inset reflows the transcript at an intermediate width.'
+  transient_session_panel:
+    name: Transient Session Panel
+    regex: '\bSessionPanel\(\)'
+    included: 'Sources/ContentView\.swift'
+    message: 'SwiftUI destroys inspector content when it closes. Use PanelSlot so the same panel stays mounted in the window while hidden.'
+  cold_review_model:
+    name: Cold Review Model
+    regex: 'func prepareReviewModel\(\) \{\s*guard [^\n]*\bshowsReviewPanel\b'
+    included: 'Sources/Store\.swift'
+    message: 'Waiting for the inspector to open leaves both the panel and document strip unbuilt. Prepare the selected session model when Review is enabled and gate extra repositories on visibility.'
   unobserved_column_width:
     name: Unobserved Column Width
     regex: 'SettledWidthLayout\(width: \w+\.value\b'
