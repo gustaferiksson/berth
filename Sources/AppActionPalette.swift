@@ -91,9 +91,11 @@ extension AppAction {
         case .copyReviewRelativePath: Self.closeReviewTab.isAvailable(in: store) && store.reviewModel?.selectedDocument?.path.isEmpty == false
 
         case .revealReviewFile: Self.copyReviewPath.isAvailable(in: store) && store.reviewModel === store.primaryReviewModel && store.reviewModel?.selectedDocument?.pullRequestLink == nil
+            // swiftlint:disable:next main_thread_file_probe - single selected-document check when opening the command palette or menu
             && reviewFilePath(in: store).map { FileManager.default.fileExists(atPath: $0) } == true
 
         case .openReviewFile: Self.copyReviewPath.isAvailable(in: store) && store.reviewModel?.selectedDocument?.compare != nil
+            // swiftlint:disable:next main_thread_file_probe - single selected-document check when opening the command palette or menu
             && store.reviewModel?.selectedDocument?.pullRequestLink == nil && reviewFilePath(in: store).map { FileManager.default.fileExists(atPath: $0) } == true
 
         case .toggleIgnoredFiles: currentFiles(in: store) != nil

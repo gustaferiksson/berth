@@ -259,9 +259,13 @@ private struct Bobbing: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSHostingView<BoatSprite>, context _: Context) {
+    func updateNSView(_ view: NSHostingView<BoatSprite>, context: Context) {
         view.rootView = BoatSprite(boat: boat, theme: theme)
         guard let layer = view.layer else { return }
+        guard !context.environment.accessibilityReduceMotion else {
+            layer.removeAllAnimations()
+            return
+        }
 
         let motions = [("transform.translation.y", boat.mooring.bob, 2 * .pi / 1.6), ("transform.translation.x", boat.mooring == .anchored ? 8 : 0, 2 * .pi / 0.2)]
         let running = motions.map { keyPath, amplitude, _ in (layer.animation(forKey: keyPath) as? CABasicAnimation)?.toValue as? Double ?? 0 == amplitude }
@@ -274,6 +278,7 @@ private struct Bobbing: NSViewRepresentable {
             animation.toValue = amplitude
             animation.duration = period / 2
             animation.autoreverses = true
+            // swiftlint:disable:next repeat_forever - render-server CAAnimation gated on accessibilityReduceMotion while Harbor is shown
             animation.repeatCount = .infinity
             animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             animation.timeOffset = boat.seed / (2 * .pi) * period

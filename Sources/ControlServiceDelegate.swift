@@ -123,8 +123,11 @@ extension ControlService {
             if let refusal = DelegatePolicy.refusal(runningChildren: running + (startingChildren[parent.id] ?? 1) - 1, parentDepth: store.delegationDepth(of: parent)) { return .failure(refusal) }
 
             let cwd = request.cwd ?? parent.folder
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDirectory), isDirectory.boolValue else { return .failure("No folder \(cwd)") }
+            let isDirectory = await Task.detached {
+                var flag: ObjCBool = false
+                return assertingOffMain { FileManager.default.fileExists(atPath: cwd, isDirectory: &flag) } && flag.boolValue
+            }.value
+            guard isDirectory else { return .failure("No folder \(cwd)") }
 
             let isolation = options.isolation ?? "shared"
             guard isolation == "shared" || isolation == "worktree" else { return .failure("isolation must be shared or worktree") }

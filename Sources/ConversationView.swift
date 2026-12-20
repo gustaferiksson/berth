@@ -312,6 +312,7 @@ struct ConversationView: View {
             ConversationProbe.scrollMetrics = viewport
         }
         #endif
+        // swiftlint:disable:next rekeyed_subtree - TranscriptBlankRecovery increments scrollEpoch only when SwiftUI's ScrollView renders blank
         .id(scrollEpoch)
         .modifier(TranscriptBlankRecovery(logger: transcriptScrollLog, sessionID: tab.sessionID, turnCount: model.turns.count, lastTurnID: model.turns.last?.id, queuedCount: model.queued.count, pendingCount: model.pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
         #if DEBUG
@@ -822,12 +823,14 @@ private struct ConversationStatusBar: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let isAtBottom = scrollPin.isAtBottom
+        // swiftlint:disable:next glass_in_content - floating status controls over the scrolling transcript
         GlassEffectContainer(spacing: 0) {
             HStack(alignment: .bottom, spacing: 10) {
                 if isWorking, !isAtBottom {
                     ConversationWorking(agent: agent, since: since)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
+                        // swiftlint:disable:next glass_in_content - floating working pill above the composer
                         .glassEffect(in: .capsule)
                         .transition(pillTransition)
                 }
@@ -841,6 +844,7 @@ private struct ConversationStatusBar: View {
                             .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
+                    // swiftlint:disable:next glass_in_content - floating jump-to-latest control above the composer
                     .glassEffect(.regular.interactive(), in: .circle)
                     .disabled(showsTasks)
                     .allowsHitTesting(!showsTasks)
@@ -875,11 +879,13 @@ private struct ConversationStatusBar: View {
             .focused($isTaskPanelFocused)
             .onAppear { isTaskPanelFocused = true }
             .onExitCommand { setShowsTasks(false) }
+            // swiftlint:disable:next glass_in_content - floating tasks popover above the composer
             .glassEffect(in: .rect(cornerRadius: 20))
             .glassEffectID("tasks", in: glassNamespace)
             .glassEffectTransition(.matchedGeometry)
         } else {
             taskHeader
+                // swiftlint:disable:next glass_in_content - floating tasks pill above the composer
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .glassEffectID("tasks", in: glassNamespace)
                 .glassEffectTransition(.matchedGeometry)

@@ -155,6 +155,7 @@ struct SessionView: View {
 
             position.scrollTo(edge: .bottom)
         }
+        // swiftlint:disable:next rekeyed_subtree - TranscriptBlankRecovery increments scrollEpoch only when SwiftUI's ScrollView renders blank
         .id(scrollEpoch)
         .modifier(TranscriptBlankRecovery(logger: scrollLog, sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, queuedCount: queued.count, pendingCount: pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
         .onChange(of: client.loadingEarlier.contains(sessionID)) { wasLoading, isLoading in

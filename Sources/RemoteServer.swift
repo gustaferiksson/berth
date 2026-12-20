@@ -581,7 +581,16 @@ final class RemoteServer {
             return reply(remoteChanges(shown, sessionID: sessionID))
         }
 
-        let folder = store.tab(forSession: sessionID)?.cwd ?? store.sessionsByID[sessionID].map { FileManager.default.fileExists(atPath: $0.cwd) ? $0.cwd : $0.checkout }
+        let folder: String?
+        if let cwd = store.tab(forSession: sessionID)?.cwd {
+            folder = cwd
+        } else if let session = store.sessionsByID[sessionID] {
+            let cwd = session.cwd
+            let checkout = session.checkout
+            folder = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: cwd) } ? cwd : checkout }.value
+        } else {
+            folder = nil
+        }
         guard let folder else { return reply(nil) }
 
         let picks = UserDefaults.standard.dictionary(forKey: ReviewModel.baseBranchesKey) as? [String: [String: String]] ?? [:]
@@ -1347,7 +1356,8 @@ final class RemoteServer {
     }
 
     private func startSession(_ start: RemoteSessionStart, from connection: NWConnection) async {
-        guard store.knownFolders.contains(where: { $0.path == start.folder }), FileManager.default.fileExists(atPath: start.folder) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown folder")), to: connection) }
+        let folderExists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: start.folder) } }.value
+        guard store.knownFolders.contains(where: { $0.path == start.folder }), folderExists else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown folder")), to: connection) }
 
         let agent = start.agent.map { Agent(rawValue: $0) } ?? defaultRemoteAgent
         guard let agent, Store.isEnabled(agent), agent.harness.supports(.remote) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown agent")), to: connection) }

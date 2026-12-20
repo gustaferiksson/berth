@@ -82,6 +82,7 @@ struct HandoffPendingRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // swiftlint:disable:next glass_in_content - floating handoff overlay above the composer
         .glassEffect(.regular.tint((theme.background ?? Color(nsColor: .textBackgroundColor)).opacity(0.85)), in: .rect(cornerRadius: 16))
         .accessibilityElement(children: .contain)
     }

@@ -29,6 +29,10 @@ public struct PullRequestMemory: Equatable, Sendable {
         (entries[session] ?? []).filter { $0.root != nil }
     }
 
+    public var roots: Set<String> {
+        Set(entries.values.flatMap { $0.compactMap(\.root) })
+    }
+
     public mutating func merged(_ links: [PullRequestLink], of session: String) -> [PullRequestLink] {
         let known = entries[session] ?? []
         let fresh = links.map { link in Entry(repository: link.repository, number: link.number, root: known.first { Self.same($0.link, link) }?.root) }

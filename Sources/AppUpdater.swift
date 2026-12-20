@@ -75,7 +75,7 @@ final class AppUpdater {
             return
         }
 
-        Self.clearStaging()
+        Task { await Self.clearStaging() }
         // build.sh stamps local builds "<describe>-local", which would otherwise compare older than every release.
         guard !Self.currentVersion.hasSuffix("-local") else { return }
 
@@ -120,7 +120,7 @@ final class AppUpdater {
         guard Self.isNewerVersion(latest, than: Self.currentVersion) else {
             newerVersion = nil
             staged = nil
-            Self.clearStaging()
+            await Self.clearStaging()
             status = .upToDate(Self.currentVersion)
             if trigger == .manual {
                 let panel = NSAlert()
@@ -132,13 +132,13 @@ final class AppUpdater {
         }
 
         newerVersion = latest
-        if let staged, staged.version == latest, FileManager.default.fileExists(atPath: staged.app.path) {
+        if let staged, staged.version == latest, await Task.detached(operation: { assertingOffMain { FileManager.default.fileExists(atPath: staged.app.path) } }).value {
             status = .ready(latest)
             if trigger == .manual { offer(latest) }
             return
         }
         staged = nil
-        Self.clearStaging()
+        await Self.clearStaging()
         guard FileManager.default.isWritableFile(atPath: Self.installDir.path) else {
             status = .blocked("Berth can’t update itself in \(Self.installDir.path). Download it instead.")
             if trigger == .manual { NSWorkspace.shared.open(Self.releasesURL) }
@@ -228,6 +228,8 @@ final class AppUpdater {
 
     private func spawnSwap(then after: AfterSwap) -> String? {
         guard !swapping else { return nil }
+
+        // swiftlint:disable:next main_thread_file_probe - single check before spawning the install swap at quit
         guard let staged, FileManager.default.fileExists(atPath: staged.app.path) else {
             staged = nil
             return "The downloaded update is missing. Check for updates again."
@@ -236,7 +238,7 @@ final class AppUpdater {
         let installed = Self.bundleVersion(of: Bundle.main.bundleURL)
         if let installed, !Self.isNewerVersion(staged.version, than: installed) {
             self.staged = nil
-            Self.clearStaging()
+            Task { await Self.clearStaging() }
             return "\(installed) is already installed."
         }
         guard FileManager.default.isWritableFile(atPath: Self.installDir.path) else {
@@ -272,11 +274,13 @@ final class AppUpdater {
         return releaseVersion(fromLocation: location)
     }
 
-    private nonisolated static func clearStaging() {
-        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: installDir.path)) ?? []
-        for entry in leftovers where entry.hasPrefix(stagingPrefix) {
-            try? FileManager.default.removeItem(at: installDir.appending(path: entry))
-        }
+    private nonisolated static func clearStaging() async {
+        await Task.detached {
+            let leftovers = assertingOffMain { (try? FileManager.default.contentsOfDirectory(atPath: installDir.path)) ?? [] }
+            for entry in leftovers where entry.hasPrefix(stagingPrefix) {
+                try? FileManager.default.removeItem(at: installDir.appending(path: entry))
+            }
+        }.value
     }
 
     @concurrent private nonisolated static func downloadVerified(version: String) async throws -> URL {

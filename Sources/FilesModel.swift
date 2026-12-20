@@ -111,14 +111,21 @@ final class FilesModel {
 
     private static func list(_ folder: String, in root: String) async -> [FileEntry] {
         let directory = folder.isEmpty ? root : root + "/" + folder
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return [] }
+        let listed = await Task.detached { () -> [(path: String, isFolder: Bool)] in
+            guard let names = assertingOffMain({ try? FileManager.default.contentsOfDirectory(atPath: directory) }) else { return [] }
 
-        let paths = names.filter { $0 != ".git" }.map { folder.isEmpty ? $0 : folder + "/" + $0 }
-        let ignored = await ReviewGit.ignored(paths, in: root)
-        let entries = paths.map { path in
-            var isFolder: ObjCBool = false
-            FileManager.default.fileExists(atPath: root + "/" + path, isDirectory: &isFolder)
-            return FileEntry(path: path, name: (path as NSString).lastPathComponent, isFolder: isFolder.boolValue, isIgnored: ignored.contains(path))
+            return names.filter { $0 != ".git" }.map { name in
+                let path = folder.isEmpty ? name : folder + "/" + name
+                var isFolder: ObjCBool = false
+                assertingOffMain { _ = FileManager.default.fileExists(atPath: root + "/" + path, isDirectory: &isFolder) }
+                return (path, isFolder.boolValue)
+            }
+        }.value
+        guard !listed.isEmpty else { return [] }
+
+        let ignored = await ReviewGit.ignored(listed.map(\.path), in: root)
+        let entries = listed.map { item in
+            FileEntry(path: item.path, name: (item.path as NSString).lastPathComponent, isFolder: item.isFolder, isIgnored: ignored.contains(item.path))
         }
         return entries.sorted { left, right in
             if left.isFolder != right.isFolder { return left.isFolder }

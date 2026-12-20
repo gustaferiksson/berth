@@ -42,7 +42,7 @@ extension Store {
     }
 
     func dropMissingReviewFolders(of sessionID: String) {
-        let present = (addedReviewFolders[sessionID] ?? []).filter { FileManager.default.fileExists(atPath: $0) }
+        let present = (addedReviewFolders[sessionID] ?? []).filter { !missingPaths.contains($0) }
         if present != addedReviewFolders[sessionID] ?? [] { addedReviewFolders[sessionID] = present.isEmpty ? nil : present }
     }
 
@@ -61,6 +61,8 @@ extension Store {
         let hidden = (hiddenReviewRepositories[sessionID] ?? []).filter { $0 != root && $0 != identity }
         hiddenReviewRepositories[sessionID] = hidden.isEmpty ? nil : hidden
         addedReviewFolders[sessionID] = (addedReviewFolders[sessionID] ?? []).filter { RepositoryRoot.resolve($0) != identity } + [root]
+        existingPaths.insert(root)
+        missingPaths.remove(root)
         if selectedSessionID == sessionID { prepareReviewModel() }
     }
 
@@ -179,8 +181,11 @@ extension Store {
     private func checkedReviewFolder(_ path: String, base: String?, sessionFolder: String) async throws -> ReviewChanges {
         if let base, !ControlReviewMarks.isValidBase(base) { throw ReviewFolderFailure(message: ControlReviewMarks.baseMessage) }
 
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else { throw ReviewFolderFailure(message: "No folder \(path)") }
+        let exists = await Task.detached {
+            var isDirectory: ObjCBool = false
+            return assertingOffMain { FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) } && isDirectory.boolValue
+        }.value
+        guard exists else { throw ReviewFolderFailure(message: "No folder \(path)") }
 
         let changes: ReviewChanges
         do {

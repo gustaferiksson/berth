@@ -16,8 +16,8 @@ public struct Spinning<Content: View>: NSViewRepresentable {
         SpinningView(content: content)
     }
 
-    public func updateNSView(_ view: SpinningView<Content>, context _: Context) {
-        view.update(content: content, period: period, isAnimating: isAnimating)
+    public func updateNSView(_ view: SpinningView<Content>, context: Context) {
+        view.update(content: content, period: period, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion)
     }
 }
 
@@ -85,6 +85,7 @@ public final class SpinningView<Content: View>: NSView {
             return NSValue(caTransform3D: CATransform3DTranslate(turned, -center.x, -center.y, 0))
         }
         animation.duration = period
+        // swiftlint:disable:next repeat_forever - render-server CAAnimation gated on accessibilityReduceMotion and removed when off-window
         animation.repeatCount = .infinity
         animation.isRemovedOnCompletion = false
         animation.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)

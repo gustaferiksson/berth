@@ -16,8 +16,8 @@ public struct Breathing<Content: View>: NSViewRepresentable {
         BreathingView(content: content)
     }
 
-    public func updateNSView(_ view: BreathingView<Content>, context _: Context) {
-        view.update(content: content, period: period, isAnimating: isAnimating)
+    public func updateNSView(_ view: BreathingView<Content>, context: Context) {
+        view.update(content: content, period: period, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion)
     }
 }
 
@@ -73,6 +73,7 @@ public final class BreathingView<Content: View>: NSView {
         animation.duration = period
         animation.autoreverses = true
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // swiftlint:disable:next repeat_forever - render-server CAAnimation gated on accessibilityReduceMotion and removed when off-window
         animation.repeatCount = .infinity
         animation.isRemovedOnCompletion = false
         animation.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period * 2)

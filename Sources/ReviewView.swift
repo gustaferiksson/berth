@@ -31,7 +31,6 @@ struct ReviewPanel: View {
         let _ = PerfCounters.body(Self.self)
         if let model = store.primaryReviewModel, let sessionID = store.selectedSessionID {
             ReviewFileList(sessionID: sessionID, model: model)
-                .id(ObjectIdentifier(model))
         } else {
             ContentUnavailableView("Select a Session", systemImage: "plus.forwardslash.minus", description: Text("Its branch’s changes show here."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -56,13 +55,17 @@ struct ReviewFileList: View {
         let shown = model.changes.flatMap { shownPullRequest(root: nil, branch: $0.branch) }
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .task { await model.load() }
+            .task(id: ObjectIdentifier(model)) {
+                keyboardNavigation = nil
+                folderError = nil
+                movePersistedPanelTab()
+                await model.load()
+            }
             .alert("Can’t Add Folder", isPresented: Binding(get: { folderError != nil }, set: { if !$0 { folderError = nil } })) {
                 Button("OK") {}
             } message: {
                 Text(folderError ?? "")
             }
-            .task { movePersistedPanelTab() }
             .task(id: [model.changes?.branch, pullRequest?.pullRequest?.baseRefName]) {
                 let base = model.changes.flatMap { changes in pullRequest?.pullRequest?.baseRefName.map { (branch: changes.branch, base: $0) } }
                 guard base?.branch != model.pullRequestBase?.branch || base?.base != model.pullRequestBase?.base else { return }
@@ -1515,6 +1518,7 @@ private struct ReviewChangeRow: View {
                 if file.status != .deleted {
                     Button("Open File", systemImage: "doc") { model.open(ReviewDocument(path: file.path, compare: nil)) }
                 }
+                // swiftlint:disable:next main_thread_file_probe - evaluated lazily when opening a single row's context menu
                 if let root = model.changes?.root, file.status != .deleted, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) { store.trashFile(file.path, root: root, in: model) }
@@ -1675,6 +1679,7 @@ struct GlassCapsule<Content: View>: View {
             .font(.caption)
             .padding(.horizontal, 3)
             .frame(height: 24)
+            // swiftlint:disable:next glass_in_content - shared toolbar capsule chrome for grouped icon buttons
             .glassEffect(.regular, in: .capsule)
     }
 }
@@ -1770,7 +1775,7 @@ struct ReviewDiffColumn: View {
                             FilesImageView(url: URL(filePath: model.changes?.root ?? model.folder).appending(path: path))
                                 .id(path)
                         } else if !isFiles, document.hasVisualDiff, !(document.isSVG && model.svgSourceDocuments.contains(document)) {
-                            ReviewImageDiff(path: path, style: style, reloadToken: workingFileDate(document, in: model), load: { try await model.imageSides(for: document) })
+                            ReviewImageDiff(path: path, style: style, reloadToken: model.loadGeneration, load: { try await model.imageSides(for: document) })
                                 .id(document)
                         } else if let contents = model.contents[document], isReadOnly || model.editors[path] != nil {
                             ReviewDiffPane(
@@ -1879,12 +1884,6 @@ struct ReviewDiffColumn: View {
         return model.selectedTab.flatMap { $0.document.compare == nil && $0.document.pullRequestLink == nil && $0.document.root == nil ? $0 : nil }
     }
 
-    private func workingFileDate(_ document: ReviewDocument, in model: ReviewModel) -> Date? {
-        guard document.pullRequestLink == nil, document.compare?.isHistorical != true, let root = model.changes?.root else { return nil }
-
-        return try? FileManager.default.attributesOfItem(atPath: URL(filePath: root).appending(path: document.path).path)[.modificationDate] as? Date
-    }
-
     private func filesActions(document: ReviewDocument, style: ReviewStyle) -> some View {
         HStack(spacing: 8) {
             if document.isMarkdown {
@@ -1934,6 +1933,7 @@ private struct ReviewDocumentStrip: View {
                     .help("\(AppAction.goForward.title) (⌘⇧-)")
             }
             tabBar
+                // swiftlint:disable:next rekeyed_subtree - snaps the 32 pt tab strip on session switch instead of morphing tabs across models
                 .id(ObjectIdentifier(model))
                 .layoutPriority(1)
             if isNarrow, let tab, tab.document.compare != nil || !tab.document.path.isEmpty {
@@ -2092,6 +2092,7 @@ private struct ReviewDocumentStrip: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(document.path, forType: .string)
             })
+            // swiftlint:disable:next main_thread_file_probe - evaluated lazily when opening one tab's context menu
             actions.append(DocumentTabAction(title: "Reveal in Files", isEnabled: document.pullRequestLink == nil && model === store.primaryReviewModel && FileManager.default.fileExists(atPath: absolute ?? "")) {
                 model.selectedTabID = id
                 model.filesReveal = document.path

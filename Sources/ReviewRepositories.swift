@@ -104,7 +104,8 @@ extension ReviewModel {
             return
         }
         let copy = await pullRequestCopy(of: entry, head: head)
-        if copy == nil, changes?.root == root, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
+        let localPath = (root as NSString).appendingPathComponent(file.path)
+        if copy == nil, changes?.root == root, await Task.detached(operation: { assertingOffMain { FileManager.default.fileExists(atPath: localPath) } }).value {
             open(workingDocument(file.path))
             return
         }
@@ -276,6 +277,7 @@ private struct ReviewPullRequestFileRow: View {
                 if file.status != .deleted {
                     Button("Open File", systemImage: "doc", action: open)
                 }
+                // swiftlint:disable:next main_thread_file_probe - evaluated lazily when opening a single row's context menu
                 if let local, FileManager.default.fileExists(atPath: local) {
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: local)]) }
                 }
