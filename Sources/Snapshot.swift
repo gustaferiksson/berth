@@ -1009,6 +1009,7 @@ enum Snapshot {
         }
         window.orderFrontRegardless()
         if UserDefaults.standard.bool(forKey: "snapshotSidebarRestore") { await captureSidebarRestore(store: store, window: window) }
+        if UserDefaults.standard.bool(forKey: "snapshotPanelRestore") { await capturePanelRestore(store: store, window: window) }
         if probesBrowserFocus { await captureBrowserFocus(store: store, window: window) } else if probesShortcutsBrowser { await captureShortcutsBrowser(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotControlBrowser") { await captureControlBrowser(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulatorLifecycle") { await captureControlSimulatorLifecycle(store: store) }

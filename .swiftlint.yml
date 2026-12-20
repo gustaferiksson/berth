@@ -177,6 +177,10 @@ custom_rules:
     regex: '\.transition\(\.scale\)'
     message: 'A bare .scale grows from 0. Use .scale(scale: 0.95) combined with .opacity.'
   # Bug prevention
+  stale_binding_capture:
+    name: Stale Binding Capture
+    regex: 'let (\w+) = [^\n]*\n(?:[^\n]*\n){0,3}[^\n]*Binding\(get: \{ \1 \}'
+    message: 'This Binding getter returns a local computed at the last redraw. NavigationSplitView and .inspector read the getter right after calling the setter, get the old value, undo the change and can loop the main thread (#995). Read live state in the getter: a computed property, or a closure passed in.'
   terminal_resize_unthrottled:
     name: Unthrottled Terminal Resize
     regex: 'TerminalSurfaceOptions\((?!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*resizeThrottleMilliseconds)'
