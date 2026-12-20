@@ -238,6 +238,55 @@ custom_rules:
     name: Split Hosting Safe Area
     regex: 'let (\w+) = NSHostingController\((?:(?!\1\.safeAreaRegions)[\s\S]){0,2000}?NSSplitViewItem\(viewController: \1\)'
     message: 'The window sidebar and inspector float over a split while they animate, and a hosting controller in a split item takes their safe area, re-laying out its SwiftUI tree every frame. Set safeAreaRegions = [] and pass insets as SwiftUI padding.'
+  global_sidebar_row_geometry:
+    name: Global Sidebar Row Geometry
+    regex: '\.onContinuousHover\([^\n]*\n\s*\.onGeometryChange[^\n]*\.global'
+    included: 'Sources/Sidebar\.swift'
+    message: 'Every visible row reading its global frame runs a geometry action per row on each step of a sliding or dragged sidebar. Read it only for the hovered row and for cards an active layout audit needs.'
+  inline_column_visibility:
+    name: Inline Column Visibility
+    regex: 'NavigationSplitView\(columnVisibility: Binding\(get: \{[^\n]*\bleadingSessions\b'
+    included: 'Sources/ContentView\.swift'
+    message: 'Constructing the visibility binding in WindowLayout re-evaluates the entire window on sidebar toggles. Read the bindings in WindowSplit.'
+  menu_pane_visibility:
+    name: Menu Pane Visibility
+    regex: '\bshownPane == \.browser\b'
+    included: 'Sources/(?:AppAction|BerthApp|SessionToolbar)\.swift'
+    message: 'Reading shownPane in browser commands rebuilds unrelated menus on every Changes toggle. Read isBrowserShown instead.'
+  pane_host_visibility:
+    name: Pane Host Visibility
+    regex: 'if store\.shownPane == \.(?:simulator|tasks)\b'
+    included: 'Sources/PaneHost\.swift'
+    message: 'Check the selected mode before reading its visibility so the whole pane skips Changes toggles.'
+  diff_visibility_sizing:
+    name: Diff Visibility Sizing
+    regex: '\.task\(id: \[measuredNarrow, store\.showsReviewPanel'
+    included: 'Sources/ReviewView\.swift'
+    message: 'Size the diff from nonzero geometry changes. Watching panel visibility rebuilds the diff even when its width stays the same.'
+  intermediate_column_inset:
+    name: Intermediate Column Inset
+    regex: 'if step > \w+ \{ return new \}'
+    included: 'Sources/ContentView\.swift'
+    message: 'A slow frame can skip several animation steps. Taking that jump as a final inset reflows the transcript at an intermediate width.'
+  transient_session_panel:
+    name: Transient Session Panel
+    regex: '\bSessionPanel\(\)'
+    included: 'Sources/ContentView\.swift'
+    message: 'SwiftUI destroys inspector content when it closes. Use PanelSlot so the same panel stays mounted in the window while hidden.'
+  cold_review_model:
+    name: Cold Review Model
+    regex: 'func prepareReviewModel\(\) \{\s*guard [^\n]*\bshowsReviewPanel\b'
+    included: 'Sources/Store\.swift'
+    message: 'Waiting for the inspector to open leaves both the panel and document strip unbuilt. Prepare the selected session model when Review is enabled and gate extra repositories on visibility.'
+  unobserved_column_width:
+    name: Unobserved Column Width
+    regex: 'SettledWidthLayout\(width: \w+\.value\b'
+    message: 'A width copied from an unobserved reference stays nil until the next body update. Publish the initial width and each settled width to the layout.'
+  unbounded_text_fits:
+    name: Unbounded Text Fits
+    regex: '\b\w+\[width\]\s*=(?!=)|NSMapTable<NSAttributedString, NSMutableDictionary>'
+    included: 'Sources/ConversationTextView\.swift'
+    message: 'Retaining a measurement for every proposed width grows with every divider sweep. Keep a bounded set of recent fits including the table and block geometry.'
   overlay_column_insets:
     name: Overlay Column Insets
     regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
@@ -276,7 +325,7 @@ custom_rules:
     message: 'Reading view state for a snapshot probe in a large body makes that body depend on it in DEBUG builds, which perf runs and the hot-reloaded dev build compile (ConversationView re-ran whenever a transcript row scrolled in or out). Read it in a small child that takes the binding.'
   window_layout_pane_read:
     name: Window Layout Pane Read
-    regex: 'private struct WindowLayout: View, Equatable \{\n(?:(?!\n\}\n)[\s\S])*?\bshownPane\b'
+    regex: 'struct (?:WindowLayout: View, Equatable|ContentView: View) \{\n(?:(?!\n\}\n)[\s\S])*?\bshownPane\b'
     message: 'WindowLayout''s body re-roots every column''s hosting controller when it runs, 23 ms of main thread per panel toggle with nothing to redraw. Read the shown pane in the child or modifier that needs it (PanelInspector, PanedSplit, ModeGap).'
     included: 'Sources/ContentView\.swift'
   text_kit_1_layout_manager:

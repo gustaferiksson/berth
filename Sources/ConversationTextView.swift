@@ -62,9 +62,22 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
     private var hoveredBlock: Int?
     private var copiedBlock: Int?
     private var linkMonitor: Any?
-    private static let fits = NSMapTable<NSAttributedString, NSMutableDictionary>.weakToStrongObjects()
 
-    private var fitted: (width: CGFloat, height: CGFloat, used: CGFloat)?
+    private struct Fit {
+        let width: CGFloat
+        let height: CGFloat
+        let used: CGFloat
+        let table: MarkdownAttributedString.TableLayout?
+        let blocks: [Block]
+    }
+
+    private final class Fits {
+        var recent: [Fit] = []
+    }
+
+    private static let fits = NSMapTable<NSAttributedString, Fits>.weakToStrongObjects()
+
+    private var fitted: Fit?
     private var cachedBlocks: [Block]?
     private var highlight: NSRange?
     private var findRanges: [NSRange] = []
@@ -231,22 +244,22 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
 
     private func measuredHeight(fitting width: CGFloat) -> CGFloat {
         if let fitted, fitted.width == width { return fitted.height }
-        guard let textContainer, let manager = textLayoutManager else { return 0 }
+        guard let source, let textContainer, let manager = textLayoutManager else { return 0 }
 
+        let fits = Self.fits.object(forKey: source) ?? Fits()
+        let known = fits.recent.first { $0.width == width }
         textContainer.size = NSSize(width: width, height: .greatestFiniteMagnitude)
-        let layout = source.flatMap { MarkdownAttributedString.fitTables(in: $0, width: width) }
+        let layout = if let known { known.table } else { MarkdownAttributedString.fitTables(in: source, width: width) }
         let reflowsTables = tableLayout != nil || layout != nil
-        if reflowsTables, let source {
+        if reflowsTables {
             tableLayout = layout
             textStorage?.setAttributedString(layout?.text ?? source)
             needsDisplay = true
         }
-        cachedBlocks = nil
-        if let source, let known = Self.fits.object(forKey: source)?[width] as? [CGFloat] {
-            // swiftlint:disable:next whole_document_layout - Replacing table text invalidates the fragments even on a cached fit.
-            if reflowsTables { manager.ensureLayout(for: manager.documentRange) }
-            fitted = (width, known[0], known[1])
-            return known[0]
+        cachedBlocks = known?.blocks
+        if let known {
+            fitted = known
+            return known.height
         }
 
         // swiftlint:disable:next whole_document_layout - SwiftUI needs the full height of this single message run.
@@ -258,13 +271,10 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
             used = fragment.textLineFragments.reduce(used) { max($0, fragment.layoutFragmentFrame.minX + $1.typographicBounds.maxX) }
             return true
         }
-        let fit: (width: CGFloat, height: CGFloat, used: CGFloat) = (width, height, blocks.contains { $0.language != nil } ? width : min(width, ceil(used)))
+        let fit = Fit(width: width, height: height, used: blocks.contains { $0.language != nil } ? width : min(width, ceil(used)), table: layout, blocks: blocks)
         fitted = fit
-        if let source {
-            let widths = Self.fits.object(forKey: source) ?? NSMutableDictionary()
-            widths[width] = [fit.height, fit.used]
-            Self.fits.setObject(widths, forKey: source)
-        }
+        fits.recent = [fit] + fits.recent.prefix(3)
+        Self.fits.setObject(fits, forKey: source)
         return height
     }
 

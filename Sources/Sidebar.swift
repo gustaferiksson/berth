@@ -1238,11 +1238,16 @@ private struct RowChrome: ViewModifier {
                 }
             }
             .onContinuousHover(coordinateSpace: .global) { hover.update($0) }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                hover.moved(to: frame)
-                LayoutAudit.cardFrames[item] = card == nil ? nil : frame
+            .background {
+                if hover.isHovering || card != nil && LayoutAudit.tracksCards {
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            hover.moved(to: frame)
+                            if card != nil, LayoutAudit.tracksCards { LayoutAudit.cardFrames[item] = frame }
+                        }
+                        .onDisappear { LayoutAudit.cardFrames[item] = nil }
+                }
             }
-            .onDisappear { LayoutAudit.cardFrames[item] = nil }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
             .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height))

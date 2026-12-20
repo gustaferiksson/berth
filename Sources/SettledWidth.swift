@@ -12,18 +12,17 @@ struct SettledWidth<Content: View>: View {
     var anchor = UnitPoint.top
     var minimum: CGFloat = 0
     @ViewBuilder let content: Content
-    @State private var settled = SettledWidthValue()
+    // swiftlint:disable:next geometry_state - only the first and each settled column width reach layout
+    @State private var settled: CGFloat?
     @State private var settle = SettleTask()
-    @State private var settles = 0
 
     var body: some View {
-        let _ = settles
-        SettledWidthLayout(width: settled.value, anchor: anchor, minimum: minimum) { content }
+        SettledWidthLayout(width: settled, anchor: anchor, minimum: minimum) { content }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 settle.task?.cancel()
-                guard width >= minimum, settled.value != width else { return }
-                guard settled.value != nil else {
-                    settled.value = width
+                guard width >= minimum, settled != width else { return }
+                guard settled != nil else {
+                    settled = width
                     return
                 }
 
@@ -32,15 +31,10 @@ struct SettledWidth<Content: View>: View {
                     if !isLive {
                         guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
                     }
-                    settled.value = width
-                    settles += 1
+                    settled = width
                 }
             }
     }
-}
-
-private final class SettledWidthValue {
-    var value: CGFloat?
 }
 
 private struct SettledWidthLayout: Layout {
@@ -49,6 +43,10 @@ private struct SettledWidthLayout: Layout {
     let minimum: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        if minimum > 0, let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite {
+            return CGSize(width: width, height: height)
+        }
+
         let size = subviews.first?.sizeThatFits(ProposedViewSize(width: width ?? proposal.width.map { max($0, minimum) }, height: proposal.height)) ?? .zero
         return CGSize(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? size.width, height: size.height)
     }

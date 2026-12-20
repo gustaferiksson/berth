@@ -13,6 +13,7 @@ enum LayoutAudit {
     private static var observer: (any NSObjectProtocol)?
     private static var updated: [ObjectIdentifier: NSWindow] = [:]
     private static var logged: [ObjectIdentifier: Set<String>] = [:]
+    static let tracksCards = UserDefaults.standard.bool(forKey: "snapshotAudit") || UserDefaults.standard.bool(forKey: "berth.layoutAudit")
     static var cardFrames: [SidebarItem: CGRect] = [:]
 
     static func violations(in window: NSWindow, image: CGImage?) -> [Violation] {

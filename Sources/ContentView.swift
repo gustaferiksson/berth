@@ -14,8 +14,7 @@ struct ContentView: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let shownPane = store.shownPane
-        WindowLayout(showsItems: store.sidebarSegment.itemKind != nil, browserURL: shownPane == .browser ? store.browser.shownTab?.url : nil)
+        WindowLayout(showsItems: store.sidebarSegment.itemKind != nil, browserURL: store.isBrowserShown ? store.browser.shownTab?.url : nil)
             .equatable()
     }
 }
@@ -42,6 +41,7 @@ private struct WindowLayout: View, Equatable {
     @State private var keepsSidebarForDiff = false
     @State private var paneSidebarWidth = SessionPanel.idealWidth
     @State private var panelWidthSettle = SettleTask()
+    @State private var panel = PanelHost()
     @State private var previousLauncherScope: LauncherMode?
     @State private var hasShownItems = false
     @Environment(\.openWindow) private var openWindow
@@ -60,9 +60,8 @@ private struct WindowLayout: View, Equatable {
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
         let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
         let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
-        let showsPanelColumn = isTrailing && showsPanelSidebar
         let sessionsWidth: CGFloat? = isTrailing && showsSessions ? trailingSidebarWidth : nil
-        NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelColumn ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
+        WindowSplit(showsPanel: isTrailing ? showsPanelSidebar : nil, visibility: $columnVisibility, yields: $sidebarYieldsToDiff, setVisibility: setLeadingColumn) {
             if isTrailing {
                 measuredSessionPanel
                     .glassSidebarTint(fill: sidebarFill)
@@ -156,6 +155,14 @@ private struct WindowLayout: View, Equatable {
                 }
         }
         .modifier(PanelInspector(showsSessions: isTrailing ? showsSessions : nil, showsItems: showsItems, setInspector: setInspector) { inspectorPanel(sidebarFill: sidebarFill) })
+        .background(alignment: .trailing) {
+            if isReviewEnabled {
+                PanelSlot(panel: panel, store: store, placement: .hidden)
+                    .frame(width: panelSidebarWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .overlay { LauncherOverlay(previousScope: $previousLauncherScope) }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency, usesGlass: windowBackground == .glass) }
         .environment(\.openURL, store.linkOpeningAction)
@@ -283,8 +290,7 @@ extension WindowLayout {
 
     private var measuredSessionPanel: some View {
         SettledWidth(anchor: sidebarPosition == .right ? .topTrailing : .topLeading, minimum: 220) {
-            SessionPanel()
-                .hotReloadable()
+            PanelSlot(panel: panel, store: store, placement: .column)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             guard showsPanelSidebar, width >= 220 else { return }
@@ -356,6 +362,24 @@ extension WindowLayout {
             setSessions(showsSessions ? .detailOnly : .all)
         }
         .help(showsSessions ? "Hide Sidebar" : "Show Sidebar")
+    }
+}
+
+private struct WindowSplit<Sidebar: View, Detail: View>: View {
+    let showsPanel: Bool?
+    @Binding var visibility: NavigationSplitViewVisibility
+    @Binding var yields: Bool
+    let setVisibility: @MainActor (NavigationSplitViewVisibility) -> Void
+    @ViewBuilder let sidebar: Sidebar
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        let leading = showsPanel.map { $0 ? NavigationSplitViewVisibility.all : .detailOnly } ?? (yields ? .detailOnly : visibility)
+        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility)) {
+            sidebar
+        } detail: {
+            detail
+        }
     }
 }
 
@@ -672,6 +696,12 @@ final class TerminalSplitController: NSSplitViewController {
         let isInitialLayout = laidOutSize == .zero
         let shouldFit = !splitView.isVertical || sessionWidth != nil || terminal?.holdingPriority != Self.sessionHoldingPriority || windowWidthChanged
         laidOutSize = splitView.bounds.size
+        // Builds the collapsed pane's view graph at launch, which the first Changes open otherwise pays for (about 50 ms).
+        if isInitialLayout, diff?.isCollapsed == true, let host = diff?.viewController as? NSHostingController<PaneHost>,
+           UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) {
+            let size = CGSize(width: Self.diffWidthDefault, height: laidOutSize.height)
+            DispatchQueue.main.async { _ = host.sizeThatFits(in: size) }
+        }
         if shouldFit {
             DispatchQueue.main.async { [weak self] in self?.fitDiff(restoring: isInitialLayout || self?.sessionWidth != nil && self?.splitView.isVertical == true) }
         }
@@ -819,9 +849,6 @@ final class PaneColumn {
 
 // The sidebar and inspector float over the detail and animate its safe area every frame. While a column slides, the content takes a reveal at once and a cover once it settles (a drag only settles), so it lays out once per toggle while the column slides over it, as in Mail and Finder. An inspector toggle takes the inspector's ideal width as its cover in its own frame, so the detail resizes once, together with what the toggle changes in it.
 struct SettledColumnInsets: ViewModifier {
-    // A slide moves a column edge at most about 40 pt a frame; a larger change is a jump with no animation.
-    private static let largestSlideStep = 80.0
-
     let inspectorWidth: CGFloat?
     @State private var applied: EdgeInsets?
     @State private var motion = InsetMotion()
@@ -862,19 +889,21 @@ struct SettledColumnInsets: ViewModifier {
 
     private static func edge(current: CGFloat, last: CGFloat, new: CGFloat, isDragged: Bool) -> CGFloat {
         let step = abs(new - last)
-        if step > largestSlideStep { return new }
         if isDragged || step < 1 { return current }
 
         return new < current ? 0 : current
     }
 }
 
-// Reports the content's own size, so the insets never feed back into the split's or the window's sizing.
 private struct ColumnInsetPadding: Layout {
     let leading: CGFloat
     let trailing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        if let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite {
+            return CGSize(width: width, height: height)
+        }
+
         let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width.map { max(0, $0 - leading - trailing) }, height: proposal.height)) ?? .zero
         return CGSize(width: proposal.width.map { max($0, size.width) } ?? size.width, height: size.height)
     }

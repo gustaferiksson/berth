@@ -35,7 +35,7 @@ magick -size 96x64 xc:'#3d6db5' "$FIX/diagram.png"
 LONG_DRAFT="$(for n in $(seq 40); do printf 'Line %s of a long draft that keeps going\n' "$n"; done)"
 TWELVE="README.md$(for n in $(seq -w 1 11); do printf '|ledger-%s.txt' "$n"; done)"
 
-COMMON="-AppleInterfaceStyle Dark -languageServersEnabled NO -snapshotAudit YES -sidebarPosition left -reviewTerminalBelow NO"
+COMMON="-AppleInterfaceStyle Dark -languageServersEnabled NO -snapshotAudit YES -sidebarPosition left -reviewTerminalBelow NO ${ARGS:-}"
 CONV="-snapshotConversation YES -conversationEnabled YES -reviewEnabled NO"
 TASKS="-snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES"
 REVIEW="-snapshotReview $REPO -reviewEnabled YES"

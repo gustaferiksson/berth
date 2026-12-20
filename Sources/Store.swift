@@ -1740,7 +1740,7 @@ final class Store {
     }
 
     func prepareReviewModel() {
-        guard showsReviewPanel, UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey),
+        guard UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey),
               let tab = sessionTab
         else { return }
 
@@ -1753,7 +1753,7 @@ final class Store {
             model.onOpen = reviewOpener(of: sessionID)
             reviewModels[sessionID] = model
         }
-        prepareRepositoryModels(of: sessionID, folder: tab.cwd)
+        if showsReviewPanel { prepareRepositoryModels(of: sessionID, folder: tab.cwd) }
     }
 
     private func prepareRepositoryModels(of sessionID: String, folder: String) {
@@ -2413,6 +2413,10 @@ extension Store {
             conversationModels[tab.id] = model
             model.start()
         }
+    }
+
+    var isBrowserShown: Bool {
+        sessionPane == .browser && !isHarborShown
     }
 
     var shownPane: SessionPane? {
