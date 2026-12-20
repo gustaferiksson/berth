@@ -238,6 +238,11 @@ custom_rules:
     name: Split Hosting Safe Area
     regex: 'let (\w+) = NSHostingController\((?:(?!\1\.safeAreaRegions)[\s\S]){0,2000}?NSSplitViewItem\(viewController: \1\)'
     message: 'The window sidebar and inspector float over a split while they animate, and a hosting controller in a split item takes their safe area, re-laying out its SwiftUI tree every frame. Set safeAreaRegions = [] and pass insets as SwiftUI padding.'
+  global_sidebar_row_geometry:
+    name: Global Sidebar Row Geometry
+    regex: '\.onContinuousHover\([^\n]*\n\s*\.onGeometryChange[^\n]*\.global'
+    included: 'Sources/Sidebar\.swift'
+    message: 'Every visible row reading its global frame runs a geometry action per row on each step of a sliding or dragged sidebar. Read it only for the hovered row and for cards an active layout audit needs.'
   inline_column_visibility:
     name: Inline Column Visibility
     regex: 'NavigationSplitView\(columnVisibility: Binding\(get: \{[^\n]*\bleadingSessions\b'
