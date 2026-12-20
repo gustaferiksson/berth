@@ -70,11 +70,11 @@ struct ConversationApprovalCard: View {
         if let deny {
             HStack {
                 Spacer()
-                Button(action: deny) {
-                    keyLabel("Dismiss", "⎋")
-                }
-                .buttonStyle(.borderless)
-                .help("Dismiss (⎋)")
+                Button("Dismiss", action: deny)
+                    .buttonStyle(.berth)
+                    .controlSize(.large)
+                    .keyboardShortcut(.cancelAction)
+                    .help("Dismiss (⎋)")
             }
         }
     }
@@ -148,9 +148,8 @@ struct ConversationApprovalCard: View {
             dismissButton
 
         case let .questions(questions):
-            ConversationQuestionsForm(questions: questions, send: answerAll)
+            ConversationQuestionsForm(questions: questions, dismiss: deny, send: answerAll)
                 .id(questions.map(\.text))
-            dismissButton
 
         case let .plan(plan):
             Text("Ready to start?")
@@ -179,11 +178,10 @@ struct ConversationApprovalCard: View {
         HStack(spacing: 10) {
             Spacer()
             if let deny {
-                Button(action: deny) {
-                    keyLabel(title, "⎋")
-                }
-                .buttonStyle(.berth)
-                .help("\(title) (⎋)")
+                Button(title, action: deny)
+                    .buttonStyle(.berth)
+                    .keyboardShortcut(.cancelAction)
+                    .help("\(title) (⎋)")
             }
             if let always {
                 Button("Always Allow") { answer(always) }

@@ -3,13 +3,15 @@ import SwiftUI
 
 public struct ConversationQuestionsForm: View {
     let questions: [RemoteQuestion]
+    let dismiss: (() -> Void)?
     let send: ([RemoteQuestion.Step]) -> Void
 
     @State private var answers: [RemoteQuestion.Answer]
     @State private var isSending = false
 
-    public init(questions: [RemoteQuestion], send: @escaping ([RemoteQuestion.Step]) -> Void) {
+    public init(questions: [RemoteQuestion], dismiss: (() -> Void)? = nil, send: @escaping ([RemoteQuestion.Step]) -> Void) {
         self.questions = questions
+        self.dismiss = dismiss
         self.send = send
         #if DEBUG
         let defaults = UserDefaults.standard
@@ -33,8 +35,14 @@ public struct ConversationQuestionsForm: View {
             }
             .frame(maxHeight: 420)
             .fixedSize(horizontal: false, vertical: true)
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
+                if let dismiss {
+                    Button("Dismiss", action: dismiss)
+                        .buttonStyle(.berth)
+                        .keyboardShortcut(.cancelAction)
+                        .help("Dismiss (⎋)")
+                }
                 Button("Send Answers") {
                     guard let steps else { return }
 
@@ -42,9 +50,10 @@ public struct ConversationQuestionsForm: View {
                     send(steps)
                 }
                 .buttonStyle(.berthPrimary)
-                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
                 .disabled(steps == nil || isSending)
             }
+            .controlSize(.large)
         }
     }
 
