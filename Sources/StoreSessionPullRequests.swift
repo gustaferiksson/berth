@@ -143,4 +143,51 @@ extension Store {
         }
         return entries.values.sorted { ($0.id.number, $0.id.repository) < ($1.id.number, $1.id.repository) }
     }
+
+    func resolveReviewPullRequest(number: Int, repository: String?, path: String?, caller: String, session: String) async throws(ReviewPullRequestFailure) -> ReviewPullRequestLocation {
+        if let path {
+            let exists = await Task.detached {
+                var isDirectory: ObjCBool = false
+                return path.hasPrefix("/") && assertingOffMain { FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) } && isDirectory.boolValue
+            }.value
+            guard exists else {
+                throw .init(message: "Pass an existing local clone folder to --repo")
+            }
+
+            let root = RepositoryRoot.resolve(path)
+            guard let origin = await RepositoryRoot.gitHubRepository(at: root) else {
+                throw .init(message: "Pass a local clone with a GitHub origin to --repo")
+            }
+            guard repository == nil || origin.lowercased() == repository?.lowercased() else {
+                throw .init(message: "The --repo folder has origin \(origin). Pass a clone of \(repository ?? origin)")
+            }
+
+            return ReviewPullRequestLocation(link: PullRequestLink(repository: origin.lowercased(), number: number), root: root)
+        }
+
+        let callerRoot = RepositoryRoot.resolve(caller)
+        let sessionRoot = RepositoryRoot.resolve(session)
+        let roots = callerRoot == sessionRoot ? [callerRoot] : [callerRoot, sessionRoot]
+        for root in roots {
+            if let origin = await RepositoryRoot.gitHubRepository(at: root)?.lowercased(), repository == nil || origin == repository?.lowercased() {
+                return ReviewPullRequestLocation(link: PullRequestLink(repository: origin, number: number), root: root)
+            }
+        }
+        guard let repository = repository?.lowercased() else {
+            throw .init(message: "This tab has no GitHub origin. Pass a pull request URL or use --repo <path>")
+        }
+
+        refreshLocalClones()
+        await waitForLocalClones()
+        let link = PullRequestLink(repository: repository, number: number)
+        if let clone = localCheckout(of: repository), await RepositoryRoot.gitHubRepository(at: clone)?.lowercased() == repository {
+            return ReviewPullRequestLocation(link: link, root: clone)
+        }
+
+        let siblings = await RepositoryRoot.gitHubSiblingClones(of: Set(roots))
+        if let clone = siblings.values.flatMap({ $0.filter { $0.value == repository }.keys }).min() {
+            return ReviewPullRequestLocation(link: link, root: clone)
+        }
+        throw .init(message: "No local clone of \(repository). Pass --repo <path> or clone the repository")
+    }
 }
