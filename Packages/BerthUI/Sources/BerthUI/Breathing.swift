@@ -3,11 +3,13 @@ import SwiftUI
 
 public struct Breathing<Content: View>: NSViewRepresentable {
     let period: TimeInterval
+    let low: Double
     let isAnimating: Bool
     let content: Content
 
-    public init(period: TimeInterval, isAnimating: Bool, @ViewBuilder content: () -> Content) {
+    public init(period: TimeInterval, low: Double = 0.1, isAnimating: Bool, @ViewBuilder content: () -> Content) {
         self.period = period
+        self.low = low
         self.isAnimating = isAnimating
         self.content = content()
     }
@@ -17,13 +19,14 @@ public struct Breathing<Content: View>: NSViewRepresentable {
     }
 
     public func updateNSView(_ view: BreathingView<Content>, context: Context) {
-        view.update(content: content, period: period, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion)
+        view.update(content: content, period: period, low: low, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion)
     }
 }
 
 public final class BreathingView<Content: View>: NSView {
     private let host: NSHostingView<Content>
     private var period: TimeInterval = 1
+    private var low = 0.1
     private var isAnimating = false
 
     init(content: Content) {
@@ -40,10 +43,11 @@ public final class BreathingView<Content: View>: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    func update(content: Content, period: TimeInterval, isAnimating: Bool) {
+    func update(content: Content, period: TimeInterval, low: Double, isAnimating: Bool) {
         host.rootView = content
-        if period != self.period {
+        if period != self.period || low != self.low {
             self.period = period
+            self.low = low
             host.layer?.removeAnimation(forKey: "breathe")
         }
         self.isAnimating = isAnimating
@@ -67,16 +71,15 @@ public final class BreathingView<Content: View>: NSView {
         }
         guard layer.animation(forKey: "breathe") == nil else { return }
 
-        let animation = CABasicAnimation(keyPath: "opacity")
-        animation.fromValue = 0.25
-        animation.toValue = 1.0
+        let animation = CAKeyframeAnimation(keyPath: "opacity")
+        animation.values = [low, 1.0, 1.0, low]
+        animation.keyTimes = [0, 0.3, 0.8, 1]
+        animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
         animation.duration = period
-        animation.autoreverses = true
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         // swiftlint:disable:next repeat_forever - render-server CAAnimation gated on accessibilityReduceMotion and removed when off-window
         animation.repeatCount = .infinity
         animation.isRemovedOnCompletion = false
-        animation.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period * 2)
+        animation.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
         layer.add(animation, forKey: "breathe")
     }
 }
