@@ -62,6 +62,12 @@ extension Tab {
     var folder: String {
         kind == .shell && !isHosted ? label.workingDirectory ?? cwd : cwd
     }
+
+    func relaunched(in terminal: TerminalViewState, isHosted: Bool, sessionID: String?) -> Self {
+        var tab = Self(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parentTabID, terminal: terminal, isHosted: isHosted, taskTitle: taskTitle)
+        tab.cleared = cleared
+        return tab
+    }
 }
 
 enum SidebarItem: Hashable {
@@ -212,6 +218,9 @@ final class Store {
     private(set) var hostedSessionIDs: Set<String> = []
     var isRestoringTabs = false
     @ObservationIgnored var hostChildren: [Tab.ID: Int32] = [:]
+    var staleTabIDs: Set<Tab.ID> = []
+    @ObservationIgnored var reopensAfterTurn: Set<Tab.ID> = []
+    var confirmingReopen: PendingReopen?
     @ObservationIgnored var isProbingHosts = false
     @ObservationIgnored private var resumingOrphans: Set<String> = []
     var sidebarCursor: SidebarItem? { didSet { syncSidebarRows() } }
@@ -1246,6 +1255,7 @@ final class Store {
             applyGroups()
             syncSidebarRows()
             scheduleLiveExpiry()
+            reopenFinishedTurns()
         }
         resumeSuspendedConversations()
         // Claude reports `shell` only while idle; a turn shows `busy`, so keep the mark until it reports plain idle.
@@ -1390,7 +1400,7 @@ final class Store {
         live.map { $0.pid > 0 && $0.attachID == nil && !orphanedSessionIDs.contains($0.sessionId) && !hostedSessionIDs.contains($0.sessionId) } ?? false
     }
 
-    private func resumeFolder(of session: SessionSummary) -> String {
+    func resumeFolder(of session: SessionSummary) -> String {
         let candidates = (session.originalCwd.map { [$0] } ?? []) + [session.cwd, session.checkout]
         // swiftlint:disable:next main_thread_file_probe - single check on resuming a session to fall back from a deleted worktree to its checkout
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
@@ -1522,7 +1532,13 @@ final class Store {
 
     func openShell(cwd: String, command: String? = nil, id: UUID = UUID(), parent: Tab.ID? = nil, taskTitle: String? = nil) {
         let launch = hostLaunch(command, id: id)
-        tabs.append(Tab(id: id, kind: .shell, cwd: cwd, sessionID: nil, parentTabID: parent, terminal: terminal(id: id, cwd: cwd, command: launch.command, environment: launch.isHosted && command == nil ? Self.zshIntegrationEnvironment : [:]) { [weak self] in self?.close(id) }, isHosted: launch.isHosted, taskTitle: taskTitle))
+        let surface = terminal(id: id, cwd: cwd, command: launch.command, environment: launch.isHosted && command == nil ? Self.zshIntegrationEnvironment : [:]) { [weak self] in self?.close(id) }
+        if let index = tabs.firstIndex(where: { $0.id == id }) {
+            tabs[index] = tabs[index].relaunched(in: surface, isHosted: launch.isHosted, sessionID: nil)
+            return
+        }
+
+        tabs.append(Tab(id: id, kind: .shell, cwd: cwd, sessionID: nil, parentTabID: parent, terminal: surface, isHosted: launch.isHosted, taskTitle: taskTitle))
         selectedTabID = id
     }
 
@@ -1994,7 +2010,7 @@ final class Store {
     }
 
     @discardableResult
-    func openSession(_ agent: Agent = Store.defaultAgent, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true) -> Tab.ID? {
+    func openSession(_ agent: Agent = Store.defaultAgent, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil) -> Tab.ID? {
         let harness = agent.harness
         let session = sessionID ?? (harness.claimsNewSession ? nil : UUID().uuidString.lowercased())
         let attachID = session.flatMap { liveBySession[$0]?.attachID }
@@ -2007,7 +2023,7 @@ final class Store {
         } else {
             .new
         }
-        let id = UUID()
+        let id = existing ?? UUID()
         let mcp = control.mcpEnvironment(for: agent)
         let chosen = options ?? LaunchChoice(agent: agent).options
         let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
@@ -2041,8 +2057,13 @@ final class Store {
         let command = harness.command(start, options)
         #endif
         let launch = hostLaunch(command, id: id)
-        tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }, isHosted: launch.isHosted))
-        applyConversationView(to: id, agent: agent, saved: nil)
+        let surface = terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }
+        if let index = tabs.firstIndex(where: { $0.id == existing }) {
+            tabs[index] = tabs[index].relaunched(in: surface, isHosted: launch.isHosted, sessionID: session)
+        } else {
+            tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: surface, isHosted: launch.isHosted))
+        }
+        applyConversationView(to: id, agent: agent, saved: existing.map { conversationTabIDs.contains($0) })
         if harness.supports(.channelEvents), options.berthChannels, start != .attach { Task { await confirmDevelopmentChannels(in: id) } }
         if selectsTab {
             selectedTabID = id
@@ -2265,6 +2286,8 @@ final class Store {
         let sessionID = closingTab?.sessionID
         if !isTerminating, tabs.first(where: { $0.id == id })?.isHosted == true { hangUpHost(of: id) }
         hostChildren[id] = nil
+        staleTabIDs.remove(id)
+        reopensAfterTurn.remove(id)
         signalWatches[id] = nil
         if let pid = sessionID.flatMap({ liveBySession[$0]?.pid }), pid > 0, ProcessAncestry.isDescendant(pid, of: getpid()) {
             for signal in [SIGHUP, SIGTERM] { kill(pid, signal) }

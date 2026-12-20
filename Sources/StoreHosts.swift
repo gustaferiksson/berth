@@ -12,6 +12,20 @@ extension Store {
     private static let isHostingAllowed = true
     #endif
 
+    // Local Network privacy charges a hosted session to the build that spawned it and allows it only while that build is the installed one
+    static let build: String? = {
+        guard let header = _dyld_get_image_header(0) else { return nil }
+
+        var command = UnsafeRawPointer(header) + MemoryLayout<mach_header_64>.size
+        for _ in 0..<header.pointee.ncmds {
+            let load = command.loadUnaligned(as: load_command.self)
+            if load.cmd == UInt32(LC_UUID) { return UUID(uuid: command.loadUnaligned(as: uuid_command.self).uuid).uuidString }
+
+            command += Int(load.cmdsize)
+        }
+        return nil
+    }()
+
     private static var hostTool: String? {
         let tool = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "berth-host").path
         return tool.flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil }
@@ -28,7 +42,7 @@ extension Store {
     func hostLaunch(_ command: String?, id: UUID) -> (command: String?, isHosted: Bool) {
         guard UserDefaults.standard.bool(forKey: GeneralSettings.keepsSessionsRunningKey), let tool = Self.hostTool, hostSocket(of: id) != nil else { return (command, false) }
 
-        return (SessionHost.newCommand(tool: tool, directory: Self.hostsDirectory, id: id.uuidString, command: command ?? "/bin/zsh -il"), true)
+        return (SessionHost.newCommand(tool: tool, directory: Self.hostsDirectory, id: id.uuidString, command: command ?? "/bin/zsh -il", build: Self.build), true)
     }
 
     func hostSocket(of id: UUID) -> String? {
@@ -103,16 +117,18 @@ extension Store {
 
     private func probeHosts(of ids: [Tab.ID]) async -> [Tab.ID: Int32] {
         let sockets = ids.compactMap { id in hostSocket(of: id).map { (id, $0) } }
-        return await withTaskGroup(of: (Tab.ID, Int32)?.self) { group in
+        let hosts = await withTaskGroup(of: (id: Tab.ID, child: Int32, build: String?)?.self) { group in
             for (id, socket) in sockets {
-                group.addTask { SessionHost.probe(socketPath: socket).map { (id, $0.child) } }
+                group.addTask { SessionHost.probe(socketPath: socket).map { (id, $0.child, SessionHost.build(socketPath: socket)) } }
             }
-            var children: [Tab.ID: Int32] = [:]
+            var hosts: [(id: Tab.ID, child: Int32, build: String?)] = []
             for await probed in group {
-                if let (id, child) = probed { children[id] = child }
+                if let probed { hosts.append(probed) }
             }
-            return children
+            return hosts
         }
+        staleTabIDs.formUnion(hosts.filter { $0.build != Self.build }.map(\.id))
+        return Dictionary(hosts.map { ($0.id, $0.child) }) { first, _ in first }
     }
 
     func hangUpHost(of id: UUID) {
