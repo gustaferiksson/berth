@@ -380,7 +380,7 @@ private struct WindowSplit<Sidebar: View, Detail: View>: View {
 
     var body: some View {
         let leading = showsPanel.map { $0 ? NavigationSplitViewVisibility.all : .detailOnly } ?? (yields ? .detailOnly : visibility)
-        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility)) {
+        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility).checkingEcho()) {
             sidebar
         } detail: {
             detail
