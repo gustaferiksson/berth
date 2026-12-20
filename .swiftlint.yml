@@ -253,6 +253,10 @@ custom_rules:
     name: Pinned Scroll Request
     regex: 'height != \w+\.height, isAtBottom \{\s*\w+\.scrollTo\(edge:'
     message: 'A scroll view anchored to its bottom with defaultScrollAnchor(.bottom) stays pinned as its content grows. Requesting scrollTo(edge:) on every height change while pinned re-runs the body and re-measures rows several times per layout (8 to 10 ConversationView bodies per panel toggle). Check position.edge first, or disable this line with the reason when only the initial offset is anchored.'
+  unchanged_rerender:
+    name: Unchanged Re-render
+    regex: '^ *\}\n *\w+\.rerender\('
+    message: 'Rendering a markdown run again after a loop that can skip every pass replaces its NSAttributedString even when nothing changed. ConversationTextView keys its measured heights by that instance, so a row holding a code block in a language the highlighter skips laid out its whole document again on every panel toggle. Guard on a change first.'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'
