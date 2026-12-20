@@ -61,7 +61,7 @@ private struct WindowLayout: View, Equatable {
         let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
         let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
         let sessionsWidth: CGFloat? = isTrailing && showsSessions ? trailingSidebarWidth : nil
-        WindowSplit(showsPanel: isTrailing ? showsPanelSidebar : nil, visibility: $columnVisibility, yields: $sidebarYieldsToDiff, setVisibility: setLeadingColumn) {
+        WindowSplit(showsPanel: isTrailing ? { showsPanelSidebar } : nil, visibility: $columnVisibility, yields: $sidebarYieldsToDiff, setVisibility: setLeadingColumn) {
             if isTrailing {
                 measuredSessionPanel
                     .glassSidebarTint(fill: sidebarFill)
@@ -371,7 +371,7 @@ extension WindowLayout {
 }
 
 private struct WindowSplit<Sidebar: View, Detail: View>: View {
-    let showsPanel: Bool?
+    let showsPanel: (@MainActor () -> Bool)?
     @Binding var visibility: NavigationSplitViewVisibility
     @Binding var yields: Bool
     let setVisibility: @MainActor (NavigationSplitViewVisibility) -> Void
@@ -379,12 +379,17 @@ private struct WindowSplit<Sidebar: View, Detail: View>: View {
     @ViewBuilder let detail: Detail
 
     var body: some View {
-        let leading = showsPanel.map { $0 ? NavigationSplitViewVisibility.all : .detailOnly } ?? (yields ? .detailOnly : visibility)
-        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility)) {
+        let _ = leading
+        // NavigationSplitView reads the getter right after calling the setter; a value captured in body undoes the change and loops.
+        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility).checkingEcho()) {
             sidebar
         } detail: {
             detail
         }
+    }
+
+    private var leading: NavigationSplitViewVisibility {
+        showsPanel.map { $0() ? .all : .detailOnly } ?? (yields ? .detailOnly : visibility)
     }
 }
 

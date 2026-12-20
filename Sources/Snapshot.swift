@@ -1003,7 +1003,12 @@ enum Snapshot {
         let windowHeight = UserDefaults.standard.double(forKey: "snapshotWindowHeight")
         window.setContentSize(NSSize(width: windowWidth > 0 ? windowWidth : contentSize.width, height: windowHeight > 0 ? windowHeight : contentSize.height))
         window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        if UserDefaults.standard.bool(forKey: "snapshotSidebarRestoreCollapsed") {
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.contentView.flatMap(sidebarSplitController)?.splitViewItems.first { $0.behavior == .sidebar }?.isCollapsed = true
+        }
         window.orderFrontRegardless()
+        if UserDefaults.standard.bool(forKey: "snapshotSidebarRestore") { await captureSidebarRestore(store: store, window: window) }
         if probesBrowserFocus { await captureBrowserFocus(store: store, window: window) } else if probesShortcutsBrowser { await captureShortcutsBrowser(store: store, window: window) }
         if UserDefaults.standard.bool(forKey: "snapshotControlBrowser") { await captureControlBrowser(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulatorLifecycle") { await captureControlSimulatorLifecycle(store: store) }
