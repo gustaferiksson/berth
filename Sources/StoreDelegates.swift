@@ -32,14 +32,19 @@ extension Store {
 
     func takenOverDelegates(of parent: String) -> [TakenOverDelegate] {
         let sessions = takenOverSessionIDs.filter { parentLinks[$0] == parent }.sorted().compactMap { id -> TakenOverDelegate? in
-            guard let session = sessionsByID[id] else { return nil }
+            let row = rowState(of: .session(id))
+            guard let session = row.session else { return nil }
 
-            let isWaiting = if case .needsYou = rowState(of: liveBySession[id]) { true } else { false }
+            let isWaiting = if case .needsYou = row.status { true } else { false }
             return TakenOverDelegate(id: .session(id), title: session.title, harness: session.agent.harness, isWaiting: isWaiting)
         }
-        let parentTabs = Set(tabs.filter { $0.sessionID == parent }.map(\.id))
+        let takenOver = delegateStates.filter { _, state in
+            state.status == .takenOver && rowState(of: .tab(state.parentTab)).tab?.sessionID == parent
+        }
+        guard !takenOver.isEmpty else { return sessions }
+
         let unclaimed = tabs.compactMap { tab -> TakenOverDelegate? in
-            guard tab.sessionID == nil, let state = delegateStates[tab.id], state.status == .takenOver, parentTabs.contains(state.parentTab) else { return nil }
+            guard tab.sessionID == nil, let state = takenOver[tab.id] else { return nil }
 
             return TakenOverDelegate(id: .tab(tab.id), title: state.title, harness: tab.agent.harness, isWaiting: false)
         }

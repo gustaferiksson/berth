@@ -111,7 +111,7 @@ struct ItemSessionRow: View {
         let isArchived = store.archivedSessions.contains { $0.id == session.id }
         SessionRow(
             session: session,
-            live: store.liveBySession[session.id],
+            row: store.rowState(of: .session(session.id)),
             watch: nil,
             isOpen: tab != nil,
             isLocked: false,
