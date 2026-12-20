@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import Foundation
 import Observation
 
@@ -6,6 +7,21 @@ import Observation
 final class SidebarRowState {
     var isSelected: Bool
     var isUnread: Bool
+    var session: SessionSummary?
+    var live: LiveSession?
+    var wait: BackgroundWait?
+    var line: LiveLine?
+    var tabID: Tab.ID?
+    var tab: Tab?
+    var task: StoredTask?
+    var suggestion: TaskSuggestion?
+    var issue: IssueRef?
+    var heading: SessionTask?
+    var sharedPullRequest: PullRequest?
+
+    var status: RowState? {
+        RowState(live: live, isWaitingOnTasks: wait?.waitsOnAgent == false)
+    }
 
     init(isSelected: Bool, isUnread: Bool) {
         self.isSelected = isSelected
@@ -14,6 +30,28 @@ final class SidebarRowState {
 }
 
 extension Store {
+    var multiSelectedTabs: [Tab] {
+        selectedLast.compactMap { item in
+            if case let .tab(id) = item { return tabs.first { $0.id == id } }
+            guard case let .session(id) = item else { return nil }
+
+            return tab(forSession: id)
+        }
+    }
+
+    var multiSelectedSessions: [SessionSummary] {
+        selectedLast.compactMap { item in
+            guard case let .session(id) = item else { return nil }
+
+            return sessionsByID[id]
+        }
+    }
+
+    private var selectedLast: [SidebarItem] {
+        let current = selection
+        return multiSelection.filter { $0 != current } + multiSelection.filter { $0 == current }
+    }
+
     func hasUnseenActivity(_ session: SessionSummary) -> Bool {
         guard let seen = seenAt[session.id] else { return false }
 
@@ -34,6 +72,30 @@ extension Store {
         let state = SidebarRowState(isSelected: selectedSidebarItems.contains(item), isUnread: isUnread)
         sidebarRows[item] = state
         return state
+    }
+
+    func syncSidebarValues<Value: Equatable>(_ values: [String: Value], from previous: [String: Value], at keyPath: ReferenceWritableKeyPath<SidebarRowState, Value?>, item: (String) -> SidebarItem = SidebarItem.session) {
+        for (id, value) in values where previous[id] != value {
+            rowState(of: item(id))[keyPath: keyPath] = value
+        }
+        for id in previous.keys where values[id] == nil {
+            sidebarRows[item(id)]?[keyPath: keyPath] = nil
+        }
+    }
+
+    func syncSidebarTabs(from previous: UniqueList<Tab>) {
+        let open = Set(tabs.map(\.id))
+        for tab in previous where !open.contains(tab.id) {
+            sidebarRows.removeValue(forKey: .tab(tab.id))?.tab = nil
+        }
+
+        for tab in tabs {
+            let row = rowState(of: .tab(tab.id))
+            let old = row.tab
+            if old?.label !== tab.label || old?.sessionID != tab.sessionID || old?.cwd != tab.cwd || old?.agent != tab.agent || old?.isHosted != tab.isHosted {
+                row.tab = tab
+            }
+        }
     }
 
     func syncSidebarRows() {
