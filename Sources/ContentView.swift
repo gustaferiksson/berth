@@ -835,9 +835,6 @@ final class PaneColumn {
 
 // The sidebar and inspector float over the detail and animate its safe area every frame. While a column slides, the content takes a reveal at once and a cover once it settles (a drag only settles), so it lays out once per toggle while the column slides over it, as in Mail and Finder. An inspector toggle takes the inspector's ideal width as its cover in its own frame, so the detail resizes once, together with what the toggle changes in it.
 struct SettledColumnInsets: ViewModifier {
-    // A slide moves a column edge at most about 40 pt a frame; a larger change is a jump with no animation.
-    private static let largestSlideStep = 80.0
-
     let inspectorWidth: CGFloat?
     @State private var applied: EdgeInsets?
     @State private var motion = InsetMotion()
@@ -878,19 +875,21 @@ struct SettledColumnInsets: ViewModifier {
 
     private static func edge(current: CGFloat, last: CGFloat, new: CGFloat, isDragged: Bool) -> CGFloat {
         let step = abs(new - last)
-        if step > largestSlideStep { return new }
         if isDragged || step < 1 { return current }
 
         return new < current ? 0 : current
     }
 }
 
-// Reports the content's own size, so the insets never feed back into the split's or the window's sizing.
 private struct ColumnInsetPadding: Layout {
     let leading: CGFloat
     let trailing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        if let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite {
+            return CGSize(width: width, height: height)
+        }
+
         let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width.map { max(0, $0 - leading - trailing) }, height: proposal.height)) ?? .zero
         return CGSize(width: proposal.width.map { max($0, size.width) } ?? size.width, height: size.height)
     }

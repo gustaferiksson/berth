@@ -253,6 +253,15 @@ custom_rules:
     regex: 'if store\.shownPane == \.(?:simulator|tasks)\b'
     included: 'Sources/PaneHost\.swift'
     message: 'Check the selected mode before reading its visibility so the whole pane skips Changes toggles.'
+  intermediate_column_inset:
+    name: Intermediate Column Inset
+    regex: 'if step > \w+ \{ return new \}'
+    included: 'Sources/ContentView\.swift'
+    message: 'A slow frame can skip several animation steps. Taking that jump as a final inset reflows the transcript at an intermediate width.'
+  unobserved_column_width:
+    name: Unobserved Column Width
+    regex: 'SettledWidthLayout\(width: \w+\.value\b'
+    message: 'A width copied from an unobserved reference stays nil until the next body update. Publish the initial width and each settled width to the layout.'
   overlay_column_insets:
     name: Overlay Column Insets
     regex: '(?:NavigationSplitView\s*[({]|\.inspector\()(?![\s\S]*SettledColumnInsets)'
