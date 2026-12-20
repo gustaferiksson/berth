@@ -68,6 +68,9 @@ struct BerthApp: App {
                     action.menuButton(appDelegate.store)
                         .disabled(!action.isAvailable(in: appDelegate.store))
                 }
+                Divider()
+                AppAction.reopenStaleSessions.menuButton(appDelegate.store)
+                    .disabled(!AppAction.reopenStaleSessions.isAvailable(in: appDelegate.store))
             }
             CommandGroup(replacing: .saveItem) {
                 if appDelegate.store.isBrowserShown {

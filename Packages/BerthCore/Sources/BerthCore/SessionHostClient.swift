@@ -75,8 +75,8 @@ public enum SessionHost {
         return address
     }
 
-    public static func newCommand(tool: String, directory: String, id: String, command: String) -> String {
-        [quoted(tool), "new", quoted(directory), id, quoted(command)].joined(separator: " ")
+    public static func newCommand(tool: String, directory: String, id: String, command: String, build: String?) -> String {
+        ([quoted(tool), "new", quoted(directory), id, quoted(command)] + (build.map { [quoted($0)] } ?? [])).joined(separator: " ")
     }
 
     public static func attachCommand(tool: String, directory: String, id: String) -> String {
@@ -97,6 +97,10 @@ public enum SessionHost {
             for case let .hello(host, child) in frames { return (host, child) }
         }
         return nil
+    }
+
+    public static func build(socketPath: String) -> String? {
+        try? String(contentsOfFile: socketPath + ".build", encoding: .utf8)
     }
 
     public static func hangUp(socketPath: String) {
@@ -134,12 +138,14 @@ public enum SessionHost {
     }
 
     /// Detaches a host that outlives this process. Must run in a single-threaded process (the berth-host tool): it forks.
-    public static func start(directory: String, id: String, command: String) throws {
+    public static func start(directory: String, id: String, command: String, build: String?) throws {
         let path = try socketPath(directory: directory, id: id)
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if probe(socketPath: path) != nil { return }
 
         unlink(path)
+        unlink(path + ".build")
+        if let build { FileManager.default.createFile(atPath: path + ".build", contents: Data(build.utf8), attributes: [.posixPermissions: 0o600]) }
         let child = rawFork()
         if child == 0 {
             setsid()

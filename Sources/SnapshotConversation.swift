@@ -1664,6 +1664,7 @@ extension Snapshot {
         }
         store.refreshLive()
         seedDelegates(store: store)
+        await markStaleSessions(store: store, window: window, output: output)
         guard let tab = store.tabs.first(where: { $0.id == store.selectedTabID }) else { exit(1) }
 
         let surface = { (label: String) in

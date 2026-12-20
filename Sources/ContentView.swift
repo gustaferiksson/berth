@@ -238,6 +238,11 @@ private struct WindowLayout: View, Equatable {
         } message: { task in
             Text(task.runsInForeground ? "“\(task.title)” runs inside the current turn. Stop Turn interrupts everything the agent is doing in this session, the same as pressing Esc." : "The agent can’t stop “\(task.title)” on its own from here. Stop Turn interrupts the current turn, the same as pressing Esc, and background subagents may keep running.")
         }
+        .confirmationDialog(store.confirmingReopen?.name.map { Text("Reopen “\($0)”?") } ?? Text("Reopen ^[\(store.confirmingReopen?.tabs.count ?? 0) Session](inflect: true)?"), isPresented: Binding(get: { store.confirmingReopen != nil }, set: { if !$0 { store.confirmingReopen = nil } }), presenting: store.confirmingReopen) { _ in
+            Button("Reopen", role: .destructive) { store.confirmReopen() }
+        } message: { pending in
+            Text("Reopening stops \(pending.stopping.formatted(.list(type: .and))), then restarts it so it can reach the local network again.")
+        }
         .sheet(item: $store.confirmingUnload) { pending in
             UnloadConfirmSheet(pending: pending, cancel: { store.confirmingUnload = nil }, confirm: { store.confirmUnload() })
         }

@@ -19,6 +19,10 @@ struct SessionToolbar: ToolbarContent {
         // swiftlint:disable:next redundant_discardable_let
         let _ = PerfCounters.body(Self.self)
         let showsContext = !showsItems && store.showsSessionToolbar && store.selectedSessionID != nil && !store.selectedStatusBarIsReachable
+        let showsReopen = !showsItems && !store.isHarborShown && !store.selectedStaleTabs.isEmpty
+        ToolbarItem(placement: .primaryAction) { ReopenButton() }
+            .hidden(!showsReopen)
+        ToolbarSpacer(.fixed, placement: .primaryAction).hidden(!showsReopen)
         ToolbarItem(placement: .primaryAction) { SelectedContextButton() }
             .hidden(!showsContext)
         if !isTrailing { ToolbarSpacer(.fixed, placement: .primaryAction).hidden(!showsContext) }
@@ -83,6 +87,15 @@ private struct PanelToggle: View {
         let action = AppAction.hideChanges.isAvailable(in: store) ? AppAction.hideChanges : .showChanges
         Button(action.title, systemImage: "sidebar.right") { action.perform(on: store) }
             .help("\(action.title) (⇧⌘R)")
+    }
+}
+
+private struct ReopenButton: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        Button(store.sessionTab == nil ? "Reopen Terminal" : "Reopen Session", systemImage: "arrow.clockwise") { Task { await store.reopenSelected() } }
+            .help("Started before Berth updated, so it can’t reach the local network until you reopen it")
     }
 }
 

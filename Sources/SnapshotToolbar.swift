@@ -4,6 +4,19 @@ import BerthCore
 import CoreFoundation
 
 extension Snapshot {
+    static func captureToolbar(of window: NSWindow, to path: String) {
+        guard let frameView = window.contentView?.superview else { return print("toolbar image FAIL no frame view") }
+
+        let strip = NSRect(x: 0, y: frameView.bounds.height - 56, width: frameView.bounds.width, height: 56)
+        guard let rep = frameView.bitmapImageRepForCachingDisplay(in: strip) else { return print("toolbar image FAIL no bitmap") }
+
+        frameView.cacheDisplay(in: strip, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        for item in window.toolbar?.items ?? [] {
+            print("toolbar item \(item.itemIdentifier.rawValue) size \(item.view.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "-")")
+        }
+    }
+
     static func captureToolbarProbe(store: Store, window: NSWindow) async -> Never {
         let passed = await probeToolbar(store: store, window: window)
         print("toolbar probe summary \(passed ? "PASS" : "FAIL")")

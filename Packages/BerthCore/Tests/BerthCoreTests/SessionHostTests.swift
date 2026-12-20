@@ -85,6 +85,26 @@ struct SessionHostTests {
         #expect(!FileManager.default.fileExists(atPath: path))
     }
 
+    @Test func hostRecordsTheBuildThatStartedItUntilItEnds() async throws {
+        let directory = try Self.shortDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+
+        let id = UUID().uuidString
+        try await Self.start(directory: directory, id: id, command: "exec cat", build: "older-build")
+        let path = try SessionHost.socketPath(directory: directory, id: id)
+        #expect(SessionHost.build(socketPath: path) == "older-build")
+
+        try await Self.start(directory: directory, id: id, command: "exec cat", build: "newer-build")
+        #expect(SessionHost.build(socketPath: path) == "older-build")
+
+        SessionHost.hangUp(socketPath: path)
+        #expect(Self.eventually { SessionHost.build(socketPath: path) == nil })
+
+        try await Self.start(directory: directory, id: id, command: "exec cat")
+        #expect(SessionHost.build(socketPath: path) == nil)
+        SessionHost.hangUp(socketPath: path)
+    }
+
     @Test func dumpReadsScrollbackWithoutReplacingTheAttachedClient() async throws {
         let directory = try Self.shortDirectory()
         defer { try? FileManager.default.removeItem(atPath: directory) }
@@ -134,12 +154,12 @@ struct SessionHostTests {
         return directory
     }
 
-    private static func start(directory: String, id: String, command: String) async throws {
+    private static func start(directory: String, id: String, command: String, build: String? = nil) async throws {
         let package = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let tool = try #require(["out/Products/Debug", "debug"].map { package.appending(path: ".build/\($0)/berth-host") }.first { FileManager.default.isExecutableFile(atPath: $0.path) })
         let process = Process()
         process.executableURL = tool
-        process.arguments = ["start", directory, id, command]
+        process.arguments = ["start", directory, id, command] + (build.map { [$0] } ?? [])
         let (exits, exited) = AsyncStream<Void>.makeStream()
         process.terminationHandler = { _ in exited.finish() }
         try process.run()

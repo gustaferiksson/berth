@@ -8,7 +8,7 @@ enum AppAction: Hashable {
     case groupBy(GroupingMode)
     case simulatorScale(SimulatorScale)
     case homeButton, lockDevice, siriButton, saveSimulatorScreenshot, toggleSimulatorAppearance
-    case newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, openInSeparateWindow, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates
+    case newGroup, collapseAllGroups, expandAllGroups, showStats, harbor, openInSeparateWindow, showChanges, hideChanges, showChangesPane, showFilesPane, showTasksPane, showBrowser, showSimulator, toggleDeviceFrame, openPreview, showSideBySide, showInline, wrapLines, showRenderedMarkdown, showMarkdownSource, showClaudeBelow, showClaudeBeside, showConversation, showTerminal, save, settings, checkForUpdates, reopenStaleSessions
     case goBack, goForward, previousChange, nextChange
     case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, showBrowserHistory, reloadPage, browserBack, browserForward, showWebInspector, findInPage, findNextInPage, findPreviousInPage
     case closeTerminal, copyTerminal, pasteTerminal, selectAllInTerminal, nextTab, previousTab
@@ -22,7 +22,7 @@ enum AppAction: Hashable {
     case continueIn(Agent)
 
     private static let launcherActions: [Self] = [.filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
-    private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .openInSeparateWindow, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates]
+    private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .openInSeparateWindow, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates, .reopenStaleSessions]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
     static let palette = launcherActions + workspaceActions + reviewNavigationActions + [.caret(.quickFix), .restartLanguageServers] + paletteOnlyActions + groupingActions + handoffActions + browser + simulatorScales + simulatorDeviceActions
@@ -96,6 +96,7 @@ enum AppAction: Hashable {
         case .save: "Save"
         case .settings: "Settings…"
         case .checkForUpdates: "Check for Updates…"
+        case .reopenStaleSessions: "Reopen Sessions Started Before Update"
         case .goBack: "Go Back"
         case .goForward: "Go Forward"
         case .previousChange: "Previous Change"
@@ -197,6 +198,7 @@ enum AppAction: Hashable {
         case .save: "review file edits write disk"
         case .settings: "preferences"
         case .checkForUpdates: "update version release"
+        case .reopenStaleSessions: "restart relaunch update local network lan terminals"
         case .closeTerminal: "shell tab unload"
         case .copyTerminal: "clipboard text"
         case .pasteTerminal: "clipboard text"
@@ -301,6 +303,7 @@ enum AppAction: Hashable {
         case .save: "square.and.arrow.down"
         case .settings: "gear"
         case .checkForUpdates: "arrow.down.circle"
+        case .reopenStaleSessions: "arrow.clockwise"
         case .goBack: "chevron.backward"
         case .goForward: "chevron.forward"
         case .previousChange: "chevron.up"
@@ -544,6 +547,8 @@ enum AppAction: Hashable {
 
         case .openInSeparateWindow: store.mainTabID != nil && !store.isHarborShown
 
+        case .reopenStaleSessions: !store.staleTabs.isEmpty
+
         case .commandPalette, .filterSidebar, .newSession, .pullRequests, .searchSessions, .newTerminal, .switchTerminal,
              .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .settings, .checkForUpdates: true
 
@@ -633,6 +638,8 @@ enum AppAction: Hashable {
         case .settings: store.isSettingsRequested = true
 
         case .checkForUpdates: store.updater.check(.manual)
+
+        case .reopenStaleSessions: Task { await store.reopenAllStale() }
 
         case .goBack, .goForward: if isAvailable(in: store) { store.reviewModel?.go(by: self == .goBack ? -1 : 1) }
 

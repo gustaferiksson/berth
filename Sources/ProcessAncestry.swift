@@ -58,6 +58,12 @@ enum ProcessAncestry {
             .map { Process(pid: $0.kp_proc.p_pid, started: $0.kp_proc.p_starttime.tv_sec * 1_000_000 + Int($0.kp_proc.p_starttime.tv_usec)) })
     }
 
+    nonisolated static func childNames(of pid: Int32) -> [String] {
+        userProcesses().filter { $0.kp_eproc.e_ppid == pid && Int32($0.kp_proc.p_stat) != SZOMB }.map { process in
+            withUnsafeBytes(of: process.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        }
+    }
+
     nonisolated static func terminalTasks(for rollout: URL, under root: Int32, named name: String, excluding excluded: Set<String>) -> [RemoteTask] {
         var file = stat()
         guard stat(rollout.path, &file) == 0 else { return [] }

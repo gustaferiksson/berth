@@ -7,6 +7,7 @@ import GhosttyTerminal
 extension Snapshot {
     static func captureHost(mode: String, store: Store, window: NSWindow, output: URL) async {
         if mode.hasPrefix("delegates-") { await captureHostedDelegates(mode: mode, store: store, window: window, output: output) }
+        if mode == "reopen" { await captureHostReopen(store: store) }
 
         guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil, let id = UserDefaults.standard.string(forKey: "snapshotHostID").flatMap(UUID.init) else {
             FileHandle.standardError.write(Data("snapshot: -snapshotHost needs CFFIXED_USER_HOME and -snapshotHostID <uuid>\n".utf8))
