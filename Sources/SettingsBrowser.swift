@@ -70,7 +70,7 @@ struct BrowserSettings: View {
                 .disabled(!areExtensionsEnabled)
             }
         }
-        .task { safari = BrowserExtensionSource.safariExtensions() }
+        .task { safari = await BrowserExtensionSource.safariExtensions() }
         .confirmationDialog("Remove “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { entry in
             Button("Remove", role: .destructive) { extensions.remove(entry.id) }
         } message: { _ in

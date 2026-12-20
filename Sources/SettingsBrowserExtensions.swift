@@ -1,3 +1,4 @@
+import BerthCore
 import SwiftUI
 
 struct BrowserExtensionRow: View {
@@ -33,17 +34,19 @@ struct BrowserExtensionRow: View {
 }
 
 extension BrowserExtensionSource {
-    static func safariExtensions() -> [Self] {
-        let applications = URL(filePath: "/Applications")
-        let apps = (try? FileManager.default.contentsOfDirectory(at: applications, includingPropertiesForKeys: nil)) ?? []
-        return apps.filter { $0.pathExtension == "app" }.flatMap { app in
-            let plugIns = app.appending(path: "Contents/PlugIns")
-            let bundles = (try? FileManager.default.contentsOfDirectory(at: plugIns, includingPropertiesForKeys: nil)) ?? []
-            return bundles.filter { bundle in
-                let info = Bundle(url: bundle)?.infoDictionary?["NSExtension"] as? [String: Any]
-                return bundle.pathExtension == "appex" && info?["NSExtensionPointIdentifier"] as? String == "com.apple.Safari.web-extension"
+    static func safariExtensions() async -> [Self] {
+        let urls = await Task.detached {
+            let applications = URL(filePath: "/Applications")
+            let apps = assertingOffMain { (try? FileManager.default.contentsOfDirectory(at: applications, includingPropertiesForKeys: nil)) ?? [] }
+            return apps.filter { $0.pathExtension == "app" }.flatMap { app in
+                let plugIns = app.appending(path: "Contents/PlugIns")
+                let bundles = assertingOffMain { (try? FileManager.default.contentsOfDirectory(at: plugIns, includingPropertiesForKeys: nil)) ?? [] }
+                return bundles.filter { bundle in
+                    let info = Bundle(url: bundle)?.infoDictionary?["NSExtension"] as? [String: Any]
+                    return bundle.pathExtension == "appex" && info?["NSExtensionPointIdentifier"] as? String == "com.apple.Safari.web-extension"
+                }
             }
-            .map { Self(url: $0, kind: .safari) }
-        }
+        }.value
+        return urls.map { Self(url: $0, kind: .safari) }
     }
 }

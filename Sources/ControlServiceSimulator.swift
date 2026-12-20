@@ -108,8 +108,15 @@ extension ControlService {
             }
 
         case .simInstall:
-            var isDirectory: ObjCBool = false
-            guard let path = request.path, path.hasSuffix(".app"), FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            guard let path = request.path, path.hasSuffix(".app") else {
+                return .failure("Pass the path of a built .app folder")
+            }
+
+            let isAppFolder = await Task.detached {
+                var isDirectory: ObjCBool = false
+                return assertingOffMain { FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) } && isDirectory.boolValue
+            }.value
+            guard isAppFolder else {
                 return .failure("Pass the path of a built .app folder")
             }
 

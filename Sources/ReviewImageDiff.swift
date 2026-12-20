@@ -45,7 +45,7 @@ private struct ReviewImageSide: Identifiable {
 struct ReviewImageDiff: View {
     let path: String
     let style: ReviewStyle
-    let reloadToken: Date?
+    let reloadToken: Int
     let load: () async throws -> ReviewImageSides
     @State private var sides: [ReviewImageSide]?
     @State private var failure: String?
@@ -66,7 +66,7 @@ struct ReviewImageDiff: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: style.background))
-        .task(id: [path, reloadToken?.description ?? ""]) {
+        .task(id: [path, String(reloadToken)]) {
             do {
                 let loaded = try await load()
                 guard !Task.isCancelled else { return }

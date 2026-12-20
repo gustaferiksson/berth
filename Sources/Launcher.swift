@@ -36,6 +36,7 @@ struct Launcher: View {
     @State private var folders: [Folder] = []
     @State private var matches: [Folder] = []
     @State private var hasKnownFolders = false
+    @State private var typedFolderPath: String?
     @State private var hits: [SearchHit] = []
     @State private var searchedQuery = ""
     @State private var resultsHeight = 0.0
@@ -359,11 +360,14 @@ struct Launcher: View {
             let known = store.launcherFolders
             hasKnownFolders = !known.isEmpty
             let current = store.checkout(of: store.currentCwd)
-            let isPromoted = current != FileManager.default.homeDirectoryForCurrentUser.path && FileManager.default.fileExists(atPath: current)
+            let isPromoted = current != FileManager.default.homeDirectoryForCurrentUser.path
+                && (known.contains { $0.path == current } || store.existingPaths.contains(current))
             let promoted = isPromoted ? [known.first { $0.path == current } ?? Folder(path: current, sessions: 0, lastActivity: nil)] : []
             folders = promoted + known.filter { $0.path != promoted.first?.path }
             self.matches = rankedFolders()
         }
+        .task(id: mode == .newSession ? store.currentCwd : nil) { await probeCurrentFolder() }
+        .task(id: mode == .newSession ? query : "") { await probeTypedFolder() }
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { return }
@@ -747,16 +751,53 @@ struct Launcher: View {
         }
     }
 
+    private func probeCurrentFolder() async {
+        guard mode == .newSession else { return }
+
+        let current = store.checkout(of: store.currentCwd)
+        guard current != FileManager.default.homeDirectoryForCurrentUser.path,
+              !folders.contains(where: { $0.path == current })
+        else { return }
+
+        let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: current) } }.value
+        guard !Task.isCancelled, exists, !folders.contains(where: { $0.path == current }) else { return }
+
+        folders.insert(Folder(path: current, sessions: 0, lastActivity: nil), at: 0)
+        matches = rankedFolders()
+    }
+
+    private func probeTypedFolder() async {
+        guard mode == .newSession else { return }
+
+        let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+        guard typed.hasPrefix("/") else {
+            if typedFolderPath != nil {
+                typedFolderPath = nil
+                matches = rankedFolders()
+            }
+            return
+        }
+
+        let existing = await Task.detached { () -> String? in
+            var isDirectory: ObjCBool = false
+            return assertingOffMain { FileManager.default.fileExists(atPath: typed, isDirectory: &isDirectory) } && isDirectory.boolValue ? URL(filePath: typed).standardizedFileURL.path : nil
+        }.value
+        guard !Task.isCancelled else { return }
+
+        if typedFolderPath != existing {
+            typedFolderPath = existing
+            matches = rankedFolders()
+        }
+    }
+
     private func rankedFolders() -> [Folder] {
         let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
         let scored: [(index: Int, score: Int, folder: Folder)] = folders.enumerated().compactMap { index, folder in
             FuzzyMatch.score(typed, name: URL(filePath: folder.path).lastPathComponent, path: folder.path).map { (index, $0, folder) }
         }
         let ranked: [Folder] = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }.map(\.folder)
-        var isDirectory: ObjCBool = false
-        let isNewPath = typed.hasPrefix("/") && FileManager.default.fileExists(atPath: typed, isDirectory: &isDirectory) && isDirectory.boolValue
         let path = URL(filePath: typed).standardizedFileURL.path
-        let typedFolder = isNewPath && !folders.contains { $0.path == path } ? [Folder(path: path, sessions: 0, lastActivity: nil)] : []
+        let typedFolder = typed.hasPrefix("/") && typedFolderPath == path && !folders.contains { $0.path == path } ? [Folder(path: path, sessions: 0, lastActivity: nil)] : []
         return Array((typedFolder + ranked).prefix(Self.visibleMatches))
     }
 

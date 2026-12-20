@@ -1054,7 +1054,9 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         let name = (suggestedFilename as NSString).deletingPathExtension
         let suffix = (suggestedFilename as NSString).pathExtension
         let candidates = [suggestedFilename] + (2...999).map { suffix.isEmpty ? "\(name) \($0)" : "\(name) \($0).\(suffix)" }
-        let destination = candidates.lazy.map { folder.appending(path: $0) }.first { !FileManager.default.fileExists(atPath: $0.path) }
+        let destination = await Task.detached {
+            candidates.lazy.map { folder.appending(path: $0) }.first { url in !assertingOffMain { FileManager.default.fileExists(atPath: url.path) } }
+        }.value
         downloadsByTask[ObjectIdentifier(download)]?.name = destination?.lastPathComponent ?? suggestedFilename
         downloadsByTask[ObjectIdentifier(download)]?.destination = destination
         return destination

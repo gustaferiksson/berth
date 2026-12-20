@@ -674,12 +674,16 @@ final class SimulatorModel {
         let name = device.name.replacing("/", with: "-")
         let stem = "Simulator Screenshot - \(name) - \(formatter.string(from: .now))"
         let desktop = URL.desktopDirectory
-        var path = desktop.appending(path: stem + ".png").path
-        var index = 2
-        while savingScreenshots.contains(path) || FileManager.default.fileExists(atPath: path) {
-            path = desktop.appending(path: "\(stem) (\(index)).png").path
-            index += 1
-        }
+        let saving = savingScreenshots
+        let path = await Task.detached {
+            var candidate = desktop.appending(path: stem + ".png").path
+            var index = 2
+            while saving.contains(candidate) || assertingOffMain({ FileManager.default.fileExists(atPath: candidate) }) {
+                candidate = desktop.appending(path: "\(stem) (\(index)).png").path
+                index += 1
+            }
+            return candidate
+        }.value
         savingScreenshots.insert(path)
         defer { savingScreenshots.remove(path) }
 
@@ -700,7 +704,9 @@ final class SimulatorModel {
         let maskArguments = mask.map { ["--mask=\($0)"] } ?? []
         let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png"] + maskArguments + [path])
         guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "Could not save the screenshot" : result.output)) }
-        guard FileManager.default.fileExists(atPath: path) else { return .failure(SimulatorError("simctl did not write the screenshot")) }
+
+        let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: path) } }.value
+        guard exists else { return .failure(SimulatorError("simctl did not write the screenshot")) }
 
         return .success(path)
     }

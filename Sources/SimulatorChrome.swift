@@ -50,9 +50,9 @@ nonisolated enum DeviceChromeLoader {
     private static func bezel(identifier: String, display: DeviceDisplayProfile, developerDirectory: String) -> DeviceChromeArt.Bezel? {
         guard let name = identifier.split(separator: ".").last.map({ $0 + ".devicechrome" }) else { return nil }
 
-        let platforms = (try? FileManager.default.contentsOfDirectory(atPath: developerDirectory + "/Platforms")) ?? []
+        let platforms = assertingOffMain { (try? FileManager.default.contentsOfDirectory(atPath: developerDirectory + "/Platforms")) ?? [] }
         let roots = platforms.map { "\(developerDirectory)/Platforms/\($0)/Library/Developer/DeviceKit/Chrome" } + ["/Library/Developer/DeviceKit/Chrome"]
-        let resources = roots.map { URL(filePath: $0).appending(path: "\(name)/Contents/Resources") }.first { FileManager.default.fileExists(atPath: $0.path) }
+        let resources = roots.map { URL(filePath: $0).appending(path: "\(name)/Contents/Resources") }.first { url in assertingOffMain { FileManager.default.fileExists(atPath: url.path) } }
         guard let resources,
               let json = assertingOffMain({ try? Data(contentsOf: resources.appending(path: "chrome.json")) }),
               let spec = DeviceChromeSpec.parse(json)

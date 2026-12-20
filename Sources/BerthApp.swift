@@ -459,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.isTerminating = true
         store.saveOpenTabs()
         store.saveSeenSessions()
+        store.flushDefaultsSaves()
         if Snapshot.output == nil { store.simulator.shutDownBootedByBerth() }
         ProcessAncestry.hangUpDescendants()
         store.updater.installOnQuit()

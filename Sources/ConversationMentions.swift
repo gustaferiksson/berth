@@ -34,6 +34,7 @@ enum PromptMentions {
         if let cached = cache.object(forKey: key) { return cached }
 
         let occurrences = text.contains("@") ? PromptTextPart.prose(in: text).flatMap { prose in
+            // swiftlint:disable:next main_thread_file_probe - cached in PromptMentions.cache per prompt for synchronous first-frame layout and selection
             FileMentions.extract(from: prose, folder: folder) { FileManager.default.fileExists(atPath: $0) }.occurrences
         } : []
         let result = Result(text: text, occurrences: occurrences)
@@ -55,6 +56,7 @@ struct ConversationMentionTag: View {
         HStack(spacing: 3 * scale) {
             Group {
                 if mention.exists {
+                    // swiftlint:disable:next main_thread_file_probe - rendered once per mention into ConversationMentionTag.images NSCache
                     Image(nsImage: NSWorkspace.shared.icon(forFile: mention.path)).resizable()
                         .accessibilityHidden(true)
                 } else {
@@ -117,6 +119,7 @@ struct ConversationMentionCard: View {
             guard isVideo || type.conforms(to: .image) else { return nil }
 
             var isDirectory = ObjCBool(false)
+            // swiftlint:disable:next main_thread_file_probe - runs once inside PromptMentions.Result and is cached in PromptMentions.cache
             guard FileManager.default.fileExists(atPath: mention.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return nil }
 
             self.mention = mention

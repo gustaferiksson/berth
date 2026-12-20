@@ -144,6 +144,8 @@ final class Store {
     @ObservationIgnored private var isReviewPreparationPending = false
     @ObservationIgnored var isTabSavePending = false
     @ObservationIgnored var isSeenSavePending = false
+    @ObservationIgnored var pendingDefaultsSaves: [String: () -> Void] = [:]
+    @ObservationIgnored var defaultsSaveTask: Task<Void, Never>?
     @ObservationIgnored var sidebarRows: [SidebarItem: SidebarRowState] = [:]
     @ObservationIgnored var selectedSidebarItems: Set<SidebarItem> = []
     @ObservationIgnored var unreadSessionIDs: Set<String> = []
@@ -151,6 +153,8 @@ final class Store {
     var launcherFolders: [Launcher.Folder] = []
     @ObservationIgnored var launcherFoldersTask: Task<Void, Never>?
     @ObservationIgnored var checkoutsByFolder: [String: String] = [:]
+    @ObservationIgnored var existingPaths: Set<String> = []
+    @ObservationIgnored var missingPaths: Set<String> = []
 
     var selectedTabID: Tab.ID? {
         didSet {
@@ -242,26 +246,20 @@ final class Store {
     }
 
     var showsDeviceFrame: Bool = UserDefaults.standard.object(forKey: SimulatorSettings.deviceFrameKey) as? Bool ?? true {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(showsDeviceFrame, forKey: SimulatorSettings.deviceFrameKey) }
-        }
+        didSet { scheduleDefaultsSave(for: SimulatorSettings.deviceFrameKey) { self.showsDeviceFrame } }
     }
 
     var simulatorScale: SimulatorScale = UserDefaults.standard.string(forKey: "simulatorScale").flatMap(SimulatorScale.init(rawValue:)) ?? .fit {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(simulatorScale.rawValue, forKey: "simulatorScale") }
-        }
+        didSet { scheduleDefaultsSave(for: "simulatorScale") { self.simulatorScale.rawValue } }
     }
 
     var rendersMarkdown = UserDefaults.standard.bool(forKey: "rendersMarkdown") {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(rendersMarkdown, forKey: "rendersMarkdown") }
-        }
+        didSet { scheduleDefaultsSave(for: "rendersMarkdown") { self.rendersMarkdown } }
     }
 
     var showsReviewPanel = UserDefaults.standard.bool(forKey: "showsReviewPanel") {
         didSet {
-            if persistsTabs { UserDefaults.standard.set(showsReviewPanel, forKey: "showsReviewPanel") }
+            scheduleDefaultsSave(for: "showsReviewPanel") { self.showsReviewPanel }
             prepareReviewModel()
             refreshEditedRepositories()
         }
@@ -285,12 +283,12 @@ final class Store {
     var reviewMarks: [String: [ControlReviewMark]] = [:]
     private var openedWorktrees: [String: [String]] = [:]
     var reviewWorktrees: [String: [WorktreeEntry]] = [:]
-    @ObservationIgnored var hiddenReviewRepositories: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.hiddenReviewRepositoriesKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(hiddenReviewRepositories, forKey: Self.hiddenReviewRepositoriesKey) } } }
-    @ObservationIgnored var addedReviewFolders: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(addedReviewFolders, forKey: Self.addedReviewFoldersKey) } } }
+    @ObservationIgnored var hiddenReviewRepositories: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.hiddenReviewRepositoriesKey) as? [String: [String]] ?? [:] { didSet { scheduleDefaultsSave(for: Self.hiddenReviewRepositoriesKey) { self.hiddenReviewRepositories } } }
+    @ObservationIgnored var addedReviewFolders: [String: [String]] = UserDefaults.standard.dictionary(forKey: Store.addedReviewFoldersKey) as? [String: [String]] ?? [:] { didSet { scheduleDefaultsSave(for: Self.addedReviewFoldersKey) { self.addedReviewFolders } } }
 
-    var reviewRepositoryExpansion: [String: Bool] = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewRepositoryExpansion, forKey: "reviewRepositoryExpansion") } } }
+    var reviewRepositoryExpansion: [String: Bool] = UserDefaults.standard.dictionary(forKey: "reviewRepositoryExpansion") as? [String: Bool] ?? [:] { didSet { scheduleDefaultsSave(for: "reviewRepositoryExpansion") { self.reviewRepositoryExpansion } } }
     var reviewRepoTabs: [String: String] = [:]
-    var reviewScopes: [String: String] = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { if persistsTabs { UserDefaults.standard.set(reviewScopes, forKey: "reviewScopes") } } }
+    var reviewScopes: [String: String] = UserDefaults.standard.dictionary(forKey: "reviewScopes") as? [String: String] ?? [:] { didSet { scheduleDefaultsSave(for: "reviewScopes") { self.reviewScopes } } }
     var reviewModels: [String: ReviewModel] = [:] {
         didSet {
             for (id, model) in oldValue where reviewModels[id] !== model { model.stopLanguages() }
@@ -299,7 +297,7 @@ final class Store {
     }
 
     @ObservationIgnored var documentTabs: [String: StoredDocumentTabs] = (UserDefaults.standard.string(forKey: "documentTabs")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: StoredDocumentTabs].self, from: $0) } ?? [:] {
-        didSet { if persistsTabs, let data = try? JSONEncoder().encode(documentTabs) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "documentTabs") } }
+        didSet { scheduleJSONDefaultsSave(for: "documentTabs") { self.documentTabs } }
     }
 
     var conversationFind: ConversationFind?
@@ -341,7 +339,7 @@ final class Store {
     var launcherRole: InboxPullRequest.Role?
     var groupingMode: GroupingMode = SidebarLayoutMigration.groupingMode(stored: UserDefaults.standard.string(forKey: "groupingMode")) {
         didSet {
-            if persistsTabs { UserDefaults.standard.set(groupingMode.rawValue, forKey: "groupingMode") }
+            scheduleDefaultsSave(for: "groupingMode") { self.groupingMode.rawValue }
             applyGroups()
         }
     }
@@ -350,15 +348,13 @@ final class Store {
 
     var customGroups: [CustomGroup] = (UserDefaults.standard.string(forKey: "customGroups")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([CustomGroup].self, from: $0) } ?? [] {
         didSet {
-            if persistsTabs, let data = try? JSONEncoder().encode(customGroups) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "customGroups") }
+            scheduleJSONDefaultsSave(for: "customGroups") { self.customGroups }
             applyGroups()
         }
     }
 
     var tasks: TaskState = Snapshot.fixtureTasks ?? TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).state {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(tasks.storage(keeping: unreadableTasks), forKey: "tasks") }
-        }
+        didSet { scheduleDefaultsSave(for: "tasks") { self.tasks.storage(keeping: self.unreadableTasks) } }
     }
 
     private(set) var sessionTasks: [SessionTask] = [] {
@@ -420,19 +416,19 @@ final class Store {
     }
 
     @ObservationIgnored var pullRequestMemory = PullRequestMemory(storage: UserDefaults.standard.string(forKey: "sessionPullRequests")) {
-        didSet { if persistsTabs, pullRequestMemory != oldValue { UserDefaults.standard.set(pullRequestMemory.storage, forKey: "sessionPullRequests") } }
+        didSet { if pullRequestMemory != oldValue { scheduleDefaultsSave(for: "sessionPullRequests") { self.pullRequestMemory.storage } } }
     }
 
     @ObservationIgnored private(set) var listedIDs: [Agent: Set<String>] = Dictionary(uniqueKeysWithValues: Agent.allCases.map { ($0, Set(UserDefaults.standard.stringArray(forKey: "\($0.rawValue)SessionIDs") ?? [])) }) {
         didSet {
-            guard persistsTabs else { return }
-
-            for (agent, ids) in listedIDs where ids != oldValue[agent] { UserDefaults.standard.set(ids.sorted(), forKey: "\(agent.rawValue)SessionIDs") }
+            for (agent, ids) in listedIDs where ids != oldValue[agent] {
+                scheduleDefaultsSave(for: "\(agent.rawValue)SessionIDs") { self.listedIDs[agent]?.sorted() ?? [] }
+            }
         }
     }
 
     var flaggedIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "flaggedSessions") ?? []) {
-        didSet { if persistsTabs { UserDefaults.standard.set(flaggedIDs.sorted(), forKey: "flaggedSessions") } }
+        didSet { scheduleDefaultsSave(for: "flaggedSessions") { self.flaggedIDs.sorted() } }
     }
 
     var isAppActive = true {
@@ -473,7 +469,7 @@ final class Store {
             guard oldValue != issueLinks else { return }
 
             taskSessionInputs += 1
-            if persistsTabs { UserDefaults.standard.set(issueLinks.storage, forKey: "issueLinks") }
+            scheduleDefaultsSave(for: "issueLinks") { self.issueLinks.storage }
             formTasks()
         }
     }
@@ -572,19 +568,19 @@ final class Store {
     @ObservationIgnored private var clonesScannedAt = Date.distantPast
     @ObservationIgnored private var cloneScan: Task<Void, Never>?
     @ObservationIgnored private var archivedAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "archivedSessions") as? [String: Date] ?? [:] {
-        didSet { if persistsTabs { UserDefaults.standard.set(archivedAt, forKey: "archivedSessions") } }
+        didSet { scheduleDefaultsSave(for: "archivedSessions") { self.archivedAt } }
     }
 
     @ObservationIgnored private var snoozes: [String: SessionSnooze] = (UserDefaults.standard.dictionary(forKey: "snoozedSessions") ?? [:]).compactMapValues(SessionSnooze.init(stored:)) {
         didSet {
-            if persistsTabs { UserDefaults.standard.set(snoozes.mapValues(\.stored), forKey: "snoozedSessions") }
+            scheduleDefaultsSave(for: "snoozedSessions") { self.snoozes.mapValues(\.stored) }
             scheduleSnoozeWake()
         }
     }
 
     @ObservationIgnored private var snoozeWake: Task<Void, Never>?
     @ObservationIgnored var pinnedIDs: [String] = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
-        didSet { if persistsTabs { UserDefaults.standard.set(pinnedIDs, forKey: "pinnedSessions") } }
+        didSet { scheduleDefaultsSave(for: "pinnedSessions") { self.pinnedIDs } }
     }
 
     var pendingHandoffs: [Tab.ID: Agent] = [:]
@@ -594,21 +590,17 @@ final class Store {
     var launcherLaunch = LaunchChoice()
     var trackedModes: [Tab.ID: String] = [:]
     var handoffLinks: [String: HandoffLink] = (UserDefaults.standard.string(forKey: "handoffLinks")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String: HandoffLink].self, from: $0) } ?? [:] {
-        didSet { if persistsTabs, let data = try? JSONEncoder().encode(handoffLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "handoffLinks") } }
+        didSet { scheduleJSONDefaultsSave(for: "handoffLinks") { self.handoffLinks } }
     }
 
     @ObservationIgnored var handoffClaims: [Tab.ID: HandoffLink] = [:]
     var delegateStates: [Tab.ID: DelegateState] = [:]
     var delegateSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "delegateSessionIDs") ?? []) {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(delegateSessionIDs.sorted(), forKey: "delegateSessionIDs") }
-        }
+        didSet { scheduleDefaultsSave(for: "delegateSessionIDs") { self.delegateSessionIDs.sorted() } }
     }
 
     var takenOverSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "takenOverSessionIDs") ?? []) {
-        didSet {
-            if persistsTabs { UserDefaults.standard.set(takenOverSessionIDs.sorted(), forKey: "takenOverSessionIDs") }
-        }
+        didSet { scheduleDefaultsSave(for: "takenOverSessionIDs") { self.takenOverSessionIDs.sorted() } }
     }
 
     @ObservationIgnored var pendingInheritance: [String: String] = [:]
@@ -619,7 +611,7 @@ final class Store {
                 delegateSessionIDs.subtract(removed)
                 takenOverSessionIDs.subtract(removed)
             }
-            if persistsTabs, let data = try? JSONEncoder().encode(parentLinks) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "parentLinks") }
+            scheduleJSONDefaultsSave(for: "parentLinks") { self.parentLinks }
         }
     }
 
@@ -967,6 +959,9 @@ final class Store {
 
         cloneScan = Task {
             let found = await Task.detached { await RepositoryRoot.gitHubSiblingClones(of: roots) }.value
+            let clonePaths = Set(found.values.flatMap(\.keys))
+            existingPaths.formUnion(clonePaths)
+            missingPaths.subtract(clonePaths)
             if siblingClones != found {
                 siblingClones = found
                 prepareReviewModel()
@@ -995,12 +990,12 @@ final class Store {
     func localCheckout(of repository: String) -> String? {
         let repository = repository.lowercased()
         if let root = knownFolders.lazy.compactMap({ self.repositoryRoots[$0.path] }).first(where: { root in
-            (self.repositories[root] ?? nil)?.lowercased() == repository && FileManager.default.fileExists(atPath: root)
+            (self.repositories[root] ?? nil)?.lowercased() == repository && !missingPaths.contains(root)
         }) { return root }
 
         return siblingClones.keys.sorted().lazy
             .flatMap { self.siblingClones[$0, default: [:]].filter { $0.value == repository }.keys.sorted() }
-            .first { FileManager.default.fileExists(atPath: $0) }
+            .first { !missingPaths.contains($0) }
     }
 
     @discardableResult
@@ -1143,6 +1138,9 @@ final class Store {
         let fakeContexts: [String: SessionContext] = [:]
         #endif
         let enabled = Set(Agent.allCases.filter(Self.isEnabled))
+        let extraPaths = Set(addedReviewFolders.values.flatMap(\.self))
+            .union(siblingClones.values.flatMap(\.keys))
+            .union(pullRequestMemory.roots)
         let result = await SessionScan(
             indexes: .init(claude: index, codex: codexIndex, antigravity: antigravityIndex),
             enabled: enabled,
@@ -1151,7 +1149,8 @@ final class Store {
             knownModels: catalogModels,
             fixtures: Snapshot.fixtureSessions,
             fakeContexts: fakeContexts,
-            catalogDirectory: Self.claudeDirectory.appending(path: "cache/model-catalog")
+            catalogDirectory: Self.claudeDirectory.appending(path: "cache/model-catalog"),
+            extraPaths: extraPaths
         ).run()
         let summaries = result.summaries
         let roots = result.roots
@@ -1159,6 +1158,9 @@ final class Store {
         let catalog = result.catalog
         (index, codexIndex, antigravityIndex) = (result.indexes.claude, result.indexes.codex, result.indexes.antigravity)
         guard enabled == Set(Agent.allCases.filter(Self.isEnabled)) else { return }
+
+        existingPaths = result.existingPaths
+        missingPaths = result.missingPaths
 
         refreshConversations()
         self.checkouts = checkouts
@@ -1390,6 +1392,7 @@ final class Store {
 
     private func resumeFolder(of session: SessionSummary) -> String {
         let candidates = (session.originalCwd.map { [$0] } ?? []) + [session.cwd, session.checkout]
+        // swiftlint:disable:next main_thread_file_probe - single check on resuming a session to fall back from a deleted worktree to its checkout
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
     }
 
@@ -1726,50 +1729,6 @@ final class Store {
         return .success(link)
     }
 
-    func resolveReviewPullRequest(number: Int, repository: String?, path: String?, caller: String, session: String) async throws(ReviewPullRequestFailure) -> ReviewPullRequestLocation {
-        if let path {
-            var isDirectory: ObjCBool = false
-            guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
-                throw .init(message: "Pass an existing local clone folder to --repo")
-            }
-
-            let root = RepositoryRoot.resolve(path)
-            guard let origin = await RepositoryRoot.gitHubRepository(at: root) else {
-                throw .init(message: "Pass a local clone with a GitHub origin to --repo")
-            }
-            guard repository == nil || origin.lowercased() == repository?.lowercased() else {
-                throw .init(message: "The --repo folder has origin \(origin). Pass a clone of \(repository ?? origin)")
-            }
-
-            return ReviewPullRequestLocation(link: PullRequestLink(repository: origin.lowercased(), number: number), root: root)
-        }
-
-        let callerRoot = RepositoryRoot.resolve(caller)
-        let sessionRoot = RepositoryRoot.resolve(session)
-        let roots = callerRoot == sessionRoot ? [callerRoot] : [callerRoot, sessionRoot]
-        for root in roots {
-            if let origin = await RepositoryRoot.gitHubRepository(at: root)?.lowercased(), repository == nil || origin == repository?.lowercased() {
-                return ReviewPullRequestLocation(link: PullRequestLink(repository: origin, number: number), root: root)
-            }
-        }
-        guard let repository = repository?.lowercased() else {
-            throw .init(message: "This tab has no GitHub origin. Pass a pull request URL or use --repo <path>")
-        }
-
-        refreshLocalClones()
-        await waitForLocalClones()
-        let link = PullRequestLink(repository: repository, number: number)
-        if let clone = localCheckout(of: repository), await RepositoryRoot.gitHubRepository(at: clone)?.lowercased() == repository {
-            return ReviewPullRequestLocation(link: link, root: clone)
-        }
-
-        let siblings = await RepositoryRoot.gitHubSiblingClones(of: Set(roots))
-        if let clone = siblings.values.flatMap({ $0.filter { $0.value == repository }.keys }).min() {
-            return ReviewPullRequestLocation(link: link, root: clone)
-        }
-        throw .init(message: "No local clone of \(repository). Pass --repo <path> or clone the repository")
-    }
-
     func requestReviewModelPreparation() {
         guard !isReviewPreparationPending else { return }
 
@@ -1839,7 +1798,7 @@ final class Store {
         let own = sessionsByID[sessionID].flatMap { repositoryRoots[$0.checkout] } ?? RepositoryRoot.resolve(folder)
         let members = task(containing: sessionID)?.sessionIDs.compactMap { sessionsByID[$0] }.sorted { $0.lastPrompt > $1.lastPrompt } ?? []
         let tasked = members.compactMap { member -> ReviewRepository? in
-            guard member.id != sessionID, let root = repositoryRoots[member.checkout], FileManager.default.fileExists(atPath: member.cwd) else { return nil }
+            guard member.id != sessionID, let root = repositoryRoots[member.checkout], !missingPaths.contains(member.cwd) else { return nil }
 
             return ReviewRepository(root: root, folder: member.cwd, isEdited: false)
         }
@@ -1855,7 +1814,9 @@ final class Store {
     }
 
     func openWorktreeFile(_ path: String, in worktree: CheckedOutWorktree, origin: ReviewPullRequestOrigin, from source: ReviewModel) async -> Bool {
-        guard FileManager.default.fileExists(atPath: (worktree.path as NSString).appendingPathComponent(path)),
+        let filePath = (worktree.path as NSString).appendingPathComponent(path)
+        let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: filePath) } }.value
+        guard exists,
               let sessionID = reviewModels.first(where: { $0.value === source })?.key.split(separator: "\n").first.map(String.init)
         else { return false }
 
@@ -2028,6 +1989,7 @@ final class Store {
     }
 
     static func canStartInWorktree(_ agent: Agent, in path: String) -> Bool {
+        // swiftlint:disable:next main_thread_file_probe - single check when launching a session to decide worktree vs main checkout
         agent.harness.supports(.worktrees) && FileManager.default.fileExists(atPath: URL(filePath: RepositoryRoot.resolve(path)).appending(path: ".git").path)
     }
 
@@ -2055,6 +2017,7 @@ final class Store {
             return id
         }
         #endif
+        // swiftlint:disable:next main_thread_file_probe - single check before spawning a terminal pty so a missing folder shows the alert
         guard FileManager.default.fileExists(atPath: cwd) else {
             missingFolder = cwd
             return nil
@@ -2393,7 +2356,8 @@ final class Store {
                 guard let session = activeSessions.first(where: { $0.id == tab.sessionID && $0.agent == (tab.agent ?? .claude) }), !isLockedElsewhere(liveBySession[session.id]) else { continue }
 
                 let folder = resumeFolder(of: session)
-                guard FileManager.default.fileExists(atPath: folder) else { continue }
+                let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: folder) } }.value
+                guard exists else { continue }
 
                 if let live = liveBySession[session.id], orphanedSessionIDs.contains(session.id) {
                     guard live.activity == .idle, await end(orphan: live) else { continue }

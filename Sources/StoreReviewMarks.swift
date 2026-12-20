@@ -55,11 +55,13 @@ extension Store {
         }
         let root = URL(filePath: model.changes?.root ?? model.folder).resolvingSymlinksInPath().path
         let paths = marks.reduce(into: [String]()) { if !$0.contains($1.path) { $0.append($1.path) } }
-        let missing = paths.filter { path in
-            var isDirectory: ObjCBool = false
-            let resolved = URL(filePath: root).appending(path: path).resolvingSymlinksInPath().path
-            return !resolved.hasPrefix(root + "/") || !FileManager.default.fileExists(atPath: resolved, isDirectory: &isDirectory) || isDirectory.boolValue
-        }
+        let missing = await Task.detached {
+            paths.filter { path in
+                var isDirectory: ObjCBool = false
+                let resolved = URL(filePath: root).appending(path: path).resolvingSymlinksInPath().path
+                return !resolved.hasPrefix(root + "/") || !assertingOffMain { FileManager.default.fileExists(atPath: resolved, isDirectory: &isDirectory) } || isDirectory.boolValue
+            }
+        }.value
         guard missing.isEmpty else { return .failure("Not files in the session repository: " + missing.joined(separator: ", ")) }
         guard selectedSessionID == sessionID, reviewModels[sessionID] === model else { return .failure("The session changed while opening Review. Try again") }
 
