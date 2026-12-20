@@ -3,6 +3,7 @@
 #import <mach-o/dyld.h>
 #import <mach/mach.h>
 #import <mach/mach_time.h>
+#import <objc/runtime.h>
 #import <pthread.h>
 #import <ptrauth.h>
 
@@ -91,4 +92,52 @@ void berth_sampler_dump(const char *path) {
         fprintf(out, "i %lx %s\n", (uintptr_t)_dyld_get_image_header(image), _dyld_get_image_name(image));
     }
     fclose(out);
+}
+
+// Counts every NSHostingView layout and its inclusive time per hosting view class, so a toggle shows which SwiftUI roots it re-lays out.
+static NSMutableDictionary<NSString *, NSMutableArray<NSNumber *> *> *hostingLayouts;
+
+void berth_hosting_layouts_install(void) {
+    if (hostingLayouts) return;
+    hostingLayouts = [NSMutableDictionary dictionary];
+    mach_timebase_info_data_t timebase;
+    mach_timebase_info(&timebase);
+    SEL layoutSelector = NSSelectorFromString(@"layout");
+    NSMutableSet<NSValue *> *wrapped = [NSMutableSet set];
+    unsigned int classCount = 0;
+    Class *classes = objc_copyClassList(&classCount);
+    for (unsigned int index = 0; index < classCount; index++) {
+        const char *name = class_getName(classes[index]);
+        if (!strstr(name, "NSHostingView")) continue;
+        unsigned int methodCount = 0;
+        Method *methods = class_copyMethodList(classes[index], &methodCount);
+        Method layout = NULL;
+        for (unsigned int method = 0; method < methodCount; method++) {
+            if (method_getName(methods[method]) == layoutSelector) layout = methods[method];
+        }
+        free(methods);
+        if (!layout || [wrapped containsObject:[NSValue valueWithPointer:method_getImplementation(layout)]]) continue;
+        IMP original = method_getImplementation(layout);
+        IMP counting = imp_implementationWithBlock(^(id view) {
+            NSString *key = NSStringFromClass(object_getClass(view));
+            uint64_t start = mach_absolute_time();
+            ((void (*)(id, SEL))original)(view, layoutSelector);
+            double milliseconds = (double)(mach_absolute_time() - start) * timebase.numer / timebase.denom / 1e6;
+            NSMutableArray<NSNumber *> *entry = hostingLayouts[key] ?: [NSMutableArray arrayWithObjects:@0, @0.0, nil];
+            entry[0] = @(entry[0].integerValue + 1);
+            entry[1] = @(entry[1].doubleValue + milliseconds);
+            hostingLayouts[key] = entry;
+        });
+        [wrapped addObject:[NSValue valueWithPointer:counting]];
+        method_setImplementation(layout, counting);
+    }
+    free(classes);
+}
+
+NSString *berth_hosting_layouts_drain(void) {
+    NSArray<NSString *> *keys = [hostingLayouts keysSortedByValueUsingComparator:^NSComparisonResult(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b) { return [b[1] compare:a[1]]; }];
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSString *key in keys) [parts addObject:[NSString stringWithFormat:@"%@ %@x %.1fms", key, hostingLayouts[key][0], hostingLayouts[key][1].doubleValue]];
+    [hostingLayouts removeAllObjects];
+    return [parts componentsJoinedByString:@", "];
 }
