@@ -200,7 +200,7 @@ extension AppAction {
              .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage,
              .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource,
              .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal,
-             .save, .settings, .checkForUpdates, .goBack, .goForward, .previousChange, .nextChange, .restartLanguageServers, .restartLanguageServer, .caret:
+             .save, .settings, .checkForUpdates, .reopenStaleSessions, .goBack, .goForward, .previousChange, .nextChange, .restartLanguageServers, .restartLanguageServer, .caret:
             break
         }
     }
