@@ -123,6 +123,7 @@ private extension FileManager {
 struct AgentControlSettings: View {
     @Environment(Store.self) private var store
     @AppStorage(ControlService.enabledKey) private var isControlEnabled = false
+    @AppStorage(ControlService.channelsKey) private var usesClaudeChannels = false
     @State private var control = ControlInstaller()
     @State private var showsSkillSheet = false
 
@@ -141,6 +142,10 @@ struct AgentControlSettings: View {
                 }
                 .disabled(!isControlEnabled)
                 .settingRow(id)
+            } else if id == .claudeChannels {
+                Toggle(isOn: $usesClaudeChannels) { SettingLabel(id) }
+                    .disabled(!isControlEnabled)
+                    .settingRow(id, key: ControlService.channelsKey)
             } else if id == .installAgentSkill {
                 LabeledContent {
                     Button(control.isSkillInstalled ? "Reinstall…" : "Install…") { showsSkillSheet = true }

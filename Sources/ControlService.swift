@@ -7,6 +7,7 @@ import WebKit
 @Observable
 final class ControlService {
     static let enabledKey = "controlEnabled"
+    static let channelsKey = "claudeChannelsEnabled"
     static let directory: String = {
         #if DEBUG
         if let override = UserDefaults.standard.string(forKey: "snapshotControlDirectory") { return override }
@@ -33,6 +34,8 @@ final class ControlService {
     @ObservationIgnored var wakeQueues: [UUID: [DelegateWake]] = [:]
     @ObservationIgnored var wakeDeliveries: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var submittingWakes = Set<Tab.ID>()
+    @ObservationIgnored var channelWaiters: [Tab.ID: (token: UUID, continuation: CheckedContinuation<ControlResponse, Never>)] = [:]
+    @ObservationIgnored var channelPolls: [Tab.ID: Date] = [:]
     @ObservationIgnored private var deferredBrowserSelections: [String: (tab: BrowserTab.ID, visible: BrowserTab.ID?)] = [:]
 
     init(store: Store) {
@@ -72,8 +75,12 @@ final class ControlService {
         guard server != nil, let command = Self.cliTool?.path else { return [:] }
 
         switch agent {
-        case .claude: return [ClaudeLaunch.mcpConfigVariable: ControlInstall.claudeMCPConfig(command: command)]
+        case .claude:
+            let channels = UserDefaults.standard.bool(forKey: Self.channelsKey) ? [ControlEnvironment.channels: "1"] : [:]
+            return [ClaudeLaunch.mcpConfigVariable: ControlInstall.claudeMCPConfig(command: command)].merging(channels) { current, _ in current }
+
         case .codex: return [ClaudeLaunch.mcpCommandVariable: command]
+
         case .antigravity: return [:]
         }
     }
@@ -99,6 +106,9 @@ final class ControlService {
         delegateWatchers = [:]
         wakeQueues = [:]
         wakeDeliveries = [:]
+        for waiter in channelWaiters.values { waiter.continuation.resume(returning: .failure("Agent control is off")) }
+        channelWaiters = [:]
+        channelPolls = [:]
         deferredBrowserSelections = [:]
     }
 

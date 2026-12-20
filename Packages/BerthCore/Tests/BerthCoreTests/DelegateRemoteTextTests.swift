@@ -27,8 +27,9 @@ struct DelegateRemoteTextTests {
         let finished = ControlDelegate(delegateId: "a1b2c3d4", status: .idle, harness: "codex", title: "Recount the totals", summary: "414 rows")
         let other = ControlDelegate(delegateId: "e5f6a7b8", status: .failed, harness: "antigravity", title: "Check the browser")
         let wake = RemoteEntry(id: "wake", kind: .prompt, text: [finished, other].map(DelegatePolicy.wakeMessage(for:)).joined(separator: "\n\n"))
-        let read = [wake].readingDelegateResults(calls: calls, card: card)[0].text
-        #expect(read == "Result of \u{201C}Recount the totals\u{201D} returned to this session\n\nDelegated task \"Check the browser\" (antigravity) is failed.")
+        let read = [wake].readingDelegateResults(calls: calls, card: card)[0]
+        #expect(read.text == "Result of \u{201C}Recount the totals\u{201D} returned to this session\n\nDelegated task \"Check the browser\" (antigravity) is failed.")
+        #expect(read.name == RemoteEntry.delegateResultName)
     }
 
     @Test func aStatusCallResultIsLeftAlone() {

@@ -25,7 +25,7 @@ public extension [RemoteEntry] {
             if let delegate = calls.delegate(in: entry) {
                 readable.text = card(delegate)
             } else if entry.kind == .prompt, entry.text.hasPrefix(DelegatePolicy.resultOpenTag) {
-                readable.text = DelegatePolicy.readable(entry.text, called: calls.delegateIDs)
+                readable = RemoteEntry(id: entry.id, kind: .prompt, text: DelegatePolicy.readable(entry.text, called: calls.delegateIDs), name: RemoteEntry.delegateResultName, date: entry.date)
             }
             return readable
         }

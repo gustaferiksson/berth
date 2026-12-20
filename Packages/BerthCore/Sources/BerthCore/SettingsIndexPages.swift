@@ -108,6 +108,7 @@ extension SettingsIndex {
             .row(.controlEnabled, "Let sessions control Berth", "Gives agents in Berth tabs the berth command", keywords: ["agent", "control", "socket", "cli", "mcp", "delegate"], key: "controlEnabled"),
             .captioned(.installBerthCommand, "berth command", "Links ~/.local/bin/berth to the tool inside Berth. Add that folder to your PATH if it isn’t there.", keywords: ["install", "cli", "path", "symlink"], gate: .controlEnabled),
             .row(.installAgentSkill, "Agent skill and hook", "Installs the berth skill and SessionStart hook for each enabled agent", keywords: ["install", "skill", "hook", "mcp"], gate: .controlEnabled),
+            .captioned(.claudeChannels, "Claude delegate results as channel events", "Loads Berth as a Claude development channel and needs Claude’s feature flags, so DO_NOT_TRACK and similar variables turn it off", keywords: ["channel", "delegate", "result", "wake", "claude", "do_not_track"], key: "claudeChannelsEnabled", gate: .controlEnabled),
         ]),
     ])
 

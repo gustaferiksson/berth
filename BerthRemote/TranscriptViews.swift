@@ -288,7 +288,21 @@ private struct PromptBubble: View {
     @ScaledMetric(relativeTo: .subheadline) private var mentionTagDescent = 4.0
 
     var body: some View {
-        if entry.name == "bash" { shell } else { promptBubble }
+        if entry.name == "bash" {
+            shell
+        } else if entry.name == RemoteEntry.delegateResultName {
+            delegateResult
+        } else {
+            promptBubble
+        }
+    }
+
+    private var delegateResult: some View {
+        Label(entry.text, systemImage: "arrow.turn.down.left")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
     }
 
     private var promptBubble: some View {

@@ -80,6 +80,40 @@ struct MCPServerTests {
         #expect(mcp.respond(to: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
     }
 
+    @Test func claudeLearnsThatDelegateResultsArriveAsBerthChannelEvents() throws {
+        let mcp = MCPServer(environment: [ControlEnvironment.channels: "1"])
+        let claude = try #require(mcp.respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
+        let codex = try #require(mcp.respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"codex-mcp-client"}}}"#))
+
+        #expect(claude.contains(#""experimental":{"claude/channel":{}}"#))
+        #expect(claude.contains(#""instructions":"Berth sends the result of each delegate_task call"#))
+        #expect(!codex.contains("instructions"))
+        let typed = try #require(MCPServer(environment: [:]).respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
+        #expect(!typed.contains("instructions"))
+        let untracked = try #require(MCPServer(environment: [ControlEnvironment.channels: "1", "DO_NOT_TRACK": "1"]).respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
+        #expect(!untracked.contains("instructions"))
+    }
+
+    @Test func settledResultsBecomeOneChannelEventEachUntilBerthRefuses() async throws {
+        let finished = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Fix", summary: "All green"))
+        let failed = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "ef567890", status: .failed, harness: "antigravity"))
+        let seen = Seen()
+        let mcp = MCPServer(environment: [ControlEnvironment.socket: "/x", ControlEnvironment.token: "t", ControlEnvironment.tab: "parent-tab"]) { request in
+            seen.add(request)
+            return seen.all.count == 1 ? ControlResponse(messages: [finished, failed]) : .failure("Only Claude takes channel events")
+        }
+        var lines: [String] = []
+        await mcp.forwardResults { lines.append($0) }
+
+        #expect(seen.all.map(\.operation) == [.delegateInbox, .delegateInbox])
+        #expect(seen.all.first?.caller == "parent-tab")
+        let events = try lines.map { try #require(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]) }
+        #expect(events.map { $0["method"] as? String } == ["notifications/claude/channel", "notifications/claude/channel"])
+        let params = events.compactMap { $0["params"] as? [String: Any] }
+        #expect(params.map { $0["content"] as? String } == [finished, failed])
+        #expect(params.map { $0["meta"] as? [String: String] } == [["delegate_id": "abcd1234", "status": "idle"], ["delegate_id": "ef567890", "status": "failed"]])
+    }
+
     @Test func badArgumentsAreToolErrorsNotRequests() throws {
         let seen = Seen()
         let mcp = MCPServer(environment: [ControlEnvironment.socket: "/x", ControlEnvironment.token: "t", ControlEnvironment.tab: "tab"]) { request in
@@ -205,6 +239,12 @@ struct BerthMCPLaunchTests {
         #expect(ClaudeLaunch.command(.attach, LaunchOptions(startsInPlan: true)) == ClaudeLaunch.command(.attach))
         #expect(Harness.antigravity.command(.new, LaunchOptions(startsInPlan: true)).contains(" --mode plan "))
         #expect(!CodexLaunch.command(.new, LaunchOptions(startsInPlan: true)).contains("plan"))
+    }
+
+    @Test func onlyAChannelLaunchLoadsBerthAsADevelopmentChannel() {
+        #expect(ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true, berthChannels: true)).contains(#""mcp__berth__*" --dangerously-load-development-channels server:berth ||"#))
+        #expect(!ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true)).contains("channels"))
+        #expect(!ClaudeLaunch.command(.attach, LaunchOptions(berthMCP: true, berthChannels: true)).contains("channels"))
     }
 
     @Test func attachingAndPlainLaunchesAddNothing() {
