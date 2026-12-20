@@ -154,7 +154,7 @@ private struct WindowLayout: View, Equatable {
                     if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                 }
         }
-        .modifier(PanelInspector(showsSessions: isTrailing ? showsSessions : nil, showsItems: showsItems, setInspector: setInspector) { inspectorPanel(sidebarFill: sidebarFill) })
+        .modifier(PanelInspector(showsSessions: isTrailing ? { showsSessions } : nil, showsItems: showsItems, setInspector: setInspector) { inspectorPanel(sidebarFill: sidebarFill) })
         .background(alignment: .trailing) {
             if isReviewEnabled {
                 PanelSlot(panel: panel, store: store, placement: .hidden)
@@ -495,15 +495,20 @@ private struct SplitWidthSettled: View {
 
 // Reads the shown pane in its own modifier so a panel toggle doesn't re-evaluate WindowLayout and re-root every column.
 private struct PanelInspector<Panel: View>: ViewModifier {
-    let showsSessions: Bool?
+    let showsSessions: (@MainActor () -> Bool)?
     let showsItems: Bool
     let setInspector: @MainActor (Bool) -> Void
     @ViewBuilder let panel: Panel
     @Environment(Store.self) private var store
 
     func body(content: Content) -> some View {
-        let isPresented = showsSessions ?? (store.shownPane.map { $0 != .browser } == true && !showsItems)
+        // swiftlint:disable:next redundant_discardable_let - reads shownPane in body so a panel toggle redraws this modifier
+        let _ = isPresented
         content.inspector(isPresented: Binding(get: { isPresented }, set: setInspector).checkingEcho("inspector") { $0 }) { panel }
+    }
+
+    private var isPresented: Bool {
+        showsSessions?() ?? (store.shownPane.map { $0 != .browser } == true && !showsItems)
     }
 }
 
