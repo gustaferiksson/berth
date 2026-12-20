@@ -44,6 +44,7 @@ private struct WindowLayout: View, Equatable {
     @State private var panelWidthSettle = SettleTask()
     @State private var previousLauncherScope: LauncherMode?
     @State private var hasShownItems = false
+    @State private var columns = WindowColumns()
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
@@ -62,105 +63,86 @@ private struct WindowLayout: View, Equatable {
         let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
         let showsPanelColumn = isTrailing && showsPanelSidebar
         let sessionsWidth: CGFloat? = isTrailing && showsSessions ? trailingSidebarWidth : nil
-        NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelColumn ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
-            if isTrailing {
-                measuredSessionPanel
-                    .glassSidebarTint(fill: sidebarFill)
-                    .toolbar(removing: isReviewEnabled ? nil : .sidebarToggle)
-                    .navigationSplitViewColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
+        Group {
+            if WindowColumns.isEnabled {
+                WindowSplitHost(store: store, columns: columns, isTrailing: isTrailing, showsItems: showsItems)
+                    .background { DetailBackground(store: store, chrome: windowChrome, matchesTheme: matchesTheme) }
+                    .background { WindowTitle(showsItems: showsItems) }
+                    .background { SelectedSessionWatchers(isReviewEnabled: isReviewEnabled) }
             } else {
-                SettledWidth(anchor: .topTrailing, minimum: 220) {
-                    Sidebar()
-                        .hotReloadable()
-                }
-                .glassSidebarTint(fill: sidebarFill)
-                .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
-                    guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - leadingSidebarWidth) >= 0.5 else { return }
-
-                    DispatchQueue.main.async { leadingSidebarWidth = width }
-                }
-                .navigationSplitViewColumnWidth(min: 220, ideal: leadingSidebarWidth, max: 440)
-            }
-        } detail: {
-            PanedSplit(store: store, browserURL: browserURL, isDiffLeading: isTrailing, isTerminalBelow: isTerminalBelow, sidebarWidth: paneSidebarWidth, isShown: !showsItems)
-                .background {
-                    SplitWidthSettled(isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) {
-                        sidebarYieldsToDiff = false
-                        keepsSidebarForDiff = false
-                    }
-                }
-                .opacity(showsItems ? 0 : 1)
-                .allowsHitTesting(!showsItems)
-                .accessibilityHidden(showsItems)
-                .overlay {
-                    if showsItems || hasShownItems {
-                        ItemsCentre()
-                            .hotReloadable()
-                            .opacity(showsItems ? 1 : 0)
-                            .allowsHitTesting(showsItems)
-                            .accessibilityHidden(!showsItems)
-                            .disabled(!showsItems)
-                    }
-                }
-                .onChange(of: showsItems, initial: true) {
-                    if showsItems { hasShownItems = true }
-                }
-                .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
-                .modifier(PanelColumnInsets(sessionsWidth: sessionsWidth, isTrailing: isTrailing, panelWidth: panelSidebarWidth, showsItems: showsItems))
-                .overlay(alignment: .top) {
-                    if let restart = store.updater.pendingRestart {
-                        RestartBanner(version: restart.version, deadline: restart.deadline)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if !store.preparingPullRequests.isEmpty {
-                        PullRequestPreparingBanner(count: store.preparingPullRequests.count, number: store.preparingPullRequests.count == 1 ? store.preparingPullRequests.first?.number : nil)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: store.preparingPullRequests)
-                .animation(.easeOut(duration: 0.2), value: store.updater.pendingRestart?.deadline)
-                .background {
-                    if windowBackground == .theme || matchesTheme, windowTransparency == 0 {
-                        (windowChrome ?? .clear).ignoresSafeArea()
-                    } else if windowBackground == .glass {
-                        // The oversized glass rim is clipped offscreen.
-                        Color.clear.glassEffect(.regular, in: .rect)
-                            .scaleEffect(x: 4, y: 1.2)
-                            .ignoresSafeArea()
-                    } else if windowBackground == .darker || matchesTheme {
-                        (store.theme.background ?? .clear)
-                            .opacity(windowTransparency > 0 ? 1 - windowTransparency : 1)
-                            .ignoresSafeArea()
-                    }
-                }
-                .background { WindowTitle(showsItems: showsItems) }
-                .background { SelectedSessionWatchers(isReviewEnabled: isReviewEnabled) }
-                .toolbar {
-                    if reviewRequests > 0 {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                store.launcherRole = .reviewRequested
-                                store.launcherMode = .pullRequests
-                            } label: {
-                                OcticonImage(.pullRequest)
-                            }
-                            .badge(reviewRequests)
-                            .accessibilityLabel(Text("^[\(reviewRequests) pull request](inflect: true) to review"))
-                            .help(Text("^[\(reviewRequests) pull request](inflect: true) waiting for your review"))
+                NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelColumn ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
+                    if isTrailing {
+                        measuredSessionPanel
+                            .glassSidebarTint(fill: sidebarFill)
+                            .toolbar(removing: isReviewEnabled ? nil : .sidebarToggle)
+                            .navigationSplitViewColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
+                    } else {
+                        SettledWidth(anchor: .topTrailing, minimum: 220) {
+                            Sidebar()
+                                .hotReloadable()
                         }
+                        .glassSidebarTint(fill: sidebarFill)
+                        .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
+                            guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - leadingSidebarWidth) >= 0.5 else { return }
+
+                            DispatchQueue.main.async { leadingSidebarWidth = width }
+                        }
+                        .navigationSplitViewColumnWidth(min: 220, ideal: leadingSidebarWidth, max: 440)
                     }
-                    if reviewRequests > 0 {
-                        ToolbarSpacer(.fixed, placement: .primaryAction)
-                    }
-                    SessionToolbar(store: store, isTrailing: isTrailing, showsItems: showsItems)
-                    if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems) }
-                    ChangesToolbar(store: store, switcher: modeSwitcher, paneSidebarWidth: paneSidebarWidth, isTrailing: isTrailing, showsItems: showsItems)
-                    if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
+                } detail: {
+                    PanedSplit(store: store, browserURL: browserURL, isDiffLeading: isTrailing, isTerminalBelow: isTerminalBelow, sidebarWidth: paneSidebarWidth, isShown: !showsItems)
+                        .background {
+                            SplitWidthSettled(isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) {
+                                sidebarYieldsToDiff = false
+                                keepsSidebarForDiff = false
+                            }
+                        }
+                        .opacity(showsItems ? 0 : 1)
+                        .allowsHitTesting(!showsItems)
+                        .accessibilityHidden(showsItems)
+                        .overlay {
+                            if showsItems || hasShownItems {
+                                ItemsCentre()
+                                    .hotReloadable()
+                                    .opacity(showsItems ? 1 : 0)
+                                    .allowsHitTesting(showsItems)
+                                    .accessibilityHidden(!showsItems)
+                                    .disabled(!showsItems)
+                            }
+                        }
+                        .onChange(of: showsItems, initial: true) {
+                            if showsItems { hasShownItems = true }
+                        }
+                        .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
+                        .modifier(PanelColumnInsets(sessionsWidth: sessionsWidth, isTrailing: isTrailing, panelWidth: panelSidebarWidth, showsItems: showsItems))
+                        .overlay(alignment: .top) {
+                            if let restart = store.updater.pendingRestart {
+                                RestartBanner(version: restart.version, deadline: restart.deadline)
+                                    .transition(.move(edge: .top).combined(with: .opacity))
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if !store.preparingPullRequests.isEmpty {
+                                PullRequestPreparingBanner(count: store.preparingPullRequests.count, number: store.preparingPullRequests.count == 1 ? store.preparingPullRequests.first?.number : nil)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                        }
+                        .animation(.easeOut(duration: 0.2), value: store.preparingPullRequests)
+                        .animation(.easeOut(duration: 0.2), value: store.updater.pendingRestart?.deadline)
+                        .background { DetailBackground(store: store, chrome: windowChrome, matchesTheme: matchesTheme) }
+                        .background { WindowTitle(showsItems: showsItems) }
+                        .background { SelectedSessionWatchers(isReviewEnabled: isReviewEnabled) }
+                        .toolbar {
+                            ReviewRequestsToolbar(store: store, count: reviewRequests)
+                            SessionToolbar(store: store, isTrailing: isTrailing, showsItems: showsItems)
+                            if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems) }
+                            ChangesToolbar(store: store, switcher: modeSwitcher, paneSidebarWidth: paneSidebarWidth, isTrailing: isTrailing, showsItems: showsItems)
+                            if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
+                        }
                 }
+                .modifier(PanelInspector(showsSessions: isTrailing ? showsSessions : nil, showsItems: showsItems, setInspector: setInspector) { inspectorPanel(sidebarFill: sidebarFill) })
+            }
         }
-        .modifier(PanelInspector(showsSessions: isTrailing ? showsSessions : nil, showsItems: showsItems, setInspector: setInspector) { inspectorPanel(sidebarFill: sidebarFill) })
         .overlay { LauncherOverlay(previousScope: $previousLauncherScope) }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
         .environment(\.openURL, store.linkOpeningAction)
@@ -364,6 +346,51 @@ extension WindowLayout {
     }
 }
 
+private struct DetailBackground: View {
+    let store: Store
+    let chrome: Color?
+    let matchesTheme: Bool
+    @AppStorage(WindowBackdrop.transparencyKey) private var windowTransparency = 0.0
+    @AppStorage(WindowBackdrop.backgroundKey) private var windowBackground = WindowBackground.theme
+
+    var body: some View {
+        if windowBackground == .theme || matchesTheme, windowTransparency == 0 {
+            (chrome ?? .clear).ignoresSafeArea()
+        } else if windowBackground == .glass {
+            // The oversized glass rim is clipped offscreen.
+            Color.clear.glassEffect(.regular, in: .rect)
+                .scaleEffect(x: 4, y: 1.2)
+                .ignoresSafeArea()
+        } else if windowBackground == .darker || matchesTheme {
+            (store.theme.background ?? .clear)
+                .opacity(windowTransparency > 0 ? 1 - windowTransparency : 1)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+private struct ReviewRequestsToolbar: ToolbarContent {
+    let store: Store
+    let count: Int
+
+    var body: some ToolbarContent {
+        if count > 0 {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    store.launcherRole = .reviewRequested
+                    store.launcherMode = .pullRequests
+                } label: {
+                    OcticonImage(.pullRequest)
+                }
+                .badge(count)
+                .accessibilityLabel(Text("^[\(count) pull request](inflect: true) to review"))
+                .help(Text("^[\(count) pull request](inflect: true) waiting for your review"))
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+    }
+}
+
 private struct WindowTitle: View {
     let showsItems: Bool
     @Environment(Store.self) private var store
@@ -491,7 +518,7 @@ private struct PanelColumnInsets: ViewModifier {
     }
 }
 
-private struct PanedSplit: View {
+struct PanedSplit: View {
     let store: Store
     let browserURL: URL?
     let isDiffLeading: Bool
@@ -961,7 +988,7 @@ struct Hairline: View {
     }
 }
 
-private extension View {
+extension View {
     func glassSidebarTint(fill: Color?) -> some View {
         scrollContentBackground(.hidden)
             .background {
@@ -971,7 +998,7 @@ private extension View {
 }
 
 // AppKit gives an inspector column's scroll pocket a thin-film edge with a separator line, and no public API turns it off.
-private struct ScrollPocketSeparatorRemover: NSViewRepresentable {
+struct ScrollPocketSeparatorRemover: NSViewRepresentable {
     func makeNSView(context _: Context) -> NSView { NSView() }
 
     func updateNSView(_ view: NSView, context _: Context) {

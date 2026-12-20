@@ -86,7 +86,7 @@ private struct PanelToggle: View {
     }
 }
 
-private struct SelectedContextButton: View {
+struct SelectedContextButton: View {
     @Environment(Store.self) private var store
 
     var body: some View {
