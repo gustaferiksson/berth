@@ -15,13 +15,12 @@ struct ContentView: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let shownPane = store.shownPane
-        WindowLayout(shownPane: shownPane, showsItems: store.sidebarSegment.itemKind != nil, browserURL: shownPane == .browser ? store.browser.shownTab?.url : nil)
+        WindowLayout(showsItems: store.sidebarSegment.itemKind != nil, browserURL: shownPane == .browser ? store.browser.shownTab?.url : nil)
             .equatable()
     }
 }
 
 private struct WindowLayout: View, Equatable {
-    let shownPane: SessionPane?
     let showsItems: Bool
     let browserURL: URL?
     @Environment(Store.self) private var store
@@ -49,7 +48,7 @@ private struct WindowLayout: View, Equatable {
     @Environment(\.openSettings) private var openSettings
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.shownPane == rhs.shownPane && lhs.showsItems == rhs.showsItems && lhs.browserURL == rhs.browserURL
+        lhs.showsItems == rhs.showsItems && lhs.browserURL == rhs.browserURL
     }
 
     var body: some View {
@@ -61,11 +60,9 @@ private struct WindowLayout: View, Equatable {
         let windowChrome = matchesTheme ? store.theme.background ?? store.theme.chrome : store.theme.chrome
         let reviewRequests = store.inbox?.count { $0.role == .reviewRequested } ?? 0
         let modeSwitcher = ModeSwitcher(store: store, isReviewEnabled: isReviewEnabled, isSimulatorEnabled: isSimulatorEnabled)
-        // The measured toolbar adds 12 pt to the switcher and 8 pt per inset or item boundary.
-        let switcherToolbarWidth = modeSwitcher.minimumWidth + 12
-        // A toolbar item is at least 36 pt wide; the extra 8 pt is the item boundary of the gap item. Whole points only, so the toolbar never relayouts for sub-point drift.
-        let modeGap = isTrailing ? 0 : (max(36, showsPanelSidebar ? min(paneSidebarWidth - switcherToolbarWidth - 2 * 8, 400) : 0) + 8).rounded()
-        NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelSidebar ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
+        let showsPanelColumn = isTrailing && showsPanelSidebar
+        let sessionsWidth: CGFloat? = isTrailing && showsSessions ? trailingSidebarWidth : nil
+        NavigationSplitView(columnVisibility: Binding(get: { isTrailing ? (showsPanelColumn ? .all : .detailOnly) : leadingSessions }, set: setLeadingColumn)) {
             if isTrailing {
                 measuredSessionPanel
                     .glassSidebarTint(fill: sidebarFill)
@@ -85,8 +82,13 @@ private struct WindowLayout: View, Equatable {
                 .navigationSplitViewColumnWidth(min: 220, ideal: leadingSidebarWidth, max: 440)
             }
         } detail: {
-            PanedSplit(store: store, browserURL: browserURL, isDiffLeading: isTrailing, isDiffCollapsed: !showsColumn, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth, isShown: !showsItems)
-                .background { SplitWidthSettled(isActive: showsColumn, isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) }
+            PanedSplit(store: store, browserURL: browserURL, isDiffLeading: isTrailing, isTerminalBelow: isTerminalBelow, sidebarWidth: paneSidebarWidth, isShown: !showsItems)
+                .background {
+                    SplitWidthSettled(isTerminalBelow: isTerminalBelow, onSettle: yieldSidebarIfCramped) {
+                        sidebarYieldsToDiff = false
+                        keepsSidebarForDiff = false
+                    }
+                }
                 .opacity(showsItems ? 0 : 1)
                 .allowsHitTesting(!showsItems)
                 .accessibilityHidden(showsItems)
@@ -104,7 +106,7 @@ private struct WindowLayout: View, Equatable {
                     if showsItems { hasShownItems = true }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
-                .modifier(SettledColumnInsets(inspectorWidth: inspectorWidth))
+                .modifier(PanelColumnInsets(sessionsWidth: sessionsWidth, isTrailing: isTrailing, panelWidth: panelSidebarWidth, showsItems: showsItems))
                 .overlay(alignment: .top) {
                     if let restart = store.updater.pendingRestart {
                         RestartBanner(version: restart.version, deadline: restart.deadline)
@@ -134,7 +136,7 @@ private struct WindowLayout: View, Equatable {
                     }
                 }
                 .background { WindowTitle(showsItems: showsItems) }
-                .background { SelectedSessionWatchers(showsPanel: showsPanel) }
+                .background { SelectedSessionWatchers(isReviewEnabled: isReviewEnabled) }
                 .toolbar {
                     if reviewRequests > 0 {
                         ToolbarItem(placement: .primaryAction) {
@@ -154,35 +156,11 @@ private struct WindowLayout: View, Equatable {
                     }
                     SessionToolbar(store: store, isTrailing: isTrailing, showsItems: showsItems)
                     if isReviewEnabled, !isTrailing { PanelToggleItem(store: store, isHidden: showsItems) }
-                    ChangesToolbar(store: store, switcher: modeSwitcher, gapWidth: modeGap, isTrailing: isTrailing, showsItems: showsItems)
+                    ChangesToolbar(store: store, switcher: modeSwitcher, paneSidebarWidth: paneSidebarWidth, isTrailing: isTrailing, showsItems: showsItems)
                     if isTrailing, !showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
                 }
         }
-        .inspector(isPresented: Binding(get: { isTrailing ? showsSessions : showsPanelSidebar }, set: setInspector)) {
-            if isTrailing {
-                SettledWidth(anchor: .topLeading, minimum: 220) {
-                    Sidebar()
-                        .hotReloadable()
-                }
-                .listStyle(.sidebar)
-                .glassSidebarTint(fill: sidebarFill)
-                .background(ScrollPocketSeparatorRemover())
-                .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
-                    guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - trailingSidebarWidth) >= 0.5 else { return }
-
-                    DispatchQueue.main.async { trailingSidebarWidth = width }
-                }
-                .inspectorColumnWidth(min: 220, ideal: trailingSidebarWidth, max: 440)
-                .toolbar {
-                    if showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
-                }
-            } else {
-                measuredSessionPanel
-                    .glassSidebarTint(fill: sidebarFill)
-                    .background(ScrollPocketSeparatorRemover())
-                    .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
-            }
-        }
+        .modifier(PanelInspector(showsSessions: isTrailing ? showsSessions : nil, showsItems: showsItems, setInspector: setInspector) { inspectorPanel(sidebarFill: sidebarFill) })
         .overlay { LauncherOverlay(previousScope: $previousLauncherScope) }
         .containerBackground(for: .window) { WindowBackdrop(chrome: windowChrome, transparency: windowTransparency) }
         .environment(\.openURL, store.linkOpeningAction)
@@ -210,12 +188,6 @@ private struct WindowLayout: View, Equatable {
             if (notification.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true { store.closeSeparateWindows() }
         }
         .task { for agent in Store.enabledAgents { await store.loadLaunchModels(agent) } }
-        .onChange(of: showsColumn) {
-            guard !showsColumn else { return }
-
-            sidebarYieldsToDiff = false
-            keepsSidebarForDiff = false
-        }
         .onChange(of: isReviewEnabled) {
             if isReviewEnabled { store.prepareReviewModel() } else {
                 store.reviewModels = [:]
@@ -283,22 +255,35 @@ private struct WindowLayout: View, Equatable {
 }
 
 extension WindowLayout {
-    private var showsPanel: Bool {
-        isReviewEnabled && store.showsReviewPanel && !store.isHarborShown
-    }
+    @ViewBuilder
+    private func inspectorPanel(sidebarFill: Color?) -> some View {
+        if sidebarPosition == .right {
+            SettledWidth(anchor: .topLeading, minimum: 220) {
+                Sidebar()
+                    .hotReloadable()
+            }
+            .listStyle(.sidebar)
+            .glassSidebarTint(fill: sidebarFill)
+            .background(ScrollPocketSeparatorRemover())
+            .onGeometryChange(for: Double.self) { $0.size.width } action: { width in
+                guard store.persistsTabs, isDraggedByUser, width >= 220, abs(width - trailingSidebarWidth) >= 0.5 else { return }
 
-    private var showsColumn: Bool {
-        shownPane != nil
+                DispatchQueue.main.async { trailingSidebarWidth = width }
+            }
+            .inspectorColumnWidth(min: 220, ideal: trailingSidebarWidth, max: 440)
+            .toolbar {
+                if showsSessions { ToolbarItem(placement: .primaryAction) { sessionsToggle } }
+            }
+        } else {
+            measuredSessionPanel
+                .glassSidebarTint(fill: sidebarFill)
+                .background(ScrollPocketSeparatorRemover())
+                .inspectorColumnWidth(min: 220, ideal: panelSidebarWidth, max: 440)
+        }
     }
 
     private var showsPanelSidebar: Bool {
-        showsColumn && shownPane != .browser && !showsItems
-    }
-
-    private var inspectorWidth: CGFloat? {
-        if sidebarPosition == .right { return showsSessions ? trailingSidebarWidth : nil }
-
-        return showsPanelSidebar ? panelSidebarWidth : nil
+        store.shownPane.map { $0 != .browser } == true && !showsItems
     }
 
     private var measuredSessionPanel: some View {
@@ -327,7 +312,7 @@ extension WindowLayout {
     }
 
     private var browserSidebarWidth: CGFloat {
-        shownPane == .browser ? paneSidebarWidth : 0
+        store.shownPane == .browser ? paneSidebarWidth : 0
     }
 
     // The column and inspector echo programmatic changes and keep calling setters built for the other sidebar position, so these read live state and drop no-ops.
@@ -395,10 +380,11 @@ private struct WindowTitle: View {
 }
 
 private struct SelectedSessionWatchers: View {
-    let showsPanel: Bool
+    let isReviewEnabled: Bool
     @Environment(Store.self) private var store
 
     var body: some View {
+        let showsPanel = isReviewEnabled && store.showsReviewPanel && !store.isHarborShown
         let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
         let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
         let showsTasks = store.shownPane == .tasks || store.selectedConversationIsVisible || store.selectedSubagentTab != nil
@@ -457,12 +443,14 @@ private struct LauncherOverlay: View {
 
 // Reads the split's width in its own view so a live resize doesn't re-evaluate WindowLayout on every frame.
 private struct SplitWidthSettled: View {
-    let isActive: Bool
     let isTerminalBelow: Bool
     let onSettle: (Double) -> Void
+    let onHide: () -> Void
+    @Environment(Store.self) private var store
     @State private var width = 0.0
 
     var body: some View {
+        let isActive = store.shownPane != nil
         Color.clear
             .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
             .task(id: isActive ? [width, isTerminalBelow ? 1 : 0] : [0]) {
@@ -470,6 +458,36 @@ private struct SplitWidthSettled: View {
 
                 onSettle(width)
             }
+            .onChange(of: isActive) {
+                if !isActive { onHide() }
+            }
+    }
+}
+
+// Reads the shown pane in its own modifier so a panel toggle doesn't re-evaluate WindowLayout and re-root every column.
+private struct PanelInspector<Panel: View>: ViewModifier {
+    let showsSessions: Bool?
+    let showsItems: Bool
+    let setInspector: @MainActor (Bool) -> Void
+    @ViewBuilder let panel: Panel
+    @Environment(Store.self) private var store
+
+    func body(content: Content) -> some View {
+        let isPresented = showsSessions ?? (store.shownPane.map { $0 != .browser } == true && !showsItems)
+        content.inspector(isPresented: Binding(get: { isPresented }, set: setInspector)) { panel }
+    }
+}
+
+private struct PanelColumnInsets: ViewModifier {
+    let sessionsWidth: CGFloat?
+    let isTrailing: Bool
+    let panelWidth: CGFloat
+    let showsItems: Bool
+    @Environment(Store.self) private var store
+
+    func body(content: Content) -> some View {
+        let showsPanel = !isTrailing && store.shownPane.map { $0 != .browser } == true && !showsItems
+        content.modifier(SettledColumnInsets(inspectorWidth: isTrailing ? sessionsWidth : showsPanel ? panelWidth : nil))
     }
 }
 
@@ -477,14 +495,16 @@ private struct PanedSplit: View {
     let store: Store
     let browserURL: URL?
     let isDiffLeading: Bool
-    let isDiffCollapsed: Bool
     let isTerminalBelow: Bool
-    let browserSidebarWidth: CGFloat
+    let sidebarWidth: CGFloat
     let isShown: Bool
     @State private var column = PaneColumn()
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
+        let shownPane = store.shownPane
+        let isDiffCollapsed = shownPane == nil
+        let browserSidebarWidth = shownPane == .browser ? sidebarWidth : 0
         FrozenWhenHidden(isShown: isShown) {
             TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth, column: column)
                 .overlay(alignment: .topLeading) { PaneTerminals(store: store, column: column) }

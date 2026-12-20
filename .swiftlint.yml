@@ -274,6 +274,11 @@ custom_rules:
     name: Probe State Read
     regex: '^\s*\.onChange\(of: [^)\n]*\)[^\n]*\{ ConversationProbe\.\w+ = '
     message: 'Reading view state for a snapshot probe in a large body makes that body depend on it in DEBUG builds, which perf runs and the hot-reloaded dev build compile (ConversationView re-ran whenever a transcript row scrolled in or out). Read it in a small child that takes the binding.'
+  window_layout_pane_read:
+    name: Window Layout Pane Read
+    regex: 'private struct WindowLayout: View, Equatable \{\n(?:(?!\n\}\n)[\s\S])*?\bshownPane\b'
+    message: 'WindowLayout''s body re-roots every column''s hosting controller when it runs, 23 ms of main thread per panel toggle with nothing to redraw. Read the shown pane in the child or modifier that needs it (PanelInspector, PanedSplit, ModeGap).'
+    included: 'Sources/ContentView\.swift'
   text_kit_1_layout_manager:
     name: TextKit 1 Layout Manager
     regex: '\.layoutManager\b'
