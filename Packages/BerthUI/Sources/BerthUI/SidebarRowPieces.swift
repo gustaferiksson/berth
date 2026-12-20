@@ -221,7 +221,7 @@ public struct StatusSlot: View {
                 .help("Controlled by another session")
                 .accessibilityLabel("Controlled by another session")
         } else if state == .working || state == .compacting {
-            Breathing(period: 1.8, isAnimating: !reduceMotion) {
+            Breathing(period: 4, isAnimating: !reduceMotion) {
                 Circle()
                     .strokeBorder(state == .working ? theme.working : Color.blue, lineWidth: 1.5)
             }

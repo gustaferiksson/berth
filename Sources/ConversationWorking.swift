@@ -57,9 +57,10 @@ struct ConversationWorking: View {
 
     private var label: some View {
         Text(verbatim: workingLabel)
+            .opacity(reduceMotion ? 1 : 0)
             .overlay {
                 if !reduceMotion {
-                    GradientSweep(period: 2, isAnimating: isShown) {
+                    Breathing(period: 4, low: 0.75, isAnimating: isShown) {
                         Text(verbatim: workingLabel)
                             .font(font)
                             .foregroundStyle(theme.foreground)

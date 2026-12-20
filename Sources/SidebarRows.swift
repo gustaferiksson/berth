@@ -406,12 +406,13 @@ private struct LiveLineText: View {
             .font(.subheadline)
             .foregroundStyle(tone == .needsYou ? theme.needsYou : Color.secondary)
             .lineLimit(1)
+            .opacity(tone == .working && !reduceMotion ? 0 : 1)
             .overlay {
                 if tone == .working, !reduceMotion {
-                    GradientSweep(period: 3, isAnimating: true) {
+                    Breathing(period: 4, low: 0.75, isAnimating: true) {
                         Text(verbatim: text)
                             .font(.subheadline)
-                            .foregroundStyle(Color.primary)
+                            .foregroundStyle(Color.secondary)
                             .lineLimit(1)
                     }
                     .accessibilityHidden(true)
