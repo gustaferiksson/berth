@@ -130,6 +130,7 @@ struct SessionView: View {
                             )
                         }
                     }
+                    .modifier(TranscriptRowVisibility(id: "prompts", visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
                 }
             }
             .padding()
