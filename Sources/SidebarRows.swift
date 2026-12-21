@@ -157,7 +157,7 @@ struct SessionRow: View {
 
     private var titleContent: some View {
         HStack(spacing: Self.columnSpacing) {
-            RowTitle(title: session.title, isUnread: isUnread, isSecondary: history != nil && !isUnread, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
+            RowTitle(title: session.title, isUnread: isUnread, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
             if let suggestion {
                 RowGlyph(symbol: "sparkle", title: suggestion)
             }
@@ -425,13 +425,12 @@ private struct LiveLineText: View {
 private struct RowTitle: View {
     let title: String
     var isUnread = false
-    var isSecondary = false
     var help: String?
 
     var body: some View {
         let text = Text(title)
             .font(.body.weight(isUnread ? .semibold : .regular))
-            .foregroundStyle(isSecondary ? Color.secondary : Color.primary)
+            .foregroundStyle(Color.primary)
             .lineLimit(1)
             .truncationMode(.tail)
         if let help {
