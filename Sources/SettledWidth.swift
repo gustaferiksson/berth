@@ -5,7 +5,7 @@ final class SettleTask {
     static let delay = Duration.milliseconds(100)
 
     #if DEBUG
-    @MainActor static var simulatesDrag = false
+    @MainActor static var simulatesDrag = UserDefaults.standard.bool(forKey: "snapshotSimulatesDrag")
     #endif
 
     @MainActor static var isLive: Bool {
@@ -23,7 +23,7 @@ struct SettledWidth<Content: View>: View {
     var anchor = UnitPoint.top
     var minimum: CGFloat = 0
     @ViewBuilder let content: Content
-    // swiftlint:disable:next geometry_state - only the first and each settled column width reach layout
+    // swiftlint:disable:next geometry_state - only the first, each dragged and each settled column width reach layout
     @State private var settled: CGFloat?
     @State private var settle = SettleTask()
 

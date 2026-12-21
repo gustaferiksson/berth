@@ -171,6 +171,6 @@ if [[ -z "$ONLY" || ",$ONLY," == *",review-wrapped,"* ]]; then
 fi
 if [[ -s "$OUT/drags.jsonl" ]]; then
   jq -r '"\(.scenario) run \(.run) \(.divider) drag  \(.steps) steps over \(.dividerTravel) pt, detail missed \(.detailMisses), content missed \(.contentMisses)"' "$OUT/drags.jsonl" | tee -a "$OUT/report.md"
-  jq -se 'all(.steps > 0 and .dividerTravel > 0 and .detailMisses == 0 and .contentMisses == 0)' "$OUT/drags.jsonl" > /dev/null || { echo "FAIL a dragged divider left the detail or the column content behind" >&2; exit 1; }
+  jq -se 'all(.steps > 0 and .dividerTravel > 0 and .detailMisses == 0 and .contentMisses == 0 and .collapsed != false and .restored != false)' "$OUT/drags.jsonl" > /dev/null || { echo "FAIL a dragged divider left the detail or the column content behind" >&2; exit 1; }
 fi
 toggle_budget "$OUT/toggles.jsonl" > /dev/null

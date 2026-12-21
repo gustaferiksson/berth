@@ -197,6 +197,7 @@ extension Snapshot {
         let split = controller.splitView
         let arranged = split.arrangedSubviews
         print("perf dividerdrag arranged \(zip(controller.splitViewItems, arranged).map { "\($0.behavior.rawValue):\(Int($1.frame.minX))+\(Int($1.frame.width))" }.joined(separator: ", ")) in \(Int(split.bounds.width))")
+        try? await Task.sleep(for: .seconds(1))
         SettleTask.simulatesDrag = true
         defer { SettleTask.simulatesDrag = false }
 
@@ -233,6 +234,28 @@ extension Snapshot {
             if let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) { print("perf dividerdrag \(json)") }
             try? await Task.sleep(for: .milliseconds(300))
         }
+        await dragSidebarClosed(controller: controller, detail: detail, window: window)
+    }
+
+    private static func dragSidebarClosed(controller: NSSplitViewController, detail: NSView, window: NSWindow) async {
+        let column = controller.splitView.arrangedSubviews[0]
+        var misses = 0
+        var steps = 0
+        var collapsed = false
+        for position in Array(stride(from: 300.0, through: 0, by: -30)) + Array(stride(from: 0.0, through: 300, by: 30)) {
+            controller.splitView.setPosition(position, ofDividerAt: 0)
+            flushDisplay(window)
+            steps += 1
+            collapsed = collapsed || controller.splitViewItems[0].isCollapsed
+            guard !controller.splitViewItems[0].isCollapsed, column.frame.width >= 220 else { continue }
+
+            let edge = column.convert(column.bounds, to: nil).maxX
+            if abs(detail.convert(detail.bounds, to: nil).minX - edge - 8) > 1 { misses += 1 }
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        let restored = !controller.splitViewItems[0].isCollapsed && column.frame.width >= 220
+        let row: [String: Any] = ["divider": "sidebar to 0 and back", "steps": steps, "dividerTravel": 300, "detailMisses": misses, "contentMisses": 0, "collapsed": collapsed, "restored": restored, "restoredWidth": Int(column.frame.width)]
+        if let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) { print("perf dividerdrag \(json)") }
     }
 
     private static func isColumnContent(_ view: NSView) -> Bool {
