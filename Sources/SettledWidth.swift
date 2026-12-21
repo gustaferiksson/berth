@@ -4,6 +4,17 @@ import SwiftUI
 final class SettleTask {
     static let delay = Duration.milliseconds(100)
 
+    #if DEBUG
+    @MainActor static var simulatesDrag = false
+    #endif
+
+    @MainActor static var isLive: Bool {
+        #if DEBUG
+        if simulatesDrag { return true }
+        #endif
+        return NSEvent.pressedMouseButtons & 1 != 0 || NSApp.windows.contains(where: \.inLiveResize)
+    }
+
     var task: Task<Void, Never>?
 }
 
@@ -26,7 +37,7 @@ struct SettledWidth<Content: View>: View {
                     return
                 }
 
-                let isLive = NSEvent.pressedMouseButtons & 1 != 0 || NSApp.windows.contains(where: \.inLiveResize)
+                let isLive = SettleTask.isLive
                 settle.task = Task {
                     if !isLive {
                         guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
