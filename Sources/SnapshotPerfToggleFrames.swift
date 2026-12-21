@@ -201,12 +201,12 @@ extension Snapshot {
         defer { SettleTask.simulatesDrag = false }
 
         let widths = Array(0...18).map { 220 + 220 * CGFloat($0) / 18 }
-        var sweeps = [DragSweep(name: "sidebar", split: split, divider: 0, column: arranged[0], positions: widths + widths.reversed(), edge: \.minX, columnEdge: \.maxX) { $0 is NSTableView }]
+        var sweeps = [DragSweep(name: "sidebar", split: split, divider: 0, column: arranged[0], positions: widths + widths.reversed(), edge: \.minX, columnEdge: \.maxX, content: isColumnContent)]
         let inspectorSplit = window.contentView.flatMap { firstView(in: $0) { (($0 as? NSSplitView)?.delegate as? NSSplitViewController)?.splitViewItems.last?.behavior == .inspector } } as? NSSplitView
         if let inspectorSplit, let inspector = inspectorSplit.arrangedSubviews.last {
             print("perf dividerdrag inspector split \(inspectorSplit.arrangedSubviews.map { "\(Int($0.frame.minX))+\(Int($0.frame.width))\($0.isHidden ? " hidden" : "")" }.joined(separator: ", ")) in \(Int(inspectorSplit.bounds.width))")
             let positions = (widths + widths.reversed()).map { inspectorSplit.bounds.width - inspectorSplit.dividerThickness - $0 }
-            sweeps.append(DragSweep(name: "inspector", split: inspectorSplit, divider: inspectorSplit.arrangedSubviews.count - 2, column: inspector, positions: positions, edge: \.maxX, columnEdge: \.minX) { String(describing: type(of: $0)).contains("PanelContent") })
+            sweeps.append(DragSweep(name: "inspector", split: inspectorSplit, divider: inspectorSplit.arrangedSubviews.count - 2, column: inspector, positions: positions, edge: \.maxX, columnEdge: \.minX, content: isColumnContent))
         }
         for sweep in sweeps {
             var samples: [(divider: CGFloat, detail: CGFloat, detailNext: CGFloat, column: CGFloat, content: CGFloat, contentNext: CGFloat)] = []
@@ -233,6 +233,10 @@ extension Snapshot {
             if let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) { print("perf dividerdrag \(json)") }
             try? await Task.sleep(for: .milliseconds(300))
         }
+    }
+
+    private static func isColumnContent(_ view: NSView) -> Bool {
+        view is NSTableView || String(describing: type(of: view)).contains("PanelContent")
     }
 
     private static func firstView(in root: NSView, where matches: (NSView) -> Bool) -> NSView? {

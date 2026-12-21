@@ -71,6 +71,8 @@ SCENARIOS=(
   "working-idle-tasks|$WORKING -snapshotBusyLinks YES -snapshotPerfIdleSeconds 60|idle60"
   "toggle-frames|$QUIET|togglefps"
   "divider-steps|$QUIET|dividersteps"
+  "divider-drag|$QUIET|dividerdrag"
+  "divider-drag-right|$QUIET -sidebarPosition right|dividerdrag"
 )
 
 TABS_REPO="$OUT/tabs-repo"
@@ -121,6 +123,7 @@ launch() {
   env -i PATH=/usr/bin:/bin CFFIXED_USER_HOME="$home" GIT_CEILING_DIRECTORIES="$OUT" "$APP" -snapshot "$OUT/$name-$run.png" "$@" $ARGS > "$log" 2> "$log.stderr" || echo "run $run $name failed, see $log.stderr" >&2
   grep '^perf row ' "$log" | sed 's/^perf row //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/rows.jsonl" || true
   grep -E '^perf (toggleframes|dividersteps) [{]' "$log" | sed -E 's/^perf (toggleframes|dividersteps) //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/toggles.jsonl" || true
+  grep -E '^perf dividerdrag [{]' "$log" | sed -E 's/^perf dividerdrag //' | jq -c --arg scenario "$name" --argjson run "$run" '. + {scenario: $scenario, run: $run}' >> "$OUT/drags.jsonl" || true
 }
 
 TABS="-snapshotReview $TABS_REPO -reviewEnabled YES -languageServersEnabled NO -snapshotReviewPullRequest work/export -snapshotReviewIssue YES -snapshotReviewScope pullRequests -snapshotDocumentTabs YES -snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES -snapshotReviewWidth 2200 -snapshotPerf YES -snapshotPerfRounds 3 -snapshotPerfSteps tabs"
@@ -165,5 +168,9 @@ if [[ -z "$ONLY" || ",$ONLY," == *",review-wrapped,"* ]]; then
     map(select(.scenario == "review-wrapped")) | length == 4 * $runs and (unique_by(.run, .toggle, .direction) | length == 4 * $runs)
     and all(.ticks > 0 and (.droppedFrames | type == "number" and . <= 2))
   ' "$OUT/toggles.jsonl" >/dev/null || { echo "FAIL review-wrapped requires four measured toggles per run and at most two dropped frames per toggle" >&2; exit 1; }
+fi
+if [[ -s "$OUT/drags.jsonl" ]]; then
+  jq -r '"\(.scenario) run \(.run) \(.divider) drag  \(.steps) steps over \(.dividerTravel) pt, detail missed \(.detailMisses), content missed \(.contentMisses)"' "$OUT/drags.jsonl" | tee -a "$OUT/report.md"
+  jq -se 'all(.steps > 0 and .dividerTravel > 0 and .detailMisses == 0 and .contentMisses == 0)' "$OUT/drags.jsonl" > /dev/null || { echo "FAIL a dragged divider left the detail or the column content behind" >&2; exit 1; }
 fi
 toggle_budget "$OUT/toggles.jsonl" > /dev/null
