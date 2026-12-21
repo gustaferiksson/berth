@@ -32,16 +32,14 @@ struct SettledWidth<Content: View>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 settle.task?.cancel()
                 guard width >= minimum, settled != width else { return }
-                guard settled != nil else {
+                guard settled != nil, !SettleTask.isLive else {
                     settled = width
                     return
                 }
 
-                let isLive = SettleTask.isLive
                 settle.task = Task {
-                    if !isLive {
-                        guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
-                    }
+                    guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }
+
                     settled = width
                 }
             }

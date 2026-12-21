@@ -862,7 +862,7 @@ final class PaneColumn {
     var frame = CGRect.zero
 }
 
-// The sidebar and inspector float over the detail and animate its safe area every frame. The content takes a column's new inset once it settles, so it lays out once per toggle or drag, at the final width, while the column slides. An inspector toggle takes the inspector's ideal width as its cover in its own frame, so the detail resizes once, together with what the toggle changes in it.
+// The sidebar and inspector float over the detail and animate its safe area every frame. The content follows a dragged divider every frame and takes a toggled column's new inset once it settles, so it lays out once per toggle, at the final width, while the column slides. An inspector toggle takes the inspector's ideal width as its cover in its own frame, so the detail resizes once, together with what the toggle changes in it.
 struct SettledColumnInsets: ViewModifier {
     let inspectorWidth: CGFloat?
     @State private var applied: EdgeInsets?
@@ -873,7 +873,7 @@ struct SettledColumnInsets: ViewModifier {
         let trailing = applied?.trailing ?? 0
         ColumnInsetPadding(leading: applied?.leading ?? 0, trailing: coversInspector && trailing == 0 ? inspectorWidth ?? 0 : trailing) { content }
             .ignoresSafeArea(.container, edges: .horizontal)
-            // swiftlint:disable:next animated_column_inset - the one reader; it applies the insets once the column settles
+            // swiftlint:disable:next animated_column_inset - the one reader; it applies drags at once and toggles once the column settles
             .onGeometryChange(for: EdgeInsets.self) { EdgeInsets(top: 0, leading: $0.safeAreaInsets.leading, bottom: 0, trailing: $0.safeAreaInsets.trailing) } action: { insets in
                 settle.task?.cancel()
                 guard applied != nil else {
@@ -881,6 +881,11 @@ struct SettledColumnInsets: ViewModifier {
                     return
                 }
                 guard applied != insets else { return }
+                guard !SettleTask.isLive else {
+                    applied = insets
+                    coversInspector = false
+                    return
+                }
 
                 settle.task = Task {
                     guard await (try? Task.sleep(for: SettleTask.delay)) != nil else { return }

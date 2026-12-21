@@ -309,7 +309,7 @@ custom_rules:
   animated_column_inset:
     name: Animated Column Inset
     regex: 'safeAreaInsets\.(?:leading|trailing)'
-    message: 'The sidebar and inspector float over the detail and animate its horizontal safe area on every frame of a slide, so content laid out from it re-lays out every frame (hiding the sessions sidebar reflowed the detail in the toggle''s first frame, 29 to 36 ms). Take column insets from SettledColumnInsets, which applies them once the column settles.'
+    message: 'The sidebar and inspector float over the detail and animate its horizontal safe area on every frame of a slide, so content laid out from it re-lays out every frame (hiding the sessions sidebar reflowed the detail in the toggle''s first frame, 29 to 36 ms). Take column insets from SettledColumnInsets, which follows a dragged divider every frame and applies a toggled column''s inset once it settles.'
     included: '(?:Sources|Packages/BerthUI/Sources)/'
     excluded: 'Sources/Snapshot'
   sidebar_list_row_background:
