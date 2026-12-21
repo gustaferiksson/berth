@@ -170,11 +170,12 @@ public struct ToolCall: Identifiable, Sendable {
 }
 
 public enum ToolKind: Sendable {
-    case command, read, edit, search, web, agent, delegate, todo, question, skill, advisor, worktree, schedule, file, workflow, mcp, other
+    case command, script, read, edit, search, web, agent, delegate, todo, question, skill, advisor, worktree, schedule, file, workflow, mcp, other
 
     public init(name: String) {
         self = switch name {
         case "Bash", "BashOutput": .command
+        case "REPL": .script
         case "Read", "NotebookRead": .read
         case "Edit", "MultiEdit", "Write", "NotebookEdit": .edit
         case "Grep", "Glob": .search
@@ -197,6 +198,7 @@ public enum ToolKind: Sendable {
     public var icon: String {
         switch self {
         case .command: "terminal"
+        case .script: "curlybraces"
         case .read: "eye"
         case .edit: "square.and.pencil"
         case .search: "magnifyingglass"
@@ -218,7 +220,7 @@ public enum ToolKind: Sendable {
 
     public var verb: (past: String, present: String) {
         switch self {
-        case .command: ("Ran", "Running")
+        case .command, .script: ("Ran", "Running")
         case .read: ("Read", "Reading")
         case .edit: ("Edited", "Editing")
         case .search, .web: ("Searched for", "Searching for")
@@ -241,6 +243,7 @@ public enum ToolKind: Sendable {
         let count = self == .edit ? Set(calls.map { $0.use.filePath ?? $0.id }).count : calls.count
         return switch self {
         case .command: "ran \(count) shell \(count == 1 ? "command" : "commands")"
+        case .script: "ran \(count) \(count == 1 ? "script" : "scripts")"
         case .read: "read \(count) \(count == 1 ? "file" : "files")"
         case .edit: "edited \(count) \(count == 1 ? "file" : "files")"
         case .search: "searched code \(count == 1 ? "once" : "\(count) times")"
