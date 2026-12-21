@@ -188,6 +188,100 @@ extension Snapshot {
             try? await Task.sleep(for: .milliseconds(300))
         }
     }
+
+    static func measureDividerDrag(window: NSWindow) async {
+        guard let controller = window.contentView.flatMap(sidebarSplitController),
+              let detail = window.contentView.flatMap({ firstView(in: $0) { $0.identifier?.rawValue == "terminalSplit" } })
+        else { return print("perf dividerdrag: no split view") }
+
+        let split = controller.splitView
+        let arranged = split.arrangedSubviews
+        print("perf dividerdrag arranged \(zip(controller.splitViewItems, arranged).map { "\($0.behavior.rawValue):\(Int($1.frame.minX))+\(Int($1.frame.width))" }.joined(separator: ", ")) in \(Int(split.bounds.width))")
+        try? await Task.sleep(for: .seconds(1))
+        SettleTask.simulatesDrag = true
+        defer { SettleTask.simulatesDrag = false }
+
+        let widths = Array(0...18).map { 220 + 220 * CGFloat($0) / 18 }
+        var sweeps = [DragSweep(name: "sidebar", split: split, divider: 0, column: arranged[0], positions: widths + widths.reversed(), edge: \.minX, columnEdge: \.maxX, content: isColumnContent)]
+        let inspectorSplit = window.contentView.flatMap { firstView(in: $0) { (($0 as? NSSplitView)?.delegate as? NSSplitViewController)?.splitViewItems.last?.behavior == .inspector } } as? NSSplitView
+        if let inspectorSplit, let inspector = inspectorSplit.arrangedSubviews.last {
+            print("perf dividerdrag inspector split \(inspectorSplit.arrangedSubviews.map { "\(Int($0.frame.minX))+\(Int($0.frame.width))\($0.isHidden ? " hidden" : "")" }.joined(separator: ", ")) in \(Int(inspectorSplit.bounds.width))")
+            let positions = (widths + widths.reversed()).map { inspectorSplit.bounds.width - inspectorSplit.dividerThickness - $0 }
+            sweeps.append(DragSweep(name: "inspector", split: inspectorSplit, divider: inspectorSplit.arrangedSubviews.count - 2, column: inspector, positions: positions, edge: \.maxX, columnEdge: \.minX, content: isColumnContent))
+        }
+        for sweep in sweeps {
+            var samples: [(divider: CGFloat, detail: CGFloat, detailNext: CGFloat, column: CGFloat, content: CGFloat, contentNext: CGFloat)] = []
+            for position in sweep.positions {
+                sweep.split.setPosition(position, ofDividerAt: sweep.divider)
+                flushDisplay(window)
+                let detailEdge = detail.convert(detail.bounds, to: nil)[keyPath: sweep.edge]
+                let content = firstView(in: sweep.column, where: sweep.content).map { ($0.enclosingScrollView ?? $0).frame.width } ?? 0
+                await Task.yield()
+                flushDisplay(window)
+                let detailNext = detail.convert(detail.bounds, to: nil)[keyPath: sweep.edge]
+                let contentNext = firstView(in: sweep.column, where: sweep.content).map { ($0.enclosingScrollView ?? $0).frame.width } ?? 0
+                let divider = sweep.column.convert(sweep.column.bounds, to: nil)[keyPath: sweep.columnEdge]
+                samples.append((divider, detailEdge, detailNext, sweep.column.frame.width, content, contentNext))
+            }
+            let moves = zip(samples, samples.dropFirst())
+            let detailMisses = moves.count { abs(($1.detail - $0.detail) - ($1.divider - $0.divider)) > 1 }
+            let contentMisses = samples.count { abs($0.content - $0.column) > 1 }
+            let row: [String: Any] = [
+                "divider": sweep.name, "steps": samples.count, "dividerTravel": Int((samples.map(\.divider).max() ?? 0) - (samples.map(\.divider).min() ?? 0)),
+                "detailMisses": detailMisses, "contentMisses": contentMisses,
+                "trace": samples.map { String(format: "%.0f/%.0f/%.0f/%.0f/%.0f/%.0f", $0.divider, $0.detail, $0.detailNext, $0.column, $0.content, $0.contentNext) }.joined(separator: " "),
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) { print("perf dividerdrag \(json)") }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        await dragSidebarClosed(controller: controller, detail: detail, window: window)
+    }
+
+    private static func dragSidebarClosed(controller: NSSplitViewController, detail: NSView, window: NSWindow) async {
+        let column = controller.splitView.arrangedSubviews[0]
+        var misses = 0
+        var steps = 0
+        var collapsed = false
+        for position in Array(stride(from: 300.0, through: 0, by: -30)) + Array(stride(from: 0.0, through: 300, by: 30)) {
+            controller.splitView.setPosition(position, ofDividerAt: 0)
+            flushDisplay(window)
+            steps += 1
+            collapsed = collapsed || controller.splitViewItems[0].isCollapsed
+            guard !controller.splitViewItems[0].isCollapsed, column.frame.width >= 220 else { continue }
+
+            let edge = column.convert(column.bounds, to: nil).maxX
+            if abs(detail.convert(detail.bounds, to: nil).minX - edge - 8) > 1 { misses += 1 }
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        let restored = !controller.splitViewItems[0].isCollapsed && column.frame.width >= 220
+        let row: [String: Any] = ["divider": "sidebar to 0 and back", "steps": steps, "dividerTravel": 300, "detailMisses": misses, "contentMisses": 0, "collapsed": collapsed, "restored": restored, "restoredWidth": Int(column.frame.width)]
+        if let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) { print("perf dividerdrag \(json)") }
+    }
+
+    private static func isColumnContent(_ view: NSView) -> Bool {
+        view is NSTableView || String(describing: type(of: view)).contains("PanelContent")
+    }
+
+    private static func firstView(in root: NSView, where matches: (NSView) -> Bool) -> NSView? {
+        var views = [root]
+        while !views.isEmpty {
+            let view = views.removeFirst()
+            if matches(view) { return view }
+            views.append(contentsOf: view.subviews)
+        }
+        return nil
+    }
+}
+
+private struct DragSweep {
+    let name: String
+    let split: NSSplitView
+    let divider: Int
+    let column: NSView
+    let positions: [CGFloat]
+    let edge: KeyPath<CGRect, CGFloat>
+    let columnEdge: KeyPath<CGRect, CGFloat>
+    let content: (NSView) -> Bool
 }
 
 @MainActor
