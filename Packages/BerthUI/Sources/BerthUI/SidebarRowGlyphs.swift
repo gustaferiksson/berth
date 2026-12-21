@@ -16,6 +16,7 @@ public enum SidebarRowLayout {
     public static let oneLineHeight = 28.0
     public static let cardGap = 4.0
     public static let cardHeight = twoLineHeight + cardGap + 2
+    public static let cardEndInset = (cardHeight - lineGap - extraLineHeight - oneLineHeight) / 2
     public static let cardRadius = 12.0
 }
 

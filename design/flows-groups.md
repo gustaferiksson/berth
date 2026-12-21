@@ -29,8 +29,8 @@ Approved: sheets 7 (G1, G2, G4, G5, G6, L1), 8 (C1, C2, C3) and 9 (N1, N4, N5).
   between Needs Attention and Pinned. A task with a live member sits in Active.
   Reorders wait for the pointer to leave the sidebar.
 - History rows (the custom group, repository and day sections, Snoozed and Done) are one-line 28 pt rows with the title in
-  secondary colour (`HistoryRowLine`); Settings > Sidebar > Extra row line adds a second line with the last activity,
-  project, branch or both, which makes them 47 pt.
+  primary colour; Settings > Sidebar > Second Line (`SidebarSecondLine`) adds a second line with any mix of project, branch
+  and last activity, which makes them 47 pt.
 - Activity and Tasks use 47 pt session rows in Active, Needs Attention, Pinned and the Tasks list.
   The title comes first. The second line shows the folder or differing details; any row PR is a glyph on the first line.
   Terminal, open-tab and Repository session rows use the same two lines as task rows (a Repository row's second line: repository, branch unless main, last activity).

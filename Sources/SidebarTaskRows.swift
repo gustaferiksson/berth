@@ -14,20 +14,30 @@ enum FinishedMembers: String, CaseIterable {
     }
 }
 
-enum HistoryRowLine: String, CaseIterable {
-    case off, activity, project, branch, projectAndBranch
-
+struct SidebarSecondLine: RawRepresentable, Equatable {
     static let key = "sidebarHistoryLine"
 
-    var title: LocalizedStringKey {
-        if self == .activity { return "Last Activity" }
-        if self == .project { return "Project" }
-        if self == .branch { return "Branch" }
-        if self == .projectAndBranch { return "Project and Branch" }
-        return "None"
+    var showsProject = false
+    var showsBranch = false
+    var showsActivity = false
+
+    var isEmpty: Bool { !showsProject && !showsBranch && !showsActivity }
+
+    var rawValue: String {
+        let parts = [showsProject ? "project" : nil, showsBranch ? "branch" : nil, showsActivity ? "activity" : nil].compactMap(\.self)
+        return parts.isEmpty ? "off" : parts.joined(separator: ",")
+    }
+
+    init() {}
+
+    init(rawValue: String) {
+        let parts = Set(rawValue.split(separator: ","))
+        showsProject = parts.contains("project") || parts.contains("projectAndBranch")
+        showsBranch = parts.contains("branch") || parts.contains("projectAndBranch")
+        showsActivity = parts.contains("activity")
     }
 }
 
 extension EnvironmentValues {
-    @Entry var historyRowLine = HistoryRowLine.off
+    @Entry var sidebarSecondLine = SidebarSecondLine()
 }

@@ -31,7 +31,7 @@ public enum SettingID: String, CaseIterable, Sendable {
     case newSessionAgent, claudeEnabled, claudeModel, claudeEffort, codexEnabled, codexModel, codexEffort, antigravityEnabled, antigravityModel
     case keepsSessionsRunning, controlEnabled, installBerthCommand, installAgentSkill, claudeChannels, unloadIdleSessions, notifiesWhenNeeded
     case appearanceMode, windowBackground, matchesSidebarBackground, windowTransparency
-    case sidebarPosition, groupingMode, finishedMembers, historyRowLine, showsPlanUsage, sessionUsageDivisions, weeklyUsageDivisions, usageMeterStyle, showsUsagePercentages, showsHeadlessSessions, richPreviews
+    case sidebarPosition, groupingMode, finishedMembers, secondLineProject, secondLineBranch, secondLineActivity, showsPlanUsage, sessionUsageDivisions, weeklyUsageDivisions, usageMeterStyle, showsUsagePercentages, showsHeadlessSessions, richPreviews
     case ghosttyConfig, ghosttyTheme, terminalOverrides
     case conversationEnabled, conversationDefaultView, conversationShellCompletions
     case conversationStyle, conversationBodyFont, conversationBodyFamily, conversationBodySize, conversationLineSpacing, conversationMessageWidth, resetConversationText

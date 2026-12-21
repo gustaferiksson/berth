@@ -28,7 +28,7 @@ struct SessionRow: View {
     let suggestion: String?
     let issue: IssueRef?
     let isArchived: Bool
-    var history: HistoryRowLine?
+    var isHistory = false
     let handoff: HandoffLink?
     var taskPresentation: TaskPresentation?
     var waitingChildren = 0
@@ -38,6 +38,7 @@ struct SessionRow: View {
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.showsRowActions) private var showsActions
+    @Environment(\.sidebarSecondLine) private var secondLine
     private static let columnSpacing = 6.0
 
     var body: some View {
@@ -47,13 +48,13 @@ struct SessionRow: View {
                 cardContent
             } else if style == .cardMember {
                 titleLine
-            } else if let history {
-                historyContent(history)
+            } else if isHistory {
+                historyContent
             } else {
                 taskContent(taskPresentation ?? loosePresentation)
             }
         }
-        .frame(height: style == .cardMember || style == .list && history == .off ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight)
+        .frame(height: style == .cardMember || style == .list && isHistory && secondLine.isEmpty ? SidebarRowLayout.oneLineHeight : SidebarRowLayout.twoLineHeight)
         .popover(isPresented: Binding(get: { showsLockedNotice }, set: { if !$0 { store.lockedSessionID = nil } }), arrowEdge: .trailing) {
             Text("“\(session.title)” is running in another terminal. Quit it there to open it here, so the transcript isn’t written by two processes.")
                 .font(.callout)
@@ -104,20 +105,25 @@ struct SessionRow: View {
     }
 
     private var liveLine: LiveLineText {
+        let project = URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent
+        let lead = [secondLine.showsProject ? project : nil, secondLine.showsBranch ? session.branch : nil].compactMap(\.self).joined(separator: " · ")
+        let prefix = lead.isEmpty ? nil : lead
         let own = row.status
         if case let .needsYou(reason) = own {
             let request = if case let .waitsFor(text) = row.line { text } else { LiveLine.request(reason) }
-            return LiveLineText(text: request, tone: .needsYou)
+            return LiveLineText(prefix: prefix, text: request, tone: .needsYou)
         }
         if case .needsYou = state {
-            return LiveLineText(text: waitingChildren == 1 ? "A delegate needs you" : "\(waitingChildren) delegates need you", tone: .needsYou)
+            return LiveLineText(prefix: prefix, text: waitingChildren == 1 ? "A delegate needs you" : "\(waitingChildren) delegates need you", tone: .needsYou)
         }
-        if own == .compacting { return LiveLineText(text: "Compacting the conversation", tone: .working) }
+        if own == .compacting { return LiveLineText(prefix: prefix, text: "Compacting the conversation", tone: .working) }
         if own == .working || own == .waitingOnTasks {
             let doing: String? = if let wait = row.wait { wait.title } else if case let .doing(text) = row.line { text } else { nil }
-            return LiveLineText(text: doing ?? session.recap ?? "Working", tone: .working)
+            return LiveLineText(prefix: prefix, text: doing ?? session.recap ?? "Working", tone: .working)
         }
-        return LiveLineText(text: session.recap ?? historyDetail(.projectAndBranch) ?? "", tone: .settled)
+        guard let recap = session.recap else { return LiveLineText(text: prefix ?? [project, session.branch].compactMap(\.self).joined(separator: " · "), tone: .settled) }
+
+        return LiveLineText(prefix: prefix, text: recap, tone: .settled)
     }
 
     private var titleLine: some View {
@@ -132,11 +138,11 @@ struct SessionRow: View {
         .frame(height: SidebarRowLayout.titleLineHeight)
     }
 
-    private func historyContent(_ line: HistoryRowLine) -> some View {
+    private var historyContent: some View {
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             titleLine
-            if line != .off {
-                Text(verbatim: historyDetail(line) ?? "")
+            if !secondLine.isEmpty {
+                Text(verbatim: secondLineDetail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -146,18 +152,14 @@ struct SessionRow: View {
         }
     }
 
-    private func historyDetail(_ line: HistoryRowLine) -> String? {
-        if line == .activity { return session.recap }
-
+    private var secondLineDetail: String {
         let project = URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent
-        if line == .project { return project }
-        if line == .branch { return session.branch }
-        return [project, session.branch].compactMap(\.self).joined(separator: " · ")
+        return [secondLine.showsProject ? project : nil, secondLine.showsBranch ? session.branch : nil, secondLine.showsActivity ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
     }
 
     private var titleContent: some View {
         HStack(spacing: Self.columnSpacing) {
-            RowTitle(title: session.title, isUnread: isUnread, isSecondary: history != nil && !isUnread, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
+            RowTitle(title: session.title, isUnread: isUnread, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
             if let suggestion {
                 RowGlyph(symbol: "sparkle", title: suggestion)
             }
@@ -396,42 +398,43 @@ private struct LiveLineText: View {
         case needsYou, working, settled
     }
 
+    var prefix: String?
     let text: String
     let tone: Tone
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Text(verbatim: text)
-            .font(.subheadline)
-            .foregroundStyle(tone == .needsYou ? theme.needsYou : Color.secondary)
-            .lineLimit(1)
+        line(tint: tone == .needsYou ? theme.needsYou : Color.secondary)
             .opacity(tone == .working && !reduceMotion ? 0 : 1)
             .overlay {
                 if tone == .working, !reduceMotion {
                     Breathing(period: 4, low: 0.75, isAnimating: true) {
-                        Text(verbatim: text)
-                            .font(.subheadline)
-                            .foregroundStyle(Color.secondary)
-                            .lineLimit(1)
+                        line(tint: Color.secondary)
                     }
                     .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private func line(tint: Color) -> some View {
+        let lead = Text(verbatim: prefix.map { "\($0) · " } ?? "").foregroundStyle(Color.secondary)
+        return Text("\(lead)\(Text(verbatim: text).foregroundStyle(tint))")
+            .font(.subheadline)
+            .lineLimit(1)
+    }
 }
 
 private struct RowTitle: View {
     let title: String
     var isUnread = false
-    var isSecondary = false
     var help: String?
 
     var body: some View {
         let text = Text(title)
             .font(.body.weight(isUnread ? .semibold : .regular))
-            .foregroundStyle(isSecondary ? Color.secondary : Color.primary)
+            .foregroundStyle(Color.primary)
             .lineLimit(1)
             .truncationMode(.tail)
         if let help {

@@ -238,7 +238,7 @@ private struct SidebarList: View, Equatable {
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
     @AppStorage("collapsedTasks") private var collapsedTasks = ""
     @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.show
-    @AppStorage(HistoryRowLine.key) private var historyRowLine = HistoryRowLine.off
+    @AppStorage(SidebarSecondLine.key) private var secondLine = SidebarSecondLine()
     @AppStorage("archivedExpanded") private var isArchiveExpanded = false
     @AppStorage("snoozedExpanded") private var isSnoozedExpanded = false
     @State private var expandedGroups = Snapshot.expandedGroups
@@ -383,7 +383,7 @@ private struct SidebarList: View, Equatable {
             }
         }
         .environment(\.sidebarRowSize, .small)
-        .environment(\.historyRowLine, historyRowLine)
+        .environment(\.sidebarSecondLine, secondLine)
         .environment(\.sidebarSelection, SidebarSelection(items: items, isFocused: $isFocused))
         .modifier(FocusableWhenShown(segment: segment, isFocused: $isFocused))
         .focusEffectDisabled()
@@ -604,7 +604,7 @@ private struct SidebarList: View, Equatable {
 
             case let .task(id):
                 let memberIDs = group.entries.first { $0.id == id }?.memberIDs ?? []
-                TaskItem(id: id, memberIDs: memberIDs, isExpanded: taskExpansion(of: id), isOneLine: place == .history && historyRowLine == .off, card: card, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
+                TaskItem(id: id, memberIDs: memberIDs, isExpanded: taskExpansion(of: id), isOneLine: place == .history && secondLine.isEmpty, card: card, rename: { renamingTask = $0; taskName = $0.title }, markDone: markDone, delete: { deletingTask = $0 })
                     .id(SidebarItem.task(id))
 
             case let .member(id):
@@ -829,13 +829,13 @@ private struct SessionItem: View {
     var waitingDelegates = 0
     var card: CardSegment?
     @Environment(Store.self) private var store
-    @Environment(\.historyRowLine) private var historyRowLine
+    @Environment(\.sidebarSecondLine) private var secondLine
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let row = store.rowState(of: .session(id))
         let session = row.session
-        let history = [.history, .snoozed, .archived].contains(place) ? historyRowLine : nil
+        let isHistory = [.history, .snoozed, .archived].contains(place)
         let tabID = row.tabID
         let live = row.live
         let isLocked = tabID == nil && !store.isRestoringTabs && store.isLockedElsewhere(live)
@@ -844,7 +844,7 @@ private struct SessionItem: View {
         let watch = store.pullRequestWatch(for: id, pullRequests: pullRequests)
         let task = row.task
         let context = tabID != nil || live != nil ? session?.context : nil
-        let height = if card == .whole { SidebarRowLayout.cardHeight } else if card != nil || history == .off { SidebarRowLayout.oneLineHeight } else { SidebarRowLayout.twoLineHeight }
+        let height = if card == .whole { SidebarRowLayout.cardHeight } else if card != nil || isHistory && secondLine.isEmpty { SidebarRowLayout.oneLineHeight } else { SidebarRowLayout.twoLineHeight }
         Group {
             VStack(alignment: .leading, spacing: 0) {
                 if let session {
@@ -865,7 +865,7 @@ private struct SessionItem: View {
                         suggestion: suggestionLabel,
                         issue: row.issue,
                         isArchived: place == .archived,
-                        history: history,
+                        isHistory: isHistory,
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
                         waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
@@ -1209,8 +1209,9 @@ private struct RowChrome: ViewModifier {
         #endif
         let showsClose = close != nil && (isHighlighted || isSelected)
         let fill = isSelected ? 0.18 : isHighlighted ? 0.06 : 0
+        let endInset = card == .top || card == .bottom ? SidebarRowLayout.cardEndInset : 0
         content
-            .frame(height: card == nil ? nil : height)
+            .frame(height: card == nil ? nil : height + endInset, alignment: card == .top ? .bottom : card == .bottom ? .top : .center)
             .environment(\.showsRowActions, isHighlighted)
             .padding(.horizontal, SidebarRowLayout.horizontalInset)
             .background {
@@ -1262,7 +1263,7 @@ private struct RowChrome: ViewModifier {
             }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
-            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height))
+            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height + endInset))
             .modifier(SnapshotRowHighlightProbe(hoverID: hoverID, isHighlighted: isHighlighted))
             .modifier(SnapshotRowSelectionProbe(item: item, isSelected: isSelected))
             #endif

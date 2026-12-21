@@ -164,7 +164,7 @@ struct SnapshotRowHeightProbe: ViewModifier {
         }
 
         let cards = rows.count { $0.expected == SidebarRowLayout.cardHeight }
-        print("row heights uniform PASS (\(cards) cards at \(Int(SidebarRowLayout.cardHeight)) pt, \(rows.count - cards) rows at \(Int(SidebarRowLayout.twoLineHeight)) pt, \(heights.count - rows.count) one-line and child rows at \(Int(SidebarRowLayout.oneLineHeight)) pt)")
+        print("row heights uniform PASS (\(cards) cards at \(Int(SidebarRowLayout.cardHeight)) pt, \(rows.count - cards) rows at \(Int(SidebarRowLayout.twoLineHeight)) pt, \(heights.count - rows.count) one-line, child and task card end rows)")
         return 0
     }
 }
