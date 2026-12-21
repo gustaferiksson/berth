@@ -4,12 +4,14 @@ import SwiftUI
 public struct Breathing<Content: View>: NSViewRepresentable {
     let period: TimeInterval
     let low: Double
+    let phase: Double
     let isAnimating: Bool
     let content: Content
 
-    public init(period: TimeInterval, low: Double = 0.1, isAnimating: Bool, @ViewBuilder content: () -> Content) {
+    public init(period: TimeInterval, low: Double = 0.1, phase: Double = 0, isAnimating: Bool, @ViewBuilder content: () -> Content) {
         self.period = period
         self.low = low
+        self.phase = phase
         self.isAnimating = isAnimating
         self.content = content()
     }
@@ -19,7 +21,7 @@ public struct Breathing<Content: View>: NSViewRepresentable {
     }
 
     public func updateNSView(_ view: BreathingView<Content>, context: Context) {
-        view.update(content: content, period: period, low: low, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion)
+        view.update(content: content, period: period, low: low, phase: phase, isAnimating: isAnimating && !context.environment.accessibilityReduceMotion)
     }
 }
 
@@ -27,6 +29,7 @@ public final class BreathingView<Content: View>: NSView {
     private let host: NSHostingView<Content>
     private var period: TimeInterval = 1
     private var low = 0.1
+    private var phase = 0.0
     private var isAnimating = false
 
     init(content: Content) {
@@ -43,11 +46,12 @@ public final class BreathingView<Content: View>: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    func update(content: Content, period: TimeInterval, low: Double, isAnimating: Bool) {
+    func update(content: Content, period: TimeInterval, low: Double, phase: Double, isAnimating: Bool) {
         host.rootView = content
-        if period != self.period || low != self.low {
+        if period != self.period || low != self.low || phase != self.phase {
             self.period = period
             self.low = low
+            self.phase = phase
             host.layer?.removeAnimation(forKey: "breathe")
         }
         self.isAnimating = isAnimating
@@ -79,7 +83,11 @@ public final class BreathingView<Content: View>: NSView {
         // swiftlint:disable:next repeat_forever - render-server CAAnimation gated on accessibilityReduceMotion and removed when off-window
         animation.repeatCount = .infinity
         animation.isRemovedOnCompletion = false
-        animation.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
+        animation.timeOffset = (Date.timeIntervalSinceReferenceDate + phase * period).truncatingRemainder(dividingBy: period)
         layer.add(animation, forKey: "breathe")
     }
+}
+
+public func breathingPhase(for id: String) -> Double {
+    Double(id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 1000 }) / 1000
 }

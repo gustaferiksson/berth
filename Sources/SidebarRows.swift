@@ -116,10 +116,10 @@ struct SessionRow: View {
         if case .needsYou = state {
             return LiveLineText(prefix: prefix, text: waitingChildren == 1 ? "A delegate needs you" : "\(waitingChildren) delegates need you", tone: .needsYou)
         }
-        if own == .compacting { return LiveLineText(prefix: prefix, text: "Compacting the conversation", tone: .working) }
+        if own == .compacting { return LiveLineText(prefix: prefix, text: "Compacting the conversation", tone: .working, phase: breathingPhase(for: "\(session.id)")) }
         if own == .working || own == .waitingOnTasks {
             let doing: String? = if let wait = row.wait { wait.title } else if case let .doing(text) = row.line { text } else { nil }
-            return LiveLineText(prefix: prefix, text: doing ?? session.recap ?? "Working", tone: .working)
+            return LiveLineText(prefix: prefix, text: doing ?? session.recap ?? "Working", tone: .working, phase: breathingPhase(for: "\(session.id)"))
         }
         guard let recap = session.recap else { return LiveLineText(text: prefix ?? [project, session.branch].compactMap(\.self).joined(separator: " · "), tone: .settled) }
 
@@ -128,7 +128,7 @@ struct SessionRow: View {
 
     private var titleLine: some View {
         HStack(spacing: Self.columnSpacing) {
-            StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness)
+            StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness, breathingPhase: breathingPhase(for: "\(session.id)"))
             titleContent
             Spacer(minLength: 0)
             flagsAndContext
@@ -268,7 +268,7 @@ struct TaskRow: View {
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
                 if state != nil || isUnread {
-                    StatusSlot(mark: .symbol("square.stack.3d.up"), state: state, isUnread: isUnread, isOpen: true)
+                    StatusSlot(mark: .symbol("square.stack.3d.up"), state: state, isUnread: isUnread, isOpen: true, breathingPhase: breathingPhase(for: "\(task.id)"))
                 } else {
                     Image(systemName: "square.stack.3d.up")
                         .font(.callout)
@@ -372,7 +372,7 @@ struct TabRow: View {
         let state: RowState? = if case .needsYou = status { status } else if waitingChildren > 0 { .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") } else { status }
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
-                StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id))
+                StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id), breathingPhase: breathingPhase(for: "\(tab.id)"))
                 RowTitle(title: tab.title(terminalTitle: tab.label.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let watch, state == nil {
@@ -401,6 +401,7 @@ private struct LiveLineText: View {
     var prefix: String?
     let text: String
     let tone: Tone
+    var phase = 0.0
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -409,7 +410,7 @@ private struct LiveLineText: View {
             .opacity(tone == .working && !reduceMotion ? 0 : 1)
             .overlay {
                 if tone == .working, !reduceMotion {
-                    Breathing(period: 4, low: 0.75, isAnimating: true) {
+                    Breathing(period: 4, low: 0.75, phase: phase, isAnimating: true) {
                         line(tint: Color.secondary)
                     }
                     .accessibilityHidden(true)

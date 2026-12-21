@@ -154,16 +154,18 @@ public struct StatusSlot: View {
     var isOpen = false
     var isControlled = false
     var handoffSource: Harness?
+    var breathingPhase = 0.0
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(mark: StatusMark, state: RowState?, isUnread: Bool, isOpen: Bool = false, isControlled: Bool = false, handoffSource: Harness? = nil) {
+    public init(mark: StatusMark, state: RowState?, isUnread: Bool, isOpen: Bool = false, isControlled: Bool = false, handoffSource: Harness? = nil, breathingPhase: Double = 0) {
         self.mark = mark
         self.state = state
         self.isUnread = isUnread
         self.isOpen = isOpen
         self.isControlled = isControlled
         self.handoffSource = handoffSource
+        self.breathingPhase = breathingPhase
     }
 
     public var body: some View {
@@ -221,7 +223,7 @@ public struct StatusSlot: View {
                 .help("Controlled by another session")
                 .accessibilityLabel("Controlled by another session")
         } else if state == .working || state == .compacting {
-            Breathing(period: 4, isAnimating: !reduceMotion) {
+            Breathing(period: 4, phase: breathingPhase, isAnimating: !reduceMotion) {
                 Circle()
                     .strokeBorder(state == .working ? theme.working : Color.blue, lineWidth: 1.5)
             }
