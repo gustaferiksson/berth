@@ -15,7 +15,7 @@ struct SidebarSettings: View {
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsUsagePercentages = true
     @AppStorage(ItemPreviewSetting.key) private var richPreviews = false
     @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.show
-    @AppStorage(HistoryRowLine.key) private var historyRowLine = HistoryRowLine.off
+    @AppStorage(SidebarSecondLine.key) private var secondLine = SidebarSecondLine()
     @AppStorage(Self.showsHeadlessKey) private var showsHeadless = false
 
     var body: some View {
@@ -44,13 +44,15 @@ struct SidebarSettings: View {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: FinishedMembers.key)
-            } else if id == .historyRowLine {
-                Picker(selection: $historyRowLine) {
-                    ForEach(HistoryRowLine.allCases, id: \.self) { Text($0.title).tag($0) }
-                } label: {
-                    SettingLabel(id)
-                }
-                .settingRow(id, key: HistoryRowLine.key)
+            } else if id == .secondLineProject {
+                Toggle(isOn: $secondLine.showsProject) { SettingLabel(id) }
+                    .settingRow(id, key: SidebarSecondLine.key)
+            } else if id == .secondLineBranch {
+                Toggle(isOn: $secondLine.showsBranch) { SettingLabel(id) }
+                    .settingRow(id, key: SidebarSecondLine.key)
+            } else if id == .secondLineActivity {
+                Toggle(isOn: $secondLine.showsActivity) { SettingLabel(id) }
+                    .settingRow(id, key: SidebarSecondLine.key)
             } else if id == .showsPlanUsage {
                 Toggle(isOn: $showsPlanUsage) { SettingLabel(id) }
                     .settingRow(id, key: PlanUsageFetch.enabledKey)
