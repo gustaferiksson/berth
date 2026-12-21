@@ -6,6 +6,7 @@ public nonisolated struct LiveStep: Sendable {
     public private(set) var phrase: String?
     private var end: Int?
     private var open: [RemoteEntry] = []
+    private var lastStep: RemoteEntry?
 
     public var openCall: RemoteEntry? { open.last }
 
@@ -19,7 +20,10 @@ public nonisolated struct LiveStep: Sendable {
         guard let chunk = read(url, end, []) else { return }
 
         end = chunk.end
-        if !chunk.isContinuation { open.removeAll() }
+        if !chunk.isContinuation {
+            open.removeAll()
+            lastStep = nil
+        }
         apply(chunk.entries)
     }
 
@@ -30,19 +34,21 @@ public nonisolated struct LiveStep: Sendable {
                 let id = entry.toolID ?? entry.id
                 open.removeAll { ($0.toolID ?? $0.id) == id }
                 open.append(entry)
+                if !BackgroundWait.isWait(entry), entry.toolID?.hasPrefix("repl") != true { lastStep = entry }
 
             case .toolResult:
                 if let id = entry.toolID { open.removeAll { ($0.toolID ?? $0.id) == id } }
 
             case .prompt:
                 open.removeAll()
+                lastStep = nil
 
             case .reply:
                 break
             }
         }
 
-        phrase = open.last.map(Self.phrase)
+        phrase = open.last.flatMap { BackgroundWait.isWait($0) ? lastStep : $0 }.map(Self.phrase)
     }
 
     private static func phrase(for entry: RemoteEntry) -> String {
@@ -53,7 +59,7 @@ public nonisolated struct LiveStep: Sendable {
         case .read, .edit:
             text = [call.verb.present, entry.filePath.map { URL(filePath: $0).lastPathComponent }].compactMap(\.self).joined(separator: " ")
 
-        case .command where !description.isEmpty, .agent where !description.isEmpty, .other where !description.isEmpty:
+        case .command where !description.isEmpty, .agent where !description.isEmpty, .script where !description.isEmpty, .other where !description.isEmpty:
             text = description
 
         case .command:
