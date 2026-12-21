@@ -99,7 +99,7 @@ import Testing
     guard case let .work(calls) = parts[0] else { Issue.record("expected work"); return }
 
     #expect(calls.map(\.use.name) == ["Bash", "Read", "REPL"])
-    #expect(calls.map(\.kind) == [.command, .read, .other])
+    #expect(calls.map(\.kind) == [.command, .read, .script])
     #expect(ToolCall.summary(of: Array(calls.prefix(2))) == "Ran 1 shell command and read 1 file")
 }
 

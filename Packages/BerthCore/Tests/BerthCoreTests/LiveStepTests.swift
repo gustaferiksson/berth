@@ -67,4 +67,26 @@ struct LiveStepTests {
 
         #expect(step.phrase == "Run the whole BerthCore test suite and r")
     }
+
+    @Test func aCodeModeWaitKeepsShowingTheScriptItWaitsOn() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jsonl")
+        let script = #"{"type":"assistant","uuid":"a1","message":{"content":[{"type":"tool_use","id":"s1","name":"REPL","input":{"code":"await $`swift test`","description":"Count the rows in each export"}}]}}"#
+        let dispatched = #"{"type":"user","uuid":"u1","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"(dispatched #1)"}]}}"#
+        let poll = #"{"type":"assistant","uuid":"a2","message":{"content":[{"type":"tool_use","id":"p1","name":"Poll","input":{}}]}}"#
+        let read = try #require(Harness.claude.readTranscript)
+
+        try Data((script + "\n" + dispatched + "\n").utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var step = LiveStep()
+        step.read(url, using: read)
+        #expect(step.phrase == nil)
+
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((poll + "\n").utf8))
+        step.read(url, using: read)
+        #expect(step.phrase == "Count the rows in each export")
+        try #expect(LiveStep(entries: #require(TranscriptTail.read(url, after: nil)).entries).phrase == "Count the rows in each export")
+    }
 }
