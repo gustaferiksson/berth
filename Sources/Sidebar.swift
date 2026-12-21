@@ -1209,8 +1209,9 @@ private struct RowChrome: ViewModifier {
         #endif
         let showsClose = close != nil && (isHighlighted || isSelected)
         let fill = isSelected ? 0.18 : isHighlighted ? 0.06 : 0
+        let endInset = card == .top || card == .bottom ? SidebarRowLayout.cardEndInset : 0
         content
-            .frame(height: card == nil ? nil : height)
+            .frame(height: card == nil ? nil : height + endInset, alignment: card == .top ? .bottom : card == .bottom ? .top : .center)
             .environment(\.showsRowActions, isHighlighted)
             .padding(.horizontal, SidebarRowLayout.horizontalInset)
             .background {
@@ -1262,7 +1263,7 @@ private struct RowChrome: ViewModifier {
             }
             #if DEBUG
             .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
-            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height))
+            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height + endInset))
             .modifier(SnapshotRowHighlightProbe(hoverID: hoverID, isHighlighted: isHighlighted))
             .modifier(SnapshotRowSelectionProbe(item: item, isSelected: isSelected))
             #endif
