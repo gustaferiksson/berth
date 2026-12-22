@@ -231,11 +231,15 @@ struct ConversationDelegateCardContent: View {
         } else if let startedAt {
             TimelineView(.every(1, paused: !isShown || settledAt != nil)) { context in
                 let elapsed = Duration.seconds(max(0, (settledAt ?? context.date).timeIntervalSince(startedAt)).rounded(.down))
-                Text(verbatim: (details + [elapsed.formatted(elapsedFormat)]).joined(separator: " · "))
-                    .monospacedDigit()
+                HStack(spacing: 6) {
+                    Text(verbatim: details.joined(separator: " "))
+                    Text(verbatim: elapsed.formatted(elapsedFormat))
+                        .monospacedDigit()
+                        .opacity(0.7)
+                }
             }
         } else {
-            Text(verbatim: details.joined(separator: " · "))
+            Text(verbatim: details.joined(separator: " "))
         }
     }
 

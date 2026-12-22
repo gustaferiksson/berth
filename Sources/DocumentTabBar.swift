@@ -5,6 +5,7 @@ import SwiftUI
 struct DocumentTabItem: Identifiable, Equatable {
     let id: UUID
     var title: String
+    var detail: String?
     var help: String
     var symbol: String
     var dot: Color?
@@ -205,6 +206,14 @@ private struct DocumentTab: View {
     @State private var dragOffset = 0.0
     @State private var middleClick: Any?
 
+    private func label(weight: Font.Weight) -> Text {
+        // italic after fontWeight is dropped on macOS 26 and later.
+        let title = Text(item.title).italic(item.isPreview).fontWeight(weight)
+        guard let detail = item.detail else { return title }
+
+        return Text("\(title) \(Text(detail).foregroundStyle(.secondary))")
+    }
+
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let isHovered = isHovering || Snapshot.forcedHover.contains(item.title)
@@ -224,9 +233,8 @@ private struct DocumentTab: View {
             }
             .frame(width: 16, height: 16)
             ZStack(alignment: .leading) {
-                // italic after fontWeight is dropped on macOS 26 and later.
-                Text(item.title).italic(item.isPreview).fontWeight(.semibold).hidden()
-                Text(item.title).italic(item.isPreview).fontWeight(isSelected ? .semibold : .regular)
+                label(weight: .semibold).hidden()
+                label(weight: isSelected ? .semibold : .regular)
             }
             .lineLimit(1)
             .truncationMode(.middle)

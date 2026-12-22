@@ -46,10 +46,11 @@ struct ReviewPathBar: View {
 
     private func bar(_ folders: [(name: String, children: [ReviewFileTree])]) -> some View {
         let name = (document.path as NSString).lastPathComponent
-        let title = document.pullRequestNumber.map { "PR #\($0) · \(name)" } ?? name
         return HStack(spacing: 4) {
             if let link = document.pullRequestLink {
                 Text(link.repository)
+                chevron
+                Text(verbatim: "PR #\(link.number)")
                 ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
                     chevron
                     Text(folder.name)
@@ -72,13 +73,13 @@ struct ReviewPathBar: View {
                             .disabled(file.path == document.path)
                     }
                 } label: {
-                    Text(title).monospaced()
+                    Text(name).monospaced()
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Choose a changed file")
             } else {
-                segment(title, children: document.pullRequestLink == nil ? children(of: (document.path as NSString).deletingLastPathComponent) : [], icon: Self.icons.object(forKey: fileExtension as NSString) ?? icon)
+                segment(name, children: document.pullRequestLink == nil ? children(of: (document.path as NSString).deletingLastPathComponent) : [], icon: Self.icons.object(forKey: fileExtension as NSString) ?? icon)
             }
             Spacer(minLength: 8)
             if document.isSVG, document.compare != nil { svgSwitch }

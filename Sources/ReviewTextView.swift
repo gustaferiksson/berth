@@ -392,7 +392,7 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
 
             if let entry, let blameSnapshot {
                 if entry.isUncommitted {
-                    self?.showHover("You • Uncommitted changes", diagnostics: [], below: anchor)
+                    self?.showHover("Uncommitted changes", diagnostics: [], below: anchor)
                     return
                 }
                 let message = await ReviewGit.blameMessage(entry.hash, in: blameSnapshot.root) ?? entry.summary
@@ -1007,8 +1007,8 @@ final class ReviewTextView: NSTextView, NSTextContentStorageDelegate {
         guard available >= 60 else { return nil }
 
         let author = entry.author == blame.currentUser ? "You" : entry.author
-        let text = if entry.isUncommitted { "You • Uncommitted changes" } else {
-            "\(author), \(Self.relativeBlameDate.localizedString(for: entry.authorTime, relativeTo: .now)) • \(entry.summary)"
+        let text = if entry.isUncommitted { "Uncommitted changes" } else {
+            "\(author), \(Self.relativeBlameDate.localizedString(for: entry.authorTime, relativeTo: .now)), \(entry.summary)"
         }
         let smaller = NSFont(descriptor: style.font.fontDescriptor, size: style.font.pointSize - 1) ?? style.font
         let font = NSFontManager.shared.convert(smaller, toHaveTrait: .italicFontMask)
