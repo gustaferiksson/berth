@@ -82,7 +82,7 @@ struct AntigravityErrorTests {
         try #require(sqlite3_exec(database, "PRAGMA journal_mode=WAL; \(Fixture.schema)", nil, nil, nil) == SQLITE_OK)
         try Fixture.insert((2, 17, Self.errorPayload(quota)), into: database)
         #expect(FileManager.default.fileExists(atPath: fixture.database.path + "-wal"))
-        #expect(AntigravityErrors.endsTurn(fixture.database))
+        #expect(AntigravityErrors.turnEndingFailure(in: fixture.database) == AntigravityErrors.Failure(index: 2, message: quota))
         #expect(AntigravityErrors.failures(in: fixture.database) == [AntigravityErrors.Failure(index: 2, message: quota)])
     }
 

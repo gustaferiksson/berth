@@ -135,7 +135,10 @@ public enum RowState: Equatable {
         case .working: self = live.isCompacting ? .compacting : isWaitingOnTasks ? .waitingOnTasks : .working
         case let .needsInput(reason): self = .needsYou(reason)
         case .shell: self = .runningShell
-        case .idle: return nil
+        case .idle:
+            guard let turnError = live.turnError else { return nil }
+
+            self = .needsYou(turnError)
         }
     }
 }

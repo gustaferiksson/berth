@@ -35,7 +35,7 @@ extension Store {
             let row = rowState(of: .session(id))
             guard let session = row.session else { return nil }
 
-            let isWaiting = if case .needsYou = row.status { true } else { false }
+            let isWaiting = if case .needsInput = row.live?.activity { true } else { false }
             return TakenOverDelegate(id: .session(id), title: session.title, harness: session.agent.harness, isWaiting: isWaiting)
         }
         let takenOver = delegateStates.filter { _, state in
@@ -120,7 +120,7 @@ extension Store {
         var counts: [SidebarItem: Int] = [:]
         for live in liveBySession.values {
             let tab = tabsBySession[live.sessionId]
-            guard isDelegate(live.sessionId, tabID: tab?.id), case .needsYou = rowState(of: live),
+            guard isDelegate(live.sessionId, tabID: tab?.id), case .needsInput = live.activity,
                   let parent = owner(session: live.sessionId, tab: tab) else { continue }
 
             counts[parent, default: 0] += 1

@@ -82,10 +82,11 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let entrypoint: String?
     public let titleIsDerived: Bool
     public let clearedAt: Date?
+    public let turnError: String?
 
     public var isHeadless: Bool { entrypoint == "sdk-cli" }
 
-    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, lastOutput: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil, titleIsDerived: Bool = false, clearedAt: Date? = nil) {
+    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, lastOutput: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil, titleIsDerived: Bool = false, clearedAt: Date? = nil, turnError: String? = nil) {
         self.id = id
         self.cwd = cwd
         checkout = cwd
@@ -111,6 +112,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
         self.entrypoint = entrypoint
         self.titleIsDerived = titleIsDerived
         self.clearedAt = clearedAt
+        self.turnError = turnError
     }
 }
 
@@ -260,6 +262,8 @@ public enum Transcript {
         }
         let recordedBranches = tail.reversed().compactMap(\.gitBranch) + earlierBranches + head.reversed().compactMap(\.gitBranch)
         let prompted = lastPrompt(in: tail) ?? earlierPrompt ?? lastPrompt(in: head) ?? head.lazy.compactMap(\.date).first ?? modified
+        let lastTurn = tail.last(where: \.isConversation)
+        let turnError = lastTurn.map { $0.isApiErrorMessage == true ? apiError(in: $0) : nil } ?? previous?.turnError
         return SessionSummary(
             id: id,
             cwd: cwd,
@@ -292,8 +296,22 @@ public enum Transcript {
             context: context,
             recap: SessionRecap.line(in: tail) ?? previous?.recap,
             entrypoint: head.lazy.compactMap(\.entrypoint).first ?? previous?.entrypoint,
-            titleIsDerived: recordedTitle == nil && previous?.titleIsDerived ?? true
+            titleIsDerived: recordedTitle == nil && previous?.titleIsDerived ?? true,
+            turnError: turnError
         )
+    }
+
+    static func apiError(in record: Record) -> String {
+        let text = record.message?.content.lazy.compactMap(\.text).first { $0.contains(/\S/) } ?? ""
+        let line = text.split(whereSeparator: \.isNewline).first.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") } ?? ""
+        let detail = line.replacing(/^API Error:\s*/, with: "").replacing(/\s\u{B7}\s/, with: ", ")
+        let message = detail.firstMatch(of: /"message"\s*:\s*"([^"]+)"/).map { String($0.1) } ?? ""
+        let short = detail.firstRange(of: "{").map { brace in
+            [detail[..<brace.lowerBound].trimmingCharacters(in: .whitespaces), message].filter { !$0.isEmpty }.joined(separator: " ")
+        } ?? detail
+        guard !short.isEmpty else { return "API error" }
+
+        return String((line.hasPrefix("API Error") ? "API error. \(short)" : short).prefix(SessionRecap.maxLength))
     }
 
     static func tail(of handle: FileHandle, size: Int) -> (offset: Int, firstLineEnd: Int, records: [Record], createdIssues: [IssueRef], referencedPullRequests: [PullRequestLink])? {
@@ -430,6 +448,7 @@ struct Record: Decodable {
     let isMeta: Bool?
     let isSidechain: Bool?
     let isCompactSummary: Bool?
+    let isApiErrorMessage: Bool?
     let origin: Origin?
     let message: Message?
     let attachment: Attachment?

@@ -10,9 +10,10 @@ public enum AntigravityLive {
             let step = database.flatMap(AntigravityApproval.stepStatus)
             let file = tab.transcript.flatMap(AntigravityTranscript.init)
             let waitingIndex = step?.status == 9 ? step?.index : nil
+            let failure = database.flatMap(AntigravityErrors.turnEndingFailure)
             let status = if waitingIndex != nil {
                 "waiting"
-            } else if step?.status == 6 || database.map(AntigravityErrors.endsTurn) == true {
+            } else if step?.status == 6 || failure != nil {
                 "idle"
             } else if let step, [1, 2, 8].contains(step.status), tab.interruptedAt.map({ (file?.modified ?? .distantPast) > $0 }) ?? true {
                 "busy"
@@ -33,7 +34,8 @@ public enum AntigravityLive {
                 waitingFor: status == "waiting" ? WaitingReason.permissionPrompt : nil,
                 statusUpdatedAt: (file?.modified ?? tab.opened).timeIntervalSince1970 * 1000 + Double(waitingIndex ?? 0),
                 startedAt: tab.opened.timeIntervalSince1970 * 1000,
-                observesWaiting: step != nil
+                observesWaiting: step != nil,
+                turnError: status == "idle" ? failure?.message : nil
             )
         }
     }

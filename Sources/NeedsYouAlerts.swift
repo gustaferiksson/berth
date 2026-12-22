@@ -34,7 +34,7 @@ enum NeedsYouAlerts {
             let content = UNMutableNotificationContent()
             content.title = summary?.title ?? project
             content.subtitle = summary == nil ? "" : project
-            content.body = session.waitingFor.map { String($0.prefix(60)) } ?? ""
+            content.body = (session.waitingFor ?? session.turnError).map { String($0.prefix(60)) } ?? ""
             content.userInfo = ["sessionID": session.sessionId]
             if logsInsteadOfPosting {
                 print("would notify \(session.sessionId): \(content.title) | \(content.subtitle) | \(content.body)")

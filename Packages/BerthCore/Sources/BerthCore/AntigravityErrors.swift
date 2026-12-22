@@ -23,8 +23,8 @@ enum AntigravityErrors {
         rows(in: database, query: "SELECT idx, step_payload FROM steps WHERE step_type = \(errorStepType) ORDER BY idx")
     }
 
-    static func endsTurn(_ database: URL) -> Bool {
-        !rows(in: database, query: "SELECT idx, step_payload FROM steps WHERE idx = (SELECT MAX(idx) FROM steps) AND step_type = \(errorStepType)").isEmpty
+    static func turnEndingFailure(in database: URL) -> Failure? {
+        rows(in: database, query: "SELECT idx, step_payload FROM steps WHERE idx = (SELECT MAX(idx) FROM steps) AND step_type = \(errorStepType)").first
     }
 
     private static func rows(in url: URL, query: String) -> [Failure] {

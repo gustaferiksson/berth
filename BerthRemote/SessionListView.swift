@@ -264,7 +264,7 @@ private enum SessionStatusFilter: CaseIterable, Identifiable {
     func matches(_ session: RemoteSession) -> Bool {
         switch self {
         case .all: true
-        case .needsYou: session.status == "waiting"
+        case .needsYou: session.status == "waiting" || session.turnError != nil
         case .working: session.status == "busy"
         case .unread: session.isUnread == true
         case .flagged: session.isFlagged == true
@@ -583,6 +583,11 @@ private struct SessionStatusSlot: View {
                 Image(systemName: "exclamationmark.circle")
                     .foregroundStyle(.orange)
                     .accessibilityLabel("Needs you")
+            } else if let turnError = session.turnError {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Stopped with an error")
+                    .accessibilityValue(turnError)
             } else if session.status == "busy" {
                 SessionWorkingDots(isCompacting: session.isCompacting == true)
             } else if session.status == "shell" {

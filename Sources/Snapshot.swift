@@ -415,6 +415,7 @@ enum Snapshot {
     }
 
     static let usesBusySidebar = UserDefaults.standard.bool(forKey: "snapshotBusySidebar")
+    private static let showsTurnError = UserDefaults.standard.bool(forKey: "snapshotTurnError")
 
     private static let busySidebar: BusySidebarFixture? = {
         guard usesBusySidebar else { return nil }
@@ -472,7 +473,8 @@ enum Snapshot {
             }
             let issueRefs = ["export-api", "export-tests", "retry-export"].contains(row.id) ? [BusySidebarFixture.exportIssue] : []
             let context = row.id == "rounding" ? SessionContext(model: "fixture", tokens: 162_000, window: 200_000) : nil
-            return SessionSummary(id: "busy-\(row.id)", cwd: folder, title: row.title, lastActivity: now - Double(2 + index * index * index) * 60, branch: branch, issueRefs: issueRefs, context: context, recap: Self.busyRecaps[row.id])
+            let turnError = showsTurnError && row.id == "tax-rates" ? "API error. Can’t reach the API server, check your internet or DNS (ENOTFOUND)" : nil
+            return SessionSummary(id: "busy-\(row.id)", cwd: folder, title: row.title, lastActivity: now - Double(2 + index * index * index) * 60, branch: branch, issueRefs: issueRefs, context: context, recap: Self.busyRecaps[row.id], turnError: turnError)
         }
         let scaled = (0..<UserDefaults.standard.integer(forKey: "snapshotBusySessions")).map { index in
             let project = "scale/repo-\(index % busyRepositoryCount)"
@@ -617,7 +619,7 @@ enum Snapshot {
             "busy-infra-working": (0, "busy", nil),
             "busy-mobile-working": (0, "busy", nil),
             "busy-infra-shell": (0, "shell", nil),
-        ]
+        ].merging(showsTurnError ? ["busy-tax-rates": (0, "idle", nil)] : [:]) { first, _ in first }
         store.fakeLiveSessions = fixture.sessions.compactMap { session in
             activity[session.id].map { pid, status, reason in
                 LiveSession(pid: pid, sessionId: session.id, cwd: session.cwd, status: status, waitingFor: reason)
