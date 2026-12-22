@@ -789,7 +789,7 @@ final class Store {
         }
         let selected = multiSelection.filter { item in if case let .session(id) = item { byID[id] != nil } else { true } }
         if selected != multiSelection { multiSelection = selected }
-        let waiting = Set(liveBySession.values.filter { if case .needsInput = $0.activity { true } else { false } }.map(\.sessionId))
+        let waiting = Set(liveBySession.values.filter { if case .needsInput = $0.activity { true } else { $0.turnError != nil } }.map(\.sessionId))
         let snooze = SessionSnooze.split(split.active, snoozes: snoozes, waiting: waiting, now: .now)
         let keptSnoozes = snooze.kept.merging(snoozes.filter { retained.contains($0.key) }) { first, _ in first }
         if hasScanned {
@@ -1246,7 +1246,13 @@ final class Store {
             } : []
             return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs))
         }
-        let byID = compactions.marking(Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }) { index.url(ofSession: $0) }
+        let byID = compactions.marking(Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }) { index.url(ofSession: $0) }.mapValues { live in
+            guard live.turnError == nil, live.activity == .idle, let turnError = sessionsByID[live.sessionId]?.turnError else { return live }
+
+            var failed = live
+            failed.turnError = turnError
+            return failed
+        }
         if byID != liveBySession {
             let previous = liveBySession
             liveBySession = byID

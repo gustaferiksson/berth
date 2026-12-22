@@ -51,7 +51,7 @@ extension Store {
         return switch status {
         case .all: true
         case .working: liveBySession[session.id]?.activity == .working
-        case .needsYou: if case .needsInput = liveBySession[session.id]?.activity { true } else { waitingDelegates > 0 }
+        case .needsYou: if case .needsInput = liveBySession[session.id]?.activity { true } else { liveBySession[session.id]?.turnError != nil || waitingDelegates > 0 }
         case .unread: isUnread(session)
         case .flagged: flaggedIDs.contains(session.id)
         case .shell: backgroundShellIDs.contains(session.id)
