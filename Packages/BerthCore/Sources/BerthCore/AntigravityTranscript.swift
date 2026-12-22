@@ -229,7 +229,7 @@ struct AntigravityTranscript: Equatable, Sendable {
         guard !text.isEmpty, text.count <= maxNoticeLength else { return nil }
 
         let isWakeUp = header.map { $0.1.contains("/task-") } == true && !text.hasPrefix("Task id ")
-        return isWakeUp ? "Woke up · \(text)" : text
+        return isWakeUp ? "Woke up for “\(text)”" : text
     }
 
     private static func toolUse(_ call: Step.ToolCall, toolID: String, date: Date?, encoder: JSONEncoder, textLimit: Int) -> RemoteEntry {

@@ -33,10 +33,11 @@ enum NeedsYouAlerts {
             let project = URL(filePath: summary?.checkout ?? session.cwd).lastPathComponent
             let content = UNMutableNotificationContent()
             content.title = summary?.title ?? project
-            content.body = ([project] + [session.waitingFor.map { String($0.prefix(60)) }].compactMap(\.self)).joined(separator: " · ")
+            content.subtitle = summary == nil ? "" : project
+            content.body = session.waitingFor.map { String($0.prefix(60)) } ?? ""
             content.userInfo = ["sessionID": session.sessionId]
             if logsInsteadOfPosting {
-                print("would notify \(session.sessionId): \(content.title) | \(content.body)")
+                print("would notify \(session.sessionId): \(content.title) | \(content.subtitle) | \(content.body)")
                 continue
             }
             post(UNNotificationRequest(identifier: session.sessionId, content: content, trigger: nil))

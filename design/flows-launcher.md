@@ -40,7 +40,7 @@ PR and issue sessions prefer checkouts known from session folders. Berth also sc
 
 The New Session scopes and Show in Review show the selection and its primary action in the bottom bar. ⌘K opens Actions for the selection, with ↑↓ and ↩. Escape closes Actions, backs out of an issue drill-down, clears the query, then closes the launcher. See [Launcher.swift](../Sources/Launcher.swift) and [BerthApp.swift](../Sources/BerthApp.swift).
 
-The launcher has modes (`LauncherMode`, `Store.launcherMode`, nil = closed): `.newSession` (⌘N) and `.search` (⇧⌘F, File ▸ Search Sessions…) share the glass panel, query field, highlighted row, ↑↓ and footer hints. `Store.launcherQuery` seeds the field when a mode opens. Closing focuses the selected tab's surface, unless Harbor is shown. Search shows one row per matching session (title, project · age, up to 2 snippets with the matched words bold in the foreground colour), newest first, at most 50, active and archived; ↩ runs `Store.activate(.session)` (the sidebar click path, locks respected).
+The launcher has modes (`LauncherMode`, `Store.launcherMode`, nil = closed): `.newSession` (⌘N) and `.search` (⇧⌘F, File ▸ Search Sessions…) share the glass panel, query field, highlighted row, ↑↓ and footer hints. `Store.launcherQuery` seeds the field when a mode opens. Closing focuses the selected tab's surface, unless Harbor is shown. Search shows one row per matching session (title, project and age, up to 2 snippets with the matched words bold in the foreground colour), newest first, at most 50, active and archived; ↩ runs `Store.activate(.session)` (the sidebar click path, locks respected).
 
 ## Command palette
 

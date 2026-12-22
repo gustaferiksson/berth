@@ -34,7 +34,7 @@ struct BackgroundWaitTests {
 
     @Test func pollingWhileTasksRunIsWaiting() throws {
         let waiting = try #require(try wait(after: [Self.call("Poll", "{}")]))
-        #expect(waiting.title == "Waiting on 1 agent · 1 shell")
+        #expect(waiting.title == "Waiting on \(["1 agent", "1 shell"].formatted(.list(type: .and)))")
         #expect(try waiting.since == Date("2026-11-01T10:02:00Z", strategy: .iso8601))
         #expect(waiting.waitsOnAgent)
         #expect(try wait(after: [Self.call("Poll", "{}")], onlyShells: true)?.waitsOnAgent == false)

@@ -20,7 +20,7 @@ The terminal and diff are cards: their hosting views are layer-clipped to 12 pt 
 
 Review's Committed base is chosen in this order (`ReviewChanges.baseReason`): the header menu's pick (`reviewBaseBranches`), the PR's `baseRefName`, the configured base (`gh-merge-base` or an upstream on another branch) when it isn't the default branch, the first candidate (the nearest `origin/` one, a local branch only when none), then the default branch. Candidates (`ReviewChanges.bases`) are local and `origin/` branches between the merge base with the default branch and HEAD (`for-each-ref --merged=HEAD --contains=<merge base>`), minus the own branch, its `origin/` twin and refs at HEAD or the merge base; a remote twin at the same commit wins, `origin/` refs before local branches, each nearest first, default branch last.
 
-The header's "→ base" is a plain-style `Menu` with an inline `Picker` ('ref · N commits', '· PR base'); Create Pull Request… adds 'against <base> with gh (--base <base>)' when the base isn't the default branch. Only the configured base is fetched. Two compares from `ReviewGit.changes` (the panel's only diff call): Uncommitted (HEAD to the working tree) and Committed (merge base to HEAD, none on the default branch or without a base).
+The header's "→ base" is a plain-style `Menu` with an inline `Picker` ('ref (N commits, PR base)'); Create Pull Request… adds 'against <base> with gh (--base <base>)' when the base isn't the default branch. Only the configured base is fetched. Two compares from `ReviewGit.changes` (the panel's only diff call): Uncommitted (HEAD to the working tree) and Committed (merge base to HEAD, none on the default branch or without a base).
 
 ## Review list and history
 

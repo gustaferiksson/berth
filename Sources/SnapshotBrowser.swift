@@ -22,7 +22,7 @@ extension Snapshot {
     private static let browserHistoryFixture: BrowserHistory = {
         let visits: [(address: String, title: String, daysAgo: Int, count: Int)] = [
             ("export.acme.test", "Acme Export", 0, 9),
-            ("code.acme.test/billing/invoices", "Invoices · acme/billing", 0, 6),
+            ("code.acme.test/billing/invoices", "acme/billing invoices", 0, 6),
             ("docs.acme.test/billing", "Billing documentation", 0, 4),
             ("status.acme.test", "Acme Status", 0, 2),
             ("acme.test/blog/export-csv", "Export invoices as CSV", 1, 5),

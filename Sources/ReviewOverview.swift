@@ -135,7 +135,7 @@ struct ReviewOverviewIssueCard: View {
                         Text(verbatim: "#\(issue.number)")
                             .monospacedDigit()
                         if sessionCount > 0 {
-                            Text("· ^[\(sessionCount) session](inflect: true)")
+                            Text("^[\(sessionCount) session](inflect: true)")
                         }
                     }
                     .font(.caption)
@@ -229,8 +229,7 @@ private struct ReviewOverviewPullRequestRow: View {
 
     var body: some View {
         let pullRequest = entry.pullRequest
-        let state = pullRequest.state == .open ? pullRequest.reviewDecision?.reviewAppearance(in: theme).label : pullRequest.state.rawValue
-        let caption = ["#\(entry.id.number)", showsRepository ? entry.id.repository.split(separator: "/").last.map(String.init) : nil, state].compactMap(\.self).joined(separator: " · ")
+        let decision = pullRequest.state == .open ? pullRequest.reviewDecision?.reviewAppearance(in: theme) : nil
         Button(action: open) {
             HStack(spacing: 8) {
                 OcticonImage(Octicon(pullRequest.state))
@@ -240,10 +239,23 @@ private struct ReviewOverviewPullRequestRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(pullRequest.title)
                         .lineLimit(1)
-                    Text(verbatim: caption)
-                        .font(.caption)
-                        .foregroundStyle(theme.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(verbatim: "#\(entry.id.number)")
+                            .monospacedDigit()
+                        if showsRepository, let repository = entry.id.repository.split(separator: "/").last {
+                            Text(verbatim: String(repository))
+                                .foregroundStyle(theme.merged.opacity(0.85))
+                        }
+                        if let decision {
+                            Text(verbatim: decision.label)
+                                .foregroundStyle(decision.color)
+                        } else if pullRequest.state != .open {
+                            Text(verbatim: pullRequest.state.rawValue)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                    .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 ReviewFileStats(additions: pullRequest.additions, deletions: pullRequest.deletions)

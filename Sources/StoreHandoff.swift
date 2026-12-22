@@ -49,7 +49,7 @@ extension Store {
         if let status = liveBySession[sessionID]?.status, status == "waiting" || status == "busy" { return nil }
 
         let isOne = tasks.count == 1
-        return "\(tab.agent.name) still has \(RemoteTask.summary(of: tasks).replacing(" · ", with: " and ")) running. \(isOne ? "It keeps" : "They keep") running in this session after the handoff, and \(target.name) won’t see \(isOne ? "its" : "their") results."
+        return "\(tab.agent.name) still has \(RemoteTask.summary(of: tasks)) running. \(isOne ? "It keeps" : "They keep") running in this session after the handoff, and \(target.name) won’t see \(isOne ? "its" : "their") results."
     }
 
     func reviewOpener(of sessionID: String) -> () -> Void {

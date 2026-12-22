@@ -143,7 +143,7 @@ struct TranscriptActivityTests {
 
         #expect(tasks.map(\.title) == ["Watch downloads until the upload line appears"])
         #expect(RemoteTask.summary(of: tasks) == "1 monitor")
-        #expect(RemoteTask.summary(of: activity(launches).tasks(of: live, now: now) { _ in false }) == "1 agent · 1 shell · 1 monitor")
+        #expect(RemoteTask.summary(of: activity(launches).tasks(of: live, now: now) { _ in false }) == ["1 agent", "1 shell", "1 monitor"].formatted(.list(type: .and)))
     }
 
     private let movedShell = [

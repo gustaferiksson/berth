@@ -1749,7 +1749,7 @@ extension Snapshot {
             for task in model.tasks { print("  running \(task.kind) \(task.title) \(task.agentType ?? "")") }
             if UserDefaults.standard.bool(forKey: "snapshotConversationWaiting") {
                 let wait = model.backgroundWait(with: store.liveBySession[conversationSession])
-                let expected = UserDefaults.standard.bool(forKey: "snapshotConversationScriptAgents") ? "3 agents · 2 shells" : "1 agent · 2 shells"
+                let expected = UserDefaults.standard.bool(forKey: "snapshotConversationScriptAgents") ? "3 agents and 2 shells" : "1 agent and 2 shells"
                 print("status line \(wait?.title ?? "Working") probe \(wait?.tasks == expected ? "PASS" : "FAIL")")
             }
             if UserDefaults.standard.bool(forKey: "snapshotConversationStopProcessShell"), let shell = processShell, let id = model.processShellIDs.first {

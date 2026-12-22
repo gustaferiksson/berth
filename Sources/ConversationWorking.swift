@@ -34,8 +34,8 @@ struct ConversationWorking: View {
                 waitingLabel
             }
             if !isCompacting, let since = wait?.since ?? since {
-                Text(verbatim: "·")
                 ConversationElapsed(since: since)
+                    .foregroundStyle(theme.secondary)
             }
         }
         .accessibilityElement(children: .combine)

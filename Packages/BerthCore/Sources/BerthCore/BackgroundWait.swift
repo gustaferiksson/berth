@@ -28,7 +28,7 @@ public struct BackgroundWait: Equatable, Sendable {
             let count = running.count { $0.kind == kind }
             return count == 0 ? nil : "\(count) \(count == 1 ? one : many)"
         }
-        self.init(tasks: counts.isEmpty ? "background tasks" : counts.joined(separator: " · "), since: streak.compactMap(\.date).min(), waitsOnAgent: running.contains { $0.kind == .agent })
+        self.init(tasks: counts.isEmpty ? "background tasks" : counts.formatted(.list(type: .and)), since: streak.compactMap(\.date).min(), waitsOnAgent: running.contains { $0.kind == .agent })
     }
 
     static func isWait(_ use: RemoteEntry) -> Bool {

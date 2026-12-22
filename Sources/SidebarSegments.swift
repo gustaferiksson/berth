@@ -84,7 +84,7 @@ private struct ItemScopeRow: View {
                 Text(scope.title)
                     .lineLimit(1)
                     .frame(height: SidebarRowLayout.titleLineHeight, alignment: .leading)
-                Text(counts.map { "\($0.open) open · \($0.closed) closed" } ?? " ")
+                Text(counts.map { "\($0.open) open, \($0.closed) closed" } ?? " ")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

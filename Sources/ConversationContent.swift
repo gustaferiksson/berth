@@ -314,7 +314,7 @@ struct ConversationPrompt: View {
         let fullLines = output.map { (text: $0, isError: false) } + errors.map { (text: $0, isError: true) }
         let movedID = entry.name == "bash" ? entry.shellOutput?.firstMatch(of: /^Command did not complete within its \d+s timeout and was moved to the background \(ID: ([A-Za-z0-9_-]+)\)/)?.1 : nil
         let collapsesNotice = movedID != nil && !isExpanded
-        let lines = movedID.flatMap { collapsesNotice ? [(text: Substring("Moved to the background · \($0)"), isError: false)] : nil } ?? fullLines
+        let lines = movedID.flatMap { collapsesNotice ? [(text: Substring("Moved to the background as \($0)"), isError: false)] : nil } ?? fullLines
         let moreLines = movedID == nil ? lines.count - 4 : 1
 
         if !lines.isEmpty {
@@ -751,17 +751,17 @@ struct ConversationToolRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         Text("Running")
                         if call.use.name == "REPL", let foreground {
                             Text(verbatim: foreground.command.prefix { $0 != "\n" }.description)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Text(verbatim: "·")
                             ConversationElapsed(since: foreground.started)
+                                .opacity(0.7)
                         } else if let started = call.use.date {
-                            Text(verbatim: "·")
                             ConversationElapsed(since: started)
+                                .opacity(0.7)
                         }
                     }
                     .foregroundStyle(theme.secondary)
@@ -961,7 +961,7 @@ struct ConversationTaskRow: View {
     private func caption(isStopped: Bool, foreground: TimeInterval?) -> some View {
         let type = task?.agentType ?? call.agentType ?? (call.kind == .agent ? "Agent" : "Shell")
         if isStopped {
-            Text(verbatim: "Stopped · \(type)")
+            Text(verbatim: "\(type) stopped")
         } else {
             TimelineView(.every(1, paused: !isShown)) { context in
                 let elapsed = task.map { Duration.seconds(max(0, context.date.timeIntervalSince($0.started)).rounded(.down)) } ?? foreground.map { Duration.seconds($0.rounded()) }
@@ -971,7 +971,7 @@ struct ConversationTaskRow: View {
                     task?.tokens.map { "\($0.formatted(.number.notation(.compactName))) tokens" },
                     elapsed?.formatted(elapsedFormat),
                 ].compactMap(\.self)
-                Text(verbatim: parts.joined(separator: " · "))
+                Text(verbatim: parts.joined(separator: ", "))
                     .monospacedDigit()
             }
         }

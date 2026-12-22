@@ -9,7 +9,7 @@ extension RemoteTask {
         guard let toolCount else { return nil }
 
         let tokenText = tokens.map { Text(verbatim: $0.formatted(.number.notation(.compactName))).monospaced() }
-        return Text("\(Text(toolCount.formatted()).monospaced()) tool \(toolCount == 1 ? "use" : "uses")\(tokenText.map { Text(" · \($0) tokens") } ?? Text(verbatim: ""))")
+        return Text("\(Text(toolCount.formatted()).monospaced()) tool \(toolCount == 1 ? "use" : "uses")\(tokenText.map { Text(", \($0) tokens") } ?? Text(verbatim: ""))")
     }
 }
 
@@ -155,9 +155,12 @@ private struct TaskRow: View {
                         .lineLimit(1)
                 }
                 if task.kind == RemoteTask.agent {
-                    Text("\(Text(task.agentType ?? "Subagent"))\(task.stats.map { Text(" · \($0)") } ?? Text(verbatim: ""))")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(task.agentType ?? "Subagent")
+                        if let stats = task.stats { stats.foregroundStyle(.tertiary) }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     if let call = task.call {
                         Text(call.phrase)
                             .font(.footnote)

@@ -462,7 +462,7 @@ public extension RemoteTask {
                 let count = tasks.count { kinds.contains($0.kind) }
                 return count == 0 ? nil : "\(count) \(count == 1 ? one : many)"
             }
-        return counts.isEmpty ? "\(tasks.count) running" : counts.joined(separator: " · ")
+        return counts.isEmpty ? "\(tasks.count) running" : counts.formatted(.list(type: .and))
     }
 }
 

@@ -90,15 +90,15 @@ struct ProjectItemRow: View {
         ].compactMap(\.self)
     }
 
-    private var metadata: String {
-        let reference = item.repository.flatMap { repository in item.number.map { "\(repository) #\($0)" } }
-        return [reference, item.updatedAt.map { age(since: $0) }].compactMap(\.self).joined(separator: " · ")
+    private var reference: String? {
+        item.repository.flatMap { repository in item.number.map { "\(repository) #\($0)" } }
     }
 
     var body: some View {
         LauncherRowFrame(symbol: symbol, tint: tint, title: item.title, secondary: secondary, isHighlighted: isHighlighted) {
             HStack(spacing: 8) {
-                if !metadata.isEmpty { LauncherRowDetail(metadata) }
+                if let reference { LauncherRowDetail(reference) }
+                if let updatedAt = item.updatedAt { LauncherRowDetail(age(since: updatedAt)) }
                 if item.kind == .draft || item.isDraftPullRequest { LauncherRowDetail("Draft") }
                 if sessions > 0 { LauncherRowDetail(String(sessions), symbol: "bubble.left") }
             }

@@ -38,7 +38,7 @@ private struct ReviewImageSide: Identifiable {
     }
 
     var detail: String {
-        "\(Int(pixels.width)) × \(Int(pixels.height)) px · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))"
+        "\(Int(pixels.width)) × \(Int(pixels.height)) px, \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))"
     }
 }
 

@@ -1280,7 +1280,7 @@ struct ReviewFileList: View {
             Picker("Compare Against", selection: Binding(get: { base }, set: { target.pickBase($0) })) {
                 ForEach(candidates, id: \.ref) { candidate in
                     let isPullRequestBase = pullRequestBase.map { candidate.ref == $0 || candidate.ref == "origin/\($0)" } ?? false
-                    Text("\(candidate.ref) · \(candidate.distance) \(candidate.distance == 1 ? "commit" : "commits")\(isPullRequestBase ? " · PR base" : "")")
+                    Text("\(candidate.ref) (\(candidate.distance) \(candidate.distance == 1 ? "commit" : "commits")\(isPullRequestBase ? ", PR base" : ""))")
                         .tag(candidate.ref)
                 }
             }
@@ -2042,18 +2042,18 @@ private struct ReviewDocumentStrip: View {
         case .range: document.pullRequestNumber.map { " (PR #\($0))" } ?? ""
         case nil: ""
         }
-        let title = if let agent = document.agent {
-            store.sessionsByID[agent]?.title ?? "Agent"
+        let (title, detail): (String, String?) = if let agent = document.agent {
+            (store.sessionsByID[agent]?.title ?? "Agent", nil)
         } else if let subagent = document.subagent {
-            subagent.title
+            (subagent.title, nil)
         } else if let item = document.item {
-            "#\(item.number) \(store.itemTitles[item] ?? "")".trimmingCharacters(in: .whitespaces)
+            ("#\(item.number) \(store.itemTitles[item] ?? "")".trimmingCharacters(in: .whitespaces), nil)
         } else if let number = document.pullRequestNumber {
-            document.pullRequestTab == nil ? "PR #\(number) · \(name)" : "PR #\(number)"
+            document.pullRequestTab == nil ? (name, "PR #\(number)") : ("PR #\(number)", nil)
         } else if document.compare?.isHistorical == true {
-            name + compare
+            (name + compare, nil)
         } else {
-            name
+            (name, nil)
         }
         let symbol = if document.agent != nil || document.subagent != nil {
             SidebarSegment.sessions.symbol
@@ -2071,7 +2071,8 @@ private struct ReviewDocumentStrip: View {
         let previewHint = if !tab.isPreview { "" } else if model.isReadOnly(document) { ". Double-click to keep this preview tab." } else { ". Double-click or edit to keep this preview tab." }
         return DocumentTabItem(
             id: tab.id,
-            title: parents.isEmpty ? title : "\(title) · \(parents.joined(separator: "/"))",
+            title: title,
+            detail: parents.isEmpty ? detail : [detail, parents.joined(separator: "/")].compactMap(\.self).joined(separator: " "),
             help: "\(document.path.isEmpty ? title : document.path + compare)\(previewHint)",
             symbol: symbol,
             dot: document.agent.flatMap(agentDot) ?? document.subagent.flatMap(subagentDot),

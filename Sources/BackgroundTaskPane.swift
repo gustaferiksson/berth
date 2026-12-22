@@ -344,11 +344,19 @@ private struct TaskStatusLine: View {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     let elapsed = task.elapsed(at: timeline.date).formatted(elapsedFormat)
                     let label = delegate?.status.label ?? "Running"
-                    Text(verbatim: "\(name) · \(showsRunningLabel ? label + " · " : "")\(elapsed)")
-                        .accessibilityLabel("\(name), \(label) for \(elapsed)")
+                    HStack(spacing: 6) {
+                        Text(verbatim: name)
+                        if showsRunningLabel { Text(verbatim: label) }
+                        Text(verbatim: elapsed).foregroundStyle(theme.secondary)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(name), \(label) for \(elapsed)")
                 }
             } else {
-                Text("\(name) · \(delegate?.status.label ?? task.status.title)")
+                HStack(spacing: 6) {
+                    Text(verbatim: name)
+                    Text(delegate?.status.label ?? task.status.title).foregroundStyle(theme.secondary)
+                }
             }
         }
         .font(.caption.monospacedDigit())

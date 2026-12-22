@@ -140,11 +140,15 @@ struct LauncherRowFrame<Trailing: View>: View {
                     .lineLimit(1)
 
                 if !secondary.isEmpty {
-                    Text(verbatim: secondary.joined(separator: " · "))
-                        .font(monospacedSecondary ? .caption.monospaced() : .caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(monospacedSecondary ? .middle : .tail)
+                    HStack(spacing: 8) {
+                        ForEach(Array(secondary.enumerated()), id: \.offset) { index, part in
+                            Text(verbatim: part)
+                                .foregroundStyle(index == 0 ? .secondary : .tertiary)
+                        }
+                    }
+                    .font(monospacedSecondary ? .caption.monospaced() : .caption)
+                    .lineLimit(1)
+                    .truncationMode(monospacedSecondary ? .middle : .tail)
                 }
 
                 ForEach(Array(snippets.enumerated()), id: \.offset) { _, snippet in

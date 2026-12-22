@@ -30,7 +30,7 @@ struct AntigravityUsageTests {
         let groups = UsageGroup.groups(claude: nil, codex: nil, antigravity: usage, at: now)
         let rolledOver = try #require(groups.first?.alsoTracked.first?.windows.first)
         #expect(rolledOver.used == 0)
-        #expect(rolledOver.summary(at: now, harness: "Antigravity") == "Resets when you next use Antigravity · 0% used")
+        #expect(rolledOver.summary(at: now, harness: "Antigravity") == "Resets when you next use Antigravity, 0% used")
     }
 
     @Test func rejectsGarbageAndAcceptsValidRowsAmongIt() throws {

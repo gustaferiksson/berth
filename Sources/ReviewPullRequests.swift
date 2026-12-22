@@ -404,7 +404,7 @@ struct ReviewCompactPullRequestRow: View {
                         Circle()
                             .fill(tint)
                             .frame(width: 6, height: 6)
-                            .help("\(checksLabel) · \(decisionLabel)")
+                            .help("\(checksLabel), \(decisionLabel)")
                             .accessibilityLabel("\(checksLabel), \(decisionLabel)")
                         if pullRequest.commentCount > 0 {
                             Label(pullRequest.commentCount.formatted(), systemImage: "bubble.left")

@@ -18,7 +18,7 @@ struct PlanUsageTests {
 
     @Test func summaryReadsResetUsedAndPace() {
         let now = reset.addingTimeInterval(-(2 * 3600 + 14 * 60))
-        #expect(window(used: 0.63).summary(at: now) == "Resets in 2h 14m · 63% used · pace 55%")
+        #expect(window(used: 0.63).summary(at: now) == "Resets in 2h 14m, 63% used, pace 55%")
         #expect(window(used: 0.63).summary(at: reset.addingTimeInterval(-30)).hasPrefix("Resets in 1m"))
     }
 
@@ -70,7 +70,7 @@ struct PlanUsageTests {
         let now = try #require(ISO8601DateFormatter().date(from: "2027-01-15T08:00:00Z"))
         #expect(usage.current(at: now).map(\.id) == ["five_hour", "seven_day"])
         #expect(usage.current(at: now)[0].usedPercent == 0)
-        #expect(usage.current(at: now)[0].summary(at: now) == "Resets when you next use Claude · 0% used")
+        #expect(usage.current(at: now)[0].summary(at: now) == "Resets when you next use Claude, 0% used")
         #expect(usage.current(at: now)[1].usedPercent == 18)
     }
 

@@ -705,7 +705,7 @@ struct ReviewBranchCard: View {
             .labelStyle(CompactLabel())
             .font(.callout.weight(.medium))
             .fixedSize()
-            .help("Checks · \(checks.passed) passed, \(checks.failed) failed, \(checks.running) running")
+            .help("\(checks.passed) checks passed, \(checks.failed) failed, \(checks.running) running")
         }
         HStack(spacing: 6) {
             if let files = detail?.changedFiles { Text("\(files) \(files == 1 ? "file" : "files")") }

@@ -81,12 +81,12 @@ struct StatsView: View {
             HStack(alignment: .top, spacing: 12) {
                 tile("Sessions this week", stats.sessionsThisWeek.formatted(), weekStart)
                 tile("Prompts this week", stats.promptsThisWeek.formatted(), weekStart)
-                tile("Longest session", stats.longestSession.map { Duration.seconds($0.active).formatted(.units(allowed: [.hours, .minutes], width: .narrow)) } ?? "–", stats.longestSession.map { "Active time · \($0.title)" })
+                tile("Longest session", stats.longestSession.map { Duration.seconds($0.active).formatted(.units(allowed: [.hours, .minutes], width: .narrow)) } ?? "–", stats.longestSession.map { "Active time in “\($0.title)”" })
                 tile("Most active project", stats.mostActiveProject?.project ?? "–", stats.mostActiveProject.map { "\($0.count.formatted()) prompts" })
             }
             section("Tokens per day", "Input, cache writes and output, by project") {
                 tokensChart(stats, colors: colors)
-                Text("30 days: \(compact(stats.totals.input)) input · \(compact(stats.totals.output)) output · \(compact(stats.totals.cacheWrite)) cache writes · \(compact(stats.totals.cacheRead)) cache reads")
+                Text("\(compact(stats.totals.input)) input, \(compact(stats.totals.output)) output, \(compact(stats.totals.cacheWrite)) cache writes and \(compact(stats.totals.cacheRead)) cache reads in 30 days")
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(theme.secondary)

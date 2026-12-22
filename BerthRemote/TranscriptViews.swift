@@ -172,7 +172,7 @@ private struct WorkingStatus: View {
         TimelineView(.animation(minimumInterval: 1, paused: scenePhase != .active)) { context in
             Label {
                 if let since {
-                    Text("Working · \(Duration.seconds(max(0, context.date.timeIntervalSince(since)).rounded(.down)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)))")
+                    Text("Working for \(Duration.seconds(max(0, context.date.timeIntervalSince(since)).rounded(.down)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)))")
                         .monospacedDigit()
                 } else {
                     Text("Working")
@@ -751,8 +751,7 @@ private struct ToolCallRow: View {
     var body: some View {
         let isError = call.result?.isError == true
         let isWaiting = live == .waiting(call.id)
-        let verb = Text(live == nil ? call.verb.past : isWaiting ? (call.use.name == "AskUserQuestion" ? "Waiting for your answer" : "Waiting for approval") : call.verb.present)
-        let separator = isWaiting ? " · " : " "
+        let verb = Text(live == nil ? call.verb.past : isWaiting ? (call.use.name == "AskUserQuestion" ? "Waiting for your answer" : "Waiting for approval") : call.verb.present).fontWeight(isWaiting ? .semibold : nil)
         let subject = Text(call.subject).font([.command, .read, .edit, .search, .other].contains(call.kind) ? .subheadline.monospaced() : .subheadline)
         let description = [.command, .agent].contains(call.kind) ? call.use.detail.flatMap { $0.isEmpty ? nil : $0 } : nil
         let fixed: String? = switch call.use.name {
@@ -760,7 +759,7 @@ private struct ToolCallRow: View {
         case "REPL": call.use.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Running a script"
         default: nil
         }
-        let title = fixed.map { Text(verbatim: $0) } ?? description.map { isWaiting ? Text("\(verb)\(separator)\($0)") : Text($0) } ?? Text("\(verb)\(separator)\(subject)")
+        let title = fixed.map { Text(verbatim: $0) } ?? description.map { isWaiting ? Text("\(verb) \($0)") : Text($0) } ?? Text("\(verb) \(subject)")
 
         VStack(alignment: .leading, spacing: 8) {
             DisclosureGroup(isExpanded: $isExpanded) {

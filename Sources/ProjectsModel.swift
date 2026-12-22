@@ -106,7 +106,7 @@ final class ProjectsModel {
 
     func statusLabels(for pullRequests: [SessionPullRequest]) -> [String: String] {
         let labels = pullRequests.compactMap { pullRequest in
-            status(forRepository: pullRequest.repository, number: pullRequest.number).map { ("\(pullRequest.repository.lowercased())#\(pullRequest.number)", "\($0.statusName) · \($0.projectTitle)") }
+            status(forRepository: pullRequest.repository, number: pullRequest.number).map { ("\(pullRequest.repository.lowercased())#\(pullRequest.number)", "\($0.statusName) in \($0.projectTitle)") }
         }
         return Dictionary(labels) { first, _ in first }
     }

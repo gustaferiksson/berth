@@ -175,7 +175,7 @@ struct AntigravityTranscriptTests {
         #expect(entries.filter { $0.name == "notice" }.map(\.text) == [
             #"Task id "s/task-4" finished with result: Duration: 20s"#,
             #"Task id "s/task-5" was canceled with result: none"#,
-            "Woke up · Check the lantern",
+            "Woke up for “Check the lantern”",
         ])
         #expect(Turn.turns(from: entries).flatMap(\.parts).allSatisfy { part in
             guard case let .work(calls) = part else { return true }
