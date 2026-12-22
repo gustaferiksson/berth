@@ -679,10 +679,10 @@ struct ReviewFileList: View {
                     if isFiltering { filteredSections } else { overviewRows(task) }
                 }
             } else {
-                pullRequestStrip
                 if availableScopes.count > 1 {
                     ReviewScopeBar(scopes: availableScopes.map { (scope: $0, count: count(of: $0), isCapped: $0 == .pullRequests && store.pullRequestMemory.isFull(sessionID)) }, selection: scope, select: select)
                 }
+                if scope != .pullRequests { pullRequestStrip }
                 changesList(changes)
             }
             filterField

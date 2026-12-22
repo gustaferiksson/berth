@@ -131,7 +131,7 @@ private struct NativeSegmentedTabs<Value: Hashable>: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context: Context) -> CGSize? {
         let fitting = context.coordinator.fitting ?? control.fittingSize
-        context.coordinator.fitting = fitting
+        if control.window != nil, fitting.height > 0 { context.coordinator.fitting = fitting }
         guard let width = proposal.width, width.isFinite else { return fitting }
 
         return CGSize(width: width, height: fitting.height)
