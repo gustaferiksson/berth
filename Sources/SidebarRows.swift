@@ -105,9 +105,7 @@ struct SessionRow: View {
     }
 
     private var liveLine: LiveLineText {
-        let project = URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent
-        let lead = [secondLine.showsProject ? project : nil, secondLine.showsBranch ? session.branch : nil].compactMap(\.self).joined(separator: " · ")
-        let prefix = lead.isEmpty ? nil : lead
+        let prefix = SecondLinePrefix(project: secondLine.showsProject ? projectName : nil, branch: secondLine.showsBranch ? session.branch : nil)
         let own = row.status
         if case let .needsYou(reason) = own {
             let request = if case let .waitsFor(text) = row.line { text } else { LiveLine.request(reason) }
@@ -121,7 +119,7 @@ struct SessionRow: View {
             let doing: String? = if let wait = row.wait { wait.title } else if case let .doing(text) = row.line { text } else { nil }
             return LiveLineText(prefix: prefix, text: doing ?? session.recap ?? "Working", tone: .working, phase: breathingPhase(for: "\(session.id)"))
         }
-        guard let recap = session.recap else { return LiveLineText(text: prefix ?? [project, session.branch].compactMap(\.self).joined(separator: " · "), tone: .settled) }
+        guard let recap = session.recap else { return LiveLineText(prefix: prefix.isEmpty ? SecondLinePrefix(project: projectName, branch: session.branch) : prefix, text: nil, tone: .settled) }
 
         return LiveLineText(prefix: prefix, text: recap, tone: .settled)
     }
@@ -142,19 +140,16 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             titleLine
             if !secondLine.isEmpty {
-                Text(verbatim: secondLineDetail)
+                SecondLineText(prefix: SecondLinePrefix(project: secondLine.showsProject ? projectName : nil, branch: secondLine.showsBranch ? session.branch : nil), text: secondLine.showsActivity ? session.recap : nil, tint: .secondary)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
                     .padding(.leading, StatusSlot.width + Self.columnSpacing)
                     .frame(height: SidebarRowLayout.extraLineHeight)
             }
         }
     }
 
-    private var secondLineDetail: String {
-        let project = URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent
-        return [secondLine.showsProject ? project : nil, secondLine.showsBranch ? session.branch : nil, secondLine.showsActivity ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
+    private var projectName: String {
+        URL(filePath: store.repositoryRoots[session.checkout] ?? session.checkout).lastPathComponent
     }
 
     private var titleContent: some View {
@@ -398,8 +393,8 @@ private struct LiveLineText: View {
         case needsYou, working, settled
     }
 
-    var prefix: String?
-    let text: String
+    var prefix = SecondLinePrefix()
+    let text: String?
     let tone: Tone
     var phase = 0.0
     @Environment(\.ghosttyTheme) private var theme
@@ -420,10 +415,50 @@ private struct LiveLineText: View {
     }
 
     private func line(tint: Color) -> some View {
-        let lead = Text(verbatim: prefix.map { "\($0) · " } ?? "").foregroundStyle(Color.secondary)
-        return Text("\(lead)\(Text(verbatim: text).foregroundStyle(tint))")
+        SecondLineText(prefix: prefix, text: text, tint: tint)
             .font(.subheadline)
-            .lineLimit(1)
+    }
+}
+
+private struct SecondLinePrefix {
+    var project: String?
+    var branch: String?
+
+    var isEmpty: Bool { project == nil && branch == nil }
+}
+
+private extension String {
+    func middleTruncated(to limit: Int) -> String {
+        guard count > limit else { return self }
+
+        return "\(prefix(limit / 2))…\(suffix(limit - limit / 2 - 1))"
+    }
+}
+
+private struct SecondLineText: View {
+    let prefix: SecondLinePrefix
+    let text: String?
+    let tint: Color
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let project = prefix.project {
+                Text(verbatim: project.middleTruncated(to: 18))
+                    .foregroundStyle(theme.merged.opacity(0.85))
+                    .lineLimit(1)
+            }
+            if let branch = prefix.branch {
+                Text(verbatim: branch.middleTruncated(to: 16))
+                    .foregroundStyle(theme.branch.opacity(0.85))
+                    .lineLimit(1)
+            }
+            if let text {
+                Text(verbatim: text)
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+            }
+        }
     }
 }
 
