@@ -26,6 +26,27 @@ extension Snapshot {
         window.makeFirstResponder(table)
     }
 
+    static func probeRevealPullRequest(store: Store, own: String, window: NSWindow, save: (String) -> Void) async {
+        guard let pullRequest = store.reviewModels[own]?.changes.flatMap({ store.pullRequests(inRoot: nil, of: own, branch: $0.branch).first }), let link = pullRequest.link else { return print("reveal pull request: FAIL, no branch pull request") }
+
+        if let pane = UserDefaults.standard.string(forKey: "snapshotTasksReviewReveal").flatMap(SessionPane.init(rawValue:)), let session = store.selectedTabID {
+            store.sessionPanes[session] = pane
+        } else {
+            store.showsReviewPanel = false
+        }
+        try? await Task.sleep(for: .seconds(1))
+        save(".reveal-start.png")
+        store.reveal(.pullRequest(link))
+        for (index, delay) in [0.05, 0.3, 1.5].enumerated() {
+            try? await Task.sleep(for: .seconds(delay))
+            let controls = descendantViews(window.contentView ?? NSView()).compactMap { $0 as? NSSegmentedControl }
+            let sizes = controls.map { "\($0.accessibilityLabel() ?? "-") frame \(Int($0.frame.width))x\(Int($0.frame.height)) fitting \(Int($0.fittingSize.width))x\(Int($0.fittingSize.height))" }
+            let fits = !controls.isEmpty && controls.allSatisfy { abs($0.frame.height - $0.fittingSize.height) < 0.5 }
+            print("reveal pull request \(index): scope \(store.reviewScopes[own] ?? "-"), controls \(sizes) \(fits ? "PASS" : "FAIL")")
+            save(".reveal-\(index).png")
+        }
+    }
+
     private static func descendantViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendantViews) }
 
     static func seedReviewSinceAndMarks(store: Store, model: ReviewModel) async {
@@ -269,6 +290,10 @@ extension Snapshot {
         }
         describeRepositories("at start")
         save(".stack.png")
+        if UserDefaults.standard.string(forKey: "snapshotTasksReviewReveal") != nil {
+            await probeRevealPullRequest(store: store, own: own, window: window, save: save)
+            return
+        }
         if reviewSections == "single", UserDefaults.standard.bool(forKey: "snapshotReviewStackedRows") {
             await probeStackedPullRequest(store: store, own: own, save: save)
             return
