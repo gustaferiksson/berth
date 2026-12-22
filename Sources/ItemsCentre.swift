@@ -254,7 +254,7 @@ private struct ItemRowView: View, Equatable {
                 HStack(spacing: 6) {
                     Text(opened)
                         .layoutPriority(1)
-                    Text(item.repository).foregroundStyle(theme.merged.opacity(0.85))
+                    Text(item.repository).foregroundStyle(.tertiary)
                     if item.state == .open || item.state == .draft, let decision = item.reviewDecision?.reviewAppearance(in: theme) {
                         Text(decision.label).foregroundStyle(decision.color)
                     }

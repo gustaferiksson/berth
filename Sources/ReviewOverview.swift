@@ -244,7 +244,7 @@ private struct ReviewOverviewPullRequestRow: View {
                             .monospacedDigit()
                         if showsRepository, let repository = entry.id.repository.split(separator: "/").last {
                             Text(verbatim: String(repository))
-                                .foregroundStyle(theme.merged.opacity(0.85))
+                                .foregroundStyle(.tertiary)
                         }
                         if let decision {
                             Text(verbatim: decision.label)

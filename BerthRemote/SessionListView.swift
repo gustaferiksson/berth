@@ -483,7 +483,7 @@ private struct SessionRowLabel: View {
 
     var body: some View {
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
-        let repo = Text(verbatim: URL(filePath: session.folder).lastPathComponent).foregroundStyle(Color.purple)
+        let repo = Text(verbatim: URL(filePath: session.folder).lastPathComponent).foregroundStyle(.tertiary)
         let location = session.branch.map { Text("\(repo) \(Text(verbatim: $0).foregroundStyle(Color.teal))") } ?? repo
         let subtitle = location
             .font(.subheadline)

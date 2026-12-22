@@ -226,7 +226,7 @@ struct RepoAndBranch: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(verbatim: URL(filePath: checkout).lastPathComponent)
-                .foregroundStyle(theme.merged.opacity(0.85))
+                .foregroundStyle(.tertiary)
             if let branch {
                 Text(verbatim: branch)
                     .foregroundStyle(theme.branch.opacity(0.85))
@@ -438,7 +438,7 @@ private struct SecondLineText: View {
         HStack(spacing: 6) {
             if let project = prefix.project {
                 Text(verbatim: project.middleTruncated(to: 18))
-                    .foregroundStyle(theme.merged.opacity(0.85))
+                    .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
             if let branch = prefix.branch {

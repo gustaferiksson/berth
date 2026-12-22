@@ -127,7 +127,7 @@ struct TaskHoverCard: View {
                     Text(verbatim: member.repository)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .foregroundStyle(theme.merged.opacity(0.85))
+                        .foregroundStyle(.tertiary)
                     if let branch = session.branch {
                         Text(verbatim: branch)
                             .lineLimit(1)
