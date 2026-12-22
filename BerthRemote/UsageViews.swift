@@ -208,9 +208,9 @@ private struct UsageRing: View {
 extension UsageGroup {
     func spoken(_ window: UsageWindow? = nil, at now: Date, modelName: String? = nil) -> String {
         let windows = window.map { [$0] } ?? windows
-        let model = (modelName ?? subtitle).map { "\($0), " } ?? ""
+        let model = (modelName ?? subtitle).map { "\($0). " } ?? ""
         let current = windows.map { usage in
-            let title = window == nil ? "\(usage.title), " : ""
+            let title = window == nil ? "\(usage.title). " : ""
             let pace = usage.isAhead(at: now) ? ", ahead of pace" : ""
             return "\(title)\(usage.summary(at: now, harness: name))\(pace)"
         }.joined(separator: ". ")

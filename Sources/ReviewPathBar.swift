@@ -79,6 +79,10 @@ struct ReviewPathBar: View {
                 .fixedSize()
                 .help("Choose a changed file")
             } else {
+                if document.pullRequestLink == nil, let number = document.pullRequestNumber {
+                    Text(verbatim: "PR #\(number)")
+                    chevron
+                }
                 segment(name, children: document.pullRequestLink == nil ? children(of: (document.path as NSString).deletingLastPathComponent) : [], icon: Self.icons.object(forKey: fileExtension as NSString) ?? icon)
             }
             Spacer(minLength: 8)

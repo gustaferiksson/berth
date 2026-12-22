@@ -311,7 +311,7 @@ private struct DocumentTab: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.title)
+        .accessibilityLabel([item.title, item.detail].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default) { select() }
         .accessibilityAction(named: "Close Tab") { close() }

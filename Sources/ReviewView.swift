@@ -2072,7 +2072,7 @@ private struct ReviewDocumentStrip: View {
         return DocumentTabItem(
             id: tab.id,
             title: title,
-            detail: parents.isEmpty ? detail : parents.joined(separator: "/"),
+            detail: parents.isEmpty ? detail : [detail, parents.joined(separator: "/")].compactMap(\.self).joined(separator: " "),
             help: "\(document.path.isEmpty ? title : document.path + compare)\(previewHint)",
             symbol: symbol,
             dot: document.agent.flatMap(agentDot) ?? document.subagent.flatMap(subagentDot),

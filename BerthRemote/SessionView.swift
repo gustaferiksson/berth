@@ -281,18 +281,11 @@ struct SessionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .subtitle) {
-                HStack(spacing: 6) {
-                    if let session {
-                        Text(verbatim: URL(filePath: session.folder).lastPathComponent)
-                            .foregroundStyle(Color.purple)
-                    }
-                    if let branch = session?.branch {
-                        Text(verbatim: branch)
-                            .foregroundStyle(Color.teal)
-                    }
-                }
-                .font(.footnote)
-                .monospaced()
+                let repo = Text(verbatim: session.map { URL(filePath: $0.folder).lastPathComponent } ?? "").foregroundStyle(Color.purple)
+                let branch = Text(verbatim: session?.branch ?? "").foregroundStyle(Color.teal)
+                Text("\(repo) \(branch)")
+                    .font(.footnote)
+                    .monospaced()
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Group {
