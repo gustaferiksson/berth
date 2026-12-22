@@ -43,7 +43,8 @@ public enum CodexLive {
                 waitingFor: state == .needsInput ? "action required" : nil,
                 statusUpdatedAt: (rollout?.modified ?? tab.opened).timeIntervalSince1970 * 1000,
                 startedAt: tab.opened.timeIntervalSince1970 * 1000,
-                observesWaiting: state != nil
+                observesWaiting: state != nil,
+                turnError: status == "idle" ? rollout?.error : nil
             )
         }
     }
