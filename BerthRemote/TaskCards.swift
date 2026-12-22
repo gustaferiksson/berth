@@ -44,7 +44,7 @@ struct TaskCard: View {
                     .multilineTextAlignment(.leading)
                 if call.kind == .delegate {
                     let text = call.result.map { $0.text.isEmpty || $0.text.hasPrefix("{") ? "Delegated" : $0.text } ?? "Delegating"
-                    let prefix = call.cardTitle + " · "
+                    let prefix = call.cardTitle + "\n"
                     Text(text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -87,12 +87,15 @@ struct TaskCard: View {
     private func caption(task: RemoteTask?, isAgent: Bool, since: Date?, duration: TimeInterval?) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let elapsed = since.map { Duration.seconds(max(0, context.date.timeIntervalSince($0)).rounded(.down)) } ?? duration.map { Duration.seconds($0.rounded()) }
-            let parts: [Text] = [
-                Text(task?.agentType ?? call.agentType ?? (isAgent ? "Agent" : "Shell")),
-                task?.stats,
-                elapsed.map { Text($0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2))).monospacedDigit() },
-            ].compactMap(\.self)
-            parts.dropFirst().reduce(parts[0]) { Text("\($0) · \($1)") }
+            HStack(spacing: 6) {
+                Text(task?.agentType ?? call.agentType ?? (isAgent ? "Agent" : "Shell"))
+                if let stats = task?.stats { stats }
+                if let elapsed {
+                    Text(elapsed.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                }
+            }
         }
     }
 }
