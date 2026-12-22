@@ -213,6 +213,13 @@ custom_rules:
     name: Grouped Identifier Number
     regex: '(?:(?:Text|Label|Button|Toggle|Section|LabeledContent|Link|\.help|\.navigationTitle|\.accessibilityLabel|\.accessibilityValue|\.accessibilityHint)\(|String\(localized: )(?:[\w.]+\.map \{ )?"[^"\n]*(?:[#:]\\\((?!String\()|\\\((?![^)]*String\()(?:[\w.]*\.number|(?:[\w.]*\.)?(?:port|pid|line))\))'
     message: 'A localized string literal groups an Int ("#1,742", "localhost:7,878"). Use Text(verbatim:), or interpolate String(number) in Label, Button, .help and .accessibilityLabel, also inside a .map closure passed to them.'
+  dot_divider:
+    name: Dot Divider
+    regex: '·| • '
+    match_kinds: [string]
+    included: '(?:Sources|BerthRemote)/'
+    excluded: 'Sources/ConversationWorking\.swift|Tests/'
+    message: 'No middle dots or bullets between inline parts. Separate parts with HStack spacing and a distinct colour or weight, or write prose with commas.'
   leading_accent_bar:
     name: Leading Accent Bar
     regex: '\.(overlay|background)\(alignment: \.(leading|trailing)\)\s*\{\s*(Rectangle|Capsule)\(\)\s*(\.fill\([^\n]*\)\s*)?\.frame\(width: [2-4](\.\d+)?\)|NSRect\(x: 0, y: 0, width: [2-4](\.\d+)?, height: bounds\.height\)'
