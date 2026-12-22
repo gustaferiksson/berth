@@ -228,7 +228,8 @@ public enum DelegatePolicy {
     }
 
     public static func readableCard(title: String, harness: String, model: String?, status: DelegateStatus?, minutes: Int?, pendingQuestion: String?, latestReply: String?) -> String {
-        let head = [title, ([harness] + [model].compactMap(\.self)).joined(separator: " "), status?.label ?? "Started", minutes.map { $0 < 1 ? "under a minute" : "\($0) min" }].compactMap(\.self).joined(separator: " · ")
+        let state = [([harness] + [model].compactMap(\.self)).joined(separator: " "), (status?.label ?? "Started").lowercased(), minutes.map { $0 < 1 ? "under a minute" : "\($0) min" }].compactMap(\.self).joined(separator: ", ")
+        let head = "\(title)\n\(state)"
         let question = status == .waiting ? pendingQuestion.map { "Needs an answer. \($0)" } : nil
         let reply = latestReply.map { String($0.split(whereSeparator: \.isNewline).prefix(3).joined(separator: "\n").prefix(280)) }
         return [head, question ?? reply].compactMap(\.self).joined(separator: "\n\n")

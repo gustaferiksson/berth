@@ -4,12 +4,12 @@ import Testing
 struct DelegateRemoteTextTests {
     @Test func aWorkingDelegateReadsAsOneLineWithItsLatestReply() {
         let text = DelegatePolicy.readableCard(title: "Recount the totals", harness: "Codex", model: "gpt-test", status: .working, minutes: 3, pendingQuestion: nil, latestReply: "412 rows so far\nchecking currency codes\nthird line\nfourth line")
-        #expect(text == "Recount the totals · Codex gpt-test · Working · 3 min\n\n412 rows so far\nchecking currency codes\nthird line")
+        #expect(text == "Recount the totals\nCodex gpt-test, working, 3 min\n\n412 rows so far\nchecking currency codes\nthird line")
     }
 
     @Test func aWaitingDelegateShowsItsQuestionInsteadOfTheReply() {
         let text = DelegatePolicy.readableCard(title: "Check the browser", harness: "Antigravity", model: nil, status: .waiting, minutes: 0, pendingQuestion: "Allow the staging page?", latestReply: "Opened the page")
-        #expect(text == "Check the browser · Antigravity · Waiting · under a minute\n\nNeeds an answer. Allow the staging page?")
+        #expect(text == "Check the browser\nAntigravity, waiting, under a minute\n\nNeeds an answer. Allow the staging page?")
     }
 
     @Test func aCallFromAnEarlierChunkRewritesItsResultAndItsWake() {

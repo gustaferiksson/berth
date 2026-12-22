@@ -47,13 +47,13 @@ public nonisolated struct UsageWindow: Codable, Sendable, Hashable, Identifiable
     }
 
     public func summary(at now: Date, harness: String = "Claude") -> String {
-        guard let resetsAt, isCurrent(at: now) else { return "Resets when you next use \(harness) · 0% used" }
+        guard let resetsAt, isCurrent(at: now) else { return "Resets when you next use \(harness), 0% used" }
 
         let minutes = max(Int(resetsAt.timeIntervalSince(now) / 60), 1)
         let days = minutes / 1440
         let hours = minutes / 60 % 24
         let remaining = days > 0 ? "\(days)d \(hours)h" : hours > 0 ? "\(hours)h \(minutes % 60)m" : "\(minutes)m"
-        return "Resets in \(remaining) · \(usedPercent)% used · pace \(Int((pace(at: now) * 100).rounded()))%"
+        return "Resets in \(remaining), \(usedPercent)% used, pace \(Int((pace(at: now) * 100).rounded()))%"
     }
 
     public func isAhead(at now: Date) -> Bool {
