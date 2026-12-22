@@ -218,7 +218,7 @@ struct ItemPageHeader: View {
     private var summary: Text {
         let preview = page.preview
         let author = Text(preview.author?.login ?? "ghost").fontWeight(.semibold).foregroundStyle(.primary)
-        let comments = preview.commentCount > 0 ? Text(" · ^[\(preview.commentCount) comment](inflect: true)") : Text("")
+        let comments = preview.commentCount > 0 ? Text(", ^[\(preview.commentCount) comment](inflect: true)") : Text("")
         let opened = preview.createdAt.formatted(.relative(presentation: .named))
         guard preview.kind == .pullRequest, let head = preview.headRefName, let base = preview.baseRefName else {
             return Text("\(author) opened this issue \(opened)\(comments)")

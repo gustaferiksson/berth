@@ -35,7 +35,7 @@ private struct Boat: Identifiable {
         case .idle: "Idle"
         case .anchored: "Finished \(max(1, Int(-session.lastActivity.timeIntervalSinceNow / 60))) min ago"
         }
-        return isElsewhere ? "\(state) · in another terminal" : state
+        return isElsewhere ? "\(state), in another terminal" : state
     }
 }
 

@@ -251,10 +251,16 @@ private struct ItemRowView: View, Equatable {
                         LabelChip(label: label)
                     }
                 }
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(opened)
+                    Text(item.repository).foregroundStyle(theme.merged.opacity(0.85))
+                    if item.state == .open || item.state == .draft, let decision = item.reviewDecision?.reviewAppearance(in: theme) {
+                        Text(decision.label).foregroundStyle(decision.color)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
             Spacer(minLength: 4)
             HStack(spacing: 8) {
@@ -294,21 +300,10 @@ private struct ItemRowView: View, Equatable {
         }
     }
 
-    private var detail: String {
+    private var opened: String {
         let item = row.item
         let opened = age(since: item.createdAt)
-        let decision: String? = switch item.reviewDecision {
-        case .approved: "Approved"
-        case .changesRequested: "Changes requested"
-        case .reviewRequired: "Review required"
-        case nil: nil
-        }
-        let parts = [
-            "#\(item.number) \(item.state == .draft ? "draft " : "")opened \(opened == "now" ? "just now" : "\(opened) ago")\(item.author.map { " by \($0)" } ?? "")",
-            item.repository,
-            item.state == .open || item.state == .draft ? decision : nil,
-        ]
-        return parts.compactMap(\.self).joined(separator: " · ")
+        return "#\(item.number) \(item.state == .draft ? "draft " : "")opened \(opened == "now" ? "just now" : "\(opened) ago")\(item.author.map { " by \($0)" } ?? "")"
     }
 
     private func checkSymbol(_ state: PullRequestChecks.State) -> String {

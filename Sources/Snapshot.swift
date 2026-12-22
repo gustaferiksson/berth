@@ -972,7 +972,7 @@ enum Snapshot {
                 for pullRequest in pullRequests {
                     let link = pullRequest.link
                     let status = store.issuePullRequestStatus(pullRequest, opening: store.opening(of: link))
-                    print("  \(pullRequest.title) | \(link.repository)#\(link.number)\(pullRequest.isDraft ? " · Draft" : "") | \(status)")
+                    print("  \(pullRequest.title) | \(link.repository)#\(link.number)\(pullRequest.isDraft ? " (draft)" : "") | \(status)")
                 }
 
             case let .failure(error):

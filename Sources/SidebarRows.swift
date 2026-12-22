@@ -77,18 +77,10 @@ struct SessionRow: View {
 
     private func taskContent(_ presentation: TaskPresentation) -> some View {
         let detail = presentation.detail
-        let metadata = [detail.taskTitle, detail.repository, taskPresentation == nil ? session.recap : nil].compactMap(\.self).joined(separator: " · ")
-        let caption = Text(verbatim: metadata)
-        let details = detail.branch.map { branch in
-            let separator = metadata.isEmpty ? "" : " · "
-            return Text("\(caption)\(separator)\(Text(verbatim: branch).monospaced().foregroundStyle(.tertiary))")
-        } ?? caption
         return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             titleLine
-            details
+            SecondLineText(prefix: SecondLinePrefix(project: detail.repository, branch: detail.branch), text: detail.taskTitle ?? (taskPresentation == nil ? session.recap : nil), tint: .secondary)
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, StatusSlot.width + Self.columnSpacing)
                 .frame(height: SidebarRowLayout.extraLineHeight)
@@ -232,16 +224,17 @@ struct RepoAndBranch: View {
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
-        let repo = Text(verbatim: URL(filePath: checkout).lastPathComponent)
-        let details = branch.map { branch in
-            Text("\(repo) · \(Text(verbatim: branch).foregroundStyle(theme.branch.opacity(0.8)))")
-        } ?? repo
-
-        return details
-            .font(.caption.monospaced())
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
+        HStack(spacing: 6) {
+            Text(verbatim: URL(filePath: checkout).lastPathComponent)
+                .foregroundStyle(theme.merged.opacity(0.85))
+            if let branch {
+                Text(verbatim: branch)
+                    .foregroundStyle(theme.branch.opacity(0.85))
+            }
+        }
+        .font(.caption.monospaced())
+        .lineLimit(1)
+        .truncationMode(.middle)
     }
 }
 

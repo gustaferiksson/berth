@@ -215,7 +215,7 @@ public struct StatusSlot: View {
         if case let .needsYou(reason) = state {
             Circle()
                 .strokeBorder(theme.needsYou, lineWidth: 1.5)
-                .help("Needs you\(reason.map { " · \($0)" } ?? "")")
+                .help("Needs you\(reason.map { ", \($0)" } ?? "")")
                 .accessibilityLabel("Needs you")
         } else if state == .working, isControlled {
             Circle()

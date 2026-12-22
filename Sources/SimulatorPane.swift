@@ -266,10 +266,13 @@ private struct SimulatorHeader: View {
                 .font(.headline)
                 .lineLimit(1)
             if let device, let state {
-                Text("\(device.runtimeName) · \(state)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(device.runtimeName)
+                    Text(state).foregroundStyle(.tertiary)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
         }
     }

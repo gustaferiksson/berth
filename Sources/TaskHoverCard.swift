@@ -124,10 +124,16 @@ struct TaskHoverCard: View {
                         .fixedSize()
                 }
                 HStack(spacing: 6) {
-                    Text(verbatim: [member.repository, session.branch].compactMap(\.self).joined(separator: " · "))
+                    Text(verbatim: member.repository)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.merged.opacity(0.85))
+                    if let branch = session.branch {
+                        Text(verbatim: branch)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .foregroundStyle(theme.branch.opacity(0.85))
+                    }
                     if let item = member.pullRequest {
                         Spacer(minLength: 0)
                         Text(verbatim: "#\(item.number) \(item.state.rawValue)")
@@ -150,7 +156,7 @@ struct TaskHoverCard: View {
 
     private var footer: some View {
         let latest = task.sessions.map(\.lastPrompt).max() ?? .distantPast
-        return Text("^[\(task.sessions.count) session](inflect: true) · Last activity \(latest.formatted(.relative(presentation: .named)))")
+        return Text("^[\(task.sessions.count) session](inflect: true), last activity \(latest.formatted(.relative(presentation: .named)))")
             .font(.caption)
             .foregroundStyle(.secondary)
     }

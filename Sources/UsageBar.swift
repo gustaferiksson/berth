@@ -223,19 +223,19 @@ struct UsageBar: View {
 
     private func usageDetails(for group: UsageGroup, window: UsageWindow? = nil, at now: Date) -> (help: String, value: String) {
         let windows = window.map { [$0] } ?? group.windows
-        let model = group.subtitle.map { "\($0) · " } ?? ""
+        let model = group.subtitle.map { "\($0), " } ?? ""
         let summaries = windows.map { window in
             let summary = window.summary(at: now, harness: group.name)
             let pace = window.isAhead(at: now) ? ", ahead of pace" : ""
             return (title: window.title, summary: "\(model)\(summary)\(pace)")
         }
 
-        let primary = summaries.map { "\(group.name) \($0.title) · \($0.summary)" }
+        let primary = summaries.map { "\(group.name) \($0.title), \($0.summary)" }
         let otherModels = group.alsoTracked.flatMap { model in
-            model.windows.map { "\(model.name) \($0.title) · \($0.summary(at: now, harness: group.name))" }
+            model.windows.map { "\(model.name) \($0.title), \($0.summary(at: now, harness: group.name))" }
         }
         let lastReported = group.staleSince.map { ". Last reported \($0.formatted(.relative(presentation: .named)))" } ?? ""
-        let value = summaries.map { window == nil ? "\($0.title) · \($0.summary)" : $0.summary }.joined(separator: ". ")
+        let value = summaries.map { window == nil ? "\($0.title), \($0.summary)" : $0.summary }.joined(separator: ". ")
         return ((primary + otherModels).joined(separator: "\n") + lastReported, value + lastReported)
     }
 }

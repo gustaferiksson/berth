@@ -219,11 +219,18 @@ struct SessionHoverCard: View {
 
     private var branchRow: some View {
         let project = URL(filePath: session.checkout).lastPathComponent
-        return HStack(spacing: 4) {
+        return HStack(spacing: 6) {
             if session.agent.harness.isOptIn { HarnessGlyph(harness: session.agent.harness) }
-            Text([project, session.branch].compactMap(\.self).joined(separator: " · "))
+            Text(verbatim: project)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .foregroundStyle(theme.merged.opacity(0.85))
+            if let branch = session.branch {
+                Text(verbatim: branch)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(theme.branch.opacity(0.85))
+            }
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
@@ -231,10 +238,7 @@ struct SessionHoverCard: View {
 
     private func pullRequestRow(for item: SessionPullRequest) -> some View {
         let isLive = [.open, .draft].contains(item.state)
-        let status = [(item.repository as NSString).lastPathComponent, item.state.rawValue]
-            + [isLive ? item.pullRequest.checks.map { "Checks \($0.rawValue)" } : nil]
-            .compactMap(\.self)
-            + [isLive ? item.pullRequest.reviewDecision.flatMap(Self.reviewText) : nil].compactMap(\.self)
+        let status = [isLive ? item.pullRequest.checks.map { "Checks \($0.rawValue)" } : nil, isLive ? item.pullRequest.reviewDecision.flatMap(Self.reviewText) : nil].compactMap(\.self)
         return HStack(alignment: .top, spacing: 6) {
             Image(systemName: "circle.fill")
                 .accessibilityHidden(true)
@@ -245,10 +249,17 @@ struct SessionHoverCard: View {
                 Text(verbatim: "#\(item.number) \(item.pullRequest.title)")
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
-                Text(verbatim: status.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(verbatim: (item.repository as NSString).lastPathComponent)
+                    Text(verbatim: item.state.rawValue)
+                        .foregroundStyle(item.state.color(in: theme))
+                    if !status.isEmpty {
+                        Text(verbatim: status.joined(separator: ", "))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
                 if let project = projectStatuses["\(item.repository.lowercased())#\(item.number)"] {
                     Label(project, systemImage: "checklist")
                         .font(.caption.weight(.medium))

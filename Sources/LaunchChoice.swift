@@ -33,9 +33,8 @@ struct LaunchChip: View {
 
     private var models: [LaunchModel] { store.launchModels[choice.agent] ?? [] }
 
-    private var summary: String {
-        let model = models.first { $0.slug == choice.model }?.title ?? (choice.model.isEmpty ? "Default" : choice.model)
-        return choice.effort.isEmpty ? model : "\(model) · \(choice.effort.capitalized)"
+    private var modelTitle: String {
+        models.first { $0.slug == choice.model }?.title ?? (choice.model.isEmpty ? "Default" : choice.model)
     }
 
     var body: some View {
@@ -49,9 +48,13 @@ struct LaunchChip: View {
                     .frame(width: 12, height: 12)
                     .accessibilityHidden(true)
                 if agents.count > 1 { Text(choice.agent.name) }
-                Text(verbatim: summary)
+                Text(verbatim: modelTitle)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if !choice.effort.isEmpty {
+                    Text(verbatim: choice.effort.capitalized)
+                        .foregroundStyle(.tertiary)
+                }
                 Image(systemName: "chevron.up.chevron.down")
                     .imageScale(.small)
                     .foregroundStyle(.secondary)
@@ -70,7 +73,7 @@ struct LaunchChip: View {
         .focusable(false)
         .help("Agent and model for the new session")
         .accessibilityLabel("Agent and model")
-        .accessibilityValue("\(choice.agent.name), \(summary)")
+        .accessibilityValue("\(choice.agent.name), \(modelTitle)\(choice.effort.isEmpty ? "" : ", \(choice.effort) effort")")
         .task(id: choice.agent) {
             await store.loadLaunchModels(choice.agent)
             choice.settle(with: store.launchModels[choice.agent] ?? [])

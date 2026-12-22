@@ -147,7 +147,7 @@ struct Launcher: View {
                 return leftMine != rightMine ? leftMine : (left.updatedAt ?? .distantPast) > (right.updatedAt ?? .distantPast)
             }
             let total = items.count + matching.reduce(0) { $0 + $1.hiddenCount }
-            let title = total > items.count ? "\(name) · latest \(items.count)" : name
+            let title = total > items.count ? "\(name), latest \(items.count)" : name
             return ProjectSection(name: name, title: title, total: total, items: items, projectTitles: boards.count > 1 ? titles : [:])
         }
     }
@@ -698,8 +698,8 @@ struct Launcher: View {
                     }
                     if ranked.older > 0 || rankedIssues.older > 0 {
                         let note: LocalizedStringKey = ranked.older > 0
-                            ? "^[\(ranked.older) older pull request](inflect: true) · Type to search"
-                            : "^[\(rankedIssues.older) older issue](inflect: true) · Type to search"
+                            ? "Type to search ^[\(ranked.older) older pull request](inflect: true)"
+                            : "Type to search ^[\(rankedIssues.older) older issue](inflect: true)"
                         Text(note)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -811,7 +811,10 @@ struct Launcher: View {
             monospacedSecondary: true
         ) {
             if let activity = folder.lastActivity {
-                LauncherRowDetail("\(folder.sessions) \(folder.sessions == 1 ? "session" : "sessions") · \(age(since: activity))")
+                HStack(spacing: 8) {
+                    LauncherRowDetail("\(folder.sessions) \(folder.sessions == 1 ? "session" : "sessions")")
+                    LauncherRowDetail(age(since: activity))
+                }
             } else {
                 LauncherRowDetail("New folder")
             }
@@ -827,7 +830,8 @@ struct Launcher: View {
 
         return LauncherRowFrame(symbol: .octicon(Octicon(state)), tint: tint, title: pullRequest.title, secondary: secondary, isHighlighted: isHighlighted) {
             HStack(spacing: 8) {
-                LauncherRowDetail("\(pullRequest.repository) #\(pullRequest.number) · \(age(since: pullRequest.updatedAt))")
+                LauncherRowDetail("\(pullRequest.repository) #\(pullRequest.number)")
+                LauncherRowDetail(age(since: pullRequest.updatedAt))
                 switch pullRequest.checks {
                 case .passed:
                     LauncherRowDetail("Passed", symbol: "checkmark", tint: theme.working)
@@ -865,7 +869,8 @@ struct Launcher: View {
 
         return LauncherRowFrame(symbol: .octicon(.issueOpened), tint: theme.working, title: issue.title, secondary: secondary, isHighlighted: isHighlighted) {
             HStack(spacing: 8) {
-                LauncherRowDetail("\(issue.repository) #\(issue.number) · \(age(since: issue.updatedAt))")
+                LauncherRowDetail("\(issue.repository) #\(issue.number)")
+                LauncherRowDetail(age(since: issue.updatedAt))
                 if !issue.reviewPullRequests.isEmpty {
                     LauncherRowDetail("\(issue.reviewPullRequests.count) to review", symbol: .octicon(.pullRequest), tint: theme.needsYou)
                         .accessibilityLabel(Text(verbatim: "\(issue.reviewPullRequests.count) linked pull request\(issue.reviewPullRequests.count == 1 ? "" : "s") waiting for your review"))
@@ -923,12 +928,15 @@ struct Launcher: View {
         }
 
         return LauncherRowFrame(symbol: "text.bubble", tint: .secondary, title: hit.session.title, isHighlighted: isHighlighted, snippets: snippets) {
-            Text(verbatim: "\(URL(filePath: hit.session.checkout).lastPathComponent) · \(age(since: hit.session.lastActivity))")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            HStack(spacing: 8) {
+                Text(verbatim: URL(filePath: hit.session.checkout).lastPathComponent)
+                Text(verbatim: age(since: hit.session.lastActivity))
+            }
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
         }
     }
 
