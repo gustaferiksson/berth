@@ -305,9 +305,13 @@ public enum Transcript {
         let text = record.message?.content.lazy.compactMap(\.text).first { $0.contains(/\S/) } ?? ""
         let line = text.split(whereSeparator: \.isNewline).first.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") } ?? ""
         let detail = line.replacing(/^API Error:\s*/, with: "").replacing(/\s\u{B7}\s/, with: ", ")
-        guard !detail.isEmpty else { return "API error" }
+        let message = detail.firstMatch(of: /"message"\s*:\s*"([^"]+)"/).map { String($0.1) } ?? ""
+        let short = detail.firstRange(of: "{").map { brace in
+            [detail[..<brace.lowerBound].trimmingCharacters(in: .whitespaces), message].filter { !$0.isEmpty }.joined(separator: " ")
+        } ?? detail
+        guard !short.isEmpty else { return "API error" }
 
-        return String((line.hasPrefix("API Error") ? "API error. \(detail)" : detail).prefix(SessionRecap.maxLength))
+        return String((line.hasPrefix("API Error") ? "API error. \(short)" : short).prefix(SessionRecap.maxLength))
     }
 
     static func tail(of handle: FileHandle, size: Int) -> (offset: Int, firstLineEnd: Int, records: [Record], createdIssues: [IssueRef], referencedPullRequests: [PullRequestLink])? {

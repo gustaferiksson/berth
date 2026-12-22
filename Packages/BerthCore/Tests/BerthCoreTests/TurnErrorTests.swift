@@ -43,8 +43,9 @@ struct TurnErrorTests {
     @Test func aReplyClearsTheErrorAndAnEmptyErrorStillReads() throws {
         let empty = #"{"type":"assistant","timestamp":"2026-11-02T08:00:09.000Z","isApiErrorMessage":true,"message":{"model":"<synthetic>","content":[]}}"#
         let limit = #"{"type":"assistant","timestamp":"2026-11-02T08:00:09.000Z","isApiErrorMessage":true,"error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've hit your session limit · resets 3pm"}]}}"#
+        let overloaded = #"{"type":"assistant","timestamp":"2026-11-02T08:00:09.000Z","isApiErrorMessage":true,"message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}]}}"#
         let reply = #"{"type":"assistant","timestamp":"2026-11-02T08:06:00.000Z","message":{"model":"claude-test-1","content":[{"type":"text","text":"The tables are charted."}]}}"#
-        for (lines, expected) in [([Self.prompt, empty], "API error"), ([Self.prompt, limit], "You've hit your session limit, resets 3pm"), ([Self.prompt, Self.failure, Self.retry, reply], nil)] as [([String], String?)] {
+        for (lines, expected) in [([Self.prompt, empty], "API error"), ([Self.prompt, limit], "You've hit your session limit, resets 3pm"), ([Self.prompt, overloaded], "API error. 529 Overloaded"), ([Self.prompt, Self.failure, Self.retry, reply], nil)] as [([String], String?)] {
             let (root, _) = try transcript(lines)
             defer { try? FileManager.default.removeItem(at: root) }
             var index = TranscriptIndex(root: root)
