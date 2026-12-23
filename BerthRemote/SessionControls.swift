@@ -494,7 +494,7 @@ private struct Composer: View {
             let item = ViewerImage(id: attachment.id, data: attachment.thumbnail)
             ImageViewer(images: [item], start: item)
         }
-        .photosPicker(isPresented: $isPickingPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $isPickingPhotos, selection: $photoItems, matching: .images)
         .fileImporter(isPresented: $isImportingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             Task { await importFiles((try? result.get()) ?? []) }
         }
