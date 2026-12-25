@@ -346,10 +346,12 @@ private struct PullRequestCheckRow: View {
 struct PullRequestStatePill: View {
     let state: String
 
+    @ScaledMetric(relativeTo: .footnote) private var iconSize = 14.0
+
     var body: some View {
         let color: Color = state == "Open" ? .green : state == "Merged" ? .purple : state == "Closed" ? .red : .gray
         HStack(spacing: 4) {
-            OcticonImage(Octicon(pullRequestState: state), size: 14)
+            OcticonImage(Octicon(pullRequestState: state), size: iconSize)
             Text(state)
         }
         .lineLimit(1)
