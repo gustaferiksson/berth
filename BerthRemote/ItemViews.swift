@@ -250,10 +250,8 @@ struct ItemDetailView: View {
             Text(client.notice ?? "")
         }
         .onChange(of: client.itemActions[key]) { old, new in
-            guard old == .sending else { return }
-
-            if new == nil, isSendingComment { comment = "" }
-            isSendingComment = false
+            if old == .sending, new == nil, isSendingComment { comment = "" }
+            if new != .sending { isSendingComment = false }
         }
         .task { client.loadItemPage(repository: repository, number: number) }
     }
