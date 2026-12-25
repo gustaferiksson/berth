@@ -1,0 +1,450 @@
+import AppKit
+import BerthCore
+import BerthUI
+import SwiftUI
+
+enum ConversationTranscriptSection: Equatable {
+    case turn(ConversationTurnView)
+    case row(ConversationTranscriptRow)
+}
+
+struct ConversationTranscriptRow: Equatable {
+    enum Content: Equatable {
+        case earlier(isLoading: Bool)
+        case handoff(HandoffLink, target: Agent)
+        case shell(RemoteEntry, isQueued: Bool)
+        case piece(ConversationTurnPiece)
+        case pending(PendingPrompt)
+        case queued(String)
+    }
+
+    let id: String
+    var turn: String?
+    var gap: CGFloat = 28
+    let content: Content
+
+    var selectionID: String? {
+        if case let .piece(piece) = content { piece.selectionID } else { nil }
+    }
+
+    var isEarlier: Bool {
+        if case .earlier = content { true } else { false }
+    }
+
+    func estimatedHeight(width: CGFloat) -> CGFloat {
+        guard case let .piece(.part(view)) = content, case let .reply(entry) = view.part else { return 32 }
+
+        return entry.text.utf8.split(separator: 0x0A).reduce(0) { $0 + 22 * (CGFloat($1.count) * 8 / width).rounded(.up) }
+    }
+}
+
+@Observable
+final class ConversationTranscriptContext {
+    var environment = EnvironmentValues()
+    @ObservationIgnored var heightChanged: (_ id: String, _ height: CGFloat) -> Void = { _, _ in }
+    @ObservationIgnored var showEarlier: () -> Void = {}
+    @ObservationIgnored var openSource: (HandoffLink) -> Void = { _ in }
+    @ObservationIgnored var reviewChanges: (([String]) -> Void)?
+}
+
+struct ConversationTranscriptRowView: View {
+    let row: ConversationTranscriptRow
+    let width: CGFloat
+    let context: ConversationTranscriptContext
+
+    var body: some View {
+        content
+            .frame(width: width, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { context.heightChanged(row.id, $0) }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .environment(\.self, context.environment)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch row.content {
+        case let .earlier(isLoading):
+            ConversationEarlierRow(isLoading: isLoading, load: context.showEarlier)
+                .frame(height: ConversationTranscriptScrollView.topMargin, alignment: .bottom)
+
+        case let .handoff(link, target):
+            HandoffDivider(link: link, target: target.harness) { context.openSource(link) }
+
+        case let .shell(entry, isQueued):
+            ConversationPrompt(entry: entry, isShellRunning: true, isShellQueued: isQueued)
+
+        case let .piece(piece):
+            ConversationTurnPieceView(piece: piece, reviewChanges: context.reviewChanges)
+
+        case let .pending(prompt):
+            PendingPromptBubble(prompt: prompt)
+
+        case let .queued(text):
+            QueuedPrompt(text: text)
+        }
+    }
+}
+
+final class ConversationTranscriptScroller {
+    weak var view: ConversationTranscriptScrollView?
+}
+
+struct ConversationTranscript: View {
+    let sections: [ConversationTranscriptSection]
+    let scroller: ConversationTranscriptScroller
+    let pin: ConversationScrollPin
+    let bar: ConversationBarHeight
+    let bottomMargin: CGFloat
+    let openSource: (HandoffLink) -> Void
+    let reviewChanges: (([String]) -> Void)?
+    let loadEarlier: (_ isAutomatic: Bool) -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            Representable(transcript: self, topInset: proxy.safeAreaInsets.top, bottomInset: bar.height + bottomMargin)
+                .ignoresSafeArea(.container, edges: .top)
+        }
+    }
+
+    private struct Representable: NSViewRepresentable {
+        let transcript: ConversationTranscript
+        let topInset: CGFloat
+        let bottomInset: CGFloat
+
+        func makeNSView(context _: Context) -> ConversationTranscriptScrollView {
+            ConversationTranscriptScrollView(pin: transcript.pin)
+        }
+
+        func updateNSView(_ view: ConversationTranscriptScrollView, context: Context) {
+            transcript.scroller.view = view
+            view.context.environment = context.environment
+            view.context.showEarlier = { transcript.loadEarlier(false) }
+            view.context.openSource = transcript.openSource
+            view.context.reviewChanges = transcript.reviewChanges
+            view.reachedTop = { transcript.loadEarlier(true) }
+            view.show(transcript.sections, messageWidth: context.environment.ghosttyTheme.messageWidth, insets: NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0))
+        }
+    }
+}
+
+final class ConversationTranscriptScrollView: NSScrollView {
+    enum Target {
+        case top
+        case bottom
+        case turnBottom(String)
+        case item(String)
+    }
+
+    private enum Anchor {
+        case top
+        case bottom
+        case rowTop(String, offset: CGFloat)
+        case rowBottom(String)
+    }
+
+    private struct Height {
+        var width: CGFloat?
+        var value: CGFloat
+    }
+
+    private final class Document: NSView {
+        var orderedCells: () -> [NSView] = { [] }
+
+        override var isFlipped: Bool { true }
+
+        override func accessibilityChildren() -> [Any]? {
+            NSAccessibility.unignoredChildren(from: orderedCells())
+        }
+    }
+
+    static let topMargin: CGFloat = 24
+    private static let sideMargin: CGFloat = 18
+    private static let overscan: CGFloat = 200
+
+    let context = ConversationTranscriptContext()
+    var reachedTop: () -> Void = {}
+
+    private let pin: ConversationScrollPin
+    private let document = Document()
+    private var sections: [ConversationTranscriptSection] = []
+    private var rows: [ConversationTranscriptRow] = []
+    private var rowsByTurn: [String: (view: ConversationTurnView, rows: [ConversationTranscriptRow])] = [:]
+    private var tops: [CGFloat] = []
+    private var heights: [String: Height] = [:]
+    private var cells: [String: NSHostingView<ConversationTranscriptRowView>] = [:]
+    private var contentHeight: CGFloat = 0
+    private var messageWidth: CGFloat = 0
+    private var anchor = Anchor.bottom
+    private var arrangedSize = CGSize.zero
+    private var needsArrange = false
+    private var isArranging = false
+    private var isJumping = false
+    private var isAtTop = false
+
+    private var columnWidth: CGFloat { min(messageWidth, contentView.bounds.width - Self.sideMargin * 2) }
+    private var visibleHeight: CGFloat { contentView.bounds.height - contentInsets.top - contentInsets.bottom }
+
+    init(pin: ConversationScrollPin) {
+        self.pin = pin
+        super.init(frame: .zero)
+        drawsBackground = false
+        borderType = .noBorder
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        automaticallyAdjustsContentInsets = false
+        contentView.postsBoundsChangedNotifications = true
+        documentView = document
+        document.orderedCells = { [weak self] in self?.orderedCells ?? [] }
+        context.heightChanged = { [weak self] id, height in
+            guard let self, let known = heights[id], abs(known.value - height) > 0.5 else { return }
+
+            heights[id]?.width = nil
+            setNeedsArrange()
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged), name: NSView.boundsDidChangeNotification, object: contentView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private var orderedCells: [NSView] { rows.compactMap { cells[$0.id] } }
+
+    func show(_ sections: [ConversationTranscriptSection], messageWidth: CGFloat, insets: NSEdgeInsets) {
+        if insets.top != contentInsets.top || insets.bottom != contentInsets.bottom {
+            isArranging = true
+            contentInsets = insets
+            scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: -insets.bottom, right: 0)
+            isArranging = false
+            setNeedsArrange()
+        }
+        if messageWidth != self.messageWidth {
+            self.messageWidth = messageWidth
+            setNeedsArrange()
+        }
+        guard sections != self.sections else { return }
+
+        self.sections = sections
+        var rowsByTurn: [String: (view: ConversationTurnView, rows: [ConversationTranscriptRow])] = [:]
+        let updated = sections.flatMap { section -> [ConversationTranscriptRow] in
+            switch section {
+            case let .row(row):
+                return [row]
+
+            case let .turn(view):
+                let id = view.turn.id
+                let known = self.rowsByTurn[id].flatMap { $0.view == view ? $0.rows : nil }
+                let rows = known ?? view.pieces.enumerated().map { index, piece in
+                    ConversationTranscriptRow(id: "\(id)#\(piece.id)", turn: id, gap: index == 0 ? 28 : 14, content: .piece(piece))
+                }
+                rowsByTurn[id] = (view, rows)
+                return rows
+            }
+        }
+        let previous = Dictionary(rows.map { ($0.id, $0) }) { first, _ in first }
+        for row in updated where previous[row.id].map({ $0 != row }) == true { heights[row.id]?.width = nil }
+        let ids = Set(updated.map(\.id))
+        heights = heights.filter { ids.contains($0.key) }
+        rows = updated
+        self.rowsByTurn = rowsByTurn
+        setNeedsArrange()
+    }
+
+    func scroll(to target: Target) {
+        switch target {
+        case .top: anchor = .top
+        case .bottom: anchor = .bottom
+        case let .turnBottom(turn): anchor = rows.last { $0.turn == turn }.map { .rowBottom($0.id) } ?? anchor
+        case let .item(id): anchor = rows.first { $0.selectionID == id }.map { .rowTop($0.id, offset: 0) } ?? anchor
+        }
+        arrange(to: anchor)
+        settle()
+    }
+
+    func scrollPage(by direction: CGFloat) {
+        let distance = visibleHeight - verticalPageScroll
+        let maximum = contentHeight + contentInsets.bottom - contentView.bounds.height
+        contentView.scroll(to: NSPoint(x: 0, y: min(max(contentView.bounds.minY + direction * distance, -contentInsets.top), max(maximum, -contentInsets.top))))
+        reflectScrolledClipView(contentView)
+    }
+
+    func jumpToBottom(animated: Bool) {
+        pin.isAtBottom = true
+        let start = contentView.bounds.minY
+        arrange(to: .bottom, overscan: contentView.bounds.height)
+        let end = contentView.bounds.minY
+        guard animated, end - start > 1 else { return settle() }
+
+        isJumping = true
+        contentView.setBoundsOrigin(NSPoint(x: 0, y: max(start, end - contentView.bounds.height)))
+        NSAnimationContext.runAnimationGroup { animation in
+            animation.duration = 0.15
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: end))
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                self?.isJumping = false
+                self?.scroll(to: .bottom)
+            }
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        setNeedsArrange()
+    }
+
+    override func layout() {
+        super.layout()
+        guard needsArrange else { return }
+
+        arrange(to: pin.isAtBottom ? .bottom : anchor)
+        settle()
+    }
+
+    private func setNeedsArrange() {
+        needsArrange = true
+        needsLayout = true
+    }
+
+    @objc private func boundsChanged() {
+        guard !isArranging, !isJumping else { return }
+        guard contentView.bounds.size == arrangedSize else { return setNeedsArrange() }
+
+        captureAnchor()
+        arrange(to: anchor)
+        settle()
+    }
+
+    private func arrange(to target: Anchor, overscan: CGFloat = ConversationTranscriptScrollView.overscan) {
+        let width = columnWidth
+        guard !isArranging, width > 0, contentView.bounds.height > 0 else { return }
+
+        isArranging = true
+        defer { isArranging = false }
+
+        needsArrange = false
+        arrangedSize = contentView.bounds.size
+        var passes = 12
+        var origin: CGFloat
+        var mounted: Range<Int>
+        repeat {
+            placeRows(width: width)
+            origin = self.origin(for: target)
+            mounted = mountedRows(from: origin - overscan, to: origin + arrangedSize.height + overscan)
+            passes -= 1
+        } while measure(mounted, width: width) && passes > 0
+        if passes == 0 { setNeedsArrange() }
+
+        document.setFrameSize(NSSize(width: arrangedSize.width, height: contentHeight))
+        let left = ((arrangedSize.width - width) / 2).rounded(.down)
+        for index in mounted {
+            cells[rows[index].id]?.frame = NSRect(x: left, y: tops[index], width: width, height: heights[rows[index].id]?.value ?? 0)
+        }
+        let kept = Set(rows[mounted].map(\.id))
+        for (id, cell) in cells where !kept.contains(id) {
+            cell.removeFromSuperview()
+            cells[id] = nil
+        }
+        if contentView.bounds.minY != origin { contentView.setBoundsOrigin(NSPoint(x: 0, y: origin)) }
+        reflectScrolledClipView(contentView)
+    }
+
+    private func placeRows(width: CGFloat) {
+        var next = Self.topMargin
+        var isFirst = true
+        tops = rows.map { row in
+            if heights[row.id] == nil { heights[row.id] = Height(value: row.estimatedHeight(width: width)) }
+            guard !row.isEarlier else { return 0 }
+
+            let top = isFirst ? next : next + row.gap
+            isFirst = false
+            next = top + (heights[row.id]?.value ?? 0)
+            return top
+        }
+        contentHeight = max(next, visibleHeight)
+        let shift = contentHeight - next
+        if shift > 0 { tops = tops.map { $0 + shift } }
+    }
+
+    private func origin(for target: Anchor) -> CGFloat {
+        let minimum = -contentInsets.top
+        let maximum = max(minimum, contentHeight + contentInsets.bottom - contentView.bounds.height)
+        switch target {
+        case .top:
+            return minimum
+
+        case .bottom:
+            return maximum
+
+        case let .rowTop(id, offset):
+            guard let index = rows.firstIndex(where: { $0.id == id }) else { return min(max(contentView.bounds.minY, minimum), maximum) }
+
+            return min(max(tops[index] - offset - contentInsets.top, minimum), maximum)
+
+        case let .rowBottom(id):
+            guard let index = rows.firstIndex(where: { $0.id == id }) else { return maximum }
+
+            return min(max(tops[index] + (heights[id]?.value ?? 0) + contentInsets.bottom - contentView.bounds.height, minimum), maximum)
+        }
+    }
+
+    private func mountedRows(from lower: CGFloat, to upper: CGFloat) -> Range<Int> {
+        let first = rows.indices.first { tops[$0] + (heights[rows[$0].id]?.value ?? 0) >= lower } ?? rows.endIndex
+        let last = rows[first...].indices.first { tops[$0] > upper } ?? rows.endIndex
+        return first..<last
+    }
+
+    private func measure(_ range: Range<Int>, width: CGFloat) -> Bool {
+        var changed = false
+        for index in range {
+            let row = rows[index]
+            let cell = cells[row.id] ?? makeCell(row, width: width)
+            if cell.rootView.row != row || cell.rootView.width != width {
+                cell.rootView = ConversationTranscriptRowView(row: row, width: width, context: context)
+                heights[row.id]?.width = nil
+            }
+            guard heights[row.id]?.width != width else { continue }
+
+            let height = cell.intrinsicContentSize.height
+            changed = changed || heights[row.id]?.value != height
+            heights[row.id] = Height(width: width, value: height)
+        }
+        return changed
+    }
+
+    private func makeCell(_ row: ConversationTranscriptRow, width: CGFloat) -> NSHostingView<ConversationTranscriptRowView> {
+        let cell = NSHostingView(rootView: ConversationTranscriptRowView(row: row, width: width, context: context))
+        cell.sizingOptions = .intrinsicContentSize
+        cell.safeAreaRegions = []
+        cells[row.id] = cell
+        document.addSubview(cell)
+        return cell
+    }
+
+    private func captureAnchor() {
+        let top = contentView.bounds.minY + contentInsets.top
+        let index = rows.indices.first { rows[$0].turn != nil && tops[$0] + (heights[rows[$0].id]?.value ?? 0) > top }
+        anchor = index.map { .rowTop(rows[$0].id, offset: tops[$0] - top) } ?? .bottom
+    }
+
+    private func settle() {
+        let bounds = contentView.bounds
+        let isAtBottom = bounds.maxY >= contentHeight + contentInsets.bottom - 40
+        if pin.isAtBottom != isAtBottom { pin.isAtBottom = isAtBottom }
+        captureAnchor()
+
+        let wasAtTop = isAtTop
+        isAtTop = bounds.minY <= 40 - contentInsets.top
+        if isAtTop, !wasAtTop, !isAtBottom { reachedTop() }
+        #if DEBUG
+        guard context.environment.conversationIsShown else { return }
+
+        ConversationProbe.scrollMetrics = ConversationScrollState.Viewport(offset: bounds.minY, content: contentHeight, container: bounds.height, bottomInset: contentInsets.bottom, isAtBottom: isAtBottom)
+        ConversationProbe.visibleRows = cells.count
+        let status = rows.last.flatMap { row in row.id == "status" ? cells[row.id] : nil }
+        ConversationProbe.statusRowTop = status.flatMap { cell in window.map { $0.frame.height - cell.convert(cell.bounds, to: nil).maxY } }
+        #endif
+    }
+}

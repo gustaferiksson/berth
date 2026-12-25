@@ -39,6 +39,8 @@ struct ConversationView: View {
     @State private var expansion: ConversationExpansion
     @State private var revealing: Task<Void, Never>?
     @State private var shownLive = ShownLive()
+    @State private var scroller = ConversationTranscriptScroller()
+    @AppStorage(GeneralSettings.nativeTranscriptKey) private var usesNativeTranscript = false
 
     init(model: ConversationModel, tab: Tab) {
         self.model = model
@@ -201,7 +203,107 @@ struct ConversationView: View {
         let placed = PendingPrompts.placingShells(PendingPrompts.unqueued(model.pending, queued: model.queued), among: model.turns)
         let liveScript = isWorking || waitingFor != nil ? Turn.liveScript(in: model.turns, running: model.runningScripts) : nil
 
-        return ScrollView {
+        return Group {
+            if usesNativeTranscript {
+                nativeTranscript(placed: placed, isWorking: isWorking, showsStatus: showsStatus, waitingFor: waitingFor, since: since, liveScript: liveScript)
+            } else {
+                lazyTranscript(placed: placed, isWorking: isWorking, showsStatus: showsStatus, waitingFor: waitingFor, since: since, liveScript: liveScript)
+            }
+        }
+        .environment(\.conversationSelection, selection)
+        .environment(\.conversationExpansion, expansion)
+        #if DEBUG
+        .onChange(of: conversationExpandsAll ? model.turns.map(\.id) : [], initial: true) { previous, current in
+            guard conversationExpandsAll else { return }
+
+            let seen = Set(previous == current ? [] : previous)
+            expansion.expand(model.turns.filter { !seen.contains($0.id) })
+        }
+        #endif
+        .onChange(of: ObjectIdentifier(model)) { selection = ConversationSelection(expansion: expansion) { [model] in model.turns } }
+        #if DEBUG
+        .onAppear {
+            ConversationProbe.scrollToTurnBottom = { id in
+                if usesNativeTranscript { scroller.view?.scroll(to: .turnBottom(id)) } else { position.scrollTo(id: id, anchor: .bottom) }
+            }
+        }
+        .onDisappear {
+            guard isShown else { return }
+
+            ConversationProbe.scrollMetrics = nil
+            ConversationProbe.visibleRows = 0
+        }
+        .onChange(of: isShown, initial: true) {
+            guard isShown else { return }
+
+            ConversationProbe.loadEarlier = { await loadEarlier() }
+            ConversationProbe.scrollToTop = { scrollToTop() }
+            ConversationProbe.scrollToLatest = { _ = scrollToLatest() }
+        }
+        #endif
+    }
+
+    private func turnView(_ turn: Turn, isWorking: Bool, waitingFor: String??, liveScript: ToolCall?) -> ConversationTurnView {
+        let isCurrent = turn.id == model.turns.last?.id
+        return ConversationTurnView(
+            turn: turn,
+            isFinished: !(isCurrent && (isWorking || waitingFor != nil)),
+            isWorking: false,
+            agent: tab.agent,
+            waitingFor: isCurrent ? waitingFor : nil,
+            since: nil,
+            tasks: turn.parts.contains(where: \.isCards) ? model.tasks : [],
+            details: model.details,
+            reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil,
+            liveScript: liveScript
+        )
+    }
+
+    private func nativeTranscript(placed: (above: [String: [PendingPrompt]], dequeued: [PendingPrompt], rest: [PendingPrompt]), isWorking: Bool, showsStatus: Bool, waitingFor: String??, since: Date?, liveScript: ToolCall?) -> some View {
+        let shell = { (id: String, command: String, date: Date?, isQueued: Bool) in
+            ConversationTranscriptRow(id: id, content: .shell(RemoteEntry(id: "", kind: .prompt, text: command, name: "bash", command: command, date: date), isQueued: isQueued))
+        }
+        let pending = { (prompt: PendingPrompt) in
+            let id = "pending:\(prompt.sentAt.timeIntervalSince1970)"
+            return prompt.shellCommand.map { shell(id, $0, prompt.sentAt, false) } ?? ConversationTranscriptRow(id: id, content: .pending(prompt))
+        }
+        let opening = [
+            model.earlierStart == nil ? nil : ConversationTranscriptRow(id: "earlier", content: .earlier(isLoading: model.isLoadingEarlier)),
+            tab.sessionID.flatMap { store.handoffLinks[$0] }.map { ConversationTranscriptRow(id: "handoff", content: .handoff($0, target: tab.agent)) },
+        ].compactMap(\.self)
+        let turns = model.turns.flatMap { turn in
+            (placed.above[turn.id] ?? []).map { ConversationTranscriptSection.row(pending($0)) } + [.turn(turnView(turn, isWorking: isWorking, waitingFor: waitingFor, liveScript: liveScript))]
+        }
+        let queued = model.queued.enumerated().map { index, prompt in
+            if let command = PendingPrompts.queuedShellCommand(prompt, pending: model.pending) {
+                shell("queued:\(index)", command, PendingPrompts.shellStart(of: command, recorded: nil, pending: model.pending, queued: model.queued), true)
+            } else if let sent = PendingPrompts.sent(queued: prompt, in: model.pending) {
+                pending(sent)
+            } else {
+                ConversationTranscriptRow(id: "queued:\(index)", content: .queued(prompt))
+            }
+        }
+        let status = showsStatus ? [ConversationTranscriptRow(id: "status", gap: 14, content: .piece(.working(tab.agent, since: since)))] : []
+        let closing = placed.dequeued.map(pending) + queued + placed.rest.map(pending) + status
+
+        return ConversationTranscript(
+            sections: opening.map { .row($0) } + turns + closing.map { .row($0) },
+            scroller: scroller,
+            pin: scrollPin,
+            bar: bar,
+            bottomMargin: model.pillTasks.isEmpty ? 16 : 58,
+            openSource: { store.reveal(.session($0.sessionID)) },
+            reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil,
+            loadEarlier: { isAutomatic in
+                guard !isAutomatic || !pausesAutoLoad else { return }
+
+                Task { await loadEarlier() }
+            }
+        )
+    }
+
+    private func lazyTranscript(placed: (above: [String: [PendingPrompt]], dequeued: [PendingPrompt], rest: [PendingPrompt]), isWorking: Bool, showsStatus: Bool, waitingFor: String??, since: Date?, liveScript: ToolCall?) -> some View {
+        ScrollView {
             VStack(spacing: 0) {
                 if model.earlierStart != nil {
                     ConversationEarlierRow(isLoading: model.isLoadingEarlier) { Task { await loadEarlier() } }
@@ -211,24 +313,11 @@ struct ConversationView: View {
                         HandoffDivider(link: link, target: tab.agent.harness) { store.reveal(.session(link.sessionID)) }
                     }
                     ForEach(model.turns) { turn in
-                        let isCurrent = turn.id == model.turns.last?.id
                         ForEach(placed.above[turn.id] ?? [], id: \.sentAt) { prompt in
                             ConversationPrompt(entry: RemoteEntry(id: "", kind: .prompt, text: prompt.shellCommand ?? "", name: "bash", command: prompt.shellCommand, date: prompt.sentAt), isShellRunning: true)
                         }
-                        ConversationTurnView(
-                            turn: turn,
-                            isFinished: !(isCurrent && (isWorking || waitingFor != nil)),
-                            isWorking: false,
-                            agent: tab.agent,
-                            waitingFor: isCurrent ? waitingFor : nil,
-                            since: nil,
-                            tasks: turn.parts.contains(where: \.isCards) ? model.tasks : [],
-                            details: model.details,
-                            reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil,
-                            liveScript: liveScript
-                        )
-                        .equatable()
-                        .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
+                        turnView(turn, isWorking: isWorking, waitingFor: waitingFor, liveScript: liveScript).equatable()
+                            .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
                     }
                     ForEach(placed.dequeued, id: \.sentAt) { prompt in
                         PendingPromptBubble(prompt: prompt)
@@ -274,20 +363,6 @@ struct ConversationView: View {
         .defaultScrollAnchor(.bottom)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsStatus)
         .scrollEdgeEffectHidden(true, for: .bottom)
-        .environment(\.conversationSelection, selection)
-        .environment(\.conversationExpansion, expansion)
-        #if DEBUG
-        .onChange(of: conversationExpandsAll ? model.turns.map(\.id) : [], initial: true) { previous, current in
-            guard conversationExpandsAll else { return }
-
-            let seen = Set(previous == current ? [] : previous)
-            expansion.expand(model.turns.filter { !seen.contains($0.id) })
-        }
-        #endif
-        .onChange(of: ObjectIdentifier(model)) { selection = ConversationSelection(expansion: expansion) { [model] in model.turns } }
-        #if DEBUG
-        .onAppear { ConversationProbe.scrollToTurnBottom = { position.scrollTo(id: $0, anchor: .bottom) } }
-        #endif
         .onScrollGeometryChange(for: ConversationScrollState.self) { geometry in
             let viewport = ConversationScrollState.Viewport(geometry)
             return ConversationScrollState(
@@ -318,19 +393,6 @@ struct ConversationView: View {
         .modifier(TranscriptBlankRecovery(logger: transcriptScrollLog, sessionID: tab.sessionID, turnCount: model.turns.count, lastTurnID: model.turns.last?.id, queuedCount: model.queued.count, pendingCount: model.pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
         #if DEBUG
         .background { TranscriptVisibleRowsProbe(rows: $visibleTranscriptRows) }
-        .onDisappear {
-            guard isShown else { return }
-
-            ConversationProbe.scrollMetrics = nil
-            ConversationProbe.visibleRows = 0
-        }
-        .onChange(of: isShown, initial: true) {
-            guard isShown else { return }
-
-            ConversationProbe.loadEarlier = { await loadEarlier() }
-            ConversationProbe.scrollToTop = { position.scrollTo(edge: .top) }
-            ConversationProbe.scrollToLatest = { _ = scrollToLatest() }
-        }
         #endif
     }
 
@@ -351,7 +413,13 @@ struct ConversationView: View {
             .onDisappear { if isShown { store.isConversationTranscriptFocused = false } }
             .onKeyPress(.end) { scrollToLatest() }
             .onKeyPress(.home) {
-                position.scrollTo(edge: .top)
+                scrollToTop()
+                return .handled
+            }
+            .onKeyPress(keys: [.pageUp, .pageDown], phases: [.down, .repeat]) { press in
+                guard usesNativeTranscript, let view = scroller.view else { return .ignored }
+
+                view.scrollPage(by: press.key == .pageUp ? -1 : 1)
                 return .handled
             }
             .onKeyPress(.downArrow, phases: .down) { press in press.modifiers == .command ? scrollToLatest() : .ignored }
@@ -409,7 +477,7 @@ struct ConversationView: View {
         guard model.earlierStart != nil, !model.isLoadingEarlier, let anchor = model.turns.first?.id else { return }
 
         await model.showEarlier()
-        position.scrollTo(id: anchor, anchor: .top)
+        if !usesNativeTranscript { position.scrollTo(id: anchor, anchor: .top) }
     }
 
     private func findable(_ content: some View) -> some View {
@@ -453,7 +521,7 @@ struct ConversationView: View {
         revealing = Task {
             guard let turn = selection.currentFindTurn, !selection.revealFindMatch() else { return }
 
-            position.scrollTo(id: turn, anchor: .top)
+            if usesNativeTranscript, let item = selection.currentFindItem { scroller.view?.scroll(to: .item(item)) } else { position.scrollTo(id: turn, anchor: .top) }
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard !Task.isCancelled, !selection.revealFindMatch() else { return }
@@ -461,14 +529,23 @@ struct ConversationView: View {
         }
     }
 
+    private func scrollToTop() {
+        if usesNativeTranscript { scroller.view?.scroll(to: .top) } else { position.scrollTo(edge: .top) }
+    }
+
     private func scrollToLatest() -> KeyPress.Result {
+        guard !usesNativeTranscript else {
+            scroller.view?.jumpToBottom(animated: !reduceMotion)
+            return .handled
+        }
+
         withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(edge: .bottom) }
         scrollPin.isAtBottom = true
         return .handled
     }
 }
 
-private struct PendingPromptBubble: View {
+struct PendingPromptBubble: View {
     let prompt: PendingPrompt
 
     var body: some View {
@@ -478,7 +555,7 @@ private struct PendingPromptBubble: View {
     }
 }
 
-private struct QueuedPrompt: View {
+struct QueuedPrompt: View {
     let text: String
 
     var body: some View {
@@ -500,14 +577,6 @@ struct ConversationScrollState: Equatable {
         let bottomInset: CGFloat
         let isAtBottom: Bool
 
-        init(_ geometry: ScrollGeometry) {
-            offset = geometry.contentOffset.y
-            content = geometry.contentSize.height
-            container = geometry.containerSize.height
-            bottomInset = geometry.contentInsets.bottom
-            isAtBottom = geometry.visibleRect.maxY >= content + bottomInset - 40
-        }
-
         func isBlank(turns: Int) -> Bool {
             TranscriptScroll.isBlank(turns: turns, offset: offset, content: content, container: container, bottomInset: bottomInset)
         }
@@ -527,7 +596,19 @@ struct ConversationScrollState: Equatable {
     }
 }
 
-private struct ConversationEarlierRow: View {
+extension ConversationScrollState.Viewport {
+    init(_ geometry: ScrollGeometry) {
+        self.init(
+            offset: geometry.contentOffset.y,
+            content: geometry.contentSize.height,
+            container: geometry.containerSize.height,
+            bottomInset: geometry.contentInsets.bottom,
+            isAtBottom: geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 40
+        )
+    }
+}
+
+struct ConversationEarlierRow: View {
     let isLoading: Bool
     let load: () -> Void
 
@@ -557,16 +638,13 @@ struct ConversationTurnView: View, Equatable {
     let reviewChanges: (([String]) -> Void)?
     var liveScript: ToolCall?
 
-    @Environment(\.ghosttyTheme) private var theme
-
     // details are derived from the turn's calls
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.turn == rhs.turn && lhs.isFinished == rhs.isFinished && lhs.isWorking == rhs.isWorking && lhs.agent == rhs.agent && lhs.waitingFor == rhs.waitingFor
             && lhs.since == rhs.since && lhs.tasks == rhs.tasks && lhs.liveScript == rhs.liveScript && (lhs.reviewChanges == nil) == (rhs.reviewChanges == nil)
     }
 
-    var body: some View {
-        let _ = PerfCounters.body(Self.self)
+    var pieces: [ConversationTurnPiece] {
         let parts = if let liveScript {
             turn.parts.compactMap { part -> TurnPart? in
                 guard case let .work(calls) = part else { return part }
@@ -579,48 +657,26 @@ struct ConversationTurnView: View, Equatable {
         }
         let workCount = parts.count { $0.isWork }
         let openCall = isFinished ? nil : turn.openCall
+        let partPieces = parts.map { part -> ConversationTurnPiece in
+            let view = ConversationPartView(part: part, tasks: tasks, details: details, openCall: part.id == parts.last?.id ? openCall : nil, isWaiting: waitingFor != nil)
+            guard case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true else { return .part(view) }
 
+            let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
+            return .fold(view, label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running)
+        }
+        let notice = turn.notice.flatMap { notice in turn.noticeSymbol.map { ConversationTurnPiece.notice(notice, symbol: $0) } }
+        let prompt = turn.prompt.map { ConversationTurnPiece.prompt($0, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty) }
+        let script = isFinished ? nil : liveScript.map { ConversationTurnPiece.part(ConversationPartView(part: .work([$0]), tasks: [], details: details, openCall: $0, isWaiting: false)) }
+        let changes = isFinished && !turn.isInterrupted ? turn.fileChanges.map { ConversationTurnPiece.changedFiles($0) } : nil
+        let opening: [ConversationTurnPiece?] = [turn.isCompaction ? .compaction : nil, notice, prompt]
+        let closing: [ConversationTurnPiece?] = [script, changes, turn.isInterrupted ? .interrupted : nil, isWorking ? .working(agent, since: since) : nil]
+        return opening.compactMap(\.self) + partPieces + closing.compactMap(\.self)
+    }
+
+    var body: some View {
+        let _ = PerfCounters.body(Self.self)
         VStack(alignment: .leading, spacing: 14) {
-            if turn.isCompaction {
-                HStack(spacing: 12) {
-                    Rectangle().fill(.separator).frame(height: 1)
-                    Text("Conversation compacted")
-                        .font(.subheadline)
-                        .foregroundStyle(theme.secondary)
-                        .fixedSize()
-                    Rectangle().fill(.separator).frame(height: 1)
-                }
-            }
-            if let notice = turn.notice, let symbol = turn.noticeSymbol {
-                ConversationNoticeRow(notice: notice, symbol: symbol)
-            }
-            if let prompt = turn.prompt {
-                ConversationPrompt(entry: prompt, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty)
-            }
-            ForEach(parts) { part in
-                if case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true {
-                    let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
-                    ConversationFold(id: part.id, label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running) {
-                        ConversationPartView(part: part, tasks: tasks, details: details, openCall: part.id == parts.last?.id ? openCall : nil, isWaiting: waitingFor != nil).equatable()
-                    }
-                } else {
-                    ConversationPartView(part: part, tasks: tasks, details: details, openCall: part.id == parts.last?.id ? openCall : nil, isWaiting: waitingFor != nil).equatable()
-                }
-            }
-            if !isFinished, let liveScript {
-                ConversationToolRow(call: liveScript, details: details[liveScript.id] ?? liveScript.details, state: .running)
-            }
-            if isFinished, !turn.isInterrupted, let changes = turn.fileChanges {
-                changedFiles(changes)
-            }
-            if turn.isInterrupted {
-                Label("Interrupted", systemImage: "stop.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(theme.secondary)
-            }
-            if isWorking {
-                working
-            }
+            ForEach(pieces) { ConversationTurnPieceView(piece: $0, reviewChanges: reviewChanges) }
         }
     }
 
@@ -633,12 +689,83 @@ struct ConversationTurnView: View, Equatable {
 
         return turn.duration.map { "Worked for \($0.formatted(elapsedFormat))" } ?? "Worked"
     }
+}
 
-    private var working: some View {
-        ConversationWorking(agent: agent, since: since)
-            .font(.subheadline)
-            .foregroundStyle(theme.secondary)
-            .padding(.leading, 2)
+enum ConversationTurnPiece: Equatable, Identifiable {
+    case compaction
+    case notice(RemoteEntry, symbol: String)
+    case prompt(RemoteEntry, selectionID: String, isShellRunning: Bool)
+    case part(ConversationPartView)
+    case fold(ConversationPartView, label: String, state: ConversationToolState)
+    case changedFiles(FileChanges)
+    case interrupted
+    case working(Agent, since: Date?)
+
+    var id: String {
+        switch self {
+        case .compaction: "compaction"
+        case .notice: "notice"
+        case .prompt: "prompt"
+        case let .part(view), let .fold(view, _, _): "part:\(view.part.id)"
+        case .changedFiles: "changes"
+        case .interrupted: "interrupted"
+        case .working: "working"
+        }
+    }
+
+    var selectionID: String? {
+        switch self {
+        case let .prompt(_, selectionID, _): selectionID
+        case let .part(view): if case let .reply(entry) = view.part { "reply:\(entry.id)" } else { nil }
+        default: nil
+        }
+    }
+}
+
+struct ConversationTurnPieceView: View {
+    let piece: ConversationTurnPiece
+    let reviewChanges: (([String]) -> Void)?
+
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        switch piece {
+        case .compaction:
+            HStack(spacing: 12) {
+                Rectangle().fill(.separator).frame(height: 1)
+                Text("Conversation compacted")
+                    .font(.subheadline)
+                    .foregroundStyle(theme.secondary)
+                    .fixedSize()
+                Rectangle().fill(.separator).frame(height: 1)
+            }
+
+        case let .notice(notice, symbol):
+            ConversationNoticeRow(notice: notice, symbol: symbol)
+
+        case let .prompt(entry, selectionID, isShellRunning):
+            ConversationPrompt(entry: entry, selectionID: selectionID, isShellRunning: isShellRunning)
+
+        case let .part(view):
+            view.equatable()
+
+        case let .fold(view, label, state):
+            ConversationFold(id: view.part.id, label: label, state: state) { view.equatable() }
+
+        case let .changedFiles(changes):
+            changedFiles(changes)
+
+        case .interrupted:
+            Label("Interrupted", systemImage: "stop.circle")
+                .font(.subheadline)
+                .foregroundStyle(theme.secondary)
+
+        case let .working(agent, since):
+            ConversationWorking(agent: agent, since: since)
+                .font(.subheadline)
+                .foregroundStyle(theme.secondary)
+                .padding(.leading, 2)
+        }
     }
 
     private func changedFiles(_ changes: FileChanges) -> some View {
@@ -710,7 +837,7 @@ private struct ConversationNoticeRow: View {
     }
 }
 
-private struct ConversationPartView: View, Equatable {
+struct ConversationPartView: View, Equatable {
     let part: TurnPart
     let tasks: [RemoteTask]
     let details: [String: ToolCallDetails]
@@ -1053,7 +1180,7 @@ private extension PendingApproval {
 }
 
 @Observable
-private final class ConversationBarHeight {
+final class ConversationBarHeight {
     var height: CGFloat = 0
 }
 

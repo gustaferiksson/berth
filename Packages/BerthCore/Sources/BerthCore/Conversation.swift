@@ -296,7 +296,7 @@ public enum TurnPart: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct FileChanges: Sendable {
+public struct FileChanges: Sendable, Equatable {
     public let files: Int
     public let paths: [String]
     public let added: Int?
