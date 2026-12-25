@@ -82,6 +82,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `keepsSessionsRunning` | `-bool` | `false` | Run new tabs behind the session host so they survive quitting and updating Berth. Applies to tabs opened afterwards. Settings > General. |
 | `conversationEnabled` | `-bool` | `false` | Turn on the Conversation view (⌥⌘J). Settings > Conversation. |
 | `conversationDefaultView` | `-string` | `terminal` | Where new agent tabs open: `terminal` or `conversation`. Needs `conversationEnabled`. Settings > Conversation. |
+| `conversationNativeTranscript` | `-bool` | `false` | Draw the Conversation's messages in an AppKit scroll view that keeps only the visible rows. Being tested, no settings control. |
 | `conversationShellCompletions` | `-bool` | `false` | Suggest commands, flags and paths after `!` in the composer through tine (needs tine 0.1.48 running). Settings > Conversation. |
 | `projectsEnabled` | `-bool` | `false` | GitHub Projects: a Project scope in the launcher, read through `gh` (`read:project`). Settings > GitHub. |
 | `projectsAllowsEditing` | `-bool` | `false` | Allow Move To Status on project items (needs the `project` scope). Settings > GitHub. |

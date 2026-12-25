@@ -300,6 +300,8 @@ struct ConversationFind {
 }
 
 extension ConversationSelection {
+    var currentFindItem: String? { findCurrent.map { findMatches[$0].item } }
+
     var currentFindTurn: String? {
         findCurrent.flatMap { turnByItem[findMatches[$0].item] }
     }

@@ -10,6 +10,7 @@ struct GeneralSettings: View {
     static let reviewKey = "reviewEnabled"
     static let conversationKey = "conversationEnabled"
     static let conversationViewKey = "conversationDefaultView"
+    static let nativeTranscriptKey = "conversationNativeTranscript"
     static let terminalBelowKey = "reviewTerminalBelow"
     static let worktreeKey = "startsInWorktree"
     static let languageServersKey = "languageServersEnabled"
