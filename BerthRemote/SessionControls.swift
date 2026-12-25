@@ -123,7 +123,7 @@ private struct ApprovalCard: View {
                                         if let detail = option.detail {
                                             Text(detail)
                                                 .font(.footnote)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(Color.secondary)
                                                 .multilineTextAlignment(.leading)
                                         }
                                     }
