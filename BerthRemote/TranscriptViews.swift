@@ -360,7 +360,7 @@ private struct PromptBubble: View {
                         Button { isExpanded.toggle() } label: {
                             Text(isExpanded ? "Show less" : "Show ^[\(moreLines) more line](inflect: true)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .frame(minHeight: 44)
                                 .contentShape(.rect)
                         }
@@ -490,7 +490,7 @@ private struct PromptBubble: View {
                         Button { isOutputExpanded.toggle() } label: {
                             Text(isOutputExpanded ? "Show less" : "Show ^[\(moreLines) more line](inflect: true)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .frame(minHeight: 44)
                                 .contentShape(.rect)
                         }
