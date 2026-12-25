@@ -1326,6 +1326,17 @@ extension Snapshot {
                 store.fakeLiveSessions = store.fakeLiveSessions.compactMap { fakeConversationLive(status: $0.status ?? "idle", waitingFor: $0.waitingFor, updatedSecondsAgo: 1) }
                 store.refreshLive()
 
+            case "click":
+                let point = argument.split(separator: ",").compactMap { Double($0) }
+                guard point.count == 2, let window = conversationComposer?.window else { break }
+
+                let location = NSPoint(x: point[0], y: window.frame.height - point[1])
+                await click(from: location, to: location, in: window)
+
+            case "scroll":
+                if argument == "top" { ConversationProbe.scrollToTop?() } else { ConversationProbe.scrollToLatest?() }
+                try? await Task.sleep(for: .milliseconds(500))
+
             case "drop":
                 store.fakeLiveSessions = []
                 store.refreshLive()

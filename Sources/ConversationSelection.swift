@@ -9,8 +9,24 @@ extension EnvironmentValues {
 }
 
 @Observable
+final class ConversationRowState {
+    var isExpanded = conversationExpandsAll
+    var showsWholeDiff = false
+    var fullOutput: RemoteToolOutput?
+}
+
+@Observable
 final class ConversationExpansion {
     var keys: Set<String> = []
+    @ObservationIgnored private var rows: [String: ConversationRowState] = [:]
+
+    func row(_ id: String) -> ConversationRowState {
+        if let row = rows[id] { return row }
+
+        let row = ConversationRowState()
+        rows[id] = row
+        return row
+    }
 
     func toggle(_ key: String) {
         if keys.remove(key) == nil { keys.insert(key) }

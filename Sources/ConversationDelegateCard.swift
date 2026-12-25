@@ -55,7 +55,7 @@ struct ConversationDelegateWake: View {
                         .foregroundStyle(theme.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ConversationDelegateResultCard(result: result)
+                    ConversationDelegateResultCard(id: "wake:\(result.delegateId)", result: result)
                 }
             }
         }
@@ -73,10 +73,10 @@ struct ConversationDelegateCard: View {
         let decoded = call.delegate
         let live = liveState(delegateID: decoded?.delegateId)
         if live?.state.status.isRunning != true, let id = decoded?.delegateId ?? live?.state.delegateID, let result = delegates.results[id] {
-            ConversationDelegateResultCard(result: result, model: live?.state.model ?? model, isTakenOver: live?.state.status == .takenOver, startedAt: live?.state.startedAt, settledAt: live?.state.settledAt)
+            ConversationDelegateResultCard(id: call.id, result: result, model: live?.state.model ?? model, isTakenOver: live?.state.status == .takenOver, startedAt: live?.state.startedAt, settledAt: live?.state.settledAt)
         } else if let live {
             let state = live.state
-            ConversationDelegateCardContent(title: state.title, harness: state.agent.harness, harnessName: state.agent.harness.name, model: state.model, status: state.status, startedAt: state.startedAt, settledAt: state.settledAt, question: state.pendingQuestion, reply: state.latestReply) { store.openDelegate(live.tab) }
+            ConversationDelegateCardContent(id: call.id, title: state.title, harness: state.agent.harness, harnessName: state.agent.harness.name, model: state.model, status: state.status, startedAt: state.startedAt, settledAt: state.settledAt, question: state.pendingQuestion, reply: state.latestReply) { store.openDelegate(live.tab) }
         } else {
             recorded(decoded)
         }
@@ -111,6 +111,7 @@ struct ConversationDelegateCard: View {
         let session = decoded.flatMap { store.sessionID(ofDelegate: $0, parent: delegates.sessionID) }
         let open: (() -> Void)? = if let tab { { store.openDelegate(tab.id) } } else if let session { { store.reveal(.agent(session)) } } else { nil }
         return ConversationDelegateCardContent(
+            id: call.id,
             title: decoded?.title ?? call.cardTitle,
             harness: agent?.harness,
             harnessName: agent?.harness.name ?? decoded?.harness ?? "Delegate",
@@ -126,6 +127,7 @@ struct ConversationDelegateCard: View {
 }
 
 struct ConversationDelegateCardContent: View {
+    let id: String
     let title: String
     let harness: Harness?
     let harnessName: String
@@ -140,9 +142,11 @@ struct ConversationDelegateCardContent: View {
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.conversationIsShown) private var isShown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isExpanded = conversationExpandsAll
+    @Environment(\.conversationExpansion) private var expansion
 
     var body: some View {
+        let state = expansion?.row("delegate:\(id)")
+        let isExpanded = state?.isExpanded == true
         let result = (status == .idle || status == .failed || status == .takenOver || status == .cancelled) && reply?.isEmpty == false ? reply : nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
@@ -156,7 +160,7 @@ struct ConversationDelegateCardContent: View {
                 }
                 if result != nil {
                     Button(isExpanded ? "Hide result" : "Show result", systemImage: "chevron.right") {
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { isExpanded.toggle() }
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { state?.isExpanded.toggle() }
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)

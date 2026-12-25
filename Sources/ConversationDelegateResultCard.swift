@@ -2,6 +2,7 @@ import BerthCore
 import SwiftUI
 
 struct ConversationDelegateResultCard: View {
+    let id: String
     let result: ControlDelegate
     var model: String?
     var isTakenOver = false
@@ -17,6 +18,7 @@ struct ConversationDelegateResultCard: View {
         let session = store.sessionID(ofDelegate: result, parent: delegates.sessionID)
         let open: (() -> Void)? = if let tab { { store.openDelegate(tab.id) } } else if let session { { store.reveal(.agent(session)) } } else { nil }
         ConversationDelegateCardContent(
+            id: id,
             title: result.title ?? "Delegated task",
             harness: harness,
             harnessName: harness?.name ?? result.harness,

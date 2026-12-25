@@ -296,7 +296,7 @@ extension Snapshot {
         return view.convert(NSPoint(x: (frame[keyPath: edge] + frame.midX) / 2, y: frame.midY), to: nil)
     }
 
-    private static func click(from start: NSPoint, to end: NSPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], holding: Duration = .zero) async {
+    static func click(from start: NSPoint, to end: NSPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], holding: Duration = .zero) async {
         let steps = start == end ? 0 : 12
         let moves = steps == 0 ? [] : (1...steps).map { NSPoint(x: start.x + (end.x - start.x) * Double($0) / Double(steps), y: start.y + (end.y - start.y) * Double($0) / Double(steps)) }
         let event = { (type: NSEvent.EventType, point: NSPoint) in
