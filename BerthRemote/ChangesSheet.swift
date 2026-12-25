@@ -322,7 +322,7 @@ private struct DiffLines: View {
                 .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, width in viewportWidth = width }
             }
             if diff.lines.count > shown {
-                Button("Show \(min(Self.pageSize, diff.lines.count - shown).formatted()) More Lines") { shown += Self.pageSize }
+                Button("Show ^[\(min(Self.pageSize, diff.lines.count - shown)) More Line](inflect: true)") { shown += Self.pageSize }
                     .font(.footnote)
                     .padding(12)
                     .frame(maxWidth: .infinity)

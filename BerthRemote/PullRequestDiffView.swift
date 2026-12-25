@@ -63,7 +63,7 @@ struct PullRequestDiffView: View {
                             .id(file.path)
                     }
                     if files.count < total {
-                        Button("Load \(min(RemotePullRequestDiffFeature.pageSize, total - files.count).formatted()) More Files") {
+                        Button("Load ^[\(min(RemotePullRequestDiffFeature.pageSize, total - files.count)) More File](inflect: true)") {
                             client.loadPullRequestFiles(key, offset: files.count)
                         }
                         .font(.footnote)
