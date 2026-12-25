@@ -130,11 +130,10 @@ struct AttachmentChip: View {
             Button(action: remove) {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect.inset(by: -6))
             }
             .buttonStyle(.plain)
-            .padding(-6)
             .accessibilityLabel("Remove \(attachment.name)")
         }
         .font(.caption)
