@@ -40,9 +40,9 @@ Codex rollouts supply turn-open state as well as entries. An open turn blocks se
 
 The footer shows an active PR watch and a **Stop Watching** button. It submits `/ship stop` through the normal prompt path and reports refusals in the composer. The button is disabled while Claude is waiting for an answer.
 
-## AppKit transcript (being tested)
+## AppKit transcript
 
-With `conversationNativeTranscript` on, `ConversationTranscriptScrollView` replaces the `LazyVStack`. A turn is split into `ConversationTurnPiece` rows, and only rows near the viewport have an `NSHostingView`. Rows are measured before they are shown, and every relayout puts the scroll position back on the bottom (when pinned) or on the top visible row, so an estimated height never moves what is on screen. Rows get the Conversation's environment through `ConversationTranscriptContext`. The flag stays off until it matches the `LazyVStack` in selection, find, links and VoiceOver; then the `LazyVStack` and `TranscriptBlankRecovery`'s Mac use go away.
+`ConversationTranscriptScrollView` draws the messages; `conversationNativeTranscript` set to `false` falls back to the `LazyVStack`. A turn is split into `ConversationTurnPiece` rows, and only rows near the viewport have an `NSHostingView`. Rows are measured before they are shown, and every relayout puts the scroll position back on the bottom (when pinned) or on the top visible row, so an estimated height never moves what is on screen. Rows get the Conversation's environment through `ConversationTranscriptEnvironment`, which lists every key a row reads: a new `@Environment` key in a row must be added there. The `LazyVStack` and `TranscriptBlankRecovery`'s Mac use go away once the AppKit transcript has shipped in a release without problems.
 
 ## Selection
 
