@@ -91,22 +91,21 @@ struct ItemBrowser: View {
         .onSubmit(of: .search) { text = draft }
         .onChange(of: draft) { if draft.isEmpty { text = "" } }
         .refreshable { load() }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Scope", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
-                    Section("Saved") {
-                        ForEach(scopes) { scope in
-                            if !scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
-                        }
-                    }
-                    Section("Repositories") {
-                        ForEach(scopes) { scope in
-                            if scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
-                        }
+        .navigationTitle(scope?.title ?? "New Session")
+        .toolbarTitleMenu {
+            Picker("Scope", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
+                Section("Saved") {
+                    ForEach(scopes) { scope in
+                        if !scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
                     }
                 }
-                .pickerStyle(.menu)
+                Section("Repositories") {
+                    ForEach(scopes) { scope in
+                        if scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+                    }
+                }
             }
+            .pickerStyle(.inline)
         }
         .navigationDestination(for: RemoteListedItem.self) { ItemDetailView(repository: $0.repository, number: $0.number, title: $0.title, close: close) }
         .task { client.loadItemScopes() }
@@ -132,14 +131,8 @@ private struct ItemRow: View {
             Text(item.title)
                 .font(.body.weight(.semibold))
                 .lineLimit(2)
-            HStack(spacing: 6) {
-                Image(systemName: style.symbol)
-                    .foregroundStyle(style.color)
-                    .accessibilityLabel(style.title)
-                Text("\(item.repository) #\(String(item.number))")
-                if let author = item.author { Text("by \(author)") }
-            }
-            .font(.caption)
+            Text("\(Text(Image(systemName: style.symbol)).foregroundStyle(style.color).accessibilityLabel(style.title)) \(item.repository) #\(String(item.number)) \(item.author.map { Text("by \($0)") } ?? Text(verbatim: ""))")
+                .font(.caption)
             .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 if let checks = item.checks {
@@ -169,6 +162,7 @@ private struct ItemRow: View {
                     .lineLimit(1)
             }
         }
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .accessibilityElement(children: .combine)
     }
 }

@@ -760,6 +760,7 @@ private struct NewSessionView: View {
             Group {
                 if scope == .folder {
                     sessionForm
+                        .navigationTitle("New Session")
                 } else {
                     ItemBrowser(kind: scope == .issues ? .issue : .pullRequest, close: dismiss)
                         .id(scope)
@@ -775,7 +776,6 @@ private struct NewSessionView: View {
                     .padding(.bottom, 8)
                 }
             }
-            .navigationTitle("New Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
