@@ -1333,6 +1333,30 @@ extension Snapshot {
                 let location = NSPoint(x: point[0], y: window.frame.height - point[1])
                 await click(from: location, to: location, in: window)
 
+            case "scrollkey":
+                let codes: [String: (code: UInt16, character: Int, flags: NSEvent.ModifierFlags)] = ["home": (115, NSHomeFunctionKey, .function), "end": (119, NSEndFunctionKey, .function), "pageup": (116, NSPageUpFunctionKey, .function), "pagedown": (121, NSPageDownFunctionKey, .function), "cmddown": (125, NSDownArrowFunctionKey, [.function, .numericPad, .command])]
+                guard let window = conversationComposer?.window, let content = window.contentView, let key = codes[argument], let characters = UnicodeScalar(key.character).map(String.init) else { break }
+
+                if let text = descendants(content).lazy.compactMap({ $0 as? ConversationNSTextView }).first(where: { !$0.visibleRect.isEmpty }) { window.makeFirstResponder(text) }
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: key.flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: key.code).map(window.sendEvent)
+                try? await Task.sleep(for: .milliseconds(700))
+                print("scrollkey \(argument) offset \(ConversationProbe.scrollMetrics.map { String(Int($0.offset)) } ?? "none") atBottom \(ConversationProbe.scrollMetrics?.isAtBottom ?? false)")
+
+            case "axtree":
+                func labels(_ element: Any) -> [String] {
+                    guard let element = element as? any NSAccessibilityProtocol else { return [] }
+
+                    let own = [element.accessibilityLabel(), element.accessibilityValue() as? String].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " = ")
+                    return (own.isEmpty ? [] : ["\(element.accessibilityRole()?.rawValue ?? "-") \(own.prefix(60))"]) + (element.accessibilityChildren() ?? []).flatMap(labels)
+                }
+                NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+                try? await Task.sleep(for: .seconds(1))
+                let document = conversationComposer?.window?.contentView.map(descendants)?.lazy.compactMap { $0 as? ConversationNSTextView }.first?.enclosingScrollView?.documentView
+                print("ax root \(document.map { String(describing: type(of: $0)) } ?? "none") children \(document?.accessibilityChildren()?.map { String(describing: type(of: $0)) }.prefix(5).joined(separator: ", ") ?? "none")")
+                _ = document.map(labels)
+                try? await Task.sleep(for: .seconds(1))
+                for label in document.map(labels) ?? [] { print("ax \(label.debugDescription)") }
+
             case "scroll":
                 if argument == "top" { ConversationProbe.scrollToTop?() } else { ConversationProbe.scrollToLatest?() }
                 try? await Task.sleep(for: .milliseconds(500))
