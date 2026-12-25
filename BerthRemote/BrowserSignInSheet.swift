@@ -46,6 +46,9 @@ struct BrowserSignInSheet: View {
                 .navigationSubtitle(page.title.isEmpty ? "" : page.host)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
                             Task {
