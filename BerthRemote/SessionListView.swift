@@ -10,12 +10,7 @@ struct SessionListView: View {
         return UserDefaults.standard.string(forKey: "remoteSession")
     }()
 
-    @State private var columnVisibility: NavigationSplitViewVisibility = {
-        #if DEBUG
-        if UserDefaults.standard.bool(forKey: "snapshotRegularWidth") { return .all }
-        #endif
-        return .automatic
-    }()
+    @State private var columnVisibility = NavigationSplitViewVisibility.all
 
     @FocusState private var isSearching: Bool
 
@@ -106,7 +101,7 @@ struct SessionListView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.sidebar)
             .listSectionSpacing(.compact)
             .sensoryFeedback(trigger: feedback) { _, new in
                 new.action == .archive ? .warning : .impact(weight: .light)
@@ -176,6 +171,7 @@ struct SessionListView: View {
                 ContentUnavailableView("No Session Selected", systemImage: "text.bubble", description: Text("Choose a session from the sidebar."))
             }
         }
+        .navigationSplitViewStyle(.balanced)
         .focusedSceneValue(\.sessionListActions, SessionListActions(
             canStartSession: !client.folders.isEmpty && client.state == .connected,
             newSession: { isStartingSession = true },
