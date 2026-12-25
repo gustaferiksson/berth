@@ -822,7 +822,7 @@ final class RemoteClient {
     }
 
     func openSession(from url: URL) {
-        guard let id = RemoteSessionLink.sessionID(in: url), groups.contains(where: { $0.sessions.contains { $0.id == id } }) else { return }
+        guard let id = RemoteSessionLink.sessionID(in: url), groups.isEmpty || groups.contains(where: { $0.sessions.contains { $0.id == id } }) else { return }
 
         openedSessionID = id
     }
