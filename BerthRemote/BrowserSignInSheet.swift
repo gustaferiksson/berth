@@ -33,7 +33,7 @@ struct BrowserSignInSheet: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
-                    Text("Localhost and private network pages can’t open on the phone.")
+                    Text("Localhost and private network pages can’t open on this device.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
