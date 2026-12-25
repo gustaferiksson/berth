@@ -99,11 +99,12 @@ struct ConversationTranscript: View {
     let reviewChanges: (([String]) -> Void)?
     let loadEarlier: (_ isAutomatic: Bool) -> Void
 
+    @State private var topInset: CGFloat = 0
+
     var body: some View {
-        GeometryReader { proxy in
-            Representable(transcript: self, topInset: proxy.safeAreaInsets.top, bottomInset: bar.height + bottomMargin)
-                .ignoresSafeArea(.container, edges: .top)
-        }
+        Representable(transcript: self, topInset: topInset, bottomInset: bar.height + bottomMargin)
+            .ignoresSafeArea(.container, edges: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
     }
 
     private struct Representable: NSViewRepresentable {
