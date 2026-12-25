@@ -1,4 +1,5 @@
 import BerthCore
+import BerthUI
 import Foundation
 import GhosttyTerminal
 import Observation
@@ -124,6 +125,9 @@ final class ConversationModel {
     @ObservationIgnored private var isReading = false
     @ObservationIgnored private var needsRead = false
     @ObservationIgnored private var watcher: FileWatcher?
+    @ObservationIgnored private(set) lazy var openAgentAction = OpenAgentConversation { [weak self] in self?.openAgent(agentID: $0, toolUseID: $1) }
+    @ObservationIgnored private(set) lazy var toolOutputAction = ConversationToolOutput { [weak self] in await self?.toolOutput(of: $0) }
+    @ObservationIgnored private(set) lazy var promptImageAction = PromptImageLoader { [weak self] in await self?.promptImage(entryID: $0, index: $1) }
 
     init(tabID: Tab.ID, store: Store) {
         self.tabID = tabID

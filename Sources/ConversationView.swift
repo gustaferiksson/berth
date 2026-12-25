@@ -177,18 +177,18 @@ struct ConversationView: View {
                         .environment(\.conversationIsCompacting, false)
                 }
             }
-            .environment(\.openAgentConversation, OpenAgentConversation(open: model.openAgent))
+            .environment(\.openAgentConversation, model.openAgentAction)
             .environment(\.conversationFolder, tab.cwd)
             .environment(\.conversationDelegates, ConversationDelegates(turns: model.turns, tab: tab))
             .environment(\.conversationWorkingLabel, model.workingLabel)
             .environment(\.conversationIsCompacting, live?.isCompacting == true)
             .environment(\.conversationBackgroundWait, model.backgroundWait(with: live))
             .environment(\.conversationAdvisorModel, model.advisorModel)
-            .environment(\.conversationToolOutput, ConversationToolOutput { [model] in await model.toolOutput(of: $0) })
+            .environment(\.conversationToolOutput, model.toolOutputAction)
             .environment(\.conversationForeground, model.foreground)
             .environment(\.conversationBackgroundTasks, isShown ? store.backgroundTasks : [])
             .environment(\.openURL, store.linkOpeningAction)
-            .environment(\.promptImageLoader, PromptImageLoader { [model] entryID, index in await model.promptImage(entryID: entryID, index: index) })
+            .environment(\.promptImageLoader, model.promptImageAction)
             .accessibilityLabel("Conversation")
             .task(id: isShown) {
                 guard isShown else { return }
@@ -221,12 +221,13 @@ struct ConversationView: View {
                             isWorking: false,
                             agent: tab.agent,
                             waitingFor: isCurrent ? waitingFor : nil,
-                            since: since,
-                            tasks: model.tasks,
+                            since: nil,
+                            tasks: turn.parts.contains(where: \.isCards) ? model.tasks : [],
                             details: model.details,
                             reviewChanges: isReviewEnabled ? { store.showChanges(opening: $0) } : nil,
                             liveScript: liveScript
                         )
+                        .equatable()
                         .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
                     }
                     ForEach(placed.dequeued, id: \.sentAt) { prompt in
@@ -544,7 +545,7 @@ private struct ConversationEarlierRow: View {
     }
 }
 
-struct ConversationTurnView: View {
+struct ConversationTurnView: View, Equatable {
     let turn: Turn
     let isFinished: Bool
     let isWorking: Bool
@@ -557,6 +558,12 @@ struct ConversationTurnView: View {
     var liveScript: ToolCall?
 
     @Environment(\.ghosttyTheme) private var theme
+
+    // details are derived from the turn's calls
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.turn == rhs.turn && lhs.isFinished == rhs.isFinished && lhs.isWorking == rhs.isWorking && lhs.agent == rhs.agent && lhs.waitingFor == rhs.waitingFor
+            && lhs.since == rhs.since && lhs.tasks == rhs.tasks && lhs.liveScript == rhs.liveScript && (lhs.reviewChanges == nil) == (rhs.reviewChanges == nil)
+    }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
@@ -594,10 +601,10 @@ struct ConversationTurnView: View {
                 if case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true {
                     let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
                     ConversationFold(label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running) {
-                        ConversationPartView(part: part, tasks: tasks, details: details, openCall: openCall, isWaiting: waitingFor != nil)
+                        ConversationPartView(part: part, tasks: tasks, details: details, openCall: part.id == parts.last?.id ? openCall : nil, isWaiting: waitingFor != nil).equatable()
                     }
                 } else {
-                    ConversationPartView(part: part, tasks: tasks, details: details, openCall: openCall, isWaiting: waitingFor != nil)
+                    ConversationPartView(part: part, tasks: tasks, details: details, openCall: part.id == parts.last?.id ? openCall : nil, isWaiting: waitingFor != nil).equatable()
                 }
             }
             if !isFinished, let liveScript {
@@ -700,12 +707,16 @@ private struct ConversationNoticeRow: View {
     }
 }
 
-private struct ConversationPartView: View {
+private struct ConversationPartView: View, Equatable {
     let part: TurnPart
     let tasks: [RemoteTask]
     let details: [String: ToolCallDetails]
     let openCall: ToolCall?
     let isWaiting: Bool
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.part == rhs.part && lhs.tasks == rhs.tasks && lhs.openCall == rhs.openCall && lhs.isWaiting == rhs.isWaiting
+    }
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
