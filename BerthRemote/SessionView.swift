@@ -1,4 +1,3 @@
-import os
 import SwiftUI
 
 #if DEBUG
@@ -16,45 +15,6 @@ enum SessionTiming {
 }
 #endif
 
-private let scrollLog = Logger(subsystem: "dev.gustaf.berth.remote", category: "transcript-scroll")
-
-private struct ScrollMetrics: Equatable {
-    let offset: CGFloat
-    let content: CGFloat
-    let container: CGFloat
-    let bottomInset: CGFloat
-}
-
-private struct TranscriptScrollLog: ViewModifier {
-    let sessionID: String
-    let turnCount: Int
-    let lastTurnID: String?
-    let lastEntryID: String?
-    let queuedCount: Int
-    let pendingCount: Int
-    let isAtBottom: Bool
-    @Binding var position: ScrollPosition
-
-    func body(content: Content) -> some View {
-        content
-            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-                ScrollMetrics(offset: geometry.contentOffset.y, content: geometry.contentSize.height, container: geometry.containerSize.height, bottomInset: geometry.contentInsets.bottom)
-            } action: { _, metrics in
-                if TranscriptScroll.isBlank(turns: turnCount, offset: metrics.offset, content: metrics.content, container: metrics.container, bottomInset: metrics.bottomInset) {
-                    scrollLog.notice("blank viewport, snapping to bottom: offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) bottomInset \(Int(metrics.bottomInset)) session \(sessionID, privacy: .public) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) queued \(queuedCount) pending \(pendingCount)")
-                    position.scrollTo(edge: .bottom)
-                } else {
-                    scrollLog.debug("scroll: offset \(Int(metrics.offset)) content \(Int(metrics.content)) container \(Int(metrics.container)) atBottom \(isAtBottom)")
-                }
-            }
-            .onChange(of: lastEntryID) { scrollLog.notice("last entry \(lastEntryID ?? "-", privacy: .public) turns \(turnCount) atBottom \(isAtBottom)") }
-            .onChange(of: queuedCount) { scrollLog.notice("queued \(queuedCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
-            .onChange(of: pendingCount) { scrollLog.notice("pending \(pendingCount) turns \(turnCount) last \(lastTurnID ?? "-", privacy: .public) atBottom \(isAtBottom)") }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in scrollLog.info("keyboard will show, turns \(turnCount) atBottom \(isAtBottom)") }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in scrollLog.info("keyboard will hide, turns \(turnCount) atBottom \(isAtBottom)") }
-    }
-}
-
 struct SessionView: View {
     let sessionID: String
 
@@ -64,14 +24,8 @@ struct SessionView: View {
     @Environment(RemoteClient.self) private var client
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var position = ScrollPosition(edge: .bottom)
-    @State private var earlierAnchor: String?
-    @State private var scrollEpoch = 0
-    @State private var visibleTranscriptRows: Set<String> = []
+    @State private var scroller = TranscriptScroller()
     @ScaledMetric(relativeTo: .subheadline) private var scrollButtonHeight: CGFloat = 36
-    // swiftlint:disable:next transcript_edge_state - iOS has no column toggles that reflow the transcript
-    @State private var isAtBottom = true
-    @State private var hasNewMessages = false
     @State private var isKeyboardUp = false
     @State private var isShowingRunning = UserDefaults.standard.bool(forKey: "snapshotRunning")
     @State private var isShowingContext = UserDefaults.standard.bool(forKey: "snapshotContext")
@@ -83,116 +37,42 @@ struct SessionView: View {
         let agent = session?.agent ?? .legacyClaude
         let entries = client.entries[sessionID]
         let turns = Turn.turns(from: entries ?? [])
-        let isBusy = session?.status == "busy" || session?.status == "waiting"
         let isWaitingForApproval = session?.status == "waiting" && session?.waitingFor != "needs input"
         let queued = session?.status == nil ? [] : client.queued[sessionID] ?? []
         let pending = PendingPrompts.unqueued(client.pending[sessionID] ?? [], queued: queued)
         let activity = client.activity[sessionID]
         let headerAction = HeaderAction(pullRequest: session?.pullRequest, context: activity?.context)
+        let rows = rows(turns: turns, session: session, isWaitingForApproval: isWaitingForApproval, queued: queued, pending: pending)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                LazyVStack(alignment: .leading, spacing: 32) {
-                    if client.earlierStart[sessionID] != nil, client.features.contains(RemoteHistoryFeature.name) {
-                        ShowEarlierButton(isLoading: client.loadingEarlier.contains(sessionID)) {
-                            earlierAnchor = turns.first { $0.prompt != nil }?.id ?? turns.first?.id
-                            client.showEarlier(in: sessionID)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    ForEach(turns) { turn in
-                        let isLast = turn.id == turns.last?.id
-                        let openCall = isLast ? turn.openCall : nil
-                        TurnView(
-                            sessionID: sessionID,
-                            turn: turn,
-                            isFinished: !isLast || !isBusy,
-                            isWorking: isLast && session?.status == "busy",
-                            turnStartedAt: session?.turnStartedAt,
-                            liveCall: openCall.flatMap { session?.status == "busy" ? .running($0.id) : isWaitingForApproval ? .waiting($0.id) : nil },
-                            openChanges: isLast && client.features.contains(RemoteChangesFeature.name) ? { isShowingChanges = true } : nil
-                        )
-                        .modifier(TranscriptRowVisibility(id: turn.id, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
-                    }
-                }
-                if !queued.isEmpty || !pending.isEmpty {
-                    VStack(alignment: .trailing, spacing: 12) {
-                        ForEach(queued.enumerated(), id: \.offset) { _, text in
-                            QueuedPrompt(text: text)
-                        }
-                        ForEach(pending, id: \.sentAt) { prompt in
-                            PendingPromptBubble(
-                                prompt: prompt,
-                                attachments: client.pendingAttachments[sessionID]?[prompt.sentAt] ?? [],
-                                canRetry: client.state == .connected,
-                                retry: { client.retryPrompt(prompt, in: sessionID) },
-                                dismiss: { client.dismissPrompt(prompt, in: sessionID) }
-                            )
-                        }
-                    }
-                    .modifier(TranscriptRowVisibility(id: "prompts", visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch))
-                }
-            }
-            .padding()
-            .modifier(ConversationStyle())
+        TranscriptList(sessionID: sessionID, rows: rows, scroller: scroller) {
+            client.showEarlier(in: sessionID)
+        } openChanges: {
+            isShowingChanges = true
         }
+        .ignoresSafeArea()
         .userActivity(SessionHandoff.activityType) { activity in
             activity.isEligibleForHandoff = true
             activity.userInfo = [SessionHandoff.sessionIDKey: sessionID]
             activity.requiredUserInfoKeys = [SessionHandoff.sessionIDKey]
         }
-        .modifier(TranscriptScrollLog(sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, lastEntryID: entries?.last?.id, queuedCount: queued.count, pendingCount: pending.count, isAtBottom: isAtBottom, position: $position))
-        .scrollPosition($position)
-        .defaultScrollAnchor(.bottom)
-        .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 80 } action: { _, atBottom in
-            isAtBottom = atBottom
-            if atBottom { hasNewMessages = false }
-        }
         #if DEBUG
         .onAppear { SessionTiming.mark("onAppear, \(turns.count) turns") }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in SessionTiming.mark("content height \(Int(height))") }
         #endif
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { _, _ in
-            guard isAtBottom else { return }
-
-            position.scrollTo(edge: .bottom)
-        }
-        // swiftlint:disable:next rekeyed_subtree - TranscriptBlankRecovery increments scrollEpoch only when SwiftUI's ScrollView renders blank
-        .id(scrollEpoch)
-        .modifier(TranscriptBlankRecovery(logger: scrollLog, sessionID: sessionID, turnCount: turns.count, lastTurnID: turns.last?.id, queuedCount: queued.count, pendingCount: pending.count, visibleRows: $visibleTranscriptRows, epoch: $scrollEpoch, position: $position))
-        .onChange(of: client.loadingEarlier.contains(sessionID)) { wasLoading, isLoading in
-            guard wasLoading, !isLoading, let anchor = earlierAnchor else { return }
-
-            earlierAnchor = nil
-            Task {
-                try? await Task.sleep(for: .milliseconds(100))
-                position.scrollTo(id: anchor, anchor: .top)
-            }
-        }
         .onChange(of: client.transcriptResets[sessionID]) { _, reset in
-            guard reset != nil, isAtBottom || !pending.isEmpty || !queued.isEmpty, client.searchJump?.sessionID != sessionID else { return }
+            guard reset != nil, !pending.isEmpty || !queued.isEmpty, client.searchJump?.sessionID != sessionID else { return }
 
-            position.scrollTo(edge: .bottom)
+            scroller.scrollToBottom()
         }
         .onChange(of: entries?.last?.id) {
-            guard client.searchJump?.sessionID != sessionID else { return }
-            guard isAtBottom else {
-                hasNewMessages = true
-                return
-            }
+            guard client.searchJump?.sessionID != sessionID, !scroller.isAtBottom else { return }
 
-            position.scrollTo(edge: .bottom)
+            scroller.hasNewMessages = true
         }
         .onChange(of: queued) { old, new in
-            guard isAtBottom || new.count > old.count else { return }
-
-            position.scrollTo(edge: .bottom)
+            if new.count > old.count { scroller.scrollToBottom() }
         }
         .onChange(of: pending) { old, new in
-            guard isAtBottom || new.count > old.count else { return }
-
-            position.scrollTo(edge: .bottom)
+            if new.count > old.count { scroller.scrollToBottom() }
         }
         .overlay {
             if turns.isEmpty, queued.isEmpty, pending.isEmpty {
@@ -223,9 +103,9 @@ struct SessionView: View {
             }
             .overlay(alignment: .top) {
                 ZStack {
-                    if !isAtBottom {
+                    if !scroller.isAtBottom {
                         Button(action: scrollToEnd) {
-                            if hasNewMessages {
+                            if scroller.hasNewMessages {
                                 Label("New Messages", systemImage: "arrow.down")
                                     .font(.subheadline.weight(.medium))
                                     .padding(.horizontal, 16)
@@ -238,7 +118,7 @@ struct SessionView: View {
                                     .glassEffect(.regular.interactive(), in: .circle)
                             }
                         }
-                        .accessibilityLabel(hasNewMessages ? "New messages, scroll to end" : "Scroll to End")
+                        .accessibilityLabel(scroller.hasNewMessages ? "New messages, scroll to end" : "Scroll to End")
                         .buttonStyle(.plain)
                         .background {
                             Button(action: scrollToEnd) {
@@ -252,8 +132,8 @@ struct SessionView: View {
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.95).combined(with: .opacity))
                     }
                 }
-                .animation(.smooth(duration: 0.2), value: hasNewMessages)
-                .animation(.smooth(duration: 0.2), value: isAtBottom)
+                .animation(.smooth(duration: 0.2), value: scroller.hasNewMessages)
+                .animation(.smooth(duration: 0.2), value: scroller.isAtBottom)
                 .alignmentGuide(.top) { $0[.bottom] + 10 }
             }
             .padding(.horizontal, isKeyboardUp ? Self.keyboardInset : Self.controlsInset)
@@ -358,10 +238,9 @@ struct SessionView: View {
             guard let jump = client.searchJump, jump.sessionID == sessionID, !turns.isEmpty else { return }
 
             client.searchJump = nil
-            try? await Task.sleep(for: .milliseconds(150)) // an earlier scrollTo loses to defaultScrollAnchor(.bottom) on first layout
             guard let id = Turn.id(matching: jump.snippet, in: turns) else { return }
 
-            position.scrollTo(id: id, anchor: .top)
+            scroller.scroll(toTopOf: id)
         }
         .task {
             client.subscribe(to: sessionID)
@@ -374,6 +253,26 @@ struct SessionView: View {
         }
     }
 
+    private func rows(turns: [Turn], session: RemoteSession?, isWaitingForApproval: Bool, queued: [String], pending: [PendingPrompt]) -> [TranscriptRow] {
+        let isBusy = session?.status == "busy" || session?.status == "waiting"
+        let hasEarlier = client.earlierStart[sessionID] != nil && client.features.contains(RemoteHistoryFeature.name)
+        let earlier = hasEarlier ? [TranscriptRow(id: "earlier", content: .earlier(isLoading: client.loadingEarlier.contains(sessionID)))] : []
+        let prompts = queued.isEmpty && pending.isEmpty ? [] : [TranscriptRow(id: "prompts", content: .prompts(queued: queued, pending: pending))]
+
+        return earlier + turns.map { turn in
+            let isLast = turn.id == turns.last?.id
+            let openCall = isLast ? turn.openCall : nil
+            return TranscriptRow(id: turn.id, content: .turn(TranscriptTurn(
+                turn: turn,
+                isFinished: !isLast || !isBusy,
+                isWorking: isLast && session?.status == "busy",
+                startedAt: isLast ? session?.turnStartedAt : nil,
+                liveCall: openCall.flatMap { session?.status == "busy" ? .running($0.id) : isWaitingForApproval ? .waiting($0.id) : nil },
+                showsChanges: isLast && client.features.contains(RemoteChangesFeature.name)
+            )))
+        } + prompts
+    }
+
     private func openPullRequest(_ pullRequest: RemotePullRequest) {
         if client.features.contains(RemotePullRequestFeature.name) {
             isShowingPullRequest = true
@@ -383,7 +282,7 @@ struct SessionView: View {
     }
 
     private func scrollToEnd() {
-        withAnimation(.smooth(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+        scroller.scrollToBottom(animated: true)
     }
 
     private func openOnMac() {
@@ -392,20 +291,6 @@ struct SessionView: View {
 
     private func markUnread() {
         client.send(.session(sessionID: sessionID, action: .markUnread))
-    }
-}
-
-private struct ShowEarlierButton: View {
-    let isLoading: Bool
-    let load: () -> Void
-
-    var body: some View {
-        Button("Show Earlier", action: load)
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            .disabled(isLoading)
-            .overlay { if isLoading { ProgressView() } }
     }
 }
 
