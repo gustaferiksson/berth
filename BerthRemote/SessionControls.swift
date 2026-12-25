@@ -568,7 +568,7 @@ private struct Composer: View {
                 }
             }
             Section("Commands") {
-                ForEach(QuickSlashCommand.all) { command in
+                ForEach(QuickSlashCommand.all.filter { quick in builtInCommands.contains { $0.name == quick.name } }) { command in
                     Button(command.name, systemImage: command.symbol, role: command.isDestructive ? .destructive : nil) { run(command) }
                 }
             }
