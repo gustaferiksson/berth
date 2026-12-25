@@ -278,7 +278,7 @@ struct ConversationView: View {
             if let command = PendingPrompts.queuedShellCommand(prompt, pending: model.pending) {
                 shell("queued:\(index)", command, PendingPrompts.shellStart(of: command, recorded: nil, pending: model.pending, queued: model.queued), true)
             } else if let sent = PendingPrompts.sent(queued: prompt, in: model.pending) {
-                pending(sent)
+                ConversationTranscriptRow(id: "queued:\(index)", content: .pending(sent))
             } else {
                 ConversationTranscriptRow(id: "queued:\(index)", content: .queued(prompt))
             }

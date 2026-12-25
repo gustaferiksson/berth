@@ -38,9 +38,53 @@ struct ConversationTranscriptRow: Equatable {
     }
 }
 
+// Copying the parent's whole EnvironmentValues into a hosting view leaves its rows without accessibility elements.
+struct ConversationTranscriptEnvironment: Equatable, ViewModifier {
+    private let values: EnvironmentValues
+
+    init(_ values: EnvironmentValues) {
+        self.values = values
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        let left = lhs.values
+        let right = rhs.values
+        return left.conversationSelection === right.conversationSelection && left.conversationExpansion === right.conversationExpansion && left[Store.self] === right[Store.self]
+            && left.ghosttyTheme == right.ghosttyTheme && left.isEnabled == right.isEnabled && left.conversationIsShown == right.conversationIsShown
+            && left.conversationFolder == right.conversationFolder && left.conversationDelegates == right.conversationDelegates
+            && left.conversationWorkingLabel == right.conversationWorkingLabel && left.conversationIsCompacting == right.conversationIsCompacting
+            && left.conversationBackgroundWait == right.conversationBackgroundWait && left.conversationAdvisorModel == right.conversationAdvisorModel
+            && left.conversationForeground == right.conversationForeground && left.conversationBackgroundTasks == right.conversationBackgroundTasks
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(values[Store.self])
+            .environment(\.conversationSelection, values.conversationSelection)
+            .environment(\.conversationExpansion, values.conversationExpansion)
+            .environment(\.ghosttyTheme, values.ghosttyTheme)
+            .environment(\.isEnabled, values.isEnabled)
+            .environment(\.conversationIsShown, values.conversationIsShown)
+            .environment(\.conversationFolder, values.conversationFolder)
+            .environment(\.conversationDelegates, values.conversationDelegates)
+            .environment(\.conversationWorkingLabel, values.conversationWorkingLabel)
+            .environment(\.conversationIsCompacting, values.conversationIsCompacting)
+            .environment(\.conversationBackgroundWait, values.conversationBackgroundWait)
+            .environment(\.conversationAdvisorModel, values.conversationAdvisorModel)
+            .environment(\.conversationForeground, values.conversationForeground)
+            .environment(\.conversationBackgroundTasks, values.conversationBackgroundTasks)
+            .environment(\.conversationToolOutput, values.conversationToolOutput)
+            .environment(\.promptImageLoader, values.promptImageLoader)
+            .environment(\.openAgentConversation, values.openAgentConversation)
+            .environment(\.openURL, values.openURL)
+    }
+}
+
 @Observable
 final class ConversationTranscriptContext {
-    var environment = EnvironmentValues()
+    var environment = ConversationTranscriptEnvironment(EnvironmentValues())
+    @ObservationIgnored var isShown = false
+    @ObservationIgnored var animatesHeights = false
     @ObservationIgnored var heightChanged: (_ id: String, _ height: CGFloat) -> Void = { _, _ in }
     @ObservationIgnored var showEarlier: () -> Void = {}
     @ObservationIgnored var openSource: (HandoffLink) -> Void = { _ in }
@@ -58,7 +102,7 @@ struct ConversationTranscriptRowView: View {
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { context.heightChanged(row.id, $0) }
             .frame(maxHeight: .infinity, alignment: .top)
-            .environment(\.self, context.environment)
+            .modifier(context.environment)
     }
 
     @ViewBuilder private var content: some View {
@@ -119,12 +163,15 @@ struct ConversationTranscript: View {
 
         func updateNSView(_ view: ConversationTranscriptScrollView, context: Context) {
             transcript.scroller.view = view
-            view.context.environment = context.environment
+            let environment = ConversationTranscriptEnvironment(context.environment)
+            if view.context.environment != environment { view.context.environment = environment }
+            view.context.isShown = context.environment.conversationIsShown
+            view.context.animatesHeights = !context.environment.accessibilityReduceMotion
             view.context.showEarlier = { transcript.loadEarlier(false) }
             view.context.openSource = transcript.openSource
             view.context.reviewChanges = transcript.reviewChanges
             view.reachedTop = { transcript.loadEarlier(true) }
-            view.show(transcript.sections, messageWidth: context.environment.ghosttyTheme.messageWidth, insets: NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0))
+            view.show(transcript.sections, theme: context.environment.ghosttyTheme, insets: NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0))
         }
     }
 }
@@ -180,7 +227,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
     private var mounted = 0..<0
     private var cells: [String: NSHostingView<ConversationTranscriptRowView>] = [:]
     private var contentHeight: CGFloat = 0
-    private var messageWidth: CGFloat = 0
+    private var theme = GhosttyTheme(values: [:])
     private var anchor = Anchor.bottom
     private var arrangedSize = CGSize.zero
     private var needsArrange = false
@@ -188,8 +235,9 @@ final class ConversationTranscriptScrollView: NSScrollView {
     private var isJumping = false
     private var isMountingAhead = false
     private var isAtTop = false
+    private var isResizingRow = false
 
-    private var columnWidth: CGFloat { min(messageWidth, contentView.bounds.width - Self.sideMargin * 2) }
+    private var columnWidth: CGFloat { min(theme.messageWidth, contentView.bounds.width - Self.sideMargin * 2) }
     private var visibleHeight: CGFloat { contentView.bounds.height - contentInsets.top - contentInsets.bottom }
 
     init(pin: ConversationScrollPin) {
@@ -207,9 +255,11 @@ final class ConversationTranscriptScrollView: NSScrollView {
             guard let self, let index = indexes[id], abs(heights[index].value - height) > 0.5 else { return }
 
             heights[index].width = nil
+            isResizingRow = true
             setNeedsArrange()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged), name: NSView.boundsDidChangeNotification, object: contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(stopJump), name: NSScrollView.willStartLiveScrollNotification, object: self)
     }
 
     @available(*, unavailable)
@@ -219,7 +269,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
 
     private var orderedCells: [NSView] { rows.compactMap { cells[$0.id] } }
 
-    func show(_ sections: [ConversationTranscriptSection], messageWidth: CGFloat, insets: NSEdgeInsets) {
+    func show(_ sections: [ConversationTranscriptSection], theme: GhosttyTheme, insets: NSEdgeInsets) {
         if insets.top != contentInsets.top || insets.bottom != contentInsets.bottom {
             isArranging = true
             contentInsets = insets
@@ -227,8 +277,9 @@ final class ConversationTranscriptScrollView: NSScrollView {
             isArranging = false
             setNeedsArrange()
         }
-        if messageWidth != self.messageWidth {
-            self.messageWidth = messageWidth
+        if theme != self.theme {
+            self.theme = theme
+            for index in heights.indices { heights[index].width = nil }
             setNeedsArrange()
         }
         guard sections != self.sections else { return }
@@ -251,7 +302,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
             }
         }
         heights = updated.map { row in
-            guard let index = indexes[row.id] else { return Height(value: row.estimatedHeight(width: columnWidth > 0 ? columnWidth : messageWidth)) }
+            guard let index = indexes[row.id] else { return Height(value: row.estimatedHeight(width: columnWidth > 0 ? columnWidth : min(theme.messageWidth, 860))) }
 
             return Height(width: rows[index] == row ? heights[index].width : nil, value: heights[index].value)
         }
@@ -267,6 +318,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
     }
 
     func scroll(to target: Target) {
+        stopJump()
         switch target {
         case .top: anchor = .top
         case .bottom: anchor = .bottom
@@ -278,13 +330,14 @@ final class ConversationTranscriptScrollView: NSScrollView {
     }
 
     func scrollPage(by direction: CGFloat) {
-        let distance = visibleHeight - verticalPageScroll
-        let maximum = contentHeight + contentInsets.bottom - contentView.bounds.height
-        contentView.scroll(to: NSPoint(x: 0, y: min(max(contentView.bounds.minY + direction * distance, -contentInsets.top), max(maximum, -contentInsets.top))))
+        stopJump()
+        let origin = contentView.bounds.minY + direction * (visibleHeight - verticalPageScroll)
+        contentView.scroll(to: NSPoint(x: 0, y: min(max(origin, scrollRange.lowerBound), scrollRange.upperBound)))
         reflectScrolledClipView(contentView)
     }
 
     func jumpToBottom(animated: Bool) {
+        stopJump()
         pin.isAtBottom = true
         let start = contentView.bounds.minY
         arrange(to: .bottom, overscan: contentView.bounds.height)
@@ -299,10 +352,23 @@ final class ConversationTranscriptScrollView: NSScrollView {
             contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: end))
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {
+                guard self?.isJumping == true else { return }
+
                 self?.isJumping = false
                 self?.scroll(to: .bottom)
             }
         }
+    }
+
+    @objc private func stopJump() {
+        guard isJumping else { return }
+
+        isJumping = false
+        NSAnimationContext.runAnimationGroup { animation in
+            animation.duration = 0
+            contentView.animator().setBoundsOrigin(contentView.bounds.origin)
+        }
+        captureAnchor()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -314,8 +380,28 @@ final class ConversationTranscriptScrollView: NSScrollView {
         super.layout()
         guard needsArrange else { return }
 
+        let positions = isResizingRow && context.animatesHeights ? cells.mapValues { $0.frame.minY - contentView.bounds.minY } : [:]
+        isResizingRow = false
         arrange(to: pin.isAtBottom ? .bottom : anchor)
         settle()
+        slideRows(from: positions)
+    }
+
+    private func slideRows(from positions: [String: CGFloat]) {
+        for (id, previous) in positions {
+            guard let cell = cells[id], let layer = cell.layer else { continue }
+
+            let distance = previous - (cell.frame.minY - contentView.bounds.minY)
+            guard abs(distance) > 0.5 else { continue }
+
+            let slide = CABasicAnimation(keyPath: "position.y")
+            slide.isAdditive = true
+            slide.fromValue = distance
+            slide.toValue = 0
+            slide.duration = 0.2
+            slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(slide, forKey: "slide")
+        }
     }
 
     private func setNeedsArrange() {
@@ -326,6 +412,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
     @objc private func boundsChanged() {
         guard !isArranging, !isJumping else { return }
         guard !needsArrange, contentView.bounds.size == arrangedSize else { return setNeedsArrange() }
+        guard scrollRange.contains(contentView.bounds.minY) else { return }
 
         captureAnchor()
         arrange(to: anchor)
@@ -339,6 +426,9 @@ final class ConversationTranscriptScrollView: NSScrollView {
         isArranging = true
         defer { isArranging = false }
 
+        #if DEBUG
+        ConversationProbe.arrangements += 1
+        #endif
         needsArrange = false
         arrangedSize = contentView.bounds.size
         let height = arrangedSize.height
@@ -413,9 +503,14 @@ final class ConversationTranscriptScrollView: NSScrollView {
         if shift > 0 { tops = tops.map { $0 + shift } }
     }
 
-    private func origin(for target: Anchor) -> CGFloat {
+    private var scrollRange: ClosedRange<CGFloat> {
         let minimum = -contentInsets.top
-        let maximum = max(minimum, contentHeight + contentInsets.bottom - contentView.bounds.height)
+        return minimum...max(minimum, contentHeight + contentInsets.bottom - contentView.bounds.height)
+    }
+
+    private func origin(for target: Anchor) -> CGFloat {
+        let minimum = scrollRange.lowerBound
+        let maximum = scrollRange.upperBound
         switch target {
         case .top:
             return minimum
@@ -485,7 +580,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
         isAtTop = bounds.minY <= 40 - contentInsets.top
         if isAtTop, !wasAtTop, !isAtBottom { reachedTop() }
         #if DEBUG
-        guard context.environment.conversationIsShown else { return }
+        guard context.isShown else { return }
 
         ConversationProbe.scrollMetrics = ConversationScrollState.Viewport(offset: bounds.minY, content: contentHeight, container: bounds.height, bottomInset: contentInsets.bottom, isAtBottom: isAtBottom)
         ConversationProbe.visibleRows = cells.count
