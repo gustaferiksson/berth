@@ -63,7 +63,9 @@ public enum ClaudeScreenDialog {
         guard !rows.contains(where: { $0.label.hasPrefix("[") || $0.label.hasPrefix("☐") || $0.label.hasPrefix("☒") }) else { return .unrepresentable(reason: "screen question with multi-select") }
         guard let other = rows.last, other.label.hasPrefix("Type something"), rows.count > 1 else { return .unrepresentable(reason: "screen question without a Type something row") }
 
-        let text = body.filter { !$0.isEmpty }.joined(separator: " ")
+        let lines = body.filter { !$0.isEmpty }
+        let isLayout = lines.allSatisfy { $0.hasPrefix("│") }
+        let text = isLayout ? lines.map { String($0.dropFirst($0.hasPrefix("│ ") ? 2 : 1)) }.joined(separator: "\n").trimmingCharacters(in: .newlines) : lines.joined(separator: " ")
         guard !text.isEmpty else { return .unrepresentable(reason: "screen question without text") }
 
         return .question(text, rows.dropLast().map { PendingApproval.Option(label: $0.label, detail: $0.detail.isEmpty ? nil : $0.detail.joined(separator: " ")) })

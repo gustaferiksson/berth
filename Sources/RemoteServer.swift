@@ -171,6 +171,7 @@ final class RemoteServer {
         observeUsage()
         observeAccess()
         observeBrowserTabs()
+        observeScreenApprovals()
     }
 
     private func stop() {
@@ -411,6 +412,9 @@ final class RemoteServer {
             guard let pending = accessRequests.first(where: { $0.remote.id == requestID }) else { return }
 
             pending.access.resolve(pending.request, with: isAllowed ? .allowed : .denied)
+
+        case let .blocked(sessionID, reason, date):
+            recordBlocked(reason, in: sessionID, at: date)
 
         case let .commands(sessionID):
             Task { await sendCommands(of: sessionID, to: connection) }
@@ -947,7 +951,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1037,6 +1041,38 @@ final class RemoteServer {
         announcedAccess = Set(pending.map(\.remote.id))
     }
 
+    private func recordBlocked(_ reason: String, in sessionID: String?, at date: Date) {
+        let live = sessionID.flatMap { store.liveBySession[$0] }
+        let agent = sessionID.flatMap { store.tab(forSession: $0)?.agent ?? store.sessionsByID[$0]?.agent }
+        let dialog = if let live, case let .unrepresentable(reason)? = store.screenApproval(for: live) { ", \(reason)" } else { "" }
+        let waiting = live?.status == "waiting" && date.timeIntervalSinceNow > -10 ? " [waitingFor \(live?.waitingFor ?? "none")\(dialog)]" : ""
+        let text = reason.prefix(RemoteBlockedFeature.maxLength).replacing("\n", with: " ")
+        let line = "\(date.ISO8601Format()) \(sessionID ?? "-") \(agent?.name ?? "-") \(text)\(waiting)"
+        if Snapshot.output != nil { return print("would record blocked: \(line)") }
+
+        let folder = URL.libraryDirectory.appending(path: "Logs/Berth")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let stream = OutputStream(url: folder.appending(path: "remote-blocked.log"), append: true) else { return }
+
+        stream.open()
+        defer { stream.close() }
+        let data = Data((line + "\n").utf8)
+        _ = data.withUnsafeBytes { bytes in bytes.bindMemory(to: UInt8.self).baseAddress.map { stream.write($0, maxLength: data.count) } }
+    }
+
+    private func observeScreenApprovals() {
+        guard listener != nil else { return }
+
+        withObservationTracking {
+            _ = store.screenApprovals
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.streamTranscripts()
+                self?.observeScreenApprovals()
+            }
+        }
+    }
+
     private func observeBrowserTabs() {
         guard listener != nil else { return }
 
@@ -1091,6 +1127,7 @@ final class RemoteServer {
         clients[id]?.needsRead = false
         let queue = client.queue
         let live = store.liveBySession[sessionID]
+        if harness.readApproval == nil, let live { store.readScreenApproval(for: live) }
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         let modeCycle = store.permissionModeCycle
         let trackedMode = tab.flatMap { store.trackedMode(of: $0.id) }
@@ -1123,7 +1160,8 @@ final class RemoteServer {
         }.value
         guard let current = clients[id] else { return }
 
-        let report = transcriptReport?.adding(tab.map { store.runningTerminalTasks(of: $0.id).map(RemoteTask.init(terminal:)) } ?? [])
+        let dialog = live.flatMap { live in store.screenApproval(for: live)?.remoteCall.map { RemoteApproval(call: $0, waitingSince: live.statusUpdatedAt) } }
+        let report = transcriptReport?.adding(tab.map { store.runningTerminalTasks(of: $0.id).map(RemoteTask.init(terminal:)) } ?? [], approval: dialog)
         let readMilliseconds = Int((ContinuousClock.now - began) / .milliseconds(1))
         if let chunk {
             remoteLog.info("transcript \(sessionID, privacy: .public) read in \(readMilliseconds) ms, scanned \(chunk.end - chunk.start) bytes of \(chunk.end), \(chunk.entries.count) entries, \(chunk.isContinuation ? "continuation" : "cold", privacy: .public)")

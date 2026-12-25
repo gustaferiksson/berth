@@ -413,8 +413,8 @@ public struct RemoteActivity: Codable, Sendable, Hashable {
         self.permissionModes = permissionModes
     }
 
-    public func adding(_ extra: [RemoteTask]) -> Self {
-        Self(tasks: tasks + extra, context: context, approval: approval, permissionMode: permissionMode, permissionModes: permissionModes)
+    public func adding(_ extra: [RemoteTask], approval dialog: RemoteApproval? = nil) -> Self {
+        Self(tasks: tasks + extra, context: context, approval: approval ?? dialog, permissionMode: permissionMode, permissionModes: permissionModes)
     }
 }
 
@@ -684,6 +684,11 @@ public nonisolated enum RemotePushPreferencesFeature {
 
 public nonisolated enum RemoteAccessFeature {
     public static let name = "accessRequests"
+}
+
+public nonisolated enum RemoteBlockedFeature {
+    public static let name = "blocked"
+    public static let maxLength = 300
 }
 
 public nonisolated enum RemoteBrowserHandoffFeature {
@@ -1157,6 +1162,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case itemList(scope: String, state: String, text: String, after: String?)
     case itemPage(repository: String, number: Int)
     case itemAction(repository: String, number: Int, action: RemoteItemAction)
+    case blocked(sessionID: String?, reason: String, date: Date)
 }
 
 public enum RemoteServerMessage: Codable, Sendable {
@@ -1194,4 +1200,35 @@ public enum RemoteServerMessage: Codable, Sendable {
     case itemList(scope: String, state: String, text: String, after: String?, page: RemoteItemListPage?)
     case itemPage(repository: String, number: Int, page: RemoteItemPage?)
     case itemActionResult(repository: String, number: Int, error: String?, page: RemoteItemPage?)
+
+    public var failure: String? {
+        switch self {
+        case let .pullRequest(_, number, nil): return "Couldn’t load pull request \(number.map(String.init) ?? "of the session")"
+
+        case let .pullRequestFiles(_, number, nil): return "Couldn’t load the files of pull request \(number.map(String.init) ?? "of the session")"
+
+        case let .pullRequestCommits(_, number, nil): return "Couldn’t load the commits of pull request \(number.map(String.init) ?? "of the session")"
+
+        case .changes(_, nil): return "Couldn’t load changes"
+
+        case let .toolOutput(_, toolID, nil): return "Couldn’t load the output of \(toolID)"
+
+        case let .taskDetail(_, taskID, nil): return "Couldn’t load task \(taskID)"
+
+        case let .subagentTranscript(_, taskID, nil): return "Couldn’t load the transcript of subagent \(taskID)"
+
+        case let .image(_, id, _, nil): return "Couldn’t load image \(id)"
+
+        case let .itemList(scope, _, _, _, nil): return "Couldn’t list \(scope)"
+
+        case let .itemPage(repository, number, nil): return "Couldn’t load \(repository) #\(number)"
+
+        case let .changeDiff(_, path, _, diff), let .pullRequestDiff(_, _, path, diff), let .editedFile(_, path, diff):
+            guard let diff else { return "Couldn’t load the diff of \(path)" }
+
+            return diff.isBinary ? "Can’t show the binary file \(path)" : diff.isTruncated && diff.lines.isEmpty ? "\(path) is too large to show" : nil
+
+        default: return nil
+        }
+    }
 }

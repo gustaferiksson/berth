@@ -132,6 +132,7 @@ final class RemoteClient {
     }
 
     private static let launchedAt = ProcessInfo.processInfo.systemUptime
+    private static let signInSent = "Sent your sign-in to the Mac."
 
     // A push can launch the app while the phone is locked, when the Keychain refuses reads: that is not an unpaired phone.
     private static func lookUpToken() -> TokenLookup {
@@ -156,6 +157,7 @@ final class RemoteClient {
         didSet {
             guard state != .connected else { return }
 
+            if case let .disconnected(reason?) = state { reportBlocked(reason) }
             activity = [:]
             launchOptions = nil
             inbox = nil
@@ -227,7 +229,12 @@ final class RemoteClient {
     private(set) var toolOutputs: [ToolOutputKey: ToolOutputLoad] = [:]
     private(set) var transcriptSearch: (query: String, hits: [RemoteSearchHit], isIndexing: Bool)?
     var searchJump: (sessionID: String, snippet: RemoteSnippet)?
-    private(set) var uploads: [String: UploadState] = [:]
+    private(set) var uploads: [String: UploadState] = [:] {
+        didSet {
+            for case let (id, .failed(reason)) in uploads where uploads[id] != oldValue[id] { reportBlocked("Upload failed, \(reason)") }
+        }
+    }
+
     var draftTexts: [String: String] = UserDefaults.standard.dictionary(forKey: "drafts") as? [String: String] ?? [:] {
         didSet {
             #if DEBUG
@@ -238,7 +245,10 @@ final class RemoteClient {
     }
 
     var draftAttachments: [String: [Attachment]] = [:]
-    var notice: String?
+    var notice: String? {
+        didSet { if let notice, notice != Self.signInSent { reportBlocked(notice) } }
+    }
+
     var openedSessionID: String?
     @ObservationIgnored var pushToken: String? {
         didSet { sendPushToken() }
@@ -256,6 +266,8 @@ final class RemoteClient {
     @ObservationIgnored private var openTiming: (sessionID: String, tappedAt: ContinuousClock.Instant, hasResponse: Bool)?
     @ObservationIgnored private var requestedSlashCommands: Set<String> = []
     @ObservationIgnored private var lastSent: (sessionID: String, date: Date)?
+    @ObservationIgnored private var lastBlocked: (sessionID: String?, reason: String, date: Date)?
+    @ObservationIgnored private var unsentBlocked: [(sessionID: String?, reason: String, date: Date)] = []
 
     init() {
         if let legacy = UserDefaults.standard.string(forKey: "remoteToken"), legacy.isEmpty || Self.save(token: legacy) {
@@ -302,7 +314,7 @@ final class RemoteClient {
             state = .disconnected(nil)
 
         case .unreadable:
-            log.info("keychain unreadable, retrying")
+            reportBlocked("The Keychain can’t be read, so Berth Remote isn’t connecting")
             retry = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(3))
                 guard !Task.isCancelled else { return }
@@ -883,6 +895,24 @@ final class RemoteClient {
         send(.browserCookies(sessionID: signIn.sessionID, tabID: signIn.tabID, hosts: hosts, cookies: cookies))
     }
 
+    func reportBlocked(_ reason: String) {
+        if let lastBlocked, lastBlocked.sessionID == subscribedSessionID, lastBlocked.reason == reason, Date.now.timeIntervalSince(lastBlocked.date) < 60 { return }
+
+        lastBlocked = (subscribedSessionID, reason, .now)
+        log.error("blocked \(self.subscribedSessionID ?? "-", privacy: .public) \(reason, privacy: .public)")
+        unsentBlocked = unsentBlocked.suffix(99) + [(subscribedSessionID, reason, .now)]
+        sendBlocked()
+    }
+
+    private func sendBlocked() {
+        guard state == .connected else { return }
+
+        if features.contains(RemoteBlockedFeature.name) {
+            for blocked in unsentBlocked { send(.blocked(sessionID: blocked.sessionID, reason: blocked.reason, date: blocked.date)) }
+        }
+        unsentBlocked = []
+    }
+
     private func loadAccessRequests() {
         guard features.contains(RemoteAccessFeature.name) else { return }
 
@@ -1210,6 +1240,7 @@ final class RemoteClient {
                 return
             }
 
+            reportBlocked("Connection lost, \(error.localizedDescription)")
             liveActivities.pause()
             state = .reconnecting
             let delay = [1, 2, 3][min(failures, 2)]
@@ -1269,6 +1300,7 @@ final class RemoteClient {
 
     // swiftlint:disable:next cyclomatic_complexity
     private func apply(_ message: RemoteServerMessage) {
+        if let failure = message.failure { reportBlocked(failure) }
         switch message {
         case let .sessions(groups, folders, features):
             let previousFeatures = self.features
@@ -1298,6 +1330,7 @@ final class RemoteClient {
             failures = 0
             loadUsage()
             loadAccessRequests()
+            sendBlocked()
             if self.features.contains(RemotePushFeature.name) { enablePush() }
             loadingEarlier = []
             if let subscribedSessionID {
@@ -1334,7 +1367,7 @@ final class RemoteClient {
             browserTabs[sessionID] = tabs
 
         case let .browserCookiesApplied(_, applied, _):
-            notice = applied > 0 ? "Sent your sign-in to the Mac." : "The Mac didn’t accept any sign-in cookies."
+            notice = applied > 0 ? Self.signInSent : "The Mac didn’t accept any sign-in cookies."
 
         case let .notice(message):
             notice = message
