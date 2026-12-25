@@ -161,7 +161,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
 
     static let topMargin: CGFloat = 24
     private static let sideMargin: CGFloat = 18
-    private static let overscan: CGFloat = 200
+    private static let overscan: CGFloat = 100
 
     let context = ConversationTranscriptContext()
     var reachedTop: () -> Void = {}
@@ -171,8 +171,13 @@ final class ConversationTranscriptScrollView: NSScrollView {
     private var sections: [ConversationTranscriptSection] = []
     private var rows: [ConversationTranscriptRow] = []
     private var rowsByTurn: [String: (view: ConversationTurnView, rows: [ConversationTranscriptRow])] = [:]
+    private var indexes: [String: Int] = [:]
     private var tops: [CGFloat] = []
-    private var heights: [String: Height] = [:]
+    private var heights: [Height] = []
+    private var gaps: [CGFloat] = []
+    private var firstTurnRow = 0
+    private var hasEarlier = false
+    private var mounted = 0..<0
     private var cells: [String: NSHostingView<ConversationTranscriptRowView>] = [:]
     private var contentHeight: CGFloat = 0
     private var messageWidth: CGFloat = 0
@@ -181,6 +186,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
     private var needsArrange = false
     private var isArranging = false
     private var isJumping = false
+    private var isMountingAhead = false
     private var isAtTop = false
 
     private var columnWidth: CGFloat { min(messageWidth, contentView.bounds.width - Self.sideMargin * 2) }
@@ -198,9 +204,9 @@ final class ConversationTranscriptScrollView: NSScrollView {
         documentView = document
         document.orderedCells = { [weak self] in self?.orderedCells ?? [] }
         context.heightChanged = { [weak self] id, height in
-            guard let self, let known = heights[id], abs(known.value - height) > 0.5 else { return }
+            guard let self, let index = indexes[id], abs(heights[index].value - height) > 0.5 else { return }
 
-            heights[id]?.width = nil
+            heights[index].width = nil
             setNeedsArrange()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged), name: NSView.boundsDidChangeNotification, object: contentView)
@@ -244,11 +250,18 @@ final class ConversationTranscriptScrollView: NSScrollView {
                 return rows
             }
         }
-        let previous = Dictionary(rows.map { ($0.id, $0) }) { first, _ in first }
-        for row in updated where previous[row.id].map({ $0 != row }) == true { heights[row.id]?.width = nil }
-        let ids = Set(updated.map(\.id))
-        heights = heights.filter { ids.contains($0.key) }
+        heights = updated.map { row in
+            guard let index = indexes[row.id] else { return Height(value: row.estimatedHeight(width: columnWidth > 0 ? columnWidth : messageWidth)) }
+
+            return Height(width: rows[index] == row ? heights[index].width : nil, value: heights[index].value)
+        }
         rows = updated
+        indexes = Dictionary(updated.enumerated().map { ($1.id, $0) }) { first, _ in first }
+        let stillMounted = cells.keys.compactMap { indexes[$0] }
+        mounted = (stillMounted.min() ?? 0)..<(stillMounted.max().map { $0 + 1 } ?? 0)
+        gaps = updated.map(\.gap)
+        firstTurnRow = updated.firstIndex { $0.turn != nil } ?? 0
+        hasEarlier = updated.first?.isEarlier == true
         self.rowsByTurn = rowsByTurn
         setNeedsArrange()
     }
@@ -328,13 +341,15 @@ final class ConversationTranscriptScrollView: NSScrollView {
 
         needsArrange = false
         arrangedSize = contentView.bounds.size
+        let height = arrangedSize.height
         var passes = 12
         var origin: CGFloat
-        var mounted: Range<Int>
         repeat {
-            placeRows(width: width)
+            placeRows()
             origin = self.origin(for: target)
-            mounted = mountedRows(from: origin - overscan, to: origin + arrangedSize.height + overscan)
+            let needed = rowRange(from: origin - overscan, to: origin + height + overscan)
+            let kept = mounted.clamped(to: rowRange(from: origin - height, to: origin + height * 2))
+            mounted = kept.overlaps(needed) ? min(kept.lowerBound, needed.lowerBound)..<max(kept.upperBound, needed.upperBound) : needed
             passes -= 1
         } while measure(mounted, width: width) && passes > 0
         if passes == 0 { setNeedsArrange() }
@@ -342,27 +357,54 @@ final class ConversationTranscriptScrollView: NSScrollView {
         document.setFrameSize(NSSize(width: arrangedSize.width, height: contentHeight))
         let left = ((arrangedSize.width - width) / 2).rounded(.down)
         for index in mounted {
-            cells[rows[index].id]?.frame = NSRect(x: left, y: tops[index], width: width, height: heights[rows[index].id]?.value ?? 0)
+            let frame = NSRect(x: left, y: tops[index], width: width, height: heights[index].value)
+            if let cell = cells[rows[index].id], cell.frame != frame { cell.frame = frame }
         }
-        let kept = Set(rows[mounted].map(\.id))
-        for (id, cell) in cells where !kept.contains(id) {
+        for (id, cell) in cells where indexes[id].map(mounted.contains) != true {
             cell.removeFromSuperview()
             cells[id] = nil
         }
         if contentView.bounds.minY != origin { contentView.setBoundsOrigin(NSPoint(x: 0, y: origin)) }
         reflectScrolledClipView(contentView)
+        mountAhead()
     }
 
-    private func placeRows(width: CGFloat) {
+    private func mountAhead() {
+        guard !isMountingAhead, rowToMountAhead != nil else { return }
+
+        isMountingAhead = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+
+            isMountingAhead = false
+            guard !needsArrange, !isJumping, let index = rowToMountAhead else { return }
+
+            mounted = min(index, mounted.lowerBound)..<max(index + 1, mounted.upperBound)
+            arrange(to: pin.isAtBottom && isAtEnd ? .bottom : anchor)
+            captureAnchor()
+        }
+    }
+
+    private var isAtEnd: Bool { contentView.bounds.maxY >= contentHeight + contentInsets.bottom - 1 }
+
+    private var rowToMountAhead: Int? {
+        guard !mounted.isEmpty else { return nil }
+
+        let bounds = contentView.bounds
+        if mounted.upperBound < rows.endIndex, tops[mounted.upperBound] < bounds.maxY + bounds.height { return mounted.upperBound }
+
+        return mounted.lowerBound > 0 && tops[mounted.lowerBound] > bounds.minY - bounds.height ? mounted.lowerBound - 1 : nil
+    }
+
+    private func placeRows() {
         var next = Self.topMargin
         var isFirst = true
-        tops = rows.map { row in
-            if heights[row.id] == nil { heights[row.id] = Height(value: row.estimatedHeight(width: width)) }
-            guard !row.isEarlier else { return 0 }
+        tops = rows.indices.map { index in
+            guard index > 0 || !hasEarlier else { return 0 }
 
-            let top = isFirst ? next : next + row.gap
+            let top = isFirst ? next : next + gaps[index]
             isFirst = false
-            next = top + (heights[row.id]?.value ?? 0)
+            next = top + heights[index].value
             return top
         }
         contentHeight = max(next, visibleHeight)
@@ -381,37 +423,36 @@ final class ConversationTranscriptScrollView: NSScrollView {
             return maximum
 
         case let .rowTop(id, offset):
-            guard let index = rows.firstIndex(where: { $0.id == id }) else { return min(max(contentView.bounds.minY, minimum), maximum) }
+            guard let index = indexes[id] else { return min(max(contentView.bounds.minY, minimum), maximum) }
 
             return min(max(tops[index] - offset - contentInsets.top, minimum), maximum)
 
         case let .rowBottom(id):
-            guard let index = rows.firstIndex(where: { $0.id == id }) else { return maximum }
+            guard let index = indexes[id] else { return maximum }
 
-            return min(max(tops[index] + (heights[id]?.value ?? 0) + contentInsets.bottom - contentView.bounds.height, minimum), maximum)
+            return min(max(tops[index] + heights[index].value + contentInsets.bottom - contentView.bounds.height, minimum), maximum)
         }
     }
 
-    private func mountedRows(from lower: CGFloat, to upper: CGFloat) -> Range<Int> {
-        let first = rows.indices.first { tops[$0] + (heights[rows[$0].id]?.value ?? 0) >= lower } ?? rows.endIndex
-        let last = rows[first...].indices.first { tops[$0] > upper } ?? rows.endIndex
+    private func rowRange(from lower: CGFloat, to upper: CGFloat) -> Range<Int> {
+        let first = tops.indices.first { tops[$0] + heights[$0].value >= lower } ?? tops.endIndex
+        let last = tops[first...].firstIndex { $0 > upper } ?? tops.endIndex
         return first..<last
     }
 
     private func measure(_ range: Range<Int>, width: CGFloat) -> Bool {
         var changed = false
-        for index in range {
+        for index in range where heights[index].width != width || cells[rows[index].id] == nil {
             let row = rows[index]
             let cell = cells[row.id] ?? makeCell(row, width: width)
             if cell.rootView.row != row || cell.rootView.width != width {
                 cell.rootView = ConversationTranscriptRowView(row: row, width: width, context: context)
-                heights[row.id]?.width = nil
             }
-            guard heights[row.id]?.width != width else { continue }
+            guard heights[index].width != width else { continue }
 
             let height = cell.intrinsicContentSize.height
-            changed = changed || heights[row.id]?.value != height
-            heights[row.id] = Height(width: width, value: height)
+            changed = changed || heights[index].value != height
+            heights[index] = Height(width: width, value: height)
         }
         return changed
     }
@@ -427,7 +468,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
 
     private func captureAnchor() {
         let top = contentView.bounds.minY + contentInsets.top
-        let index = rows.indices.first { rows[$0].turn != nil && tops[$0] + (heights[rows[$0].id]?.value ?? 0) > top }
+        let index = tops[firstTurnRow...].indices.first { tops[$0] + heights[$0].value > top }
         anchor = index.map { .rowTop(rows[$0].id, offset: tops[$0] - top) } ?? .bottom
     }
 
