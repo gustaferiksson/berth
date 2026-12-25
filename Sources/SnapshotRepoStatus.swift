@@ -85,6 +85,7 @@ extension Snapshot {
             try? await Task.sleep(for: .seconds(idle))
             report("idle \(idle) s")
         }
+        store.flushRepoStatus()
         print("repo status cache file \(Store.repoStatusFile.path) \(FileManager.default.fileExists(atPath: Store.repoStatusFile.path) ? "exists" : "missing")")
         print("repo status shown: \(roots.count) roots, \(store.pullRequests.values.compactMap(\.self).count) branch pull requests")
         exit(0)

@@ -76,17 +76,28 @@ extension Store {
     }
 
     private func saveRepoStatus() {
-        guard persistsRepoStatus else { return }
+        guard persistsRepoStatus, repoStatusSave == nil else { return }
 
-        repoStatusSave?.cancel()
         repoStatusSave = Task {
-            guard await (try? Task.sleep(for: .seconds(2))) != nil else { return }
+            guard await (try? Task.sleep(for: .seconds(60))) != nil else { return }
 
-            var cache = statusCache
-            await Task.detached {
-                cache.prune(now: .now)
-                cache.save(to: Self.repoStatusFile)
-            }.value
+            repoStatusSave = nil
+            let cache = statusCache
+            await Task.detached { Self.write(cache) }.value
         }
+    }
+
+    func flushRepoStatus() {
+        guard let pending = repoStatusSave else { return }
+
+        pending.cancel()
+        repoStatusSave = nil
+        Self.write(statusCache)
+    }
+
+    private nonisolated static func write(_ cache: StatusCache) {
+        var pruned = cache
+        pruned.prune(now: .now)
+        pruned.save(to: repoStatusFile)
     }
 }
