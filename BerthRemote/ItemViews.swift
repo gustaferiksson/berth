@@ -32,6 +32,7 @@ enum ItemStyle {
 
 struct ItemBrowser: View {
     let kind: RemoteInboxItem.Kind
+    let close: DismissAction
 
     @Environment(RemoteClient.self) private var client
     @State private var chosenScope: String?
@@ -107,7 +108,7 @@ struct ItemBrowser: View {
                 .pickerStyle(.menu)
             }
         }
-        .navigationDestination(for: RemoteListedItem.self) { ItemDetailView(repository: $0.repository, number: $0.number, title: $0.title) }
+        .navigationDestination(for: RemoteListedItem.self) { ItemDetailView(repository: $0.repository, number: $0.number, title: $0.title, close: close) }
         .task { client.loadItemScopes() }
         .onChange(of: scope?.id, initial: true) { load() }
         .onChange(of: state) { load() }
@@ -174,6 +175,7 @@ struct ItemDetailView: View {
     let repository: String
     let number: Int
     let title: String
+    let close: DismissAction
 
     @Environment(RemoteClient.self) private var client
     @State private var comment = ""
@@ -187,7 +189,13 @@ struct ItemDetailView: View {
         Group {
             switch client.itemPages[key] {
             case let .loaded(page):
-                ItemContent(page: page)
+                let inbox = (page.kind == .pullRequest ? client.inbox?.pullRequests : client.inbox?.issues) ?? []
+                let canStart = inbox.contains { $0.repository == repository && $0.number == number && $0.isOpenable }
+
+                ItemContent(page: page, start: canStart ? {
+                    client.send(.startItem(kind: page.kind, repository: repository, number: number))
+                    close()
+                } : nil)
 
             case .failed:
                 ContentUnavailableView {
@@ -256,6 +264,7 @@ struct ItemDetailView: View {
 
 private struct ItemContent: View {
     let page: RemoteItemPage
+    let start: (() -> Void)?
 
     var body: some View {
         let style = ItemStyle.state(page.state, kind: page.kind)
@@ -291,6 +300,9 @@ private struct ItemContent: View {
                         Text("+\((page.additions ?? 0).formatted()) -\((page.deletions ?? 0).formatted())")
                             .monospacedDigit()
                     }
+                }
+                if let start {
+                    Button("Start Session", systemImage: "play.fill", action: start)
                 }
                 Link(destination: page.url) {
                     Label("Open on GitHub", systemImage: "safari")

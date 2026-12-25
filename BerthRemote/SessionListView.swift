@@ -725,10 +725,6 @@ private struct NewSessionView: View {
         case issues = "Issues"
     }
 
-    private var offersInbox: Bool {
-        client.features.contains(RemoteInbox.feature)
-    }
-
     private var agent: RemoteLaunchAgent? {
         guard let options = client.launchOptions else { return nil }
 
@@ -763,16 +759,12 @@ private struct NewSessionView: View {
                 if scope == .folder {
                     sessionForm
                 } else {
-                    if client.features.contains(RemoteItemFeature.name) {
-                        ItemBrowser(kind: scope == .issues ? .issue : .pullRequest)
-                            .id(scope)
-                    } else {
-                        InboxList(kind: scope == .issues ? .issue : .pullRequest, dismiss: dismiss)
-                    }
+                    ItemBrowser(kind: scope == .issues ? .issue : .pullRequest, close: dismiss)
+                        .id(scope)
                 }
             }
             .safeAreaBar(edge: .top) {
-                if offersInbox {
+                if client.features.contains(RemoteItemFeature.name) {
                     Picker("Start from", selection: $scope) {
                         ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
@@ -872,80 +864,6 @@ private struct NewSessionView: View {
 
         let checkout: RemoteCheckout? = offersWorktree ? (usesWorktree ? .worktree : .main) : nil
         client.send(.startSession(RemoteSessionStart(folder: folder, prompt: prompt, agent: agent.id, checkout: checkout, model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)))
-        dismiss()
-    }
-}
-
-private struct InboxList: View {
-    @Environment(RemoteClient.self) private var client
-    let kind: RemoteInboxItem.Kind
-    let dismiss: DismissAction
-
-    private var items: [RemoteInboxItem]? {
-        kind == .pullRequest ? client.inbox?.pullRequests : client.inbox?.issues
-    }
-
-    private var groups: [(title: String, items: [RemoteInboxItem])] {
-        (items ?? []).reduce(into: []) { groups, item in
-            if let index = groups.firstIndex(where: { $0.title == item.group }) {
-                groups[index].items.append(item)
-            } else {
-                groups.append((item.group, [item]))
-            }
-        }
-    }
-
-    var body: some View {
-        if client.inbox == nil {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if items == nil {
-            ContentUnavailableView(kind == .pullRequest ? "Couldn’t List Pull Requests" : "Couldn’t List Issues", systemImage: "exclamationmark.circle", description: Text("Your Mac couldn’t reach GitHub with the GitHub CLI (gh)."))
-        } else if groups.isEmpty {
-            ContentUnavailableView(kind == .pullRequest ? "No Pull Requests" : "No Issues", systemImage: kind == .pullRequest ? "arrow.triangle.pull" : "circle.dotted")
-        } else {
-            List {
-                ForEach(groups, id: \.title) { group in
-                    Section(group.title) {
-                        ForEach(group.items) { item in
-                            Button { start(item) } label: { row(item) }
-                                .buttonStyle(.plain)
-                                .disabled(!item.isOpenable)
-                        }
-                    }
-                }
-            }
-            .listStyle(.insetGrouped)
-        }
-    }
-
-    private func row(_ item: RemoteInboxItem) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(item.title)
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-            HStack(spacing: 4) {
-                Text("\(item.repository) #\(String(item.number))")
-                if let author = item.author { Text("by \(author)") }
-                if item.isDraft == true { Text("Draft") }
-                if let checks = item.checks {
-                    Image(systemName: ChecksStyle.symbol(checks))
-                        .foregroundStyle(ChecksStyle.color(checks))
-                        .accessibilityLabel(ChecksStyle.title(checks))
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            if !item.isOpenable {
-                Text("No local checkout of \(item.repository)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func start(_ item: RemoteInboxItem) {
-        client.send(.startItem(kind: item.kind, repository: item.repository, number: item.number))
         dismiss()
     }
 }
