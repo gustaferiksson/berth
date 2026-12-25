@@ -130,6 +130,11 @@ final class ComposerUITextView: UITextView {
     override func copy(_: Any?) {
         UIPasteboard.general.string = attributedText.attributedSubstring(from: selectedRange).draftText
     }
+
+    override func cut(_ sender: Any?) {
+        copy(sender)
+        deleteBackward()
+    }
 }
 
 struct ComposerTextView: UIViewRepresentable {
