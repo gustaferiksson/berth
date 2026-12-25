@@ -10,6 +10,7 @@ enum ConversationProbe {
     static var statusRowTop: CGFloat?
     static var scrollMetrics: ConversationScrollState.Viewport?
     static var visibleRows = 0
+    static var arrangements = 0
     static var scrollToTurnBottom: ((String) -> Void)?
     static var loadEarlier: (() async -> Void)?
     static var scrollToTop: (() -> Void)?
@@ -1334,13 +1335,29 @@ extension Snapshot {
                 await click(from: location, to: location, in: window)
 
             case "scrollkey":
-                let codes: [String: (code: UInt16, character: Int, flags: NSEvent.ModifierFlags)] = ["home": (115, NSHomeFunctionKey, .function), "end": (119, NSEndFunctionKey, .function), "pageup": (116, NSPageUpFunctionKey, .function), "pagedown": (121, NSPageDownFunctionKey, .function), "cmddown": (125, NSDownArrowFunctionKey, [.function, .numericPad, .command])]
+                let codes: [String: (code: UInt16, character: Int, flags: NSEvent.ModifierFlags)] = ["home": (115, NSHomeFunctionKey, .function), "end": (119, NSEndFunctionKey, .function), "pageup": (116, NSPageUpFunctionKey, .function), "pagedown": (121, NSPageDownFunctionKey, .function), "cmddown": (125, NSDownArrowFunctionKey, [.function, .numericPad, .command]), "letter": (4, 0x68, []), "escape": (53, 0x1B, []), "return": (36, 0x0D, [])]
                 guard let window = conversationComposer?.window, let content = window.contentView, let key = codes[argument], let characters = UnicodeScalar(key.character).map(String.init) else { break }
 
                 if let text = descendants(content).lazy.compactMap({ $0 as? ConversationNSTextView }).first(where: { !$0.visibleRect.isEmpty }) { window.makeFirstResponder(text) }
                 NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: key.flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: key.code).map(window.sendEvent)
                 try? await Task.sleep(for: .milliseconds(700))
-                print("scrollkey \(argument) offset \(ConversationProbe.scrollMetrics.map { String(Int($0.offset)) } ?? "none") atBottom \(ConversationProbe.scrollMetrics?.isAtBottom ?? false)")
+                print("scrollkey \(argument) first responder \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "none") draft \(store.conversationModels[tab.id]?.draft.text.debugDescription ?? "-") offset \(ConversationProbe.scrollMetrics.map { String(Int($0.offset)) } ?? "none") atBottom \(ConversationProbe.scrollMetrics?.isAtBottom ?? false)")
+
+            case "idlescroll":
+                guard let scroll = conversationComposer?.window?.contentView.map(descendants)?.lazy.compactMap({ $0 as? ConversationTranscriptScrollView }).first else { break }
+
+                var busy: [String] = []
+                for step in 0..<(Int(argument) ?? 60) {
+                    let origin = max(-scroll.contentInsets.top, scroll.contentView.bounds.minY - 137)
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: origin))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                    try? await Task.sleep(for: .milliseconds(250))
+                    let before = ConversationProbe.arrangements
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if ConversationProbe.arrangements != before { busy.append("\(step):\(ConversationProbe.arrangements - before)") }
+                }
+                print("idlescroll \(busy.isEmpty ? "PASS" : "FAIL still arranging at rest \(busy.joined(separator: " "))")")
+                if !busy.isEmpty { passed = false }
 
             case "axtree":
                 func labels(_ element: Any) -> [String] {
