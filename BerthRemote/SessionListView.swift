@@ -430,7 +430,7 @@ private struct SessionRow: View {
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
             } else if session.status == nil {
                 Divider()
-                Button("Mark as Done", systemImage: "checkmark", role: .destructive) { perform(.archive) }
+                Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
             }
         } preview: {
             SessionPreview(session: session)
