@@ -133,7 +133,7 @@ private struct ItemRow: View {
                 .lineLimit(2)
             Text("\(Text(Image(systemName: style.symbol)).foregroundStyle(style.color).accessibilityLabel(style.title)) \(item.repository) #\(String(item.number)) \(item.author.map { Text("by \($0)") } ?? Text(verbatim: ""))")
                 .font(.caption)
-            .foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 if let checks = item.checks {
                     Image(systemName: ChecksStyle.symbol(checks))
