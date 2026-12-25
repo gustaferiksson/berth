@@ -797,6 +797,9 @@ final class RemoteClient {
         prependedCount = [:]
         queued = [:]
         subscribedSessionID = nil
+        groups = []
+        accessRequests = []
+        browserTabs = [:]
         usage = nil
         codexUsage = nil
         antigravityUsage = nil
