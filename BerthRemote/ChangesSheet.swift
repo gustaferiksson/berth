@@ -51,6 +51,7 @@ struct ChangesSheet: View {
             }
         }
         .presentationDetents([.large])
+        .presentationSizing(.page)
     }
 
     @ViewBuilder

@@ -28,6 +28,7 @@ struct PullRequestSheet: View {
                 }
         }
         .presentationDetents([.medium, .large])
+        .presentationSizing(.page)
     }
 }
 
