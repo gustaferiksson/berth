@@ -1343,6 +1343,11 @@ extension Snapshot {
                 try? await Task.sleep(for: .milliseconds(700))
                 print("scrollkey \(argument) first responder \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "none") draft \(store.conversationModels[tab.id]?.draft.text.debugDescription ?? "-") offset \(ConversationProbe.scrollMetrics.map { String(Int($0.offset)) } ?? "none") atBottom \(ConversationProbe.scrollMetrics?.isAtBottom ?? false)")
 
+            case "resize":
+                guard let window = conversationComposer?.window, let size = window.contentView?.frame.size else { break }
+
+                window.setContentSize(NSSize(width: Double(argument) ?? size.width, height: size.height))
+
             case "idlescroll":
                 guard let scroll = conversationComposer?.window?.contentView.map(descendants)?.lazy.compactMap({ $0 as? ConversationTranscriptScrollView }).first else { break }
 
