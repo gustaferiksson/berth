@@ -40,6 +40,10 @@ Codex rollouts supply turn-open state as well as entries. An open turn blocks se
 
 The footer shows an active PR watch and a **Stop Watching** button. It submits `/ship stop` through the normal prompt path and reports refusals in the composer. The button is disabled while Claude is waiting for an answer.
 
+## AppKit transcript (being tested)
+
+With `conversationNativeTranscript` on, `ConversationTranscriptScrollView` replaces the `LazyVStack`. A turn is split into `ConversationTurnPiece` rows, and only rows near the viewport have an `NSHostingView`. Rows are measured before they are shown, and every relayout puts the scroll position back on the bottom (when pinned) or on the top visible row, so an estimated height never moves what is on screen. Rows get the Conversation's environment through `ConversationTranscriptContext`. The flag stays off until it matches the `LazyVStack` in selection, find, links and VoiceOver; then the `LazyVStack` and `TranscriptBlankRecovery`'s Mac use go away.
+
 ## Selection
 
 One `ConversationSelection` per transcript (the Conversation and the subagent view) owns the selection as an anchor and a focus (item id and character offset). Coordinated text views handle single clicks themselves and never call `NSTextView.mouseDown`, whose tracking loop only selects inside one view; the coordinator follows the drag with a local event monitor and hit-tests the mounted text views, so a drag survives `LazyVStack` unmounting its start view. Every view draws its own slice in one selection colour (native selection in a view that is not first responder draws inactive grey). Copy and Select All go through the responder chain to the coordinator, which builds the text from the model's rendered strings. Prompts are `ConversationNSTextView`s too; tool rows, folds and cards stay outside the range, and a drag has to start on text. Character positions come from `NSTextLayoutFragment`, never `layoutManager`. `-snapshotConversationSelect` proves changes (docs/SNAPSHOTS.md).

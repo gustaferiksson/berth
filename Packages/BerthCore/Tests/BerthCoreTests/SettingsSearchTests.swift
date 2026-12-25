@@ -94,6 +94,7 @@ struct SettingsDocsTests {
         "reviewTerminalBelowRatio": "written by dragging Review's divider",
         "reviewBaseBranches": "written by Review's base picker",
         "berth.layoutAudit": "developer flag read at launch",
+        "conversationNativeTranscript": "developer flag until the AppKit transcript becomes the default",
     ]
 
     private static func documentedKeys() throws -> Set<String> {

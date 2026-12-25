@@ -99,6 +99,7 @@ struct ConversationTranscript: View {
     let reviewChanges: (([String]) -> Void)?
     let loadEarlier: (_ isAutomatic: Bool) -> Void
 
+    // swiftlint:disable:next geometry_state - changes only when the find bar opens or closes
     @State private var topInset: CGFloat = 0
 
     var body: some View {
