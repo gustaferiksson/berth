@@ -132,7 +132,7 @@ struct PullRequestCommitsView: View {
         .navigationTitle("Commits")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: client.state) {
-            guard client.state == .connected, client.pullRequestCommits[key] == nil else { return }
+            guard client.state == .connected else { return }
 
             client.loadPullRequestCommits(key)
         }

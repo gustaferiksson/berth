@@ -275,7 +275,7 @@ private struct FileDiffBody: View {
             }
         }
         .task(id: client.state) {
-            guard client.state == .connected, client.diffs[key] == nil else { return }
+            guard client.state == .connected else { return }
 
             client.loadDiff(key)
         }
