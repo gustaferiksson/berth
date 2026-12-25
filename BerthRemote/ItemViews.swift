@@ -177,6 +177,7 @@ struct ItemDetailView: View {
 
     @Environment(RemoteClient.self) private var client
     @State private var comment = ""
+    @State private var isSendingComment = false
     @State private var isRequestingChanges = false
 
     private var key: RemoteClient.ItemKey { RemoteClient.ItemKey(repository: repository, number: number) }
@@ -228,6 +229,7 @@ struct ItemDetailView: View {
                     .lineLimit(1...5)
                     .textFieldStyle(.roundedBorder)
                 Button("Send Comment", systemImage: "arrow.up.circle.fill") {
+                    isSendingComment = true
                     client.performItemAction(.comment(comment), repository: repository, number: number)
                 }
                 .labelStyle(.iconOnly)
@@ -248,7 +250,10 @@ struct ItemDetailView: View {
             Text(client.notice ?? "")
         }
         .onChange(of: client.itemActions[key]) { old, new in
-            if old == .sending, new == nil { comment = "" }
+            guard old == .sending else { return }
+
+            if new == nil, isSendingComment { comment = "" }
+            isSendingComment = false
         }
         .task { client.loadItemPage(repository: repository, number: number) }
     }
