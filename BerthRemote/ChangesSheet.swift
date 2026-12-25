@@ -224,7 +224,7 @@ struct FileCard: View {
                         Text(key.source == .edited ? file.path.replacing(/^\/Users\/[^\/]+\//, with: "~/") : file.path)
                             .font(.footnote.weight(.medium))
                             .monospaced()
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             .truncationMode(.middle)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)

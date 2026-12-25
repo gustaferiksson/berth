@@ -124,13 +124,15 @@ struct ItemBrowser: View {
 private struct ItemRow: View {
     let item: RemoteListedItem
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let style = ItemStyle.state(item.state, kind: item.kind)
 
         VStack(alignment: .leading, spacing: 4) {
             Text(item.title)
                 .font(.body.weight(.semibold))
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             Text("\(Text(Image(systemName: style.symbol)).foregroundStyle(style.color).accessibilityLabel(style.title)) \(item.repository) #\(String(item.number)) \(item.author.map { Text("by \($0)") } ?? Text(verbatim: ""))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
