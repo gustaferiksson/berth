@@ -344,6 +344,10 @@ struct PullRequestStatePill: View {
     var body: some View {
         let color: Color = state == "Open" ? .green : state == "Merged" ? .purple : state == "Closed" ? .red : .gray
         Label { Text(state) } icon: { OcticonImage(Octicon(pullRequestState: state), size: 14) }
+            .labelReservedIconWidth(0)
+            .labelIconToTitleSpacing(4)
+            .lineLimit(1)
+            .fixedSize()
             .font(.footnote.bold())
             .foregroundStyle(color)
             .padding(.horizontal, 10)

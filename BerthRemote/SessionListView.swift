@@ -527,6 +527,8 @@ private struct SessionRowLabel: View {
                         }
                         if let waiting = session.waitingChildren, waiting > 0 {
                             Label(String(waiting), systemImage: "exclamationmark.circle")
+                                .labelReservedIconWidth(0)
+                                .labelIconToTitleSpacing(3)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 6)

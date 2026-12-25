@@ -155,6 +155,8 @@ private struct ItemRow: View {
                 }
                 if item.commentCount > 0 {
                     Label(item.commentCount.formatted(), systemImage: "bubble")
+                        .labelReservedIconWidth(0)
+                        .labelIconToTitleSpacing(3)
                 }
                 Text(item.updatedAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
             }
