@@ -60,7 +60,6 @@ struct ConversationPrompt: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.conversationFolder) private var folder
     @Environment(\.conversationExpansion) private var expansion
-    @State private var isExpanded = conversationExpandsAll
 
     var body: some View {
         let results = DelegatePolicy.results(in: entry.text)
@@ -309,6 +308,8 @@ struct ConversationPrompt: View {
     }
 
     @ViewBuilder private var shellOutput: some View {
+        let row = expansion?.row("shell:\(entry.id)")
+        let isExpanded = row?.isExpanded == true
         let output = entry.shellOutput.map { $0.isEmpty ? [] : $0.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) } ?? []
         let errors = entry.shellError.map { $0.isEmpty ? [] : $0.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) } ?? []
         let fullLines = output.map { (text: $0, isError: false) } + errors.map { (text: $0, isError: true) }
@@ -331,7 +332,7 @@ struct ConversationPrompt: View {
                             .textSelection(.enabled)
                     }
                     if moreLines > 0 {
-                        Button(isExpanded ? "Show less" : movedID == nil ? "Show \(moreLines) more lines" : "Show full notice") { isExpanded.toggle() }
+                        Button(isExpanded ? "Show less" : movedID == nil ? "Show \(moreLines) more lines" : "Show full notice") { row?.isExpanded.toggle() }
                             .buttonStyle(.borderless)
                             .pointerStyle(.link)
                             .font(.caption)
@@ -618,11 +619,15 @@ struct ConversationToolRow: View {
     @Environment(\.conversationForeground) private var foreground
     @Environment(\.conversationBackgroundTasks) private var backgroundTasks
     @Environment(\.conversationToolOutput) private var toolOutput
-    @State private var isExpanded = conversationExpandsAll
-    @State private var full: RemoteToolOutput?
+    @Environment(\.conversationExpansion) private var expansion
     @State private var isLoadingFull = false
 
+    private var row: ConversationRowState? { expansion?.row(call.id) }
+
+    private var full: RemoteToolOutput? { row?.fullOutput }
+
     var body: some View {
+        let isExpanded = row?.isExpanded == true
         let summary = call.kind == .advisor ? advisorSummary : backgroundOutcome ?? details.summary
         let isError = summary?.isError == true
         let isTaskStop = call.use.name == "TaskStop"
@@ -641,7 +646,7 @@ struct ConversationToolRow: View {
 
         VStack(alignment: .leading, spacing: 4) {
             Button {
-                withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
+                withAnimation(.smooth(duration: 0.2)) { row?.isExpanded.toggle() }
             } label: {
                 ConversationToolHeader(title: call.displayName, suffix: suffix, state: state, isError: isError, hasDetail: hasDetail, isExpanded: isExpanded)
             }
@@ -656,7 +661,7 @@ struct ConversationToolRow: View {
                     .padding(.leading, markerWidth)
             }
             if !diff.isEmpty {
-                ConversationDiff(rows: diff, language: call.use.filePath, isExpanded: isExpanded)
+                ConversationDiff(rows: diff, language: call.use.filePath, isExpanded: isExpanded || row?.showsWholeDiff == true) { row?.showsWholeDiff = true }
                     .padding(.leading, markerWidth)
                     .padding(.top, 2)
                 showAll(hidden: hiddenDiff)
@@ -702,7 +707,7 @@ struct ConversationToolRow: View {
                     Button("Show All") {
                         isLoadingFull = true
                         Task {
-                            full = await toolOutput(toolID)
+                            row?.fullOutput = await toolOutput(toolID)
                             isLoadingFull = false
                         }
                     }
@@ -830,13 +835,13 @@ struct ConversationDiff: View {
     let rows: [ToolDiffRow]
     let language: String?
     let isExpanded: Bool
+    var showAll: () -> Void = {}
 
     @Environment(\.ghosttyTheme) private var theme
-    @State private var showsAll = false
     @State private var highlighted: [AttributedString] = []
 
     var body: some View {
-        let limit = isExpanded || showsAll ? rows.count : collapsedDiffRows
+        let limit = isExpanded ? rows.count : collapsedDiffRows
         let shown = rows.prefix(limit)
 
         VStack(alignment: .leading, spacing: 0) {
@@ -859,7 +864,7 @@ struct ConversationDiff: View {
                 .background { Rectangle().fill(row.kind == .added ? theme.working.opacity(0.16) : row.kind == .removed ? theme.closed.opacity(0.16) : .clear) }
             }
             if rows.count > limit {
-                Button("Show \(rows.count - limit) more lines") { showsAll = true }
+                Button("Show \(rows.count - limit) more lines", action: showAll)
                     .buttonStyle(.borderless)
                     .pointerStyle(.link)
                     .font(.caption)

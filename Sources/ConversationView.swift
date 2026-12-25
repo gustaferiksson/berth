@@ -600,7 +600,7 @@ struct ConversationTurnView: View, Equatable {
             ForEach(parts) { part in
                 if case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true {
                     let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
-                    ConversationFold(label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running) {
+                    ConversationFold(id: part.id, label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running) {
                         ConversationPartView(part: part, tasks: tasks, details: details, openCall: part.id == parts.last?.id ? openCall : nil, isWaiting: waitingFor != nil).equatable()
                     }
                 } else {
@@ -669,11 +669,13 @@ private struct ConversationNoticeRow: View {
     let notice: RemoteEntry
     let symbol: String
 
-    @State private var isExpanded = conversationExpandsAll
+    @Environment(\.conversationExpansion) private var expansion
     @Environment(\.ghosttyTheme) private var theme
 
+    private var state: ConversationRowState? { expansion?.row(notice.id) }
+
     var body: some View {
-        if isExpanded {
+        if state?.isExpanded == true {
             row(lineLimit: nil, hasToggle: true)
         } else {
             ViewThatFits(in: .horizontal) {
@@ -684,7 +686,8 @@ private struct ConversationNoticeRow: View {
     }
 
     private func row(lineLimit: Int?, hasToggle: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        let isExpanded = state?.isExpanded == true
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: symbol)
                 .accessibilityHidden(true)
             Text(notice.text).lineLimit(lineLimit).textSelection(.enabled)
@@ -692,7 +695,7 @@ private struct ConversationNoticeRow: View {
             if hasToggle {
                 Spacer(minLength: 0)
                 Button(isExpanded ? "Show less" : "Show full text", systemImage: "chevron.right") {
-                    withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
+                    withAnimation(.smooth(duration: 0.2)) { state?.isExpanded.toggle() }
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -747,18 +750,21 @@ private struct ConversationPartView: View, Equatable {
 }
 
 private struct ConversationFold<Content: View>: View {
+    let id: String
     let label: String
     let state: ConversationToolState
     @ViewBuilder let content: Content
 
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isExpanded = conversationExpandsAll
+    @Environment(\.conversationExpansion) private var expansion
 
     var body: some View {
+        let row = expansion?.row("fold:\(id)")
+        let isExpanded = row?.isExpanded == true
         VStack(alignment: .leading, spacing: 14) {
             Button {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { isExpanded.toggle() }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { row?.isExpanded.toggle() }
             } label: {
                 ConversationFoldLabel(label: label, state: state, isExpanded: isExpanded)
             }
