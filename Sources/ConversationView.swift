@@ -40,7 +40,7 @@ struct ConversationView: View {
     @State private var revealing: Task<Void, Never>?
     @State private var shownLive = ShownLive()
     @State private var scroller = ConversationTranscriptScroller()
-    @AppStorage(GeneralSettings.nativeTranscriptKey) private var usesNativeTranscript = false
+    @AppStorage(GeneralSettings.nativeTranscriptKey) private var usesNativeTranscript = true
 
     init(model: ConversationModel, tab: Tab) {
         self.model = model
