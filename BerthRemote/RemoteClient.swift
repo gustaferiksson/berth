@@ -803,6 +803,7 @@ final class RemoteClient {
         usage = nil
         codexUsage = nil
         antigravityUsage = nil
+        liveActivities.sync(groups: [], hasPush: false)
         state = .disconnected(nil)
     }
 
