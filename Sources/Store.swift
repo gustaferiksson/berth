@@ -130,6 +130,11 @@ final class Store {
     @ObservationIgnored lazy var remote = RemoteServer(store: self)
     @ObservationIgnored lazy var control = ControlService(store: self)
     @ObservationIgnored lazy var browser = BrowserModel(store: self)
+    @ObservationIgnored private(set) lazy var linkOpeningAction = OpenURLAction { [weak self] url in
+        self?.openLink(url)
+        return .handled
+    }
+
     @ObservationIgnored lazy var simulator = SimulatorModel()
 
     var tabs = UniqueList<Tab>() {
@@ -1651,13 +1656,6 @@ final class Store {
 
         browser.open(url, in: BrowserModel.key(of: session))
         showBrowserPane()
-    }
-
-    var linkOpeningAction: OpenURLAction {
-        OpenURLAction { url in
-            self.openLink(url)
-            return .handled
-        }
     }
 
     func hideSessionPanel() {

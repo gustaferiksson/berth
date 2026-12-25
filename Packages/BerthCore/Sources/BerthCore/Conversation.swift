@@ -74,7 +74,7 @@ public enum PromptTextPart: Sendable {
     }
 }
 
-public struct ToolCall: Identifiable, Sendable {
+public struct ToolCall: Identifiable, Sendable, Equatable {
     public let use: RemoteEntry
     public let result: RemoteEntry?
     public let issueCount: Int?
@@ -275,7 +275,7 @@ public enum LiveCall: Equatable, Sendable {
     }
 }
 
-public enum TurnPart: Identifiable, Sendable {
+public enum TurnPart: Identifiable, Sendable, Equatable {
     case reply(RemoteEntry)
     case work([ToolCall])
     case cards([ToolCall])
@@ -303,7 +303,7 @@ public struct FileChanges: Sendable {
     public let removed: Int?
 }
 
-public struct Turn: Identifiable, Sendable {
+public struct Turn: Identifiable, Sendable, Equatable {
     var shellDate: Date? { prompt?.name == "bash" ? prompt?.date : nil }
 
     public let id: String
