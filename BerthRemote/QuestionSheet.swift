@@ -109,6 +109,7 @@ struct QuestionSheet: View {
                 }
             } footer: {
                 Text(typingNote)
+                    .onAppear { if !canType { client.reportBlocked(typingNote) } }
             }
         }
         .sensoryFeedback(.selection, trigger: answers)

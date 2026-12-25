@@ -775,7 +775,7 @@ private struct NewSessionView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .top) {
+            .safeAreaBar(edge: .top) {
                 if offersInbox {
                     Picker("Start from", selection: $scope) {
                         ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }

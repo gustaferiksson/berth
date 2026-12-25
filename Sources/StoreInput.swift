@@ -195,6 +195,31 @@ extension Store {
         let message: String
     }
 
+    func screenApproval(for live: LiveSession) -> PendingApproval? {
+        guard live.status == "waiting", let read = screenApprovals[live.sessionId], read.since == live.statusUpdatedAt else { return nil }
+
+        return read.approval
+    }
+
+    // A Code Mode script's inner question or permission has no transcript record until the script ends, so its dialog is read off the hidden terminal
+    func readScreenApproval(for live: LiveSession) {
+        guard live.status == "waiting", screenApproval(for: live) == nil, let terminal = tab(forSession: live.sessionId)?.terminal else { return }
+
+        screenApprovals[live.sessionId] = (live.statusUpdatedAt, .loading)
+        Task {
+            var approval = PendingApproval.unrepresentable(reason: "terminal screen unreadable")
+            for _ in 0..<12 where screenApproval(for: live) == .loading {
+                approval = terminal.visibleLines.map(ClaudeScreenDialog.approval) ?? .unrepresentable(reason: "terminal screen unreadable")
+                guard case .unrepresentable = approval else { break }
+
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            guard screenApproval(for: live) == .loading else { return }
+
+            screenApprovals[live.sessionId] = (live.statusUpdatedAt, approval)
+        }
+    }
+
     private func approvalTab(in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) throws(Refusal) -> Tab {
         refreshLive()
         let tab = tab(forSession: sessionID)
@@ -202,6 +227,16 @@ extension Store {
         guard harness.supports(.approvals) else { throw Refusal(message: "Answer \(harness.name) in the terminal") }
         guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { throw Refusal(message: "\(harness.name)’s question changed, so the key wasn’t sent") }
         guard let tab else { throw Refusal(message: "\(harness.name) isn’t running in a Berth tab for this session") }
+
+        if let read = screenApproval(for: live), let shown = tab.terminal.visibleLines.map(ClaudeScreenDialog.approval), shown != read {
+            switch (read, shown) {
+            case (.question, .unrepresentable), (.loading, .unrepresentable), (.unrepresentable, .unrepresentable): break // a half-typed answer reads as unrepresentable
+
+            default:
+                screenApprovals[sessionID] = (waitingSince, shown)
+                throw Refusal(message: "\(harness.name)’s question changed, so the key wasn’t sent")
+            }
+        }
 
         return tab
     }
