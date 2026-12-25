@@ -26,6 +26,7 @@ struct SessionControls: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                .onAppear { client.reportBlocked("Session runs in another terminal, so it is read-only") }
         } else {
             VStack(spacing: 0) {
                 if let session, session.status == "waiting" {
@@ -56,10 +57,11 @@ struct SessionControls: View {
     }
 
     private func approvalCall(for session: RemoteSession) -> ToolCall? {
-        if session.agent?.approvalKeys == nil, WaitingReason.isAnswerable(session.waitingFor, tool: pendingCall?.use.name) { return pendingCall }
-        guard let approval, approval.waitingSince == session.waitingSince else { return nil }
+        let dialog = approval.flatMap { $0.waitingSince == session.waitingSince ? ToolCall(use: $0.call, result: nil) : nil }
+        guard session.agent?.approvalKeys == nil, let pendingCall, WaitingReason.isAnswerable(session.waitingFor, tool: pendingCall.use.name) else { return dialog }
 
-        return ToolCall(use: approval.call, result: nil)
+        // An open script may be waiting on a call inside it, which only the dialog shows. A Mac that takes blocked reports sends that dialog
+        return pendingCall.use.name == "REPL" && client.features.contains(RemoteBlockedFeature.name) ? dialog : pendingCall
     }
 }
 
@@ -152,6 +154,7 @@ private struct ApprovalCard: View {
                     Text("This one needs more than a tap, so answer it on your Mac.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .onAppear { client.reportBlocked("A question from \(agent.name) needs more than a tap") }
                 }
                 if (agent.approvalKeys?.deny ?? .escape) == .escape {
                     Button("Dismiss", role: .destructive, action: deny)
@@ -191,6 +194,10 @@ private struct ApprovalCard: View {
             } else {
                 Text("\(agent.name) is waiting for an answer on your Mac.")
                     .font(.headline)
+                    .task {
+                        try? await Task.sleep(for: .seconds(5))
+                        if !Task.isCancelled { client.reportBlocked("\(agent.name) is waiting for an answer on your Mac") }
+                    }
                 if session.waitingFor != "needs input", agent.approvalKeys == nil {
                     Button("Dismiss", role: .destructive, action: deny)
                         .buttonStyle(.borderless)

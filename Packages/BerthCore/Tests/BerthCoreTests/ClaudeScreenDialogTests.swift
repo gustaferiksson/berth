@@ -24,6 +24,27 @@ struct ClaudeScreenDialogTests {
         #expect(ClaudeScreenDialog.approval(lines: screen) == .question("Which lunch should we order today?", [.init(label: "Soup", detail: "Hot tomato soup with bread"), .init(label: "Salad", detail: nil)]))
     }
 
+    @Test func multilineQuestionKeepsItsLinesWithoutTheGutter() {
+        let screen = prompt + [
+            "──────────────────────────────────────────────────",
+            "  Ask · Layout",
+            "",
+            "  │ Does this layout work?",
+            "  │",
+            "  │ +--------------------+",
+            "  │ | Item one   [Open]  |",
+            "  │ +--------------------+",
+            "",
+            "  ❯ 1. Yes, build it",
+            "    2. No, change it",
+            "    3. Type something else",
+            "",
+            "  esc to cancel",
+        ]
+
+        #expect(ClaudeScreenDialog.approval(lines: screen) == .question("Does this layout work?\n\n+--------------------+\n| Item one   [Open]  |\n+--------------------+", [.init(label: "Yes, build it", detail: nil), .init(label: "No, change it", detail: nil)]))
+    }
+
     @Test func wideBashPermissionKeepsTheCommandRowsAsRead() {
         let screen = prompt + [
             "──────────────────────────────────────────────────",
