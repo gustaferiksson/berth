@@ -421,6 +421,7 @@ final class Store {
     }
 
     private(set) var turnStarts = TurnStarts()
+    var screenApprovals: [String: (since: Double?, approval: PendingApproval)] = [:]
     @ObservationIgnored var compactions = CompactionTracker()
     private(set) var seenAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
         didSet {

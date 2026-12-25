@@ -84,7 +84,6 @@ final class ConversationModel {
     private var processShells: [RemoteTask] = []
     private(set) var foreground: ProcessShells.Foreground?
     private var rolloutApproval: (live: LiveSession, approval: PendingApproval)?
-    private var screenApproval: (sessionID: String, since: Double?, approval: PendingApproval)?
     private var reportedContext: RemoteContext?
     private(set) var isTurnOpen = false
     private(set) var permissionMode: String?
@@ -199,10 +198,9 @@ final class ConversationModel {
     func approval(for live: LiveSession?, harness: Harness) -> PendingApproval? {
         guard let live, live.status == "waiting" else { return nil }
         guard harness.readApproval != nil else {
-            let resolved = PendingApproval.resolve(waitingFor: live.waitingFor, call: turns.last?.openCall)
-            guard resolved == .loading, let screenApproval, screenApproval.sessionID == live.sessionId, screenApproval.since == live.statusUpdatedAt else { return resolved }
-
-            return screenApproval.approval
+            let call = turns.last?.openCall
+            let resolved = PendingApproval.resolve(waitingFor: live.waitingFor, call: call)
+            return resolved == .loading || call?.use.name == "REPL" ? store.screenApproval(for: live) ?? .loading : resolved
         }
 
         return rolloutApproval?.live == live ? rolloutApproval?.approval : nil
@@ -675,23 +673,6 @@ final class ConversationModel {
         pickedMode = nil
         modeClicks = 0
         rolloutApproval = nil
-        screenApproval = nil
-    }
-
-    // A Code Mode script's inner question or permission has no transcript record until the script ends, so its dialog is read off the hidden terminal
-    func readScreenApproval(for live: LiveSession) async {
-        guard let terminal = store.tabs.first(where: { $0.id == tabID })?.terminal else { return }
-
-        var approval = PendingApproval.unrepresentable(reason: "terminal screen unreadable")
-        for _ in 0..<12 where !Task.isCancelled {
-            approval = terminal.visibleLines.map(ClaudeScreenDialog.approval) ?? .unrepresentable(reason: "terminal screen unreadable")
-            guard case .unrepresentable = approval else { break }
-
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-        guard !Task.isCancelled, store.liveBySession[live.sessionId] == live else { return }
-
-        screenApproval = (live.sessionId, live.statusUpdatedAt, approval)
     }
 
     private func refreshForeground() async {
