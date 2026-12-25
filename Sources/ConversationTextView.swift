@@ -257,13 +257,16 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
             needsDisplay = true
         }
         cachedBlocks = known?.blocks
+        // A view that changes width needs the layout even when its height is known, or TextKit draws at estimated positions.
+        if known == nil || fitted != nil {
+            // swiftlint:disable:next whole_document_layout - SwiftUI needs the full height of this single message run.
+            manager.ensureLayout(for: manager.documentRange)
+        }
         if let known {
             fitted = known
             return known.height
         }
 
-        // swiftlint:disable:next whole_document_layout - SwiftUI needs the full height of this single message run.
-        manager.ensureLayout(for: manager.documentRange)
         let blocks = blocks()
         let height = ceil(max(manager.usageBoundsForTextContainer.maxY, blocks.map(\.rect.maxY).max() ?? 0))
         var used = 0.0
