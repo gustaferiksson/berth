@@ -343,16 +343,17 @@ struct PullRequestStatePill: View {
 
     var body: some View {
         let color: Color = state == "Open" ? .green : state == "Merged" ? .purple : state == "Closed" ? .red : .gray
-        Label { Text(state) } icon: { OcticonImage(Octicon(pullRequestState: state), size: 14) }
-            .labelReservedIconWidth(0)
-            .labelIconToTitleSpacing(4)
-            .lineLimit(1)
-            .fixedSize()
-            .font(.footnote.bold())
-            .foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.15), in: PillKind.pullRequest.shape)
+        HStack(spacing: 4) {
+            OcticonImage(Octicon(pullRequestState: state), size: 14)
+            Text(state)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .font(.footnote.bold())
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.15), in: PillKind.pullRequest.shape)
     }
 }
 

@@ -526,9 +526,7 @@ private struct SessionRowLabel: View {
                                 .accessibilityLabel("Locked")
                         }
                         if let waiting = session.waitingChildren, waiting > 0 {
-                            Label(String(waiting), systemImage: "exclamationmark.circle")
-                                .labelReservedIconWidth(0)
-                                .labelIconToTitleSpacing(3)
+                            Text("\(Image(systemName: "exclamationmark.circle")) \(waiting)")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 6)

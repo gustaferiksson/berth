@@ -147,9 +147,8 @@ private struct ItemRow: View {
                         .accessibilityLabel(style.title)
                 }
                 if item.commentCount > 0 {
-                    Label(item.commentCount.formatted(), systemImage: "bubble")
-                        .labelReservedIconWidth(0)
-                        .labelIconToTitleSpacing(3)
+                    Text("\(Image(systemName: "bubble")) \(item.commentCount)")
+                        .accessibilityLabel(Text("^[\(item.commentCount) comment](inflect: true)"))
                 }
                 Text(item.updatedAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
             }
