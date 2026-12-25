@@ -459,7 +459,7 @@ private struct SubagentTranscriptView: View {
                 if entries == nil {
                     ProgressView()
                 } else {
-                    ContentUnavailableView("No Transcript", systemImage: "text.bubble", description: Text("This agent’s transcript isn't available on your Mac."))
+                    ContentUnavailableView("No Transcript", systemImage: "text.bubble", description: Text("This agent’s transcript isn’t available on your Mac."))
                 }
             }
         }

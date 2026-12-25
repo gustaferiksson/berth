@@ -293,7 +293,7 @@ private struct ItemContent: View {
                 if let files = page.changedFiles {
                     LabeledContent("Files", value: files.formatted())
                     LabeledContent("Changes") {
-                        Text("+\((page.additions ?? 0).formatted()) -\((page.deletions ?? 0).formatted())")
+                        Text("+\((page.additions ?? 0).formatted()) −\((page.deletions ?? 0).formatted())")
                             .monospacedDigit()
                     }
                 }
