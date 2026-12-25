@@ -527,12 +527,12 @@ private struct SessionRowLabel: View {
                         }
                         if let waiting = session.waitingChildren, waiting > 0 {
                             Text("\(Image(systemName: "exclamationmark.circle")) \(waiting)")
+                                .accessibilityLabel(waiting == 1 ? "1 agent waiting for you" : "\(waiting) agents waiting for you")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.orange.opacity(0.15), in: .capsule)
-                                .accessibilityLabel(waiting == 1 ? "1 agent waiting for you" : "\(waiting) agents waiting for you")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
