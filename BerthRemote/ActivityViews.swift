@@ -17,6 +17,7 @@ struct RunningStrip: View {
     let tasks: [RemoteTask]
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 26
 
     private var summary: String { RemoteTask.summary(of: tasks) }
@@ -28,16 +29,18 @@ struct RunningStrip: View {
 
         Button(action: action) {
             HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    ForEach(kinds.enumerated(), id: \.offset) { _, kind in
-                        Image(systemName: RemoteTask(id: "", kind: kind, title: "", started: .now).symbol)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tint)
-                            .frame(width: iconSize, height: iconSize)
-                            .background(.fill.tertiary, in: .circle)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    HStack(spacing: 4) {
+                        ForEach(kinds.enumerated(), id: \.offset) { _, kind in
+                            Image(systemName: RemoteTask(id: "", kind: kind, title: "", started: .now).symbol)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tint)
+                                .frame(width: iconSize, height: iconSize)
+                                .background(.fill.tertiary, in: .circle)
+                        }
                     }
+                    .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(summary)
                         .font(.footnote.weight(.semibold))
@@ -49,7 +52,7 @@ struct RunningStrip: View {
                     }
                 }
                 Spacer(minLength: 8)
-                if let oldest {
+                if !dynamicTypeSize.isAccessibilitySize, let oldest {
                     ElapsedText(since: oldest.started)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
