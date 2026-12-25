@@ -66,6 +66,7 @@ struct BerthRemoteApp: App {
                     if scenePhase == .active {
                         await runSnapshotPushTap()
                         await runSnapshotLiveActivity()
+                        await TranscriptProbe.runIfRequested(client: client)
                     }
                     return
                 }
