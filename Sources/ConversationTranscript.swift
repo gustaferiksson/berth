@@ -325,7 +325,7 @@ final class ConversationTranscriptScrollView: NSScrollView {
 
     @objc private func boundsChanged() {
         guard !isArranging, !isJumping else { return }
-        guard contentView.bounds.size == arrangedSize else { return setNeedsArrange() }
+        guard !needsArrange, contentView.bounds.size == arrangedSize else { return setNeedsArrange() }
 
         captureAnchor()
         arrange(to: anchor)
@@ -393,7 +393,8 @@ final class ConversationTranscriptScrollView: NSScrollView {
         let bounds = contentView.bounds
         if mounted.upperBound < rows.endIndex, tops[mounted.upperBound] < bounds.maxY + bounds.height { return mounted.upperBound }
 
-        return mounted.lowerBound > 0 && tops[mounted.lowerBound] > bounds.minY - bounds.height ? mounted.lowerBound - 1 : nil
+        let above = mounted.lowerBound - 1
+        return above >= 0 && tops[above] + heights[above].value >= bounds.minY - bounds.height ? above : nil
     }
 
     private func placeRows() {
@@ -473,6 +474,8 @@ final class ConversationTranscriptScrollView: NSScrollView {
     }
 
     private func settle() {
+        guard !needsArrange else { return }
+
         let bounds = contentView.bounds
         let isAtBottom = bounds.maxY >= contentHeight + contentInsets.bottom - 40
         if pin.isAtBottom != isAtBottom { pin.isAtBottom = isAtBottom }
