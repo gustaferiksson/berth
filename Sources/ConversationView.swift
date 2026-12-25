@@ -210,6 +210,8 @@ struct ConversationView: View {
                 lazyTranscript(placed: placed, isWorking: isWorking, showsStatus: showsStatus, waitingFor: waitingFor, since: since, liveScript: liveScript)
             }
         }
+        // Without its own group, SwiftUI reparents every row's view each time the tab hides or shows.
+        .compositingGroup()
         .environment(\.conversationSelection, selection)
         .environment(\.conversationExpansion, expansion)
         #if DEBUG
