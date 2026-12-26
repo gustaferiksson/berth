@@ -872,6 +872,12 @@ final class RemoteServer {
         if push.isConfigured != isPushConfigured { isPushConfigured = push.isConfigured }
     }
 
+    private func line(of session: SessionSummary, live: LiveSession?, waitingChildren: Int) -> String? {
+        let state = store.rowState(of: live)
+        if case .needsYou = state {} else if waitingChildren > 0 { return waitingChildrenText(waitingChildren) }
+        return state.flatMap { liveText(state: $0, line: store.liveLines[session.id], wait: store.backgroundWaits[session.id], recap: session.recap) }
+    }
+
     var sessionsMessage: RemoteServerMessage {
         let layout = store.sidebarLayout(filter: "", status: .all)
         let open = Set(store.tabs.compactMap(\.sessionID))
@@ -906,7 +912,8 @@ final class RemoteServer {
                     isCompacting: live?.isCompacting == true ? true : nil,
                     parentID: store.handoffLinks[id] != nil ? store.parentLinks[id] : nil,
                     waitingChildren: waiting > 0 ? waiting : nil,
-                    turnError: live?.turnError
+                    turnError: live?.turnError,
+                    line: line(of: session, live: live, waitingChildren: waiting)
                 )
             }
         }
