@@ -60,8 +60,7 @@ struct QuestionSheet: View {
                         .textCase(.uppercase)
                         .foregroundStyle(.secondary)
                 }
-                Text(question.text)
-                    .font(.title3.weight(.semibold))
+                QuestionText(text: question.text, font: .title3.weight(.semibold))
             }
             .listRowBackground(Color.clear)
             .listRowInsets(.init(top: 4, leading: 4, bottom: 4, trailing: 4))
@@ -175,7 +174,7 @@ struct QuestionSheet: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.neutralProminent)
             .disabled(!canContinue || isSending || client.state != .connected)
         }
         .controlSize(.large)
@@ -208,4 +207,43 @@ struct QuestionSheet: View {
             dismiss()
         }
     }
+}
+
+struct QuestionText: View {
+    let text: String
+    let font: Font
+
+    var body: some View {
+        let parts = text.split(separator: "\n\n", maxSplits: 1).map(String.init)
+        let hasDrawing = parts.count == 2 && parts[1].contains(/[\u{2500}-\u{257F}]|\+-{2}|\|.*\|/)
+
+        VStack(alignment: .leading, spacing: 12) {
+            Text(hasDrawing ? parts[0] : text)
+                .font(font)
+            if hasDrawing {
+                ScrollView(.horizontal) {
+                    Text(verbatim: parts[1])
+                        .font(.footnote.monospaced())
+                        .fixedSize()
+                        .padding(12)
+                }
+                .background(.quaternary, in: .rect(cornerRadius: 12))
+            }
+        }
+    }
+}
+
+struct NeutralProminentButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .foregroundStyle(isEnabled ? Color(.systemBackground) : Color.secondary)
+            .buttonStyle(.borderedProminent)
+            .tint(.primary)
+    }
+}
+
+extension PrimitiveButtonStyle where Self == NeutralProminentButtonStyle {
+    static var neutralProminent: Self { Self() }
 }
