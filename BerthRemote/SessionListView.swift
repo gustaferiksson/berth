@@ -39,7 +39,6 @@ struct SessionListView: View {
                         Link(destination: UpdateCheck.installURL) {
                             Label("Install Berth Remote \(version)", systemImage: "arrow.down.circle")
                         }
-                        .tint(.accentColor)
                     }
                 }
                 if !isFiltering, !client.usageGroups(at: .now).isEmpty {
@@ -61,7 +60,7 @@ struct SessionListView: View {
                     Section {
                         if expansion.wrappedValue {
                             ForEach(listedSessions(in: group)) { session in
-                                SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id)) {
+                                SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: selection == session.id) {
                                     open(session.id)
                                 } didAct: { action in
                                     feedback = ActionFeedback(count: feedback.count + 1, action: action)
@@ -89,7 +88,7 @@ struct SessionListView: View {
                         }
                     } header: {
                         if !isFiltering {
-                            SessionSectionHeader(title: group.title, count: count, isExpanded: expansion)
+                            SessionSectionHeader(title: group.title, count: count, needsAttention: group.id == "attention", isExpanded: expansion)
                         } else {
                             Text(group.title)
                                 .font(.subheadline.weight(.semibold))
@@ -106,7 +105,6 @@ struct SessionListView: View {
                 }
             }
             .listStyle(.sidebar)
-            .tint(Color(.systemFill))
             .listSectionSpacing(.compact)
             .sensoryFeedback(trigger: feedback) { _, new in
                 new.action == .archive ? .warning : .impact(weight: .light)
@@ -300,24 +298,31 @@ private enum SessionStatusFilter: CaseIterable, Identifiable {
 private struct SessionSectionHeader: View {
     let title: String
     let count: Int
+    let needsAttention: Bool
     @Binding var isExpanded: Bool
+
+    @ScaledMetric(relativeTo: .subheadline) private var chevronWidth = 14.0
 
     var body: some View {
         Button {
             withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.forward")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .frame(width: chevronWidth)
+                    .accessibilityHidden(true)
                 Text(title)
+                    .foregroundStyle(needsAttention ? Color.orange : Color.secondary)
                 Spacer(minLength: 0)
                 if !isExpanded {
                     Text(count, format: .number)
+                        .foregroundStyle(Color.secondary)
                 }
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.forward")
-                    .font(.caption2.weight(.semibold))
-                    .accessibilityHidden(true)
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.secondary)
+            .font(.subheadline.weight(.medium))
             .contentShape(.rect)
             .hoverEffect()
         }
@@ -380,6 +385,7 @@ private struct SessionRow: View {
     let groupID: String
     let isChild: Bool
     let isPinned: Bool
+    let isSelected: Bool
     let open: () -> Void
     let didAct: (RemoteSessionAction) -> Void
 
@@ -394,6 +400,7 @@ private struct SessionRow: View {
         let isDone = groupID == RemoteTriageFeature.doneGroupID
         let isSnoozed = groupID == RemoteTriageFeature.snoozedGroupID
         let toggleFlag = session.isFlagged == true ? RemoteSessionAction.unflag : .flag
+        let isCard = ["attention", "active", "recent:active"].contains(groupID)
 
         Button(action: open) {
             SessionRowLabel(session: session, isChild: isChild)
@@ -402,6 +409,12 @@ private struct SessionRow: View {
         }
         .buttonStyle(.plain)
         .listRowInsets(.vertical, 0)
+        .listRowSeparator(.hidden)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.18) : isCard ? Color(.tertiarySystemFill) : .clear)
+                .padding(.vertical, isCard ? 2 : 0)
+        )
         .accessibilityValue(session.isOpen ? Text("\(agent), Open on Mac") : Text(agent))
         .accessibilityHint("Opens the session")
         .swipeActions(edge: .leading) {
@@ -425,7 +438,6 @@ private struct SessionRow: View {
         }
         .sheet(isPresented: $isShowingPullRequest) {
             PullRequestSheet(sessionID: session.id)
-                .tint(.accentColor)
         }
         .contextMenu {
             Button("Open on Mac", systemImage: "macbook") { perform(.show) }
@@ -489,7 +501,13 @@ private struct SessionPreview: View {
                     .foregroundStyle(.secondary)
             }
             if let pullRequest = session.pullRequest {
-                PullRequestTag(pullRequest: pullRequest)
+                HStack(spacing: 6) {
+                    PullRequestGlyph(pullRequest: pullRequest)
+                    Text(verbatim: "#\(pullRequest.number)")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote)
             }
         }
         .padding()
@@ -502,171 +520,123 @@ private struct SessionRowLabel: View {
     let isChild: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var unreadDotSize = 10.0
-    @ScaledMetric(relativeTo: .body) private var statusSlotWidth = 16.0
-    @ScaledMetric(relativeTo: .body) private var titleLineHeight = 22.0
     @ScaledMetric(relativeTo: .body) private var childIndent = 24.0
 
     var body: some View {
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
         let repo = Text(verbatim: URL(filePath: session.folder).lastPathComponent).foregroundStyle(.tertiary)
-        let location = session.branch.map { Text("\(repo) \(Text(verbatim: $0).foregroundStyle(Color.teal))") } ?? repo
-        let subtitle = location
-            .font(.subheadline)
-            .lineLimit(isAccessibility ? nil : 1)
-            .truncationMode(.middle)
+        let detail = session.line.map { Text(verbatim: $0).foregroundStyle(session.needsYou ? Color.orange : Color.secondary) }
+            ?? session.branch.map { Text(verbatim: $0).foregroundStyle(Color.teal) }
 
-        let pullRequest = Group {
-            if let watch = session.pullRequestWatch, session.status == "idle" || session.status == nil {
-                Image(systemName: "eye")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(watch.title)
-            } else if let pullRequest = session.pullRequest {
-                PullRequestTag(pullRequest: pullRequest)
-            }
-        }
-
-        let time = SessionTime(session: session)
-            .fixedSize(horizontal: true, vertical: false)
-
-        HStack(alignment: .top, spacing: 6) {
-            Color.clear
-                .frame(width: statusSlotWidth, height: titleLineHeight)
-                .overlay { SessionStatusSlot(session: session, unreadDotSize: unreadDotSize) }
-
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .top, spacing: 10) {
+            SessionMark(session: session)
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    HStack(spacing: 4) {
-                        Text(session.title)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                            .lineLimit(isAccessibility ? 2 : 1)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if session.isFlagged == true {
-                            Image(systemName: "flag.fill")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                                .accessibilityLabel("Flagged")
-                        }
-                        if session.isLocked {
-                            Image(systemName: "lock.fill")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Locked")
-                        }
-                        if let waiting = session.waitingChildren, waiting > 0 {
-                            Text("\(Image(systemName: "exclamationmark.circle")) \(waiting)")
-                                .accessibilityLabel(waiting == 1 ? "1 agent waiting for you" : "\(waiting) agents waiting for you")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.15), in: .capsule)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if !isAccessibility {
-                        time
-                    }
+                    Text(session.title)
+                        .font(.body.weight(session.isUnread == true ? .semibold : .regular))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(isAccessibility ? 2 : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !isAccessibility { SessionGlyphs(session: session) }
                 }
-                if isAccessibility {
-                    subtitle
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            time
-                            pullRequest
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            time
-                            pullRequest
-                        }
-                    }
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        subtitle
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        pullRequest
-                    }
-                }
+                Text(detail.map { "\(repo)  \($0)" } ?? "\(repo)")
+                    .font(.subheadline)
+                    .lineLimit(isAccessibility ? 3 : 1)
+                    .truncationMode(session.line == nil ? .middle : .tail)
+                if isAccessibility { SessionGlyphs(session: session) }
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .padding(.leading, isChild ? childIndent : 0)
         .opacity(session.isLocked ? 0.55 : 1)
         .accessibilityElement(children: .combine)
     }
 }
 
-private struct SessionStatusSlot: View {
+private struct SessionGlyphs: View {
     let session: RemoteSession
-    let unreadDotSize: Double
 
     var body: some View {
-        Group {
-            if session.status == "waiting" {
-                Image(systemName: "exclamationmark.circle")
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Needs you")
-            } else if let turnError = session.turnError {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Stopped with an error")
-                    .accessibilityValue(turnError)
-            } else if session.status == "busy" {
-                SessionWorkingDots(isCompacting: session.isCompacting == true)
-            } else if session.status == "shell" {
-                Image(systemName: "terminal")
-                    .foregroundStyle(.pink)
-                    .accessibilityLabel("Background task running")
-            } else if session.isUnread == true {
-                Circle()
-                    .fill(Color.blue)
-                    .frame(width: unreadDotSize, height: unreadDotSize)
-                    .accessibilityLabel("Unread")
+        HStack(spacing: 6) {
+            if session.isFlagged == true {
+                Image(systemName: "flag.fill")
+                    .foregroundStyle(.red)
+                    .accessibilityLabel("Flagged")
             }
+            if session.isLocked {
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Locked")
+            }
+            if let watch = session.pullRequestWatch, session.status == "idle" || session.status == nil {
+                Image(systemName: "eye")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(watch.title)
+            } else if let pullRequest = session.pullRequest {
+                PullRequestGlyph(pullRequest: pullRequest)
+            }
+            SessionTime(session: session)
         }
-        .font(.caption2)
+        .font(.footnote)
+        .fixedSize()
     }
 }
 
-private struct SessionWorkingDots: View {
-    let isCompacting: Bool
-    @ScaledMetric(relativeTo: .body) private var dotSize = 4.0
+private struct SessionMark: View {
+    let session: RemoteSession
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var offset = Double.random(in: 0..<1.2)
+    @ScaledMetric(relativeTo: .body) private var size = 28.0
 
     var body: some View {
-        Group {
-            if reduceMotion {
-                dots(phase: 1)
-            } else {
-                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: offset), by: 0.4)) { context in
-                    dots(phase: Int(((context.date.timeIntervalSinceReferenceDate - offset) / 0.4).rounded()) % 3)
+        let agent = session.agent ?? .legacyClaude
+        let ring = ring
+
+        Image(agent.asset)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size * 0.5, height: size * 0.5)
+            .foregroundStyle(ring != nil || session.isOpen ? .primary : .secondary)
+            .frame(width: size * 0.78, height: size * 0.78)
+            .background(.quaternary, in: .circle)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+            .overlay {
+                if let ring {
+                    Circle()
+                        .strokeBorder(ring.color, lineWidth: size / 12)
+                        .phaseAnimator(ring.breathes && !reduceMotion ? [1, 0.2] : [1]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 2) }
+                        .accessibilityLabel(ring.label)
+                        .accessibilityValue(session.turnError ?? "")
                 }
             }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isCompacting ? "Compacting" : "Working")
+            .overlay(alignment: .topTrailing) {
+                if session.isUnread == true {
+                    Circle()
+                        .fill(Color.blue)
+                        .frame(width: size * 0.36, height: size * 0.36)
+                        .offset(x: size * 0.08, y: size * -0.08)
+                        .accessibilityLabel("Unread")
+                }
+            }
     }
 
-    private func dots(phase: Int) -> some View {
-        HStack(spacing: 1) {
-            ForEach(0..<3) { index in
-                Circle()
-                    .fill((isCompacting ? Color.blue : Color.green).opacity(index == phase ? 1 : 0.35))
-                    .frame(width: dotSize, height: dotSize)
-            }
-        }
+    private var ring: (color: Color, label: LocalizedStringKey, breathes: Bool)? {
+        if session.turnError != nil { return (.orange, "Stopped with an error", false) }
+        if session.needsYou { return (.orange, "Needs you", false) }
+        if session.isCompacting == true { return (.blue, "Compacting", true) }
+        if session.status == "busy" { return (.green, "Working", true) }
+        if session.status == "shell" { return (.pink, "Background task running", false) }
+        return nil
     }
 }
 
-private struct PullRequestTag: View {
+private struct PullRequestGlyph: View {
     let pullRequest: RemotePullRequest
 
-    @ScaledMetric(relativeTo: .caption) private var iconSize = 12.0
-    @ScaledMetric(relativeTo: .caption) private var checkDotSize = 5.0
+    @ScaledMetric(relativeTo: .footnote) private var size = 14.0
 
     var body: some View {
         let tint: Color = switch pullRequest.state {
@@ -677,64 +647,34 @@ private struct PullRequestTag: View {
         }
         let checks = ["Open", "Draft"].contains(pullRequest.state) ? pullRequest.checks : nil
 
-        HStack(spacing: 4) {
-            OcticonImage(Octicon(pullRequestState: pullRequest.state), size: iconSize)
-                .imageScale(.small)
-                .foregroundStyle(tint)
-            Text(verbatim: "#\(pullRequest.number)")
-            if let checks {
-                Group {
-                    if checks == "passed" || checks == "failed" {
-                        Image(systemName: checks == "passed" ? "checkmark" : "xmark")
-                            .imageScale(.small)
-                            .fontWeight(.semibold)
-                            .accessibilityHidden(true)
-                    } else {
-                        Circle()
-                            .frame(width: checkDotSize, height: checkDotSize)
-                    }
-                }
-                .foregroundStyle(ChecksStyle.color(checks))
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(Color.secondary)
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Pull request \(String(pullRequest.number)), \(pullRequest.state)\(checks.map { ", " + ChecksStyle.title($0) } ?? "")")
+        OcticonImage(Octicon(pullRequestState: pullRequest.state), size: size)
+            .foregroundStyle(tint)
+            .accessibilityLabel("Pull request \(String(pullRequest.number)), \(pullRequest.state)\(checks.map { ", " + ChecksStyle.title($0) } ?? "")")
     }
+}
+
+private extension RemoteSession {
+    var needsYou: Bool { status == "waiting" || turnError != nil || (waitingChildren ?? 0) > 0 }
 }
 
 private struct SessionTime: View {
     let session: RemoteSession
 
     var body: some View {
-        Group {
-            if session.status == "busy" {
-                let since = session.turnStartedAt ?? session.lastPrompt ?? session.lastActivity
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let elapsed = Duration.seconds(max(0, context.date.timeIntervalSince(since)).rounded(.down))
-                    Text(elapsed.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 1)))
-                }
-            } else {
-                TimelineView(.everyMinute) { context in
-                    Text(age(at: context.date))
-                }
-            }
+        TimelineView(.everyMinute) { context in
+            Text(age(at: context.date))
         }
-        .font(.subheadline)
-        .foregroundStyle(Color.secondary)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
     }
 
     private func age(at now: Date) -> String {
-        let shown = session.lastPrompt ?? session.lastActivity
-        let seconds = now.timeIntervalSince(shown)
-        if seconds < 60 { return "Now" }
-        if seconds < 3600 { return "\(Int(seconds / 60))m" }
-        if seconds < 6 * 3600 || Calendar.current.isDateInToday(shown) { return "\(Int(seconds / 3600))h" }
-        if Calendar.current.isDateInYesterday(shown) { return "Yesterday" }
-        if seconds < 6 * 86_400 { return shown.formatted(.dateTime.weekday(.wide)) }
-        return shown.formatted(.dateTime.day().month(.abbreviated))
+        let seconds = Int(now.timeIntervalSince(session.lastPrompt ?? session.lastActivity))
+        if seconds < 60 { return "now" }
+        if seconds < 3600 { return "\(seconds / 60)m" }
+        if seconds < 86_400 { return "\(seconds / 3600)h" }
+        if seconds < 7 * 86_400 { return "\(seconds / 86_400)d" }
+        return "\(seconds / (7 * 86_400))w"
     }
 }
 
