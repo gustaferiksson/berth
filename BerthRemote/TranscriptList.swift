@@ -36,18 +36,29 @@ struct TranscriptRow: Equatable {
 
 @Observable
 final class TranscriptScroller {
+    fileprivate enum Anchor {
+        case bottom
+        case row(String, offset: CGFloat)
+    }
+
     fileprivate(set) var isAtBottom = true
     var hasNewMessages = false
+    @ObservationIgnored fileprivate var anchor = Anchor.bottom
     @ObservationIgnored fileprivate weak var controller: TranscriptController?
 
     func scrollToBottom(animated: Bool = false) { controller?.scrollToBottom(animated: animated) }
 
-    func scroll(toTopOf id: String) { controller?.scroll(toTopOf: id) }
+    func scroll(toTopOf id: String) {
+        isAtBottom = false
+        anchor = .row(id, offset: 0)
+        controller?.setNeedsArrange()
+    }
 }
 
 struct TranscriptList: UIViewControllerRepresentable {
     let sessionID: String
     let rows: [TranscriptRow]
+    let insets: EdgeInsets
     let scroller: TranscriptScroller
     let showEarlier: () -> Void
     let openChanges: () -> Void
@@ -64,6 +75,7 @@ struct TranscriptList: UIViewControllerRepresentable {
         controller.context.showEarlier = showEarlier
         controller.context.openChanges = openChanges
         controller.show(rows)
+        context.animate { controller.show(insets: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)) }
     }
 }
 
@@ -85,6 +97,7 @@ private struct TranscriptRowView: View {
     var body: some View {
         content
             .modifier(ConversationStyle())
+            .padding(.horizontal)
             .frame(width: width, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { context.heightChanged(row.id, $0) }
@@ -147,11 +160,6 @@ private struct TranscriptPrompts: View {
 }
 
 final class TranscriptController: UIViewController, UIScrollViewDelegate {
-    private enum Anchor {
-        case bottom
-        case row(String, offset: CGFloat)
-    }
-
     private struct Item {
         let row: TranscriptRow
         var height: CGFloat
@@ -170,14 +178,12 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
     private var indexes: [String: Int] = [:]
     private var hosts: [String: UIHostingController<TranscriptRowView>] = [:]
     private var contentHeight: CGFloat = 0
-    private var anchor = Anchor.bottom
     private var arrangedSize = CGSize.zero
-    private var arrangedInsets = UIEdgeInsets.zero
     private var needsArrange = true
     private var isArranging = false
     private var isResizingRow = false
 
-    private var insets: UIEdgeInsets { scrollView.adjustedContentInset }
+    private var insets: UIEdgeInsets { scrollView.contentInset }
     private var visibleHeight: CGFloat { scrollView.bounds.height - insets.top - insets.bottom }
     private var isMoving: Bool { scrollView.isTracking || scrollView.isDecelerating }
 
@@ -202,7 +208,7 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
     override func loadView() {
         scrollView.alwaysBounceVertical = true
         scrollView.keyboardDismissMode = .interactive
-        scrollView.contentInsetAdjustmentBehavior = .always
+        scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.delegate = self
         view = scrollView
     }
@@ -210,7 +216,7 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
     func show(_ rows: [TranscriptRow]) {
         guard rows != items.map(\.row) else { return }
 
-        let width = scrollView.bounds.width - Self.margin * 2
+        let width = scrollView.bounds.width
         items = rows.map { row in
             guard let old = indexes[row.id].map({ items[$0] }) else { return Item(row: row, height: row.estimatedHeight(width: width)) }
 
@@ -226,10 +232,13 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         setNeedsArrange()
     }
 
-    func scroll(toTopOf id: String) {
-        scroller.isAtBottom = false
-        anchor = .row(id, offset: 0)
+    func show(insets: UIEdgeInsets) {
+        guard insets != scrollView.contentInset else { return }
+
+        scrollView.contentInset = insets
+        scrollView.verticalScrollIndicatorInsets = insets
         setNeedsArrange()
+        scrollView.layoutIfNeeded()
     }
 
     func scrollToBottom(animated: Bool) {
@@ -251,17 +260,17 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         super.viewDidLayoutSubviews()
         guard !isArranging else { return }
 
-        let isResized = scrollView.bounds.size != arrangedSize || insets != arrangedInsets
-        if !needsArrange, !isResized {
-            captureAnchor()
-            arrange(to: anchor)
-            let isAtBottom = scrollView.contentOffset.y + scrollView.bounds.height - insets.bottom >= contentHeight - 80
-            if scroller.isAtBottom != isAtBottom { scroller.isAtBottom = isAtBottom }
-            if isAtBottom, scroller.hasNewMessages { scroller.hasNewMessages = false }
-            return
-        }
-        arrange(to: scroller.isAtBottom && !isMoving ? .bottom : anchor)
+        let isScroll = !needsArrange && scrollView.bounds.size == arrangedSize
+        if isScroll { captureAnchor() }
+        arrange(to: scroller.isAtBottom && !isScroll && !isMoving ? .bottom : scroller.anchor)
+        guard !needsArrange else { return }
+
         captureAnchor()
+        let isAtBottom = scrollView.contentOffset.y + scrollView.bounds.height - insets.bottom >= contentHeight - 80
+        guard isScroll || isAtBottom else { return }
+
+        if scroller.isAtBottom != isAtBottom { scroller.isAtBottom = isAtBottom }
+        if isAtBottom, scroller.hasNewMessages { scroller.hasNewMessages = false }
     }
 
     func scrollViewDidEndDragging(_: UIScrollView, willDecelerate: Bool) {
@@ -272,22 +281,24 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         if scroller.isAtBottom { setNeedsArrange() }
     }
 
-    private func setNeedsArrange() {
+    fileprivate func setNeedsArrange() {
         needsArrange = true
         scrollView.setNeedsLayout()
     }
 
-    private func arrange(to target: Anchor) {
+    private func arrange(to target: TranscriptScroller.Anchor) {
         let bounds = scrollView.bounds
-        let width = bounds.width - Self.margin * 2
+        let width = bounds.width
         guard width > 0, visibleHeight > 0 else { return }
 
         isArranging = true
         defer { isArranging = false }
 
+        if bounds.width != arrangedSize.width {
+            for index in items.indices where items[index].measuredWidth == nil { items[index].height = items[index].row.estimatedHeight(width: width) }
+        }
         needsArrange = false
         arrangedSize = bounds.size
-        arrangedInsets = insets
         var origin: CGFloat
         var mounted: Range<Int>
         repeat {
@@ -300,7 +311,18 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         let place = { [self] in
             scrollView.contentSize = CGSize(width: bounds.width, height: contentHeight)
             for index in mounted {
-                hosts[items[index].row.id]?.view.frame = CGRect(x: Self.margin, y: items[index].top, width: width, height: items[index].height)
+                guard let row = hosts[items[index].row.id]?.view else { continue }
+
+                let frame = CGRect(x: 0, y: items[index].top, width: width, height: items[index].height)
+                if row.isHidden {
+                    UIView.performWithoutAnimation {
+                        row.frame = frame
+                        row.isHidden = false
+                    }
+                } else {
+                    row.frame = frame
+                }
+                row.layoutIfNeeded()
             }
             if abs(scrollView.contentOffset.y - origin) > 0.1 { scrollView.contentOffset.y = origin }
         }
@@ -310,8 +332,10 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
             place()
         }
         isResizingRow = false
-        if !items.isEmpty, !isMoving, range(from: origin + insets.top, to: origin + bounds.height - insets.bottom).isEmpty {
-            scrollLog.fault("no transcript row in view: offset \(Int(origin)) content \(Int(self.contentHeight)) height \(Int(bounds.height)) insets \(Int(self.insets.top)) \(Int(self.insets.bottom)) rows \(self.items.count)")
+        let offset = scrollView.contentOffset.y
+        if !items.isEmpty, !isMoving, range(from: offset + insets.top, to: offset + bounds.height - insets.bottom).isEmpty {
+            context.client?.reportBlocked("The transcript has no message in view")
+            scrollLog.fault("no transcript row in view: offset \(Int(offset)) content \(Int(self.contentHeight)) height \(Int(bounds.height)) insets \(Int(self.insets.top)) \(Int(self.insets.bottom)) rows \(self.items.count)")
         }
     }
 
@@ -326,11 +350,12 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         if shift > 0 { for index in items.indices { items[index].top += shift } }
     }
 
-    private func origin(for target: Anchor) -> CGFloat {
+    private func origin(for target: TranscriptScroller.Anchor) -> CGFloat {
         let bottom = max(-insets.top, contentHeight + insets.bottom - scrollView.bounds.height)
         guard case let .row(id, offset) = target, let index = indexes[id] else { return bottom }
 
-        let origin = items[index].top - offset - insets.top
+        let item = items[index]
+        let origin = item.top - max(offset, min(item.height, 44) - item.height) - insets.top
         return isMoving ? origin : min(max(origin, -insets.top), bottom)
     }
 
@@ -357,9 +382,13 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
             } else if host.rootView.row != row || host.rootView.width != width {
                 host.rootView = TranscriptRowView(row: row, width: width, context: context)
             }
-            if host.view.superview == nil { scrollView.addSubview(host.view) }
+            if host.view.superview == nil {
+                host.view.isHidden = true
+                scrollView.addSubview(host.view)
+            }
             if known == nil { host.didMove(toParent: self) }
 
+            host.view.frame.size.width = width
             let scale = traitCollection.displayScale
             let height = (host.sizeThatFits(in: CGSize(width: width, height: 0)).height * scale).rounded(.up) / scale
             isChanged = isChanged || items[index].height != height
@@ -374,6 +403,6 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         let item = items.first { item in
             if case .earlier = item.row.content { false } else { item.top + item.height > top }
         }
-        anchor = item.map { .row($0.row.id, offset: $0.top - top) } ?? .bottom
+        scroller.anchor = item.map { .row($0.row.id, offset: $0.top - top) } ?? .bottom
     }
 }

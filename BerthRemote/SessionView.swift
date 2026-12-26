@@ -44,12 +44,15 @@ struct SessionView: View {
         let headerAction = HeaderAction(pullRequest: session?.pullRequest, context: activity?.context)
         let rows = rows(turns: turns, session: session, isWaitingForApproval: isWaitingForApproval, queued: queued, pending: pending)
 
-        TranscriptList(sessionID: sessionID, rows: rows, scroller: scroller) {
-            client.showEarlier(in: sessionID)
-        } openChanges: {
-            isShowingChanges = true
+        // swiftlint:disable:next geometry_reader - the composer's safe area feeds the list's insets in the same layout pass
+        GeometryReader { geometry in
+            TranscriptList(sessionID: sessionID, rows: rows, insets: geometry.safeAreaInsets, scroller: scroller) {
+                client.showEarlier(in: sessionID)
+            } openChanges: {
+                isShowingChanges = true
+            }
+            .ignoresSafeArea(edges: .vertical)
         }
-        .ignoresSafeArea()
         .userActivity(SessionHandoff.activityType) { activity in
             activity.isEligibleForHandoff = true
             activity.userInfo = [SessionHandoff.sessionIDKey: sessionID]
