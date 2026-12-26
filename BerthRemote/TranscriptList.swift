@@ -74,8 +74,8 @@ struct TranscriptList: UIViewControllerRepresentable {
         controller.context.sessionID = sessionID
         controller.context.showEarlier = showEarlier
         controller.context.openChanges = openChanges
-        controller.show(rows)
         context.animate { controller.show(insets: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)) }
+        controller.show(rows)
     }
 }
 
@@ -235,10 +235,11 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
     func show(insets: UIEdgeInsets) {
         guard insets != scrollView.contentInset else { return }
 
+        let isArranged = !needsArrange
         scrollView.contentInset = insets
         scrollView.verticalScrollIndicatorInsets = insets
         setNeedsArrange()
-        scrollView.layoutIfNeeded()
+        if isArranged { scrollView.layoutIfNeeded() }
     }
 
     func scrollToBottom(animated: Bool) {
