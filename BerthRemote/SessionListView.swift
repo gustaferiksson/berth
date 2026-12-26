@@ -4,13 +4,10 @@ struct SessionListView: View {
     @Environment(RemoteClient.self) private var client
     @Environment(UpdateCheck.self) private var updates
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var selection: String? = {
-        #if DEBUG
-        if RemoteClient.isDemo, RemoteClient.showsDemoList { return UserDefaults.standard.bool(forKey: "snapshotDemoOpen") ? "demo" : nil }
-        #endif
-        return UserDefaults.standard.string(forKey: "remoteSession")
-    }()
-
+    @State private var selection = restoredSelection
+    @State private var compactColumn = restoredSelection == nil ? NavigationSplitViewColumn.sidebar : .detail
+    @State private var segment = ListSegment.allCases.first { UserDefaults.standard.string(forKey: "snapshotSegment") == "\($0)" } ?? .sessions
+    @State private var item: RemoteListedItem?
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @State private var isListOverlaid: Bool?
 
@@ -27,116 +24,35 @@ struct SessionListView: View {
     @State private var keyboard = KeyboardTarget<SessionListCommand>()
 
     var body: some View {
-        let pinned = Set(client.groups.first { $0.id == "pinned" }?.sessions.map(\.id) ?? [])
-        let groups = visibleGroups
-        let searchedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let searchesTranscripts = client.features.contains(RemoteSearchFeature.name) && searchedQuery.count >= RemoteSearchFeature.minimumQueryLength
+        let offersItems = client.features.contains(RemoteItemFeature.name)
+        let hasDetail = selection != nil || item != nil
 
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(selection: $selection) {
-                if let version = updates.available, !isFiltering {
-                    Section {
-                        Link(destination: UpdateCheck.installURL) {
-                            Label("Install Berth Remote \(version)", systemImage: "arrow.down.circle")
-                        }
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
+            Group {
+                if let kind = segment.kind {
+                    ItemBrowser(kind: kind, openID: item?.id) { chosen in
+                        item = chosen
+                        showDetail()
                     }
-                }
-                if !isFiltering, !client.usageGroups(at: .now).isEmpty {
-                    Section {
-                        UsageCard { isShowingUsage = true }
-                    }
-                }
-                ForEach(groups) { group in
-                    let isCollapsed = group.isCollapsed ?? (group.id == "recent:older")
-                    let expansion = if !isFiltering {
-                        Binding { expandedGroups[group.id, default: !isCollapsed] } set: { expandedGroups[group.id] = $0 }
-                    } else {
-                        Binding.constant(true)
-                    }
-                    let count = group.sessions.count
-                    let limit = !isFiltering ? max(0, group.visibleCount ?? count) : count
-                    let hiddenCount = max(0, count - limit)
-                    let showsAll = groupsShowingAll.contains(group.id)
-                    Section {
-                        if expansion.wrappedValue {
-                            ForEach(listedSessions(in: group)) { session in
-                                SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: selection == session.id) {
-                                    open(session.id)
-                                } didAct: { action in
-                                    feedback = ActionFeedback(count: feedback.count + 1, action: action)
-                                }
-                            }
-                            if hiddenCount > 0 {
-                                Button {
-                                    withAnimation(.smooth(duration: 0.2)) {
-                                        if showsAll {
-                                            groupsShowingAll.remove(group.id)
-                                        } else {
-                                            groupsShowingAll.insert(group.id)
-                                        }
-                                    }
-                                } label: {
-                                    Text(showsAll ? "Show Less" : "Show More (\(hiddenCount))")
-                                        .font(.subheadline)
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(.rect)
-                                        .hoverEffect()
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    } header: {
-                        if !isFiltering {
-                            SessionSectionHeader(title: group.title, count: count, needsAttention: group.id == "attention", isExpanded: expansion)
-                        } else {
-                            Text(group.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.secondary)
-                                .textCase(nil)
-                        }
-                    }
-                }
-                if searchesTranscripts {
-                    TranscriptSearchSection(query: searchedQuery) { hit in
-                        client.searchJump = hit.snippets.first.map { (hit.id, $0) }
-                        open(hit.id)
-                    }
+                    .id(kind)
+                } else {
+                    sessionList
                 }
             }
-            .listStyle(.sidebar)
-            .listSectionSpacing(.compact)
-            .sensoryFeedback(trigger: feedback) { _, new in
-                new.action == .archive ? .warning : .impact(weight: .light)
-            }
-            .overlay {
-                if client.groups.isEmpty, client.state != .connected {
-                    ContentUnavailableView("Reconnecting", systemImage: "wifi.slash", description: Text("Berth Remote reconnects when your Mac is reachable."))
-                } else if client.groups.isEmpty {
-                    ContentUnavailableView("No Sessions", systemImage: "text.bubble", description: Text("Start a session with the + button."))
-                } else if groups.isEmpty, !searchesTranscripts {
-                    ContentUnavailableView.search
+            .safeAreaBar(edge: .top) {
+                if offersItems {
+                    Picker("Show", selection: $segment) {
+                        ForEach(ListSegment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
                 }
             }
-            .searchable(text: $query, prompt: "Search Sessions")
-            .searchFocused($isSearching)
-            .refreshable { await client.refresh() }
             .safeAreaInset(edge: .bottom) { ConnectionStatus() }
-            .navigationTitle("Sessions")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Settings", systemImage: "gearshape") { isShowingSettings = true }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("Filter", systemImage: status == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
-                        Picker("Filter", selection: $status) {
-                            ForEach(SessionStatusFilter.allCases) { filter in
-                                if filter != .flagged || client.features.contains(RemoteTriageFeature.name) {
-                                    Label(filter.title, systemImage: filter.symbol).tag(filter)
-                                }
-                            }
-                        }
-                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("New Session", systemImage: "plus") { isStartingSession = true }
@@ -152,13 +68,22 @@ struct SessionListView: View {
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
             }
-            .alert("Berth", isPresented: Binding { client.notice != nil && selection == nil && !isStartingSession } set: { if !$0 { client.notice = nil } }) {
+            .alert("Berth", isPresented: Binding { client.notice != nil && !hasDetail && !isStartingSession } set: { if !$0 { client.notice = nil } }) {
                 Button("OK") {}
             } message: {
                 Text(client.notice ?? "")
             }
             .onChange(of: selection) {
                 UserDefaults.standard.set(selection, forKey: "remoteSession")
+            }
+            .onChange(of: compactColumn) {
+                guard compactColumn == .sidebar, sizeClass == .compact else { return }
+
+                selection = nil
+                item = nil
+            }
+            .onChange(of: offersItems) {
+                if !offersItems { segment = .sessions }
             }
             .task {
                 #if DEBUG
@@ -173,16 +98,25 @@ struct SessionListView: View {
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
         } detail: {
-            if let selection {
+            if let item {
+                ItemDetailView(repository: item.repository, number: item.number, title: item.title) {
+                    segment = .sessions
+                    self.item = nil
+                    compactColumn = .sidebar
+                }
+                .id(item.id)
+            } else if let selection {
                 SessionView(sessionID: selection)
                     .id(selection)
-            } else {
+            } else if segment == .sessions {
                 ContentUnavailableView("No Session Selected", systemImage: "text.bubble", description: Text("Choose a session from the sidebar."))
+            } else {
+                ContentUnavailableView(segment == .issues ? "No Issue Selected" : "No Pull Request Selected", image: (segment == .issues ? Octicon.issueOpened : .pullRequest).assetName(size: 24), description: Text("Choose one from the sidebar."))
             }
         }
         .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing < 780 } action: { isListOverlaid = $0 }
-        .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && selection != nil ? .detailOnly : .all }
+        .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && hasDetail ? .detailOnly : .all }
         .focusedSceneValue(keyboard)
         .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
             keyboard.available = canStartSession ? [.newSession] : []
@@ -195,6 +129,7 @@ struct SessionListView: View {
             case .newSession: isStartingSession = true
 
             case .search:
+                segment = .sessions
                 columnVisibility = .all
                 isSearching = true
 
@@ -203,6 +138,116 @@ struct SessionListView: View {
             case .selectPrevious: moveSelection(by: -1)
 
             case .selectNext: moveSelection(by: 1)
+            }
+        }
+    }
+
+    private var sessionList: some View {
+        let pinned = Set(client.groups.first { $0.id == "pinned" }?.sessions.map(\.id) ?? [])
+        let groups = visibleGroups
+        let searchedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searchesTranscripts = client.features.contains(RemoteSearchFeature.name) && searchedQuery.count >= RemoteSearchFeature.minimumQueryLength
+
+        return List {
+            if let version = updates.available, !isFiltering {
+                Section {
+                    Link(destination: UpdateCheck.installURL) {
+                        Label("Install Berth Remote \(version)", systemImage: "arrow.down.circle")
+                    }
+                }
+            }
+            if !isFiltering, !client.usageGroups(at: .now).isEmpty {
+                Section {
+                    UsageCard { isShowingUsage = true }
+                }
+            }
+            ForEach(groups) { group in
+                let isCollapsed = group.isCollapsed ?? (group.id == "recent:older")
+                let expansion = if !isFiltering {
+                    Binding { expandedGroups[group.id, default: !isCollapsed] } set: { expandedGroups[group.id] = $0 }
+                } else {
+                    Binding.constant(true)
+                }
+                let count = group.sessions.count
+                let limit = !isFiltering ? max(0, group.visibleCount ?? count) : count
+                let hiddenCount = max(0, count - limit)
+                let showsAll = groupsShowingAll.contains(group.id)
+                Section {
+                    if expansion.wrappedValue {
+                        ForEach(listedSessions(in: group)) { session in
+                            SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: item == nil && selection == session.id) {
+                                open(session.id)
+                            } didAct: { action in
+                                feedback = ActionFeedback(count: feedback.count + 1, action: action)
+                            }
+                        }
+                        if hiddenCount > 0 {
+                            Button {
+                                withAnimation(.smooth(duration: 0.2)) {
+                                    if showsAll {
+                                        groupsShowingAll.remove(group.id)
+                                    } else {
+                                        groupsShowingAll.insert(group.id)
+                                    }
+                                }
+                            } label: {
+                                Text(showsAll ? "Show Less" : "Show More (\(hiddenCount))")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.accentColor)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(.rect)
+                                    .hoverEffect()
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } header: {
+                    if !isFiltering {
+                        SessionSectionHeader(title: group.title, count: count, needsAttention: group.id == "attention", isExpanded: expansion)
+                    } else {
+                        Text(group.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.secondary)
+                            .textCase(nil)
+                    }
+                }
+            }
+            if searchesTranscripts {
+                TranscriptSearchSection(query: searchedQuery) { hit in
+                    client.searchJump = hit.snippets.first.map { (hit.id, $0) }
+                    open(hit.id)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .listSectionSpacing(.compact)
+        .sensoryFeedback(trigger: feedback) { _, new in
+            new.action == .archive ? .warning : .impact(weight: .light)
+        }
+        .overlay {
+            if client.groups.isEmpty, client.state != .connected {
+                ContentUnavailableView("Reconnecting", systemImage: "wifi.slash", description: Text("Berth Remote reconnects when your Mac is reachable."))
+            } else if client.groups.isEmpty {
+                ContentUnavailableView("No Sessions", systemImage: "text.bubble", description: Text("Start a session with the + button."))
+            } else if groups.isEmpty, !searchesTranscripts {
+                ContentUnavailableView.search
+            }
+        }
+        .searchable(text: $query, prompt: "Search Sessions")
+        .searchFocused($isSearching)
+        .refreshable { await client.refresh() }
+        .navigationTitle("Sessions")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("Filter", systemImage: status == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
+                    Picker("Filter", selection: $status) {
+                        ForEach(SessionStatusFilter.allCases) { filter in
+                            if filter != .flagged || client.features.contains(RemoteTriageFeature.name) {
+                                Label(filter.title, systemImage: filter.symbol).tag(filter)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -227,7 +272,7 @@ struct SessionListView: View {
 
     private func moveSelection(by offset: Int) {
         let ids = visibleGroups.flatMap { listedSessions(in: $0).map(\.id) }
-        guard !ids.isEmpty else { return }
+        guard segment == .sessions, !ids.isEmpty else { return }
 
         let current = selection.flatMap { ids.firstIndex(of: $0) }
         let target = current.map { min(max($0 + offset, 0), ids.count - 1) } ?? (offset > 0 ? 0 : ids.count - 1)
@@ -235,8 +280,22 @@ struct SessionListView: View {
     }
 
     private func open(_ sessionID: String) {
+        segment = .sessions
+        item = nil
         selection = sessionID
+        showDetail()
+    }
+
+    private func showDetail() {
+        compactColumn = .detail
         if isListOverlaid == true { columnVisibility = .detailOnly }
+    }
+
+    private static var restoredSelection: String? {
+        #if DEBUG
+        if RemoteClient.isDemo, RemoteClient.showsDemoList { return UserDefaults.standard.bool(forKey: "snapshotDemoOpen") ? "demo" : nil }
+        #endif
+        return UserDefaults.standard.string(forKey: "remoteSession")
     }
 
     private var isFiltering: Bool { !query.isEmpty || status != .all }
@@ -255,6 +314,20 @@ struct SessionListView: View {
             guard !sessions.isEmpty else { return nil }
 
             return RemoteGroup(id: group.id, title: group.title, sessions: sessions, isCollapsed: group.isCollapsed, visibleCount: group.visibleCount)
+        }
+    }
+}
+
+private enum ListSegment: String, CaseIterable {
+    case sessions = "Sessions"
+    case issues = "Issues"
+    case pullRequests = "PRs"
+
+    var kind: RemoteInboxItem.Kind? {
+        switch self {
+        case .sessions: nil
+        case .issues: .issue
+        case .pullRequests: .pullRequest
         }
     }
 }
@@ -287,7 +360,7 @@ private enum SessionStatusFilter: CaseIterable, Identifiable {
     func matches(_ session: RemoteSession) -> Bool {
         switch self {
         case .all: true
-        case .needsYou: session.status == "waiting" || session.turnError != nil
+        case .needsYou: session.needsYou
         case .working: session.status == "busy"
         case .unread: session.isUnread == true
         case .flagged: session.isFlagged == true
@@ -525,7 +598,9 @@ private struct SessionRowLabel: View {
     var body: some View {
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
         let repo = Text(verbatim: URL(filePath: session.folder).lastPathComponent).foregroundStyle(.tertiary)
+        let delegates = session.waitingChildren.flatMap { $0 > 0 ? Text("^[\($0) delegate](inflect: true) waiting for you").foregroundStyle(Color.orange) : nil }
         let detail = session.line.map { Text(verbatim: $0).foregroundStyle(session.needsYou ? Color.orange : Color.secondary) }
+            ?? delegates
             ?? session.branch.map { Text(verbatim: $0).foregroundStyle(Color.teal) }
 
         HStack(alignment: .top, spacing: 10) {
@@ -545,7 +620,6 @@ private struct SessionRowLabel: View {
                     .truncationMode(session.line == nil ? .middle : .tail)
                 if isAccessibility { SessionGlyphs(session: session) }
             }
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .padding(.vertical, 9)
         .padding(.leading, isChild ? childIndent : 0)
@@ -576,7 +650,7 @@ private struct SessionGlyphs: View {
             } else if let pullRequest = session.pullRequest {
                 PullRequestGlyph(pullRequest: pullRequest)
             }
-            SessionTime(session: session)
+            AgeText(since: session.lastPrompt ?? session.lastActivity)
         }
         .font(.footnote)
         .fixedSize()
@@ -657,8 +731,8 @@ private extension RemoteSession {
     var needsYou: Bool { status == "waiting" || turnError != nil || (waitingChildren ?? 0) > 0 }
 }
 
-private struct SessionTime: View {
-    let session: RemoteSession
+struct AgeText: View {
+    let since: Date
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -669,7 +743,7 @@ private struct SessionTime: View {
     }
 
     private func age(at now: Date) -> String {
-        let seconds = Int(now.timeIntervalSince(session.lastPrompt ?? session.lastActivity))
+        let seconds = Int(now.timeIntervalSince(since))
         if seconds < 60 { return "now" }
         if seconds < 3600 { return "\(seconds / 60)m" }
         if seconds < 86_400 { return "\(seconds / 3600)h" }
@@ -687,13 +761,6 @@ private struct NewSessionView: View {
     @State private var modelChoice: [String: String] = [:]
     @State private var effortChoice: [String: String] = [:]
     @State private var usesWorktree = false
-    @State private var scope = Scope.folder
-
-    private enum Scope: String, CaseIterable {
-        case folder = "Folder"
-        case pullRequests = "Pull Requests"
-        case issues = "Issues"
-    }
 
     private var agent: RemoteLaunchAgent? {
         guard let options = client.launchOptions else { return nil }
@@ -725,46 +792,22 @@ private struct NewSessionView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if scope == .folder {
-                    sessionForm
-                        .navigationTitle("New Session")
-                } else {
-                    ItemBrowser(kind: scope == .issues ? .issue : .pullRequest, close: dismiss)
-                        .id(scope)
-                }
-            }
-            .safeAreaBar(edge: .top) {
-                if client.features.contains(RemoteItemFeature.name) {
-                    Picker("Start from", selection: $scope) {
-                        ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
-                }
-            }
+            sessionForm
+            .navigationTitle("New Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
-                if scope == .folder {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Start", action: start)
-                            .disabled(folder.isEmpty)
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Start", action: start)
+                        .disabled(folder.isEmpty)
                 }
             }
             .onAppear {
                 if folder.isEmpty { folder = client.folders.first ?? "" }
                 client.loadLaunchOptions()
-                client.loadInbox()
-                #if DEBUG
-                if RemoteClient.demoNewSessionScope == "pullRequests" { scope = .pullRequests }
-                if RemoteClient.demoNewSessionScope == "issues" { scope = .issues }
-                #endif
             }
             .onChange(of: client.launchOptions, initial: true) {
                 usesWorktree = client.launchOptions?.startsInWorktree ?? false

@@ -28,6 +28,9 @@ extension RemoteClient {
         case .itemScopes:
             return .itemScopes(Self.demoScopes)
 
+        case .startItem:
+            return .notice(message: "Started")
+
         case let .itemList(scope, state, text, after):
             let kind = Self.demoScopes.first { $0.id == scope }?.kind
             let repository = scope.split(separator: ":").last.map(String.init)

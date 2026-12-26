@@ -1,14 +1,14 @@
 import SwiftUI
 
 enum ItemStyle {
-    static func state(_ state: String, kind: RemoteInboxItem.Kind) -> (title: String, symbol: String, color: Color) {
+    static func state(_ state: String, kind: RemoteInboxItem.Kind) -> (title: String, octicon: Octicon, color: Color) {
         switch state {
-        case "open": ("Open", kind == .pullRequest ? "arrow.triangle.pull" : "circle.dotted", .green)
-        case "draft": ("Draft", "arrow.triangle.pull", .secondary)
-        case "merged": ("Merged", "arrow.triangle.merge", .purple)
-        case "completed": ("Completed", "checkmark.circle", .purple)
-        case "notPlanned": ("Not Planned", "slash.circle", .secondary)
-        default: ("Closed", kind == .pullRequest ? "arrow.triangle.pull" : "xmark.circle", .red)
+        case "open": ("Open", kind == .pullRequest ? .pullRequest : .issueOpened, .green)
+        case "draft": ("Draft", .pullRequestDraft, .secondary)
+        case "merged": ("Merged", .merge, .purple)
+        case "completed": ("Completed", .issueClosed, .purple)
+        case "notPlanned": ("Not Planned", .skip, .secondary)
+        default: ("Closed", kind == .pullRequest ? .pullRequestClosed : .issueClosed, .red)
         }
     }
 
@@ -32,7 +32,8 @@ enum ItemStyle {
 
 struct ItemBrowser: View {
     let kind: RemoteInboxItem.Kind
-    let close: DismissAction
+    let openID: String?
+    let open: (RemoteListedItem) -> Void
 
     @Environment(RemoteClient.self) private var client
     @State private var chosenScope: String?
@@ -52,21 +53,24 @@ struct ItemBrowser: View {
         let list = client.itemList.flatMap { $0.scope == scope?.id && $0.state == state && $0.text == text ? $0 : nil }
 
         List {
-            Section {
-                Picker("Show", selection: $state) {
-                    Text("Open \(list?.openCount.formatted() ?? "")").tag("open")
-                    Text("Closed \(list?.closedCount.formatted() ?? "")").tag("closed")
-                }
-                .pickerStyle(.segmented)
-            }
-            Section {
+            Section(scope?.title ?? "") {
                 ForEach(list?.items ?? []) { item in
-                    NavigationLink(value: item) { ItemRow(item: item) }
-                        .onAppear {
-                            guard item.id == list?.items.last?.id, let cursor = list?.endCursor, list?.phase == .loaded, let scope else { return }
+                    Button { open(item) } label: {
+                        ItemRow(item: item)
+                            .contentShape(.rect)
+                            .hoverEffect()
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(.vertical, 0)
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(openID == item.id ? Color.accentColor.opacity(0.18) : .clear)
+                    )
+                    .onAppear {
+                        guard item.id == list?.items.last?.id, let cursor = list?.endCursor, list?.phase == .loaded, let scope else { return }
 
-                            client.loadItems(scope: scope.id, state: state, text: text, after: cursor)
-                        }
+                        client.loadItems(scope: scope.id, state: state, text: text, after: cursor)
+                    }
                 }
                 if list?.phase == .loading, !(list?.items.isEmpty ?? true) {
                     ProgressView()
@@ -77,38 +81,50 @@ struct ItemBrowser: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.sidebar)
         .overlay {
             if list == nil || list?.phase == .loading, list?.items.isEmpty ?? true {
                 ProgressView()
             } else if list?.phase == .failed, list?.items.isEmpty == true {
                 ContentUnavailableView("Couldn’t List Items", systemImage: "exclamationmark.circle", description: Text("Your Mac couldn’t reach GitHub with the GitHub CLI (gh)."))
             } else if list?.items.isEmpty == true {
-                ContentUnavailableView(kind == .pullRequest ? "No Pull Requests" : "No Issues", systemImage: kind == .pullRequest ? "arrow.triangle.pull" : "circle.dotted")
+                ContentUnavailableView(kind == .pullRequest ? "No Pull Requests" : "No Issues", image: (kind == .pullRequest ? Octicon.pullRequest : .issueOpened).assetName(size: 24))
             }
         }
         .searchable(text: $draft, prompt: "Search")
         .onSubmit(of: .search) { text = draft }
         .onChange(of: draft) { if draft.isEmpty { text = "" } }
         .refreshable { load() }
-        .navigationTitle(scope?.title ?? "New Session")
-        .toolbarTitleMenu {
-            Picker("Scope", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
-                Section("Saved") {
-                    ForEach(scopes) { scope in
-                        if !scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+        .navigationTitle(kind == .pullRequest ? "PRs" : "Issues")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("Filter", systemImage: state == "open" ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
+                    Picker("State", selection: $state) {
+                        Text("Open \(list?.openCount.formatted() ?? "")").tag("open")
+                        Text("Closed \(list?.closedCount.formatted() ?? "")").tag("closed")
                     }
-                }
-                Section("Repositories") {
-                    ForEach(scopes) { scope in
-                        if scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+                    Picker("List", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
+                        Section("Saved") {
+                            ForEach(scopes) { scope in
+                                if !scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+                            }
+                        }
+                        Section("Repositories") {
+                            ForEach(scopes) { scope in
+                                if scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+                            }
+                        }
                     }
+                    .pickerStyle(.inline)
                 }
             }
-            .pickerStyle(.inline)
         }
-        .navigationDestination(for: RemoteListedItem.self) { ItemDetailView(repository: $0.repository, number: $0.number, title: $0.title, close: close) }
-        .task { client.loadItemScopes() }
+        .task(id: client.state) {
+            guard client.state == .connected else { return }
+
+            client.loadItemScopes()
+            client.loadInbox()
+        }
         .onChange(of: scope?.id, initial: true) { load() }
         .onChange(of: state) { load() }
         .onChange(of: text) { load() }
@@ -125,46 +141,63 @@ private struct ItemRow: View {
     let item: RemoteListedItem
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var octiconSize = 16.0
 
     var body: some View {
         let style = ItemStyle.state(item.state, kind: item.kind)
+        let isAccessibility = dynamicTypeSize.isAccessibilitySize
+        let decision = ["open", "draft"].contains(item.state) ? item.reviewDecision.map(ItemStyle.decision) : nil
+        let origin = Text("#\(String(item.number))\(item.author.map { " by \($0)" } ?? "")").foregroundStyle(.secondary)
+        let repository = Text(verbatim: item.repository).foregroundStyle(.tertiary)
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text(item.title)
-                .font(.body.weight(.semibold))
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-            Text("\(Text(Image(systemName: style.symbol)).foregroundStyle(style.color).accessibilityLabel(style.title)) \(item.repository) #\(String(item.number)) \(item.author.map { Text("by \($0)") } ?? Text(verbatim: ""))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                if let checks = item.checks {
-                    Image(systemName: ChecksStyle.symbol(checks))
-                        .foregroundStyle(ChecksStyle.color(checks))
-                        .accessibilityLabel(ChecksStyle.title(checks))
+        HStack(alignment: .top, spacing: 10) {
+            OcticonImage(style.octicon, size: octiconSize)
+                .foregroundStyle(style.color)
+                .padding(.top, 3)
+                .accessibilityLabel(style.title)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(item.title)
+                        .lineLimit(isAccessibility ? nil : 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !isAccessibility { ItemGlyphs(item: item) }
                 }
-                if let decision = item.reviewDecision {
-                    let style = ItemStyle.decision(decision)
-                    Image(systemName: style.symbol)
-                        .foregroundStyle(style.color)
-                        .accessibilityLabel(style.title)
+                Text("\(origin) \(repository)")
+                    .font(.subheadline)
+                    .lineLimit(isAccessibility ? nil : 1)
+                if decision != nil || !item.labels.isEmpty {
+                    let labels = Text(item.labels.joined(separator: ", ")).foregroundStyle(.secondary)
+                    Text(decision.map { "\(Text($0.title).foregroundStyle($0.color))  \(labels)" } ?? "\(labels)")
+                        .font(.subheadline)
+                        .lineLimit(isAccessibility ? nil : 1)
                 }
-                if item.commentCount > 0 {
-                    Text("\(Image(systemName: "bubble")) \(item.commentCount)")
-                        .accessibilityLabel(Text("^[\(item.commentCount) comment](inflect: true)"))
-                }
-                Text(item.updatedAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            if !item.labels.isEmpty {
-                Text(item.labels.joined(separator: ", "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if isAccessibility { ItemGlyphs(item: item) }
             }
         }
+        .padding(.vertical, 8)
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ItemGlyphs: View {
+    let item: RemoteListedItem
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let checks = item.checks {
+                Image(systemName: ChecksStyle.symbol(checks))
+                    .foregroundStyle(ChecksStyle.color(checks))
+                    .accessibilityLabel(ChecksStyle.title(checks))
+            }
+            if item.commentCount > 0 {
+                Text("\(Image(systemName: "bubble")) \(item.commentCount)")
+                    .accessibilityLabel(Text("^[\(item.commentCount) comment](inflect: true)"))
+            }
+            AgeText(since: item.updatedAt)
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -172,7 +205,7 @@ struct ItemDetailView: View {
     let repository: String
     let number: Int
     let title: String
-    let close: DismissAction
+    let didStart: () -> Void
 
     @Environment(RemoteClient.self) private var client
     @State private var comment = ""
@@ -196,7 +229,7 @@ struct ItemDetailView: View {
                         return
                     }
 
-                    close()
+                    didStart()
                 } : nil)
 
             case .failed:
@@ -262,7 +295,11 @@ struct ItemDetailView: View {
             if old == .sending, new == nil, isSendingComment { comment = "" }
             if new != .sending { isSendingComment = false }
         }
-        .task { client.loadItemPage(repository: repository, number: number) }
+        .task(id: client.state) {
+            guard client.state == .connected else { return }
+
+            client.loadItemPage(repository: repository, number: number)
+        }
     }
 }
 
@@ -279,8 +316,12 @@ private struct ItemContent: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(page.title)
                         .font(.title3.weight(.semibold))
-                    Label(style.title, systemImage: style.symbol)
-                        .foregroundStyle(style.color)
+                    Label {
+                        Text(style.title)
+                    } icon: {
+                        OcticonImage(style.octicon, size: 16)
+                    }
+                    .foregroundStyle(style.color)
                     if let author = page.author {
                         Text("Opened by \(author)")
                             .foregroundStyle(.secondary)

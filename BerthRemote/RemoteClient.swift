@@ -327,13 +327,12 @@ final class RemoteClient {
     #if DEBUG
     private static let demoSectionsFile = UserDefaults.standard.string(forKey: "snapshotDemoSectionsFile")
     static let isDemo = UserDefaults.standard.bool(forKey: "snapshotDemo") || demoSectionsFile != nil
-    static let demoNewSessionScope = UserDefaults.standard.string(forKey: "snapshotDemoNewSessionScope")
     static let showsDemoNewSession = UserDefaults.standard.bool(forKey: "snapshotDemoNewSession")
     static let showsDemoList = UserDefaults.standard.bool(forKey: "snapshotDemoList") || demoSectionsFile != nil
 
     func seedDemo() {
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
-        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name]
+        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
             features.append(RemoteBrowserHandoffFeature.name)
             browserTabs["demo"] = [RemoteBrowserTab(id: "tab1", title: "Sign in to Acme", url: "https://example.com/login")]
@@ -351,20 +350,19 @@ final class RemoteClient {
                 defaultAgent: "claude",
                 startsInWorktree: true
             )
-            features += [RemoteInbox.feature, RemoteItemFeature.name]
-            let updated = Date.now.addingTimeInterval(-3600)
-            inbox = RemoteInbox(
-                pullRequests: [
-                    RemoteInboxItem(kind: .pullRequest, repository: "acme/fieldnotes", number: 142, title: "Keep the activity feed anchored when a new entry arrives", group: "Review Requested", isOpenable: true, updatedAt: updated, author: "mara", branch: "fix/anchor-feed", isDraft: false, checks: "passed"),
-                    RemoteInboxItem(kind: .pullRequest, repository: "acme/atlas-api", number: 67, title: "Sketch the offline cache", group: "Review Requested", isOpenable: false, updatedAt: updated, author: "jun", branch: "draft/offline-cache", isDraft: true, checks: "running"),
-                    RemoteInboxItem(kind: .pullRequest, repository: "acme/fieldnotes", number: 139, title: "Rank journal search by tag", group: "Mine", isOpenable: true, updatedAt: updated, author: "you", branch: "feature/rank-search", isDraft: false, checks: "failed"),
-                ],
-                issues: [
-                    RemoteInboxItem(kind: .issue, repository: "acme/fieldnotes", number: 377, title: "Export fails for entries with attachments", group: "Assigned to you", isOpenable: true, updatedAt: updated, author: "mara"),
-                    RemoteInboxItem(kind: .issue, repository: "acme/tidewater", number: 21, title: "Tide chart labels overlap", group: "Mentioned", isOpenable: true, updatedAt: updated, author: "jun"),
-                ]
-            )
         }
+        let updated = Date.now.addingTimeInterval(-3600)
+        inbox = RemoteInbox(
+            pullRequests: [
+                RemoteInboxItem(kind: .pullRequest, repository: "acme/fieldnotes", number: 142, title: "Keep the activity feed anchored when a new entry arrives", group: "Review Requested", isOpenable: true, updatedAt: updated, author: "mara", branch: "fix/anchor-feed", isDraft: false, checks: "passed"),
+                RemoteInboxItem(kind: .pullRequest, repository: "acme/atlas-api", number: 67, title: "Sketch the offline cache", group: "Review Requested", isOpenable: false, updatedAt: updated, author: "jun", branch: "draft/offline-cache", isDraft: true, checks: "running"),
+                RemoteInboxItem(kind: .pullRequest, repository: "acme/fieldnotes", number: 139, title: "Rank journal search by tag", group: "Mine", isOpenable: true, updatedAt: updated, author: "you", branch: "feature/rank-search", isDraft: false, checks: "failed"),
+            ],
+            issues: [
+                RemoteInboxItem(kind: .issue, repository: "acme/fieldnotes", number: 377, title: "Export fails for entries with attachments", group: "Assigned to you", isOpenable: true, updatedAt: updated, author: "mara"),
+                RemoteInboxItem(kind: .issue, repository: "acme/tidewater", number: 21, title: "Tide chart labels overlap", group: "Mentioned", isOpenable: true, updatedAt: updated, author: "jun"),
+            ]
+        )
         if let file = Self.demoSectionsFile {
             do {
                 // swiftlint:disable:next blocking_io - DEBUG-only demo fixture
