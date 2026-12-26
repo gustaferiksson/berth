@@ -101,7 +101,8 @@ final class TranscriptProbe {
 
     private func read(_ id: String, round: Int) async {
         show(id, status: "idle")
-        client.demoApply(.transcript(sessionID: id, entries: transcript(turns: 12), isContinuation: false, queued: [], dequeued: nil, activity: RemoteActivity(tasks: [], context: nil), earlierStart: 1))
+        let entries = transcript(turns: 12)
+        client.demoApply(.transcript(sessionID: id, entries: Array(entries.dropFirst()), isContinuation: false, queued: [], dequeued: nil, activity: RemoteActivity(tasks: [], context: nil), earlierStart: 1))
         await observe("resent", round: round, for: 1)
         scrollView.map { $0.setContentOffset(CGPoint(x: 0, y: max(-$0.adjustedContentInset.top, $0.contentOffset.y - $0.bounds.height * 2)), animated: false) }
         await observe("scroll up", round: round, for: 1)
@@ -111,7 +112,7 @@ final class TranscriptProbe {
         scrollView.map { $0.setContentOffset(CGPoint(x: 0, y: -$0.adjustedContentInset.top), animated: false) }
         await observe("scroll up", round: round, for: 1)
         await observeStill("show earlier", round: round) {
-            client.demoApply(.earlier(sessionID: id, before: 1, entries: transcript(turns: 6), start: nil))
+            client.demoApply(.earlier(sessionID: id, before: 1, entries: transcript(turns: 6) + entries.prefix(1), start: nil))
         }
     }
 

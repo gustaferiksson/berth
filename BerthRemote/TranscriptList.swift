@@ -37,13 +37,13 @@ struct TranscriptRow: Equatable {
 @Observable
 final class TranscriptScroller {
     fileprivate enum Anchor {
-        case bottom
+        case bottom(distance: CGFloat = 0)
         case row(String, offset: CGFloat)
     }
 
     fileprivate(set) var isAtBottom = true
     var hasNewMessages = false
-    @ObservationIgnored fileprivate var anchor = Anchor.bottom
+    @ObservationIgnored fileprivate var anchor = Anchor.bottom()
     @ObservationIgnored fileprivate weak var controller: TranscriptController?
 
     func scrollToBottom(animated: Bool = false) { controller?.scrollToBottom(animated: animated) }
@@ -183,10 +183,12 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
     private var needsArrange = true
     private var isArranging = false
     private var isResizingRow = false
+    private var distanceToEnd: CGFloat = 0
+    private var growthWhileMoving: CGFloat = 0
 
     private var insets: UIEdgeInsets { scrollView.contentInset }
     private var visibleHeight: CGFloat { scrollView.bounds.height - insets.top - insets.bottom }
-    private var isMoving: Bool { scrollView.isTracking || scrollView.isDecelerating }
+    private var isMoving: Bool { scrollView.isDragging || scrollView.isDecelerating }
 
     init(scroller: TranscriptScroller) {
         self.scroller = scroller
@@ -218,6 +220,12 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
     func show(_ rows: [TranscriptRow]) {
         guard rows != items.map(\.row) else { return }
 
+        let ids = Set(rows.map(\.id))
+        if case let .row(id, offset) = scroller.anchor, !ids.contains(id), let index = indexes[id] {
+            placeItems()
+            let next = items[index...].first { ids.contains($0.row.id) }
+            scroller.anchor = next.map { .row($0.row.id, offset: offset + $0.top - items[index].top) } ?? .bottom(distance: origin(for: .bottom()) - origin(for: scroller.anchor))
+        }
         let width = scrollView.bounds.width
         items = rows.map { row in
             guard let old = indexes[row.id].map({ items[$0] }) else { return Item(row: row, height: row.estimatedHeight(width: width)) }
@@ -251,7 +259,7 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         guard animated else { return setNeedsArrange() }
 
         let start = scrollView.contentOffset.y
-        arrange(to: .bottom)
+        arrange(to: .bottom())
         let end = scrollView.contentOffset
         guard end.y > start else { return }
 
@@ -266,11 +274,19 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
 
         let isScroll = !needsArrange && scrollView.bounds.size == arrangedSize
         if isScroll { captureAnchor() }
-        arrange(to: scroller.isAtBottom && !isScroll && !isMoving ? .bottom : scroller.anchor)
+        let isFollowing = scroller.isAtBottom && !isScroll && !isMoving
+        arrange(to: isFollowing ? .bottom() : scroller.anchor)
         guard !needsArrange else { return }
 
         captureAnchor()
-        let isAtBottom = scrollView.contentOffset.y + scrollView.bounds.height - insets.bottom >= contentHeight - 80
+        let distance = origin(for: .bottom()) - scrollView.contentOffset.y
+        if isFollowing || !scroller.isAtBottom {
+            growthWhileMoving = 0
+        } else if !isScroll {
+            growthWhileMoving += distance - distanceToEnd
+        }
+        distanceToEnd = distance
+        let isAtBottom = distance <= 80 + max(growthWhileMoving, 0)
         guard isScroll || isAtBottom else { return }
 
         if scroller.isAtBottom != isAtBottom { scroller.isAtBottom = isAtBottom }
@@ -278,11 +294,13 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
     }
 
     func scrollViewDidEndDragging(_: UIScrollView, willDecelerate: Bool) {
-        if !willDecelerate, scroller.isAtBottom { setNeedsArrange() }
+        if !willDecelerate { followGrowth() }
     }
 
-    func scrollViewDidEndDecelerating(_: UIScrollView) {
-        if scroller.isAtBottom { setNeedsArrange() }
+    func scrollViewDidEndDecelerating(_: UIScrollView) { followGrowth() }
+
+    private func followGrowth() {
+        if scroller.isAtBottom, growthWhileMoving != 0 { setNeedsArrange() }
     }
 
     fileprivate func setNeedsArrange() {
@@ -357,10 +375,16 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
 
     private func origin(for target: TranscriptScroller.Anchor) -> CGFloat {
         let bottom = max(-insets.top, contentHeight + insets.bottom - scrollView.bounds.height)
-        guard case let .row(id, offset) = target, let index = indexes[id] else { return bottom }
+        let origin: CGFloat
+        switch target {
+        case let .bottom(distance):
+            origin = bottom - distance
 
-        let item = items[index]
-        let origin = item.top - max(offset, min(item.height, 44) - item.height) - insets.top
+        case let .row(id, offset):
+            guard let item = indexes[id].map({ items[$0] }) else { return bottom }
+
+            origin = item.top - max(offset, min(item.height, 44) - item.height) - insets.top
+        }
         return isMoving ? origin : min(max(origin, -insets.top), bottom)
     }
 
@@ -408,6 +432,6 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         let item = items.first { item in
             if case .earlier = item.row.content { false } else { item.top + item.height > top }
         }
-        scroller.anchor = item.map { .row($0.row.id, offset: $0.top - top) } ?? .bottom
+        scroller.anchor = item.map { .row($0.row.id, offset: $0.top - top) } ?? .bottom()
     }
 }
