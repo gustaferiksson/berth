@@ -99,21 +99,13 @@ struct SessionRow: View {
     private var liveLine: LiveLineText {
         let prefix = SecondLinePrefix(project: secondLine.showsProject ? projectName : nil, branch: secondLine.showsBranch ? session.branch : nil)
         let own = row.status
-        if case let .needsYou(reason) = own {
-            let request = if case let .waitsFor(text) = row.line { text } else { LiveLine.request(reason) }
-            return LiveLineText(prefix: prefix, text: request, tone: .needsYou)
+        let text = liveText(state: own, line: row.line, wait: row.wait, recap: session.recap)
+        if case .needsYou = own { return LiveLineText(prefix: prefix, text: text, tone: .needsYou) }
+        if case .needsYou = state { return LiveLineText(prefix: prefix, text: waitingChildrenText(waitingChildren), tone: .needsYou) }
+        if own == .compacting || own == .working || own == .waitingOnTasks {
+            return LiveLineText(prefix: prefix, text: text, tone: .working, phase: breathingPhase(for: "\(session.id)"))
         }
-        if case .needsYou = state {
-            return LiveLineText(prefix: prefix, text: waitingChildren == 1 ? "A delegate needs you" : "\(waitingChildren) delegates need you", tone: .needsYou)
-        }
-        if own == .compacting { return LiveLineText(prefix: prefix, text: "Compacting the conversation", tone: .working, phase: breathingPhase(for: "\(session.id)")) }
-        if own == .working || own == .waitingOnTasks {
-            let doing: String? = if let wait = row.wait { wait.title } else if case let .doing(text) = row.line { text } else { nil }
-            return LiveLineText(prefix: prefix, text: doing ?? session.recap ?? "Working", tone: .working, phase: breathingPhase(for: "\(session.id)"))
-        }
-        guard let recap = session.recap else { return LiveLineText(prefix: prefix.isEmpty ? SecondLinePrefix(project: projectName, branch: session.branch) : prefix, text: nil, tone: .settled) }
-
-        return LiveLineText(prefix: prefix, text: recap, tone: .settled)
+        return LiveLineText(prefix: text == nil && prefix.isEmpty ? SecondLinePrefix(project: projectName, branch: session.branch) : prefix, text: text, tone: .settled)
     }
 
     private var titleLine: some View {

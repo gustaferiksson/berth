@@ -119,3 +119,16 @@ extension Store {
         unreadSessionIDs = unread
     }
 }
+
+func liveText(state: RowState?, line: LiveLine?, wait: BackgroundWait?, recap: String?) -> String? {
+    switch state {
+    case let .needsYou(reason): if case let .waitsFor(text) = line { text } else { LiveLine.request(reason) }
+    case .compacting: "Compacting the conversation"
+    case .working, .waitingOnTasks: if let wait { wait.title } else if case let .doing(text) = line { text } else { recap ?? "Working" }
+    case .runningShell, nil: recap
+    }
+}
+
+func waitingChildrenText(_ count: Int) -> String {
+    count == 1 ? "A delegate needs you" : "\(count) delegates need you"
+}
