@@ -89,6 +89,7 @@ final class TranscriptProbe {
 
         composer?.resignFirstResponder()
         await observe("keyboard down", round: round, for: 1)
+        if composer?.isFirstResponder == true { print("transcript probe: round \(round) keyboard down: the keyboard came back") }
         let call = RemoteEntry(id: newID(), kind: .toolUse, text: "", toolID: newID(), name: "Bash", command: "swift test --filter FeedTests", date: .now)
         send([call], isContinuation: true, to: id)
         show(id, status: "waiting")

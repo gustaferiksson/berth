@@ -61,6 +61,19 @@ public struct PromptImageLoader {
     }
 }
 
+public struct ToolImageLoader {
+    public let load: @MainActor (String, RemoteImageVariant) async -> Data?
+
+    public init(load: @escaping @MainActor (String, RemoteImageVariant) async -> Data?) {
+        self.load = load
+    }
+
+    @MainActor
+    public func callAsFunction(_ id: String, _ variant: RemoteImageVariant) async -> Data? {
+        await load(id, variant)
+    }
+}
+
 public struct ConversationToolOutput {
     public let load: @MainActor (String) async -> RemoteToolOutput?
 

@@ -187,8 +187,12 @@ struct ComposerTextView: UIViewRepresentable {
             view.selectedRange = coordinator.range(of: selection, in: view)
         }
         if isFocused != view.isFirstResponder {
-            let wantsFocus = isFocused
-            Task { @MainActor in _ = wantsFocus ? view.becomeFirstResponder() : view.resignFirstResponder() }
+            Task { @MainActor in
+                let wantsFocus = coordinator.parent.isFocused
+                guard wantsFocus != view.isFirstResponder else { return }
+
+                _ = wantsFocus ? view.becomeFirstResponder() : view.resignFirstResponder()
+            }
         }
     }
 
