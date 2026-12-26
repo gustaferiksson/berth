@@ -515,6 +515,14 @@ final class RemoteClient {
     }
 
     #if DEBUG
+    func demoApply(_ message: RemoteServerMessage) { apply(message) }
+
+    func demoDrop() { state = .reconnecting }
+
+    func demoSend(_ text: String, to sessionID: String) {
+        pending[sessionID, default: []].append(PendingPrompt(text: text, sentAt: .now, baseline: PendingPrompts.recordedCount(text: text, attachmentCount: 0, entries: promptEntries(in: sessionID))))
+    }
+
     private static func longSessionFixture(count: Int, now: Date) -> [RemoteEntry] {
         let prose = "The feed keys every row by its **entry ID**, so inserting at the top no longer rebuilds the visible rows. See `FeedRow.swift` for the anchor logic and check the empty state too."
         return (0..<max(count / 5, 1)).flatMap { index -> [RemoteEntry] in

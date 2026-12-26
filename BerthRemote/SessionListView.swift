@@ -27,6 +27,7 @@ struct SessionListView: View {
     @State private var isShowingSettings = UserDefaults.standard.bool(forKey: "snapshotSettings")
     @State private var isShowingUsage = UserDefaults.standard.bool(forKey: "snapshotUsageSheet")
     @State private var feedback = ActionFeedback(count: 0, action: nil)
+    @State private var keyboard = KeyboardTarget<SessionListCommand>()
 
     var body: some View {
         let pinned = Set(client.groups.first { $0.id == "pinned" }?.sessions.map(\.id) ?? [])
@@ -181,17 +182,28 @@ struct SessionListView: View {
                 ContentUnavailableView("No Session Selected", systemImage: "text.bubble", description: Text("Choose a session from the sidebar."))
             }
         }
-        .focusedSceneValue(\.sessionListActions, SessionListActions(
-            canStartSession: !client.folders.isEmpty && client.state == .connected,
-            newSession: { isStartingSession = true },
-            search: {
+        .focusedSceneValue(keyboard)
+        .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
+            keyboard.available = canStartSession ? [.newSession] : []
+        }
+        .onChange(of: keyboard.pressed) { _, command in
+            guard let command else { return }
+
+            keyboard.pressed = nil
+            switch command {
+            case .newSession: isStartingSession = true
+
+            case .search:
                 columnVisibility = .all
                 isSearching = true
-            },
-            refresh: { Task { await client.refresh() } },
-            selectPrevious: { moveSelection(by: -1) },
-            selectNext: { moveSelection(by: 1) }
-        ))
+
+            case .refresh: Task { await client.refresh() }
+
+            case .selectPrevious: moveSelection(by: -1)
+
+            case .selectNext: moveSelection(by: 1)
+            }
+        }
     }
 
     private func listedSessions(in group: RemoteGroup) -> [RemoteSession] {
