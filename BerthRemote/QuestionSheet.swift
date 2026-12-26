@@ -214,21 +214,27 @@ struct QuestionText: View {
     let font: Font
 
     var body: some View {
-        let parts = text.split(separator: "\n\n", maxSplits: 1).map(String.init)
-        let hasDrawing = parts.count == 2 && parts[1].contains(/[\u{2500}-\u{257F}]|\+-{2}|\|.*\|/)
+        let lines = text.components(separatedBy: "\n")
+        let isDrawn = { (line: String) in line.contains(/[\u{2500}-\u{257F}]|^\s*(\+-{2}|\|.*\|)/) }
 
-        VStack(alignment: .leading, spacing: 12) {
-            Text(hasDrawing ? parts[0] : text)
-                .font(font)
-            if hasDrawing {
+        if let first = lines.firstIndex(where: isDrawn), let last = lines.lastIndex(where: isDrawn), first < last {
+            let before = lines[..<first].joined(separator: "\n").trimmingCharacters(in: .newlines)
+            let after = lines[(last + 1)...].joined(separator: "\n").trimmingCharacters(in: .newlines)
+
+            VStack(alignment: .leading, spacing: 12) {
+                if !before.isEmpty { Text(before).font(font) }
                 ScrollView(.horizontal) {
-                    Text(verbatim: parts[1])
+                    Text(verbatim: lines[first...last].joined(separator: "\n"))
                         .font(.footnote.monospaced())
                         .fixedSize()
                         .padding(12)
                 }
                 .background(.quaternary, in: .rect(cornerRadius: 12))
+                if !after.isEmpty { Text(after).font(font) }
             }
+        } else {
+            Text(text)
+                .font(font)
         }
     }
 }
