@@ -90,4 +90,6 @@ DEBUG proof: `-snapshotContinueSession <id>` feeds a synthetic activity into eac
 
 It replaced a `LazyVStack` with blank recovery (#770 to #988). The stack worked from estimated heights, a long turn unfolding on send or folding at its end moved them by thousands of points, and the scroll to the bottom landed where SwiftUI showed no row. A plain `VStack` is slow to open a long session.
 
+Keyboard commands (`KeyboardCommands.swift`) reach the menu through one stable `KeyboardTarget` per view, never a focused value built in `body`. The composer used to publish new closures on every render. SwiftUI answered each one by rebuilding the main menu and writing its focus store during layout, which laid the session view out again in the same commit, so opening a session showed a blank or stale screen for up to 10 s, in the simulator mostly in the first minute after it booted. UIKit logs `Observation tracking feedback loop detected` for some of these loops, not all.
+
 A layout that ends with no row in view reports `The transcript has no message in view` to the Mac's `remote-blocked.log` and logs a fault under category `transcript-scroll`. `-snapshotTranscriptProbe` replays opens, sends, reconnects, inset changes and reading further up, and counts blanks (docs/SNAPSHOTS.md).
