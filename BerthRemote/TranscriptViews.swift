@@ -179,7 +179,7 @@ private struct WorkDisclosure: View {
             } label: {
                 HStack(spacing: 8) {
                     configuration.label
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
                         .labelReservedIconWidth(iconWidth)
                     Image(systemName: "chevron.forward")
                         .font(.caption2.weight(.semibold))
@@ -190,7 +190,7 @@ private struct WorkDisclosure: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, isPill ? 12 : 0)
                 .padding(.vertical, isPill ? 7 : 0)
-                .background(.fill.quaternary.opacity(isPill ? 1 : 0), in: .capsule)
+                .background(.fill.quaternary.opacity(isPill ? 1 : 0), in: .rect(cornerRadius: 18, style: .continuous))
                 .contentShape(Rectangle().inset(by: -5))
             }
             .buttonStyle(.plain)
@@ -815,6 +815,7 @@ private struct ToolCallRow: View {
             } label: {
                 Label {
                     title
+                        .lineLimit(1)
                 } icon: {
                     if case .running = live, !reduceMotion {
                         ProgressView()
@@ -823,12 +824,14 @@ private struct ToolCallRow: View {
                         Text(verbatim: "!")
                             .fontWeight(.bold)
                             .foregroundStyle(.orange)
+                    } else if isError {
+                        Image(systemName: "xmark.circle")
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Failed")
                     } else if isNested {
-                        Image(systemName: isError ? "xmark.circle" : call.kind.icon)
-                            .foregroundStyle(isError ? .red : .secondary)
+                        Image(systemName: call.kind.icon)
                     } else {
                         Text(verbatim: "✻")
-                            .foregroundStyle(isError ? .red : .secondary)
                     }
                 }
             }

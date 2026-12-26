@@ -73,6 +73,7 @@ private struct ApprovalCard: View {
     @State private var answers = 0
     @State private var denials = 0
     @State private var isExpanded = false
+    @State private var isCut = false
     @State private var isAnswering = UserDefaults.standard.object(forKey: "snapshotQuestionStep") != nil
 
     var body: some View {
@@ -178,13 +179,15 @@ private struct ApprovalCard: View {
                 }
                 HighlightedText(text: target, language: pendingCall.use.command == nil ? "" : "bash")
                     .font(.footnote.monospaced())
+                    .id(target)
                     .lineLimit(isExpanded ? nil : 4)
                     .truncationMode(pendingCall.use.filePath == nil ? .tail : .middle)
                     .textSelection(.enabled)
+                    .onPreferenceChange(Text.LayoutKey.self) { layouts in isCut = layouts.contains(where: \.layout.isTruncated) }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.fill.quaternary, in: .rect(cornerRadius: 12))
-                if target.count > 160 || target.filter(\.isNewline).count > 3 {
+                if isExpanded || isCut {
                     Button(isExpanded ? "Show Less" : "Show More") { isExpanded.toggle() }
                         .font(.footnote)
                 }
@@ -257,7 +260,12 @@ private struct CardButtons<Content: View>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { content }
-            VStack(alignment: .trailing, spacing: 8) { content }
+            VStack(alignment: .trailing, spacing: 8) {
+                Group(subviews: content) { buttons in
+                    let primaryFirst = buttons.reversed()
+                    ForEach(primaryFirst) { $0 }
+                }
+            }
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
