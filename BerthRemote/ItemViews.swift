@@ -188,10 +188,14 @@ struct ItemDetailView: View {
             switch client.itemPages[key] {
             case let .loaded(page):
                 let inbox = (page.kind == .pullRequest ? client.inbox?.pullRequests : client.inbox?.issues) ?? []
-                let canStart = inbox.contains { $0.repository == repository && $0.number == number && $0.isOpenable }
+                let listed = inbox.first { $0.repository == repository && $0.number == number }
 
-                ItemContent(page: page, start: canStart ? {
-                    client.send(.startItem(kind: page.kind, repository: repository, number: number))
+                ItemContent(page: page, lacksCheckout: listed?.isOpenable == false, start: listed?.isOpenable == true ? {
+                    guard client.send(.startItem(kind: page.kind, repository: repository, number: number)) else {
+                        client.notice = "Berth Remote isn’t connected to your Mac"
+                        return
+                    }
+
                     close()
                 } : nil)
 
@@ -264,6 +268,7 @@ struct ItemDetailView: View {
 
 private struct ItemContent: View {
     let page: RemoteItemPage
+    let lacksCheckout: Bool
     let start: (() -> Void)?
 
     var body: some View {
@@ -303,6 +308,9 @@ private struct ItemContent: View {
                 }
                 if let start {
                     Button("Start Session", systemImage: "play.fill", action: start)
+                } else if lacksCheckout {
+                    Text("Your Mac has no local checkout to start a session in.")
+                        .foregroundStyle(.secondary)
                 }
                 Link(destination: page.url) {
                     Label("Open on GitHub", systemImage: "safari")

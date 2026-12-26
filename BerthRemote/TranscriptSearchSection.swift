@@ -21,6 +21,7 @@ struct TranscriptSearchSection: View {
             if search?.isIndexing != false {
                 HStack(spacing: 12) {
                     ProgressView()
+                        .tint(.secondary)
                     Text(search == nil ? "Searching…" : "Indexing transcripts…")
                         .foregroundStyle(.secondary)
                 }
