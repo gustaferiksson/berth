@@ -104,19 +104,14 @@ struct TurnView: View {
                             if !part.isCards { TurnPartView(sessionID: sessionID, part: part, liveCall: nil) }
                         }
                     }
-                    .padding(.leading, 14)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(.quaternary)
-                            .frame(width: 3)
-                    }
-                    .padding(.top, 12)
                 } label: {
-                    Label(turn.duration.map { "Worked for \($0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))" } ?? "Worked", systemImage: "clock")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Label {
+                        Text(turn.duration.map { "Worked for \($0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))" } ?? "Worked")
+                    } icon: {
+                        Text(verbatim: "✻")
+                    }
                 }
-                .tint(.secondary)
+                .disclosureGroupStyle(WorkDisclosureStyle())
             }
             if let folded, !showsWork {
                 let refs = folded.flatMap { part -> [RemoteImageRef] in
@@ -139,7 +134,7 @@ struct TurnView: View {
                     .foregroundStyle(.secondary)
             }
             if isWorking {
-                WorkingStatus(since: turnStartedAt ?? turn.prompt?.date)
+                WorkingStatus(sessionID: sessionID, since: turnStartedAt ?? turn.prompt?.date)
             }
         }
         .labelReservedIconWidth(iconWidth)
@@ -162,32 +157,88 @@ struct TurnView: View {
     #endif
 }
 
-private struct WorkingStatus: View {
-    let since: Date?
+private struct WorkDisclosureStyle: DisclosureGroupStyle {
+    var isPill = true
 
-    @Environment(\.scenePhase) private var scenePhase
+    func makeBody(configuration: Configuration) -> some View {
+        WorkDisclosure(configuration: configuration, isPill: isPill)
+    }
+}
+
+private struct WorkDisclosure: View {
+    let configuration: DisclosureGroupStyleConfiguration
+    let isPill: Bool
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 16
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: scenePhase != .active)) { context in
-            Label {
-                if let since {
-                    Text("Working for \(Duration.seconds(max(0, context.date.timeIntervalSince(since)).rounded(.down)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)))")
-                        .monospacedDigit()
-                } else {
-                    Text("Working")
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    configuration.label
+                        .lineLimit(1)
+                        .labelReservedIconWidth(iconWidth)
+                    Image(systemName: "chevron.forward")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
                 }
-            } icon: {
-                if reduceMotion {
-                    Image(systemName: "hourglass")
-                } else {
-                    ProgressView()
-                        .controlSize(.small)
-                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, isPill ? 12 : 0)
+                .padding(.vertical, isPill ? 7 : 0)
+                .background(.fill.quaternary.opacity(isPill ? 1 : 0), in: .capsule)
+                .contentShape(Rectangle().inset(by: -5))
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            if configuration.isExpanded {
+                configuration.content
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(.quaternary)
+                            .frame(width: 1)
+                    }
+            }
+        }
+    }
+}
+
+private struct WorkingStatus: View {
+    let sessionID: String
+    let since: Date?
+
+    @Environment(RemoteClient.self) private var client
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = 16
+
+    var body: some View {
+        let agent = client.groups.lazy.flatMap(\.sessions).first { $0.id == sessionID }?.agent
+        let isClaude = agent == nil || agent?.name == RemoteAgent.legacyClaude.name
+        let frames = isClaude ? ["\u{B7}", "✢", "✳\u{FE0E}", "✶", "✻", "✽", "✻", "✶", "✳\u{FE0E}", "✢"] : ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+        let interval = isClaude ? 0.12 : 0.08
+
+        HStack(spacing: 8) {
+            TimelineView(.animation(minimumInterval: interval, paused: reduceMotion || scenePhase != .active)) { context in
+                Text(verbatim: reduceMotion ? frames[4] : frames[Int(context.date.timeIntervalSinceReferenceDate / interval) % frames.count])
+            }
+            .foregroundStyle(isClaude ? Color.orange.mix(with: .brown, by: colorScheme == .dark ? 0.4 : 0.55) : Color.secondary)
+            .frame(width: glyphWidth)
+            .accessibilityHidden(true)
+            Text("Working")
+            if let since {
+                ElapsedText(since: since)
+                    .foregroundStyle(.secondary)
             }
         }
         .font(.subheadline)
-        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -251,16 +302,17 @@ private struct TurnPartView: View {
     var body: some View {
         switch part {
         case let .reply(entry):
-            if entry.isError {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: "●")
-                        .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: "●")
+                    .font(.caption2)
+                    .accessibilityHidden(true)
+                if entry.isError {
                     Text(entry.text)
+                } else {
+                    MarkdownText(text: entry.text)
                 }
-                .foregroundStyle(Color.yellow)
-            } else {
-                MarkdownText(text: entry.text)
             }
+            .foregroundStyle(entry.isError ? Color.yellow : Color.primary)
 
         case let .work(calls):
             WorkGroupView(calls: calls, liveCall: liveCall)
@@ -706,26 +758,22 @@ private struct WorkGroupView: View {
     var body: some View {
         let live = calls.last.flatMap { $0.id == liveCall?.id ? $0 : nil }
         let done = live == nil ? calls : Array(calls.dropLast())
-        let kinds = Set(done.map(\.kind))
 
         VStack(alignment: .leading, spacing: 10) {
             if done.count > 1 {
                 DisclosureGroup(isExpanded: $isExpanded) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(done) { ToolCallRow(call: $0, live: nil) }
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(done) { ToolCallRow(call: $0, live: nil, isNested: true) }
                     }
-                    .padding(.top, 10)
-                    .padding(.leading, 12)
                 } label: {
                     Label {
                         Text(ToolCall.summary(of: done))
                     } icon: {
-                        Image(systemName: kinds.count == 1 ? kinds.first?.icon ?? "hammer" : "square.stack.3d.up")
+                        Text(verbatim: "✻")
                             .foregroundStyle(done.contains { $0.result?.isError == true } ? .red : .secondary)
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 }
+                .disclosureGroupStyle(WorkDisclosureStyle())
                 if !isExpanded {
                     let refs = done.flatMap { $0.result?.imageRefs ?? [] }
                     if !refs.isEmpty { ToolImageRow(refs: refs) }
@@ -737,13 +785,13 @@ private struct WorkGroupView: View {
                 ToolCallRow(call: live, live: liveCall)
             }
         }
-        .tint(.secondary)
     }
 }
 
 private struct ToolCallRow: View {
     let call: ToolCall
     let live: LiveCall?
+    var isNested = false
 
     @State private var isExpanded = expandsCalls
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -764,26 +812,27 @@ private struct ToolCallRow: View {
         VStack(alignment: .leading, spacing: 8) {
             DisclosureGroup(isExpanded: $isExpanded) {
                 ToolCallDetail(call: call)
-                    .padding(.top, 8)
             } label: {
                 Label {
                     title
-                        .lineLimit(1)
                 } icon: {
                     if case .running = live, !reduceMotion {
                         ProgressView()
                             .controlSize(.small)
                     } else if case .waiting = live {
-                        Image(systemName: "exclamationmark.circle.fill")
+                        Text(verbatim: "!")
+                            .fontWeight(.bold)
                             .foregroundStyle(.orange)
-                    } else {
+                    } else if isNested {
                         Image(systemName: isError ? "xmark.circle" : call.kind.icon)
+                            .foregroundStyle(isError ? .red : .secondary)
+                    } else {
+                        Text(verbatim: "✻")
                             .foregroundStyle(isError ? .red : .secondary)
                     }
                 }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
             }
+            .disclosureGroupStyle(WorkDisclosureStyle(isPill: !isNested))
             if let issues = call.issueCount, issues > 0 {
                 Label("\(issues) new \(issues == 1 ? "issue" : "issues")", systemImage: "exclamationmark.triangle")
                     .font(.caption)

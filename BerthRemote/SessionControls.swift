@@ -83,11 +83,12 @@ private struct ApprovalCard: View {
         let single = questions.flatMap { $0.count == 1 && !$0[0].isMultiSelect && $0[0].options.allSatisfy { $0.preview == nil } ? $0[0] : nil }
         let canStep = client.features.contains(RemoteQuestionsFeature.name)
         let plan = input?["plan"] as? String
+        let canDismiss = (agent.approvalKeys?.deny ?? .escape) == .escape
         let target = pendingCall.flatMap { $0.use.command ?? $0.use.filePath ?? input?["url"] as? String ?? $0.use.text }
 
         let card = VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(name == "AskUserQuestion" ? "Question" : pendingCall == nil ? "Needs You" : "Needs Approval")
+                Label(name == "AskUserQuestion" ? "Question" : pendingCall == nil ? "Needs You" : "Needs Approval", systemImage: "exclamationmark.circle.fill")
                     .font(.caption2.weight(.semibold))
                     .tracking(0.5)
                     .textCase(.uppercase)
@@ -129,30 +130,31 @@ private struct ApprovalCard: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.bordered)
-                                .buttonBorderShape(.roundedRectangle(radius: 16))
+                                .buttonBorderShape(.roundedRectangle(radius: 12))
+                                .tint(.primary)
                             }
                         }
                     }
                     if canStep, client.features.contains(RemoteQuestionTextFeature.name), agent.canAnswerWithText == true {
                         Button("Type Your Own Answer", systemImage: "character.cursor.ibeam") { isAnswering = true }
                             .buttonStyle(.bordered)
+                            .tint(.primary)
                             .frame(maxWidth: .infinity)
                     }
                 } else if let questions, canStep {
-                    Button(questions.count == 1 ? "Answer Question" : "Answer \(questions.count) Questions") { isAnswering = true }
-                        .buttonStyle(.neutralProminent)
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity)
+                    CardButtons {
+                        if canDismiss { Button("Dismiss", action: deny) }
+                        Button(questions.count == 1 ? "Answer Question" : "Answer \(questions.count) Questions") { isAnswering = true }
+                            .buttonStyle(.neutralProminent)
+                    }
                 } else {
                     Text("This one needs more than a tap, so answer it on your Mac.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .onAppear { client.reportBlocked("A question from \(agent.name) needs more than a tap") }
                 }
-                if (agent.approvalKeys?.deny ?? .escape) == .escape {
-                    Button("Dismiss", role: .destructive, action: deny)
-                        .buttonStyle(.borderless)
-                        .frame(maxWidth: .infinity)
+                if canDismiss, single != nil || questions == nil || !canStep {
+                    CardButtons { Button("Dismiss", action: deny) }
                 }
             } else if let plan {
                 Text("Ready to start?")
@@ -174,11 +176,14 @@ private struct ApprovalCard: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                Text(verbatim: target)
+                HighlightedText(text: target, language: pendingCall.use.command == nil ? "" : "bash")
                     .font(.footnote.monospaced())
                     .lineLimit(isExpanded ? nil : 4)
                     .truncationMode(pendingCall.use.filePath == nil ? .tail : .middle)
                     .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.fill.quaternary, in: .rect(cornerRadius: 12))
                 if target.count > 160 || target.filter(\.isNewline).count > 3 {
                     Button(isExpanded ? "Show Less" : "Show More") { isExpanded.toggle() }
                         .font(.footnote)
@@ -192,9 +197,7 @@ private struct ApprovalCard: View {
                         if !Task.isCancelled { client.reportBlocked("\(agent.name) is waiting for an answer on your Mac") }
                     }
                 if session.waitingFor != "needs input", agent.approvalKeys == nil {
-                    Button("Dismiss", role: .destructive, action: deny)
-                        .buttonStyle(.borderless)
-                        .frame(maxWidth: .infinity)
+                    CardButtons { Button("Dismiss", action: deny) }
                 }
             }
         }
@@ -209,7 +212,7 @@ private struct ApprovalCard: View {
                 .scrollIndicatorsFlash(onAppear: true)
         }
         .clipShape(shape)
-        .glassEffect(.regular.tint(.orange.opacity(0.08)), in: shape)
+        .glassEffect(.regular, in: shape)
         .sheet(isPresented: $isAnswering) {
             if let questions {
                 QuestionSheet(session: session, questions: questions)
@@ -221,7 +224,9 @@ private struct ApprovalCard: View {
     }
 
     private func actions(allow: String, detail: String? = nil, deny title: String, always: RemoteKey? = nil) -> some View {
-        VStack(spacing: 4) {
+        CardButtons {
+            Button(title, action: deny)
+            if let always { Button("Always Allow") { press(always) } }
             Button { press(session.agent?.approvalKeys?.approve ?? .digit1) } label: {
                 VStack(spacing: 0) {
                     Text(allow)
@@ -230,17 +235,8 @@ private struct ApprovalCard: View {
                             .font(.caption2)
                     }
                 }
-                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.neutralProminent)
-            .controlSize(.large)
-            if let always {
-                Button("Always Allow") { press(always) }
-                    .buttonStyle(.bordered)
-            }
-            Button(title, role: .destructive, action: deny)
-                .buttonStyle(.borderless)
-                .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 
@@ -252,6 +248,22 @@ private struct ApprovalCard: View {
     private func deny() {
         denials += 1
         client.send(.key(sessionID: session.id, key: .escape, waitingFor: session.waitingFor, waitingSince: session.waitingSince))
+    }
+}
+
+private struct CardButtons<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { content }
+            VStack(alignment: .trailing, spacing: 8) { content }
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .tint(.primary)
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -636,9 +648,10 @@ private struct Composer: View {
                     .font(.body.weight(.semibold))
                     .contentTransition(.symbolEffect(.replace))
                     .accessibilityHidden(true)
-                    .foregroundStyle(isAvailable ? Color.white : Color.secondary)
+                    .foregroundStyle(isAvailable ? Color(.systemBackground) : Color.secondary)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(width: ComposerLayout.controlSize, height: ComposerLayout.controlSize)
-                    .background(isAvailable ? Color.accentColor : controlFill, in: .circle)
+                    .background(isAvailable ? Color(.label) : controlFill, in: .circle)
                     .frame(width: ComposerLayout.hitSize, height: ComposerLayout.hitSize)
                     .contentShape(.rect)
                     .hoverEffect(.lift)
