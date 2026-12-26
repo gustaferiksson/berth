@@ -123,7 +123,7 @@ private struct ApprovalCard: View {
                                         if let detail = option.detail {
                                             Text(detail)
                                                 .font(.footnote)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(Color.secondary)
                                                 .multilineTextAlignment(.leading)
                                         }
                                     }
@@ -295,6 +295,10 @@ private struct Composer: View {
     }
 
     private var commands: [SlashCommand] { client.slashCommands[sessionID] ?? builtInCommands }
+
+    private var quickCommands: [QuickSlashCommand] {
+        QuickSlashCommand.all.filter { quick in builtInCommands.contains { $0.name == quick.name } }
+    }
 
     private var slashQuery: String? {
         token("/")?.query
@@ -568,7 +572,7 @@ private struct Composer: View {
                 }
             }
             Section("Commands") {
-                ForEach(QuickSlashCommand.all) { command in
+                ForEach(quickCommands) { command in
                     Button(command.name, systemImage: command.symbol, role: command.isDestructive ? .destructive : nil) { run(command) }
                 }
             }

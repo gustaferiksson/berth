@@ -52,7 +52,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Connection")
                 } footer: {
-                    Text("To revoke this phone’s access, use Regenerate Token in Berth’s General settings on your Mac, then connect again with the new token.")
+                    Text("To revoke this device’s access, use Regenerate Token in Berth’s Remote settings on your Mac, then connect again with the new token.")
                 }
                 if client.features.contains(RemotePushPreferencesFeature.name) {
                     Section {
@@ -63,7 +63,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Notifications")
                     } footer: {
-                        Text("Choose what your Mac notifies this phone about. The Lock Screen activity keeps updating.")
+                        Text("Choose what your Mac notifies this device about. The Lock Screen activity keeps updating.")
                     }
                     .onChange(of: [notifiesNeedsYou, notifiesFinished, notifiesBrowserAccess, notifiesSimulatorAccess]) { client.sendPushPreferences() }
                 }

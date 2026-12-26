@@ -21,7 +21,7 @@ struct ConnectView: View {
                     SecureField("Token", text: $token)
                     Button("Scan QR Code", systemImage: "qrcode.viewfinder") { isScanning = true }
                 } footer: {
-                    Text("Turn on Remote in Berth’s General settings, expose it with tailscale serve and enter its wss:// address.")
+                    Text("Turn on Remote in Berth’s Remote settings, expose it with tailscale serve and enter its wss:// address.")
                 }
                 Section {
                     Button(client.state == .connecting ? "Connecting…" : "Connect", action: connect)

@@ -177,6 +177,7 @@ struct ItemDetailView: View {
 
     @Environment(RemoteClient.self) private var client
     @State private var comment = ""
+    @State private var isSendingComment = false
     @State private var isRequestingChanges = false
 
     private var key: RemoteClient.ItemKey { RemoteClient.ItemKey(repository: repository, number: number) }
@@ -228,6 +229,7 @@ struct ItemDetailView: View {
                     .lineLimit(1...5)
                     .textFieldStyle(.roundedBorder)
                 Button("Send Comment", systemImage: "arrow.up.circle.fill") {
+                    isSendingComment = true
                     client.performItemAction(.comment(comment), repository: repository, number: number)
                 }
                 .labelStyle(.iconOnly)
@@ -248,7 +250,8 @@ struct ItemDetailView: View {
             Text(client.notice ?? "")
         }
         .onChange(of: client.itemActions[key]) { old, new in
-            if old == .sending, new == nil { comment = "" }
+            if old == .sending, new == nil, isSendingComment { comment = "" }
+            if new != .sending { isSendingComment = false }
         }
         .task { client.loadItemPage(repository: repository, number: number) }
     }
@@ -288,7 +291,7 @@ private struct ItemContent: View {
                 if let files = page.changedFiles {
                     LabeledContent("Files", value: files.formatted())
                     LabeledContent("Changes") {
-                        Text("+\((page.additions ?? 0).formatted()) -\((page.deletions ?? 0).formatted())")
+                        Text("+\((page.additions ?? 0).formatted()) −\((page.deletions ?? 0).formatted())")
                             .monospacedDigit()
                     }
                 }
@@ -365,6 +368,7 @@ private struct RequestChangesSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") {
