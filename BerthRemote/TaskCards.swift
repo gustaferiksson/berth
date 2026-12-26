@@ -7,6 +7,7 @@ struct TaskCard: View {
 
     @Environment(RemoteClient.self) private var client
     @State private var isShowingDetail = false
+    @ScaledMetric private var iconWidth: CGFloat = 24
 
     var body: some View {
         let task = client.activity[sessionID]?.tasks.first { task in
@@ -34,7 +35,7 @@ struct TaskCard: View {
             }
             .font(.body)
             .foregroundStyle(live == .waiting(call.id) ? .orange : isError ? .red : isAgent ? AgentTint.color(for: task?.title ?? call.cardTitle) : isRunning ? .green : .secondary)
-            .frame(width: 24)
+            .frame(width: iconWidth)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(task?.title ?? call.cardTitle)

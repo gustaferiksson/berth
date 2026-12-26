@@ -121,6 +121,8 @@ struct UsageCard: View {
                             Text(window.title)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                     }
                 }

@@ -380,7 +380,7 @@ private struct PromptBubble: View {
         .opacity(isQueued ? 0.6 : 1)
         .fullScreenCover(item: $viewerStart) { ImageViewer(images: viewerImages, start: $0) }
         .task { if UserDefaults.standard.bool(forKey: "snapshotOpenImageViewer") { viewerStart = viewerImages.first } }
-        .containerRelativeFrame(.horizontal, alignment: .trailing) { length, _ in length * 0.85 }
+        .containerRelativeFrame(.horizontal, alignment: .trailing) { length, _ in min(length, SessionView.readableWidth) * 0.85 }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 

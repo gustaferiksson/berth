@@ -32,6 +32,7 @@ enum ItemStyle {
 
 struct ItemBrowser: View {
     let kind: RemoteInboxItem.Kind
+    let close: DismissAction
 
     @Environment(RemoteClient.self) private var client
     @State private var chosenScope: String?
@@ -90,24 +91,23 @@ struct ItemBrowser: View {
         .onSubmit(of: .search) { text = draft }
         .onChange(of: draft) { if draft.isEmpty { text = "" } }
         .refreshable { load() }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Scope", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
-                    Section("Saved") {
-                        ForEach(scopes) { scope in
-                            if !scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
-                        }
-                    }
-                    Section("Repositories") {
-                        ForEach(scopes) { scope in
-                            if scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
-                        }
+        .navigationTitle(scope?.title ?? "New Session")
+        .toolbarTitleMenu {
+            Picker("Scope", selection: Binding { scope?.id ?? "" } set: { chosenScope = $0 }) {
+                Section("Saved") {
+                    ForEach(scopes) { scope in
+                        if !scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
                     }
                 }
-                .pickerStyle(.menu)
+                Section("Repositories") {
+                    ForEach(scopes) { scope in
+                        if scope.isRepository { Label(scope.title, systemImage: scope.symbol).tag(scope.id) }
+                    }
+                }
             }
+            .pickerStyle(.inline)
         }
-        .navigationDestination(for: RemoteListedItem.self) { ItemDetailView(repository: $0.repository, number: $0.number, title: $0.title) }
+        .navigationDestination(for: RemoteListedItem.self) { ItemDetailView(repository: $0.repository, number: $0.number, title: $0.title, close: close) }
         .task { client.loadItemScopes() }
         .onChange(of: scope?.id, initial: true) { load() }
         .onChange(of: state) { load() }
@@ -124,22 +124,18 @@ struct ItemBrowser: View {
 private struct ItemRow: View {
     let item: RemoteListedItem
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let style = ItemStyle.state(item.state, kind: item.kind)
 
         VStack(alignment: .leading, spacing: 4) {
             Text(item.title)
                 .font(.body.weight(.semibold))
-                .lineLimit(2)
-            HStack(spacing: 6) {
-                Image(systemName: style.symbol)
-                    .foregroundStyle(style.color)
-                    .accessibilityLabel(style.title)
-                Text("\(item.repository) #\(String(item.number))")
-                if let author = item.author { Text("by \(author)") }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            Text("\(Text(Image(systemName: style.symbol)).foregroundStyle(style.color).accessibilityLabel(style.title)) \(item.repository) #\(String(item.number)) \(item.author.map { Text("by \($0)") } ?? Text(verbatim: ""))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 if let checks = item.checks {
                     Image(systemName: ChecksStyle.symbol(checks))
@@ -153,7 +149,8 @@ private struct ItemRow: View {
                         .accessibilityLabel(style.title)
                 }
                 if item.commentCount > 0 {
-                    Label(item.commentCount.formatted(), systemImage: "bubble")
+                    Text("\(Image(systemName: "bubble")) \(item.commentCount)")
+                        .accessibilityLabel(Text("^[\(item.commentCount) comment](inflect: true)"))
                 }
                 Text(item.updatedAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
             }
@@ -166,6 +163,7 @@ private struct ItemRow: View {
                     .lineLimit(1)
             }
         }
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .accessibilityElement(children: .combine)
     }
 }
@@ -174,6 +172,7 @@ struct ItemDetailView: View {
     let repository: String
     let number: Int
     let title: String
+    let close: DismissAction
 
     @Environment(RemoteClient.self) private var client
     @State private var comment = ""
@@ -188,7 +187,17 @@ struct ItemDetailView: View {
         Group {
             switch client.itemPages[key] {
             case let .loaded(page):
-                ItemContent(page: page)
+                let inbox = (page.kind == .pullRequest ? client.inbox?.pullRequests : client.inbox?.issues) ?? []
+                let listed = inbox.first { $0.repository == repository && $0.number == number }
+
+                ItemContent(page: page, lacksCheckout: listed?.isOpenable == false, start: listed?.isOpenable == true ? {
+                    guard client.send(.startItem(kind: page.kind, repository: repository, number: number)) else {
+                        client.notice = "Berth Remote isn’t connected to your Mac"
+                        return
+                    }
+
+                    close()
+                } : nil)
 
             case .failed:
                 ContentUnavailableView {
@@ -259,6 +268,8 @@ struct ItemDetailView: View {
 
 private struct ItemContent: View {
     let page: RemoteItemPage
+    let lacksCheckout: Bool
+    let start: (() -> Void)?
 
     var body: some View {
         let style = ItemStyle.state(page.state, kind: page.kind)
@@ -294,6 +305,12 @@ private struct ItemContent: View {
                         Text("+\((page.additions ?? 0).formatted()) −\((page.deletions ?? 0).formatted())")
                             .monospacedDigit()
                     }
+                }
+                if let start {
+                    Button("Start Session", systemImage: "play.fill", action: start)
+                } else if lacksCheckout {
+                    Text("Your Mac has no local checkout to start a session in.")
+                        .foregroundStyle(.secondary)
                 }
                 Link(destination: page.url) {
                     Label("Open on GitHub", systemImage: "safari")

@@ -51,6 +51,7 @@ struct ChangesSheet: View {
             }
         }
         .presentationDetents([.large])
+        .presentationSizing(.page)
     }
 
     @ViewBuilder
@@ -203,7 +204,11 @@ struct FileCard: View {
     let wraps: Bool
     @Binding var isExpanded: Bool
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+
         VStack(spacing: 0) {
             Button { withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() } } label: {
                 HStack(spacing: 8) {
@@ -215,17 +220,20 @@ struct FileCard: View {
                     Image(systemName: ChangeStatus.symbol(file.status))
                         .foregroundStyle(ChangeStatus.color(file.status))
                         .accessibilityLabel(ChangeStatus.title(file.status))
-                    Text(key.source == .edited ? file.path.replacing(/^\/Users\/[^\/]+\//, with: "~/") : file.path)
-                        .font(.footnote.weight(.medium))
-                        .monospaced()
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    if let additions = file.additions, let deletions = file.deletions {
-                        Text("\(Text("+\(additions.formatted())").foregroundStyle(.green)) \(Text("−\(deletions.formatted())").foregroundStyle(.red))")
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .accessibilityLabel("\(additions) added, \(deletions) removed")
+                    layout {
+                        Text(key.source == .edited ? file.path.replacing(/^\/Users\/[^\/]+\//, with: "~/") : file.path)
+                            .font(.footnote.weight(.medium))
+                            .monospaced()
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .truncationMode(.middle)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let additions = file.additions, let deletions = file.deletions {
+                            Text("\(Text("+\(additions.formatted())").foregroundStyle(.green)) \(Text("−\(deletions.formatted())").foregroundStyle(.red))")
+                                .font(.footnote)
+                                .monospacedDigit()
+                                .accessibilityLabel("\(additions) added, \(deletions) removed")
+                        }
                     }
                 }
                 .padding(12)

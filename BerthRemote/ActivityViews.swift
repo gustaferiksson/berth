@@ -17,6 +17,9 @@ struct RunningStrip: View {
     let tasks: [RemoteTask]
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 26
+
     private var summary: String { RemoteTask.summary(of: tasks) }
 
     var body: some View {
@@ -26,16 +29,18 @@ struct RunningStrip: View {
 
         Button(action: action) {
             HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    ForEach(kinds.enumerated(), id: \.offset) { _, kind in
-                        Image(systemName: RemoteTask(id: "", kind: kind, title: "", started: .now).symbol)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tint)
-                            .frame(width: 26, height: 26)
-                            .background(.fill.tertiary, in: .circle)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    HStack(spacing: 4) {
+                        ForEach(kinds.enumerated(), id: \.offset) { _, kind in
+                            Image(systemName: RemoteTask(id: "", kind: kind, title: "", started: .now).symbol)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tint)
+                                .frame(width: iconSize, height: iconSize)
+                                .background(.fill.tertiary, in: .circle)
+                        }
                     }
+                    .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(summary)
                         .font(.footnote.weight(.semibold))
@@ -47,10 +52,11 @@ struct RunningStrip: View {
                     }
                 }
                 Spacer(minLength: 8)
-                if let oldest {
+                if !dynamicTypeSize.isAccessibilitySize, let oldest {
                     ElapsedText(since: oldest.started)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
                 Image(systemName: "chevron.up")
                     .font(.caption.bold())
@@ -133,10 +139,15 @@ struct RunningSheet: View {
 private struct TaskRow: View {
     let task: RemoteTask
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric private var iconWidth: CGFloat = 24
+
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+
+        layout {
             Image(systemName: task.symbol)
-                .frame(width: 24)
+                .frame(width: iconWidth)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(task.kindName)
             VStack(alignment: .leading, spacing: 2) {
@@ -155,9 +166,9 @@ private struct TaskRow: View {
                         .lineLimit(1)
                 }
                 if task.kind == RemoteTask.agent {
-                    HStack(spacing: 6) {
-                        Text(task.agentType ?? "Subagent")
-                        if let stats = task.stats { stats.foregroundStyle(.tertiary) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { agentDetails }
+                        VStack(alignment: .leading, spacing: 2) { agentDetails }
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -169,12 +180,16 @@ private struct TaskRow: View {
                     }
                 }
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             ElapsedText(since: task.started)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
         }
+    }
+
+    @ViewBuilder private var agentDetails: some View {
+        Text(task.agentType ?? "Subagent")
+        if let stats = task.stats { stats.foregroundStyle(.tertiary) }
     }
 }
 

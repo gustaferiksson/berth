@@ -3,6 +3,7 @@ import SwiftUI
 struct SessionListView: View {
     @Environment(RemoteClient.self) private var client
     @Environment(UpdateCheck.self) private var updates
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: String? = {
         #if DEBUG
         if RemoteClient.isDemo, RemoteClient.showsDemoList { return UserDefaults.standard.bool(forKey: "snapshotDemoOpen") ? "demo" : nil }
@@ -10,12 +11,8 @@ struct SessionListView: View {
         return UserDefaults.standard.string(forKey: "remoteSession")
     }()
 
-    @State private var columnVisibility: NavigationSplitViewVisibility = {
-        #if DEBUG
-        if UserDefaults.standard.bool(forKey: "snapshotRegularWidth") { return .all }
-        #endif
-        return .automatic
-    }()
+    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
+    @State private var isListOverlaid: Bool?
 
     @FocusState private var isSearching: Bool
 
@@ -42,6 +39,7 @@ struct SessionListView: View {
                         Link(destination: UpdateCheck.installURL) {
                             Label("Install Berth Remote \(version)", systemImage: "arrow.down.circle")
                         }
+                        .tint(.accentColor)
                     }
                 }
                 if !isFiltering, !client.usageGroups(at: .now).isEmpty {
@@ -64,7 +62,7 @@ struct SessionListView: View {
                         if expansion.wrappedValue {
                             ForEach(listedSessions(in: group)) { session in
                                 SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id)) {
-                                    selection = session.id
+                                    open(session.id)
                                 } didAct: { action in
                                     feedback = ActionFeedback(count: feedback.count + 1, action: action)
                                 }
@@ -103,11 +101,12 @@ struct SessionListView: View {
                 if searchesTranscripts {
                     TranscriptSearchSection(query: searchedQuery) { hit in
                         client.searchJump = hit.snippets.first.map { (hit.id, $0) }
-                        selection = hit.id
+                        open(hit.id)
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.sidebar)
+            .tint(Color(.systemFill))
             .listSectionSpacing(.compact)
             .sensoryFeedback(trigger: feedback) { _, new in
                 new.action == .archive ? .warning : .impact(weight: .light)
@@ -172,8 +171,9 @@ struct SessionListView: View {
                 guard let id = client.openedSessionID else { return }
 
                 client.openedSessionID = nil
-                selection = id
+                open(id)
             }
+            .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
         } detail: {
             if let selection {
                 SessionView(sessionID: selection)
@@ -182,6 +182,9 @@ struct SessionListView: View {
                 ContentUnavailableView("No Session Selected", systemImage: "text.bubble", description: Text("Choose a session from the sidebar."))
             }
         }
+        .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing < 780 } action: { isListOverlaid = $0 }
+        .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && selection != nil ? .detailOnly : .all }
         .focusedSceneValue(keyboard)
         .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
             keyboard.available = canStartSession ? [.newSession] : []
@@ -230,7 +233,12 @@ struct SessionListView: View {
 
         let current = selection.flatMap { ids.firstIndex(of: $0) }
         let target = current.map { min(max($0 + offset, 0), ids.count - 1) } ?? (offset > 0 ? 0 : ids.count - 1)
-        selection = ids[target]
+        open(ids[target])
+    }
+
+    private func open(_ sessionID: String) {
+        selection = sessionID
+        if isListOverlaid == true { columnVisibility = .detailOnly }
     }
 
     private var isFiltering: Bool { !query.isEmpty || status != .all }
@@ -417,6 +425,7 @@ private struct SessionRow: View {
         }
         .sheet(isPresented: $isShowingPullRequest) {
             PullRequestSheet(sessionID: session.id)
+                .tint(.accentColor)
         }
         .contextMenu {
             Button("Open on Mac", systemImage: "macbook") { perform(.show) }
@@ -451,7 +460,7 @@ private struct SessionRow: View {
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
             } else if session.status == nil {
                 Divider()
-                Button("Mark as Done", systemImage: "checkmark", role: .destructive) { perform(.archive) }
+                Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
             }
         } preview: {
             SessionPreview(session: session)
@@ -547,13 +556,13 @@ private struct SessionRowLabel: View {
                                 .accessibilityLabel("Locked")
                         }
                         if let waiting = session.waitingChildren, waiting > 0 {
-                            Label(String(waiting), systemImage: "exclamationmark.circle")
+                            Text("\(Image(systemName: "exclamationmark.circle")) \(waiting)")
+                                .accessibilityLabel(waiting == 1 ? "1 agent waiting for you" : "\(waiting) agents waiting for you")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.orange.opacity(0.15), in: .capsule)
-                                .accessibilityLabel(waiting == 1 ? "1 agent waiting for you" : "\(waiting) agents waiting for you")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -746,10 +755,6 @@ private struct NewSessionView: View {
         case issues = "Issues"
     }
 
-    private var offersInbox: Bool {
-        client.features.contains(RemoteInbox.feature)
-    }
-
     private var agent: RemoteLaunchAgent? {
         guard let options = client.launchOptions else { return nil }
 
@@ -783,17 +788,14 @@ private struct NewSessionView: View {
             Group {
                 if scope == .folder {
                     sessionForm
+                        .navigationTitle("New Session")
                 } else {
-                    if client.features.contains(RemoteItemFeature.name) {
-                        ItemBrowser(kind: scope == .issues ? .issue : .pullRequest)
-                            .id(scope)
-                    } else {
-                        InboxList(kind: scope == .issues ? .issue : .pullRequest, dismiss: dismiss)
-                    }
+                    ItemBrowser(kind: scope == .issues ? .issue : .pullRequest, close: dismiss)
+                        .id(scope)
                 }
             }
             .safeAreaBar(edge: .top) {
-                if offersInbox {
+                if client.features.contains(RemoteItemFeature.name) {
                     Picker("Start from", selection: $scope) {
                         ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
@@ -802,7 +804,6 @@ private struct NewSessionView: View {
                     .padding(.bottom, 8)
                 }
             }
-            .navigationTitle("New Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -893,80 +894,6 @@ private struct NewSessionView: View {
 
         let checkout: RemoteCheckout? = offersWorktree ? (usesWorktree ? .worktree : .main) : nil
         client.send(.startSession(RemoteSessionStart(folder: folder, prompt: prompt, agent: agent.id, checkout: checkout, model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)))
-        dismiss()
-    }
-}
-
-private struct InboxList: View {
-    @Environment(RemoteClient.self) private var client
-    let kind: RemoteInboxItem.Kind
-    let dismiss: DismissAction
-
-    private var items: [RemoteInboxItem]? {
-        kind == .pullRequest ? client.inbox?.pullRequests : client.inbox?.issues
-    }
-
-    private var groups: [(title: String, items: [RemoteInboxItem])] {
-        (items ?? []).reduce(into: []) { groups, item in
-            if let index = groups.firstIndex(where: { $0.title == item.group }) {
-                groups[index].items.append(item)
-            } else {
-                groups.append((item.group, [item]))
-            }
-        }
-    }
-
-    var body: some View {
-        if client.inbox == nil {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if items == nil {
-            ContentUnavailableView(kind == .pullRequest ? "Couldn’t List Pull Requests" : "Couldn’t List Issues", systemImage: "exclamationmark.circle", description: Text("Your Mac couldn’t reach GitHub with the GitHub CLI (gh)."))
-        } else if groups.isEmpty {
-            ContentUnavailableView(kind == .pullRequest ? "No Pull Requests" : "No Issues", systemImage: kind == .pullRequest ? "arrow.triangle.pull" : "circle.dotted")
-        } else {
-            List {
-                ForEach(groups, id: \.title) { group in
-                    Section(group.title) {
-                        ForEach(group.items) { item in
-                            Button { start(item) } label: { row(item) }
-                                .buttonStyle(.plain)
-                                .disabled(!item.isOpenable)
-                        }
-                    }
-                }
-            }
-            .listStyle(.insetGrouped)
-        }
-    }
-
-    private func row(_ item: RemoteInboxItem) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(item.title)
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-            HStack(spacing: 4) {
-                Text("\(item.repository) #\(String(item.number))")
-                if let author = item.author { Text("by \(author)") }
-                if item.isDraft == true { Text("Draft") }
-                if let checks = item.checks {
-                    Image(systemName: ChecksStyle.symbol(checks))
-                        .foregroundStyle(ChecksStyle.color(checks))
-                        .accessibilityLabel(ChecksStyle.title(checks))
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            if !item.isOpenable {
-                Text("No local checkout of \(item.repository)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func start(_ item: RemoteInboxItem) {
-        client.send(.startItem(kind: item.kind, repository: item.repository, number: item.number))
         dismiss()
     }
 }

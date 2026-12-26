@@ -82,6 +82,7 @@ Home (⇧⌘H), Lock (⌘L), Siri, Save Screenshot (⌘S) and Toggle Appearance 
 - `simctl io <udid> enumerate` lists both. `simctl io <udid> screenshot|recordVideo --display=primary|primary-1` captures either, and `simctl io <udid> screenConfig --display=<name|id> power on|off` accepted the power command for each screen; with screen 1 off, a screenshot without `--display` defaulted to screen 3. There is no fold, posture or hinge verb in `simctl` or its `io` help.
 - After `screenConfig --display=primary power off`, a screenshot of screen 1 failed with "Timeout waiting for screen surfaces" while screen 3 still captured, so the power command reaches the display, but it is a screen power switch, not a fold or posture event the guest sees as one.
 - Not verified: on two fresh devices of this type (iOS 27.2, 24B91016s) `bootstatus` ended with "Data Migration Failed" and every frame was black, so what the guest does when a screen powers down, and whether AXe follows the powered screen, is unknown. Simulator.app is not present in this Xcode install, so no menu was inspected. No `berth sim` command was added for this.
+- To see an app at the unfolded size, launch it, then run `xcrun devicectl device appResize start --device <udid> --preferred-size 951x669` (669x951 upright) and capture with `simctl io <udid> screenshot --display=5`. Taps and keys don't reach that display. `XCUIDevice.hinge` reports setting the angle as unsupported on this runtime. Powering a screen off with `screenConfig` crashed SpringBoard; a reboot of the device fixed it.
 
 ## Quit
 

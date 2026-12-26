@@ -28,6 +28,7 @@ struct PullRequestSheet: View {
                 }
         }
         .presentationDetents([.medium, .large])
+        .presentationSizing(.page)
     }
 }
 
@@ -98,6 +99,7 @@ private struct PullRequestContent: View {
     private let sortedChecks: [RemotePullRequestCheck]
 
     @Environment(RemoteClient.self) private var client
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingChecks = UserDefaults.standard.bool(forKey: "snapshotPullRequestChecks")
 
     init(detail: RemotePullRequestDetail, key: RemoteClient.PullRequestKey) {
@@ -207,6 +209,8 @@ private struct PullRequestContent: View {
 
     @ViewBuilder private var filesSection: some View {
         let loaded: [RemoteChangedFile] = if case let .loaded(files, _) = client.pullRequestFiles[key] { files } else { [] }
+        let isAccessibility = dynamicTypeSize.isAccessibilitySize
+        let layout = isAccessibility ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
 
         Section("Files Changed") {
             ForEach(loaded.prefix(Self.previewFiles)) { file in
@@ -215,16 +219,18 @@ private struct PullRequestContent: View {
                         Image(systemName: ChangeStatus.symbol(file.status))
                             .foregroundStyle(ChangeStatus.color(file.status))
                             .accessibilityLabel(ChangeStatus.title(file.status))
-                        Text(file.path)
-                            .font(.footnote)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 4)
-                        if let additions = file.additions, let deletions = file.deletions {
-                            Text("\(Text("+\(additions.formatted())").foregroundStyle(.green)) \(Text("−\(deletions.formatted())").foregroundStyle(.red))")
+                        layout {
+                            Text(file.path)
                                 .font(.footnote)
-                                .monospacedDigit()
-                                .accessibilityLabel("\(additions) added, \(deletions) removed")
+                                .lineLimit(isAccessibility ? nil : 1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if let additions = file.additions, let deletions = file.deletions {
+                                Text("\(Text("+\(additions.formatted())").foregroundStyle(.green)) \(Text("−\(deletions.formatted())").foregroundStyle(.red))")
+                                    .font(.footnote)
+                                    .monospacedDigit()
+                                    .accessibilityLabel("\(additions) added, \(deletions) removed")
+                            }
                         }
                     }
                 }
@@ -344,14 +350,21 @@ private struct PullRequestCheckRow: View {
 struct PullRequestStatePill: View {
     let state: String
 
+    @ScaledMetric(relativeTo: .footnote) private var iconSize = 14.0
+
     var body: some View {
         let color: Color = state == "Open" ? .green : state == "Merged" ? .purple : state == "Closed" ? .red : .gray
-        Label { Text(state) } icon: { OcticonImage(Octicon(pullRequestState: state), size: 14) }
-            .font(.footnote.bold())
-            .foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.15), in: PillKind.pullRequest.shape)
+        HStack(spacing: 4) {
+            OcticonImage(Octicon(pullRequestState: state), size: iconSize)
+            Text(state)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .font(.footnote.bold())
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.15), in: PillKind.pullRequest.shape)
     }
 }
 

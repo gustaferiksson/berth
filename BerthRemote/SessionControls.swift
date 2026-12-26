@@ -85,7 +85,7 @@ private struct ApprovalCard: View {
         let plan = input?["plan"] as? String
         let target = pendingCall.flatMap { $0.use.command ?? $0.use.filePath ?? input?["url"] as? String ?? $0.use.text }
 
-        VStack(alignment: .leading, spacing: 12) {
+        let card = VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(name == "AskUserQuestion" ? "Question" : pendingCall == nil ? "Needs You" : "Needs Approval")
                     .font(.caption2.weight(.semibold))
@@ -134,22 +134,16 @@ private struct ApprovalCard: View {
                             }
                         }
                     }
-                    if let questions, canStep, client.features.contains(RemoteQuestionTextFeature.name), agent.canAnswerWithText == true {
+                    if canStep, client.features.contains(RemoteQuestionTextFeature.name), agent.canAnswerWithText == true {
                         Button("Type Your Own Answer", systemImage: "character.cursor.ibeam") { isAnswering = true }
                             .buttonStyle(.bordered)
                             .frame(maxWidth: .infinity)
-                            .sheet(isPresented: $isAnswering) {
-                                QuestionSheet(session: session, questions: questions)
-                            }
                     }
                 } else if let questions, canStep {
                     Button(questions.count == 1 ? "Answer Question" : "Answer \(questions.count) Questions") { isAnswering = true }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .frame(maxWidth: .infinity)
-                        .sheet(isPresented: $isAnswering) {
-                            QuestionSheet(session: session, questions: questions)
-                        }
                 } else {
                     Text("This one needs more than a tap, so answer it on your Mac.")
                         .font(.footnote)
@@ -208,7 +202,21 @@ private struct ApprovalCard: View {
         .disabled(client.state != .connected)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(.orange.opacity(0.08)), in: ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerLayout.cornerRadius)), isUniform: true))
+        let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerLayout.cornerRadius)), isUniform: true)
+
+        ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }
+                .scrollIndicatorsFlash(onAppear: true)
+        }
+        .clipShape(shape)
+        .glassEffect(.regular.tint(.orange.opacity(0.08)), in: shape)
+        .sheet(isPresented: $isAnswering) {
+            if let questions {
+                QuestionSheet(session: session, questions: questions)
+            }
+        }
+        .onChange(of: questions) { isAnswering = false }
         .sensoryFeedback(.selection, trigger: answers)
         .sensoryFeedback(.warning, trigger: denials)
     }
