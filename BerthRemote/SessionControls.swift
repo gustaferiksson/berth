@@ -123,7 +123,7 @@ private struct ApprovalCard: View {
                                         if let detail = option.detail {
                                             Text(detail)
                                                 .font(.footnote)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(Color.secondary)
                                                 .multilineTextAlignment(.leading)
                                         }
                                     }
@@ -278,6 +278,7 @@ private struct Composer: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var sends = 0
     @State private var stops = 0
+    @State private var keyboard = KeyboardTarget<ComposerCommand>()
     @AppStorage("showsQuickReplies") private var showsReplies = true
     @AppStorage("quickReplies") private var replies = QuickReply.defaults
     @State private var confirmedCommand: QuickSlashCommand?
@@ -302,6 +303,10 @@ private struct Composer: View {
     }
 
     private var commands: [SlashCommand] { client.slashCommands[sessionID] ?? builtInCommands }
+
+    private var quickCommands: [QuickSlashCommand] {
+        QuickSlashCommand.all.filter { quick in builtInCommands.contains { $0.name == quick.name } }
+    }
 
     private var slashQuery: String? {
         token("/")?.query
@@ -575,7 +580,7 @@ private struct Composer: View {
                 }
             }
             Section("Commands") {
-                ForEach(QuickSlashCommand.all) { command in
+                ForEach(quickCommands) { command in
                     Button(command.name, systemImage: command.symbol, role: command.isDestructive ? .destructive : nil) { run(command) }
                 }
             }
@@ -644,12 +649,19 @@ private struct Composer: View {
             .animation(.snappy(duration: 0.2), value: showsStop)
             .animation(.snappy(duration: 0.2), value: isAvailable)
         }
-        .focusedSceneValue(\.composerActions, ComposerActions(
-            canSend: client.state == .connected && canSend,
-            canStop: client.state == .connected && showsStop,
-            send: send,
-            stop: stop
-        ))
+        .focusedSceneValue(keyboard)
+        .onChange(of: isAvailable ? showsStop ? ComposerCommand.stop : .send : nil, initial: true) { _, command in
+            keyboard.available = command.map { [$0] } ?? []
+        }
+        .onChange(of: keyboard.pressed) { _, command in
+            guard let command else { return }
+
+            keyboard.pressed = nil
+            switch command {
+            case .send: send()
+            case .stop: stop()
+            }
+        }
     }
 
     private func modelMenu(_ context: RemoteContext, openContext: @escaping () -> Void) -> some View {

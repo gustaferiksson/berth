@@ -243,7 +243,11 @@ private struct PullRequestContent: View {
                             .accessibilityLabel("\(additions) added, \(deletions) removed")
                     }
                 } label: {
-                    Label(detail.changedFiles.map { "View Diff of \($0.formatted()) Files" } ?? "View Diff", systemImage: "plus.forwardslash.minus")
+                    Label {
+                        detail.changedFiles.map { Text("View Diff of ^[\($0) File](inflect: true)") } ?? Text("View Diff")
+                    } icon: {
+                        Image(systemName: "plus.forwardslash.minus")
+                    }
                 }
             }
         }

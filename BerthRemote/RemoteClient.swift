@@ -410,8 +410,8 @@ final class RemoteClient {
             ])
         }
         if UserDefaults.standard.bool(forKey: "snapshotDemoCode") {
-            let path = String(repeating: "/Users/x/Repos/berth/git/refs/heads/browser-read-access", count: 3)
-            let command = "cd /tmp && for i in 408 409 410 412 325; do gh issue close $i -R gustaferiksson/berth -r completed; done; gh pr close 381 -R gustaferiksson/berth; gh pr close 382 -R gustaferiksson/berth; gh api -X DELETE repos/gustaferiksson/berth/git/refs/heads/browser-read-access"
+            let path = String(repeating: "/Users/x/Projects/fieldnotes/git/refs/heads/browser-read-access", count: 3)
+            let command = "cd /tmp && for i in 408 409 410 412 325; do gh issue close $i -R acme/fieldnotes -r completed; done; gh pr close 381 -R acme/fieldnotes; gh pr close 382 -R acme/fieldnotes; gh api -X DELETE repos/acme/fieldnotes/git/refs/heads/browser-read-access"
             let output = [408, 409, 410, 412, 325].map { "Closed issue #\($0)" } + [381, 382].map { "Closed pull request #\($0)" }
             entries[session.id]?.append(contentsOf: [
                 RemoteEntry(id: "reply-code", kind: .reply, text: "```\n\(path)\n```"),
@@ -515,6 +515,14 @@ final class RemoteClient {
     }
 
     #if DEBUG
+    func demoApply(_ message: RemoteServerMessage) { apply(message) }
+
+    func demoDrop() { state = .reconnecting }
+
+    func demoSend(_ text: String, to sessionID: String) {
+        pending[sessionID, default: []].append(PendingPrompt(text: text, sentAt: .now, baseline: PendingPrompts.recordedCount(text: text, attachmentCount: 0, entries: promptEntries(in: sessionID))))
+    }
+
     private static func longSessionFixture(count: Int, now: Date) -> [RemoteEntry] {
         let prose = "The feed keys every row by its **entry ID**, so inserting at the top no longer rebuilds the visible rows. See `FeedRow.swift` for the anchor logic and check the empty state too."
         return (0..<max(count / 5, 1)).flatMap { index -> [RemoteEntry] in
@@ -797,9 +805,13 @@ final class RemoteClient {
         prependedCount = [:]
         queued = [:]
         subscribedSessionID = nil
+        groups = []
+        accessRequests = []
+        browserTabs = [:]
         usage = nil
         codexUsage = nil
         antigravityUsage = nil
+        liveActivities.sync(groups: [], hasPush: false)
         state = .disconnected(nil)
     }
 
@@ -822,7 +834,7 @@ final class RemoteClient {
     }
 
     func openSession(from url: URL) {
-        guard let id = RemoteSessionLink.sessionID(in: url), groups.contains(where: { $0.sessions.contains { $0.id == id } }) else { return }
+        guard let id = RemoteSessionLink.sessionID(in: url), groups.isEmpty || groups.contains(where: { $0.sessions.contains { $0.id == id } }) else { return }
 
         openedSessionID = id
     }

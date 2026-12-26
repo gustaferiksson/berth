@@ -358,9 +358,9 @@ private struct PromptBubble: View {
                         .textSelection(.enabled)
                     if moreLines > 0 {
                         Button { isExpanded.toggle() } label: {
-                            Text(isExpanded ? "Show less" : "Show \(moreLines) more lines")
+                            Text(isExpanded ? "Show less" : "Show ^[\(moreLines) more line](inflect: true)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .frame(minHeight: 44)
                                 .contentShape(.rect)
                         }
@@ -488,9 +488,9 @@ private struct PromptBubble: View {
                     }
                     if moreLines > 0 {
                         Button { isOutputExpanded.toggle() } label: {
-                            Text(isOutputExpanded ? "Show less" : "Show \(moreLines) more lines")
+                            Text(isOutputExpanded ? "Show less" : "Show ^[\(moreLines) more line](inflect: true)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .frame(minHeight: 44)
                                 .contentShape(.rect)
                         }

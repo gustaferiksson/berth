@@ -98,7 +98,7 @@ struct FolderOptions: DynamicOptionsProvider {
 struct OpenSessionIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Session"
     static let description = IntentDescription("Opens a session in Berth Remote.")
-    static let openAppWhenRun = true
+    static let supportedModes: IntentModes = .foreground
 
     static var parameterSummary: some ParameterSummary {
         Summary("Open \(\.$session)")
@@ -162,8 +162,8 @@ struct SessionsThatNeedMeIntent: AppIntent {
 
 struct NewSessionIntent: AppIntent {
     static let title: LocalizedStringResource = "New Session"
-    static let description = IntentDescription("Starts a Claude session in a folder on your Mac.")
-    static let openAppWhenRun = true
+    static let description = IntentDescription("Starts a session in a folder on your Mac.")
+    static let supportedModes: IntentModes = .foreground
 
     static var parameterSummary: some ParameterSummary {
         Summary("Start a session in \(\.$folder) with \(\.$prompt)")

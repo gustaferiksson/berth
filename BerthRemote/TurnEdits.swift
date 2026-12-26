@@ -262,7 +262,7 @@ private struct FileEditRow: View {
                 }
             }
             if !showsAll, total > collapsedRows {
-                Button("Show \(total - collapsedRows) More Lines") {
+                Button("Show ^[\(total - collapsedRows) More Line](inflect: true)") {
                     withAnimation(.smooth(duration: 0.2)) { showsAll = true }
                 }
                 .font(.footnote)

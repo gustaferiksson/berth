@@ -1,6 +1,4 @@
-#if os(macOS)
 import BerthCore
-#endif
 import OSLog
 import SwiftUI
 
