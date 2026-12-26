@@ -215,6 +215,7 @@ private struct ApprovalCard: View {
                 QuestionSheet(session: session, questions: questions)
             }
         }
+        .onChange(of: questions) { isAnswering = false }
         .sensoryFeedback(.selection, trigger: answers)
         .sensoryFeedback(.warning, trigger: denials)
     }

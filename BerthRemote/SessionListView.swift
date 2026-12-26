@@ -62,7 +62,7 @@ struct SessionListView: View {
                         if expansion.wrappedValue {
                             ForEach(listedSessions(in: group)) { session in
                                 SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id)) {
-                                    selection = session.id
+                                    open(session.id)
                                 } didAct: { action in
                                     feedback = ActionFeedback(count: feedback.count + 1, action: action)
                                 }
@@ -101,7 +101,7 @@ struct SessionListView: View {
                 if searchesTranscripts {
                     TranscriptSearchSection(query: searchedQuery) { hit in
                         client.searchJump = hit.snippets.first.map { (hit.id, $0) }
-                        selection = hit.id
+                        open(hit.id)
                     }
                 }
             }
@@ -161,7 +161,6 @@ struct SessionListView: View {
             }
             .onChange(of: selection) {
                 UserDefaults.standard.set(selection, forKey: "remoteSession")
-                if isListOverlaid == true, selection != nil { columnVisibility = .detailOnly }
             }
             .task {
                 #if DEBUG
@@ -172,7 +171,7 @@ struct SessionListView: View {
                 guard let id = client.openedSessionID else { return }
 
                 client.openedSessionID = nil
-                selection = id
+                open(id)
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
         } detail: {
@@ -184,7 +183,7 @@ struct SessionListView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width < 780 } action: { isListOverlaid = $0 }
+        .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing < 780 } action: { isListOverlaid = $0 }
         .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && selection != nil ? .detailOnly : .all }
         .focusedSceneValue(keyboard)
         .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
@@ -234,7 +233,12 @@ struct SessionListView: View {
 
         let current = selection.flatMap { ids.firstIndex(of: $0) }
         let target = current.map { min(max($0 + offset, 0), ids.count - 1) } ?? (offset > 0 ? 0 : ids.count - 1)
-        selection = ids[target]
+        open(ids[target])
+    }
+
+    private func open(_ sessionID: String) {
+        selection = sessionID
+        if isListOverlaid == true { columnVisibility = .detailOnly }
     }
 
     private var isFiltering: Bool { !query.isEmpty || status != .all }
@@ -421,6 +425,7 @@ private struct SessionRow: View {
         }
         .sheet(isPresented: $isShowingPullRequest) {
             PullRequestSheet(sessionID: session.id)
+                .tint(.accentColor)
         }
         .contextMenu {
             Button("Open on Mac", systemImage: "macbook") { perform(.show) }
