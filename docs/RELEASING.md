@@ -116,9 +116,9 @@ unless `VERSION` is set.
 
 ### Adding a device
 
-Register the device in the portal, edit `Berth Remote Ad Hoc` to include it, download it again, replace the file in
-1Password, update `IOS_ADHOC_PROFILE` and tag a release. Devices that already have the app are unaffected; the new
-one installs from the Pages link.
+Register the device in the portal, edit both `Berth Remote Ad Hoc` and `Berth Remote Widget Ad Hoc` to include it,
+download them again, replace the files in 1Password, update `IOS_ADHOC_PROFILE` and `IOS_WIDGET_ADHOC_PROFILE` and tag a
+release. Devices that already have the app are unaffected; the new one installs from the Pages link.
 
 ### Device UDIDs are public
 
