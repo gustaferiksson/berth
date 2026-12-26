@@ -3,6 +3,7 @@ import SwiftUI
 struct SessionListView: View {
     @Environment(RemoteClient.self) private var client
     @Environment(UpdateCheck.self) private var updates
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: String? = {
         #if DEBUG
         if RemoteClient.isDemo, RemoteClient.showsDemoList { return UserDefaults.standard.bool(forKey: "snapshotDemoOpen") ? "demo" : nil }
@@ -11,6 +12,7 @@ struct SessionListView: View {
     }()
 
     @State private var columnVisibility = NavigationSplitViewVisibility.all
+    @State private var isListOverlaid = false
 
     @FocusState private var isSearching: Bool
 
@@ -37,6 +39,7 @@ struct SessionListView: View {
                         Link(destination: UpdateCheck.installURL) {
                             Label("Install Berth Remote \(version)", systemImage: "arrow.down.circle")
                         }
+                        .tint(.accentColor)
                     }
                 }
                 if !isFiltering, !client.usageGroups(at: .now).isEmpty {
@@ -103,6 +106,7 @@ struct SessionListView: View {
                 }
             }
             .listStyle(.sidebar)
+            .tint(Color(.systemFill))
             .listSectionSpacing(.compact)
             .sensoryFeedback(trigger: feedback) { _, new in
                 new.action == .archive ? .warning : .impact(weight: .light)
@@ -157,6 +161,7 @@ struct SessionListView: View {
             }
             .onChange(of: selection) {
                 UserDefaults.standard.set(selection, forKey: "remoteSession")
+                if isListOverlaid, selection != nil { columnVisibility = .detailOnly }
             }
             .task {
                 #if DEBUG
@@ -169,6 +174,7 @@ struct SessionListView: View {
                 client.openedSessionID = nil
                 selection = id
             }
+            .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
         } detail: {
             if let selection {
                 SessionView(sessionID: selection)
@@ -178,6 +184,8 @@ struct SessionListView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width < 780 } action: { isListOverlaid = $0 }
+        .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid && selection != nil ? .detailOnly : .all }
         .focusedSceneValue(keyboard)
         .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
             keyboard.available = canStartSession ? [.newSession] : []
