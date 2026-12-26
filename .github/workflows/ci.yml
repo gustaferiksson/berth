@@ -54,7 +54,7 @@ jobs:
           mac=true
           [ "$all" = true ] || grep -qvE "$mac_ignored" <<<"$files" || mac=false
           # Berth Remote builds from the sources, resources and plists its targets list in project.yml; a failed read builds it.
-          ios_paths=$(yq '.targets.BerthRemote, .targets.BerthRemoteWidget | (.sources[].path, .entitlements.path, .info.path, .settings.base.INFOPLIST_FILE) | select(. != null)' project.yml) || ios_paths=
+          ios_paths=$(yq '(.targets.BerthRemote, .targets.BerthRemoteWidget) | (.sources[].path, .entitlements.path, .info.path, .settings.base.INFOPLIST_FILE) | select(. != null)' project.yml) || ios_paths=
           ios=$all
           [ -n "$ios_paths" ] || ios=true
           matches '^(project\.yml|\.github/workflows/ci\.yml)$' && ios=true
