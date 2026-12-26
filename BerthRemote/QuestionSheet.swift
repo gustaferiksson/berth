@@ -60,8 +60,7 @@ struct QuestionSheet: View {
                         .textCase(.uppercase)
                         .foregroundStyle(.secondary)
                 }
-                Text(question.text)
-                    .font(.title3.weight(.semibold))
+                QuestionText(text: question.text, font: .title3.weight(.semibold))
             }
             .listRowBackground(Color.clear)
             .listRowInsets(.init(top: 4, leading: 4, bottom: 4, trailing: 4))
@@ -175,7 +174,7 @@ struct QuestionSheet: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.neutralProminent)
             .disabled(!canContinue || isSending || client.state != .connected)
         }
         .controlSize(.large)
@@ -208,4 +207,49 @@ struct QuestionSheet: View {
             dismiss()
         }
     }
+}
+
+struct QuestionText: View {
+    let text: String
+    let font: Font
+
+    var body: some View {
+        let lines = text.components(separatedBy: "\n")
+        let isDrawn = { (line: String) in line.contains(/[\u{2500}-\u{257F}]|^\s*(\+-{2}|\|.*\|)/) }
+
+        if let first = lines.firstIndex(where: isDrawn), let last = lines.lastIndex(where: isDrawn), first < last {
+            let before = lines[..<first].joined(separator: "\n").trimmingCharacters(in: .newlines)
+            let after = lines[(last + 1)...].joined(separator: "\n").trimmingCharacters(in: .newlines)
+
+            VStack(alignment: .leading, spacing: 12) {
+                if !before.isEmpty { Text(before).font(font) }
+                ScrollView(.horizontal) {
+                    Text(verbatim: lines[first...last].joined(separator: "\n"))
+                        .font(.footnote.monospaced())
+                        .fixedSize()
+                        .padding(12)
+                }
+                .background(.quaternary, in: .rect(cornerRadius: 12))
+                if !after.isEmpty { Text(after).font(font) }
+            }
+        } else {
+            Text(text)
+                .font(font)
+        }
+    }
+}
+
+struct NeutralProminentButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .foregroundStyle(isEnabled ? Color(.systemBackground) : Color.secondary)
+            .buttonStyle(.borderedProminent)
+            .tint(.primary)
+    }
+}
+
+extension PrimitiveButtonStyle where Self == NeutralProminentButtonStyle {
+    static var neutralProminent: Self { Self() }
 }

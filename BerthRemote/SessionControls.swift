@@ -103,8 +103,7 @@ private struct ApprovalCard: View {
             }
             if name == "AskUserQuestion" {
                 ForEach(questions ?? []) { question in
-                    Text(question.text)
-                        .font(.headline)
+                    QuestionText(text: question.text, font: .headline)
                 }
                 if questions == nil {
                     Text("\(agent.name) has a question")
@@ -141,7 +140,7 @@ private struct ApprovalCard: View {
                     }
                 } else if let questions, canStep {
                     Button(questions.count == 1 ? "Answer Question" : "Answer \(questions.count) Questions") { isAnswering = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.neutralProminent)
                         .controlSize(.large)
                         .frame(maxWidth: .infinity)
                 } else {
@@ -233,7 +232,7 @@ private struct ApprovalCard: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.neutralProminent)
             .controlSize(.large)
             if let always {
                 Button("Always Allow") { press(always) }
