@@ -18,56 +18,27 @@ struct RunningStrip: View {
     let action: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 26
-
-    private var summary: String { RemoteTask.summary(of: tasks) }
 
     var body: some View {
-        let kinds = [RemoteTask.agent, RemoteTask.shell, RemoteTask.monitor, RemoteTask.terminal].filter { kind in tasks.contains { $0.kind == kind } }
-        let newest = tasks.max { $0.started < $1.started }
-        let oldest = tasks.min { $0.started < $1.started }
+        let summary = RemoteTask.summary(of: tasks)
+        let kinds = [RemoteTask.agent, RemoteTask.shell, RemoteTask.monitor, RemoteTask.terminal].compactMap { kind in tasks.first { $0.kind == kind } }
 
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 if !dynamicTypeSize.isAccessibilitySize {
-                    HStack(spacing: 4) {
-                        ForEach(kinds.enumerated(), id: \.offset) { _, kind in
-                            Image(systemName: RemoteTask(id: "", kind: kind, title: "", started: .now).symbol)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tint)
-                                .frame(width: iconSize, height: iconSize)
-                                .background(.fill.tertiary, in: .circle)
-                        }
-                    }
-                    .accessibilityHidden(true)
+                    ForEach(kinds, id: \.kind) { Image(systemName: $0.symbol) }
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(summary)
-                        .font(.footnote.weight(.semibold))
-                    if let newest {
-                        Text(newest.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                if !dynamicTypeSize.isAccessibilitySize, let oldest {
-                    ElapsedText(since: oldest.started)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
+                Text(summary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 Image(systemName: "chevron.up")
-                    .font(.caption.bold())
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.subheadline)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 40)
             .contentShape(.capsule)
-            .glassEffect(.regular, in: ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerLayout.cornerRadius)), isUniform: true))
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

@@ -73,7 +73,7 @@ struct QuestionSheet: View {
                         HStack(spacing: 12) {
                             Image(systemName: symbol(isPicked: isPicked, isMultiSelect: question.isMultiSelect))
                                 .font(.title3)
-                                .foregroundStyle(isPicked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                                .foregroundStyle(isPicked ? .primary : .secondary)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(option.label)

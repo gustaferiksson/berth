@@ -375,8 +375,10 @@ final class RemoteClient {
 
         let now = Date.now
         let isAsking = UserDefaults.standard.bool(forKey: "snapshotDemoQuestions")
+        let isApproving = UserDefaults.standard.bool(forKey: "snapshotDemoApproval")
+        let isWaiting = isAsking || isApproving
         let isAntigravity = UserDefaults.standard.string(forKey: "snapshotDemoAgent") == "antigravity"
-        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isAsking ? "waiting" : UserDefaults.standard.bool(forKey: "snapshotDemoBusy") ? "busy" : "idle", waitingFor: isAsking ? "permission prompt" : nil, waitingSince: isAsking ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: isAntigravity ? RemoteAgent(name: "Antigravity", asset: "HarnessAntigravity", canChangeSettings: false, canAttach: true, models: [RemoteModelOption(slug: "gemini-neon-high", title: "Gemini 4 Neon (High)"), RemoteModelOption(slug: "gemini-neon-low", title: "Gemini 4 Neon (Low)")]) : isAsking ? RemoteAgent(name: "Claude", asset: "HarnessClaude", canChangeSettings: true, canAttach: true, canRunBash: true, canAnswerWithText: true) : .legacyClaude)
+        let session = RemoteSession(id: "demo", title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: now, status: isWaiting ? "waiting" : UserDefaults.standard.bool(forKey: "snapshotDemoBusy") ? "busy" : "idle", waitingFor: isWaiting ? "permission prompt" : nil, waitingSince: isWaiting ? now.addingTimeInterval(-45).timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: isAntigravity ? RemoteAgent(name: "Antigravity", asset: "HarnessAntigravity", canChangeSettings: false, canAttach: true, models: [RemoteModelOption(slug: "gemini-neon-high", title: "Gemini 4 Neon (High)"), RemoteModelOption(slug: "gemini-neon-low", title: "Gemini 4 Neon (Low)")]) : isAsking ? RemoteAgent(name: "Claude", asset: "HarnessClaude", canChangeSettings: true, canAttach: true, canRunBash: true, canAnswerWithText: true) : .legacyClaude)
         groups = Self.showsDemoList ? demoListGroups(session: session, now: now) : [RemoteGroup(id: "recent:active", title: "Active", sessions: [session])]
         entries[session.id] = [
             RemoteEntry(id: "prompt-1", kind: .prompt, text: "Find out why the activity feed jumps when a new entry arrives."),
@@ -469,6 +471,18 @@ final class RemoteClient {
             let questions = #"{"questions":[{"header":"Format","question":"Which format should the export use?","multiSelect":false,"options":[{"label":"CSV","description":"Opens in any spreadsheet","preview":"id,name,plan\n1,Ada,Pro"},{"label":"JSON","description":"Keeps nested fields","preview":"{\n  \"id\": 1,\n  \"name\": \"Ada\"\n}"}]},{"header":"Fields","question":"Which fields should it include?","multiSelect":true,"options":[{"label":"Name","description":"The display name"},{"label":"Email","description":"The contact address"},{"label":"Plan","description":"The subscription tier"}]}]}"#
             entries[session.id]?.append(RemoteEntry(id: "tool-questions", kind: .toolUse, text: questions, toolID: "toolu_questions", name: "AskUserQuestion"))
             features += [RemoteQuestionsFeature.name, RemoteQuestionTextFeature.name]
+        }
+        if isApproving {
+            entries[session.id]? += [
+                RemoteEntry(id: "approval-prompt", kind: .prompt, text: "Add the plan column, then rebuild."),
+                RemoteEntry(id: "approval-reply", kind: .reply, text: "I’ll add the column and have an agent review the docs."),
+                RemoteEntry(id: "approval-read", kind: .toolUse, text: "{}", toolID: "read", name: "Read", filePath: "Sources/Export.swift"),
+                RemoteEntry(id: "approval-read-result", kind: .toolResult, text: "struct Export {}", toolID: "read"),
+                RemoteEntry(id: "approval-edit", kind: .toolUse, text: "{}", toolID: "edit", name: "Edit", filePath: "Sources/Export.swift"),
+                RemoteEntry(id: "approval-edit-result", kind: .toolResult, text: "Updated", toolID: "edit"),
+                RemoteEntry(id: "approval-agent", kind: .toolUse, text: #"{"subagent_type":"Explore"}"#, toolID: "bg-agent", name: "Agent", detail: "Audit the import checks"),
+                RemoteEntry(id: "approval-build", kind: .toolUse, text: "{}", toolID: "build", name: "Bash", command: "rm -rf .build && swift build -c release 2>&1 | tail -20", detail: "Clean and rebuild in release mode"),
+            ]
         }
         let mode = UserDefaults.standard.string(forKey: "snapshotDemoMode")
         if mode != nil { features += [RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName] }
