@@ -17,10 +17,13 @@ final class TranscriptProbe {
     private struct Step {
         let name: String
         var samples = 0
+        var blankSamples = 0
+        var shownAfter: Int?
         var longestBlank = 0
         var endsBlank = false
         var longestGap = 0
         var distanceFromBottom = 0
+        var isMoved = false
     }
 
     private let client: RemoteClient
@@ -30,6 +33,7 @@ final class TranscriptProbe {
     private var savedImages = 0
     private var blankSince: ContinuousClock.Instant?
     private var nextID = 0
+    private static let readingSteps: Set = ["scroll up", "reply while reading", "show earlier"]
 
     private init(client: RemoteClient) {
         self.client = client
@@ -47,7 +51,7 @@ final class TranscriptProbe {
         }
         print("transcript probe: \(rounds) rounds, \(probe.steps.count) steps, \(probe.steps.count { $0.samples > 0 }) sampled, longest main thread gap \(probe.steps.map(\.longestGap).max() ?? 0) ms")
         for (name, group) in Dictionary(grouping: probe.steps, by: \.name).sorted(by: { $0.key < $1.key }) + [("all", probe.steps)] {
-            print("  \(name): \(group.count { $0.longestBlank >= 100 }) blank for 100 ms or more, \(group.count { $0.longestBlank >= 300 }) for 300 ms or more, \(group.count { $0.endsBlank }) blank at the end, \(group.count { $0.name != "scroll up" && $0.distanceFromBottom > 2 }) not at the bottom, of \(group.count)")
+            print("  \(name): \(group.count { $0.blankSamples > 0 }) blank in any sample, \(group.count { $0.longestBlank >= 100 }) for 100 ms or more, \(group.count { $0.longestBlank >= 300 }) for 300 ms or more, \(group.count { $0.endsBlank }) blank at the end, \(group.count { !readingSteps.contains($0.name) && $0.distanceFromBottom > 2 }) not at the bottom, \(group.count(where: \.isMoved)) moved, of \(group.count), shown after \(group.compactMap(\.shownAfter).max() ?? 0) ms at most")
         }
         exit(0)
     }
@@ -92,6 +96,33 @@ final class TranscriptProbe {
         show(id, status: "busy")
         send([RemoteEntry(id: newID(), kind: .toolResult, text: "12 tests passed", toolID: call.toolID, date: .now)], isContinuation: true, to: id, tasks: [RemoteTask(id: "shell", kind: RemoteTask.shell, title: "Watch the build", started: .now, command: "npm run watch")])
         await observe("running strip", round: round, for: 1)
+        await read(id, round: round)
+    }
+
+    private func read(_ id: String, round: Int) async {
+        show(id, status: "idle")
+        client.demoApply(.transcript(sessionID: id, entries: transcript(turns: 12), isContinuation: false, queued: [], dequeued: nil, activity: RemoteActivity(tasks: [], context: nil), earlierStart: 1))
+        await observe("resent", round: round, for: 1)
+        scrollView.map { $0.setContentOffset(CGPoint(x: 0, y: max(-$0.adjustedContentInset.top, $0.contentOffset.y - $0.bounds.height * 2)), animated: false) }
+        await observe("scroll up", round: round, for: 1)
+        await observeStill("reply while reading", round: round) {
+            send([RemoteEntry(id: newID(), kind: .prompt, text: sentences(2), date: .now), reply(blocks: 4)], isContinuation: true, to: id)
+        }
+        scrollView.map { $0.setContentOffset(CGPoint(x: 0, y: -$0.adjustedContentInset.top), animated: false) }
+        await observe("scroll up", round: round, for: 1)
+        await observeStill("show earlier", round: round) {
+            client.demoApply(.earlier(sessionID: id, before: 1, entries: transcript(turns: 6), start: nil))
+        }
+    }
+
+    private func observeStill(_ name: String, round: Int, change: () -> Void) async {
+        let before = capture().flatMap(pixels)
+        change()
+        await observe(name, round: round, for: 1)
+        guard let before, let after = capture().flatMap(pixels), before.count == after.count, !steps.isEmpty else { return }
+
+        let start = before.count / 3
+        steps[steps.count - 1].isMoved = zip(before[start...], after[start...]).count { abs(Int($0) - Int($1)) > 24 } > before.count / 200
     }
 
     private func prompt(_ id: String, name: String, round: Int) async -> [RemoteEntry] {
@@ -117,7 +148,7 @@ final class TranscriptProbe {
         let isWaiting = status == "waiting"
         let session = RemoteSession(id: id, title: "Refine the activity feed", folder: "/Projects/fieldnotes", branch: "main", lastActivity: .now, status: status, waitingFor: isWaiting ? "permission prompt" : nil, waitingSince: isWaiting ? Date.now.timeIntervalSince1970 * 1000 : nil, isOpen: true, isLocked: false, agent: .legacyClaude)
         let demo = client.groups.flatMap(\.sessions).filter { $0.id == "demo" }
-        client.demoApply(.sessions(groups: [RemoteGroup(id: "recent:active", title: "Active", sessions: demo + [session])], folders: [], features: client.features))
+        client.demoApply(.sessions(groups: [RemoteGroup(id: "recent:active", title: "Active", sessions: demo + [session])], folders: [], features: client.features.filter { $0 != RemoteHistoryFeature.name } + [RemoteHistoryFeature.name]))
     }
 
     private func send(_ entries: [RemoteEntry], isContinuation: Bool, to id: String, tasks: [RemoteTask] = []) {
@@ -138,10 +169,12 @@ final class TranscriptProbe {
             step.samples += 1
             step.endsBlank = isBlank(image)
             guard step.endsBlank else {
+                step.shownAfter = step.shownAfter ?? Int((now - start) / .milliseconds(1))
                 blankSince = nil
                 continue
             }
 
+            step.blankSamples += 1
             blankSince = blankSince ?? now
             let duration = blankSince.map { Int((now - $0) / .milliseconds(1)) } ?? 0
             if duration >= 100, step.longestBlank < 100, savedImages < 20 {
@@ -152,7 +185,7 @@ final class TranscriptProbe {
         }
         step.distanceFromBottom = scrollView.map { Int($0.contentSize.height + $0.adjustedContentInset.bottom - $0.bounds.height - $0.contentOffset.y) } ?? 0
         steps.append(step)
-        guard step.longestBlank >= 100 || step.longestGap >= 1000 || step.distanceFromBottom > 2 && name != "scroll up" else { return }
+        guard step.longestBlank >= 100 || step.longestGap >= 1000 || step.distanceFromBottom > 2 && !Self.readingSteps.contains(name) else { return }
 
         let scroll = scrollView.map { "offset \(Int($0.contentOffset.y)) content \(Int($0.contentSize.height)) height \(Int($0.bounds.height)) insets \(Int($0.adjustedContentInset.top)) \(Int($0.adjustedContentInset.bottom))" } ?? "no scroll view"
         print("transcript probe: round \(round) \(name): blank \(step.longestBlank) ms\(step.endsBlank ? ", still blank" : ""), longest gap \(step.longestGap) ms, \(step.distanceFromBottom) pt from the bottom, \(scroll)")
@@ -196,15 +229,17 @@ final class TranscriptProbe {
         }.cgImage
     }
 
-    private func isBlank(_ image: CGImage) -> Bool {
-        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+    private func pixels(_ image: CGImage) -> [UInt8]? {
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
 
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard let data = context.data else { return false }
+        return context.data.map { Array(UnsafeRawBufferPointer(start: $0, count: image.width * image.height)) }
+    }
 
-        let pixels = UnsafeRawBufferPointer(start: data, count: image.width * image.height)
-        let background = Int(pixels[0])
-        return pixels.count { abs(Int($0) - background) > 12 } < pixels.count / 1000
+    private func isBlank(_ image: CGImage) -> Bool {
+        guard let pixels = pixels(image), let background = pixels.first else { return false }
+
+        return pixels.count { abs(Int($0) - Int(background)) > 12 } < pixels.count / 1000
     }
 
     private func newID() -> String {
