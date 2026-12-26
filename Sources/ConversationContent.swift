@@ -27,6 +27,7 @@ extension EnvironmentValues {
     @Entry var conversationForeground: ProcessShells.Foreground?
     @Entry var conversationBackgroundTasks: [SessionBackgroundTask] = []
     @Entry var promptImageLoader = PromptImageLoader { _, _ in nil }
+    @Entry var toolImageLoader: ToolImageLoader?
 }
 
 extension GhosttyTheme {
@@ -666,6 +667,11 @@ struct ConversationToolRow: View {
                     .padding(.top, 2)
                 showAll(hidden: hiddenDiff)
                     .padding(.leading, markerWidth)
+            }
+            if let refs = call.result?.imageRefs {
+                ConversationToolImages(refs: refs)
+                    .padding(.leading, markerWidth)
+                    .padding(.top, 4)
             }
             if isExpanded, hasDetail {
                 VStack(alignment: .leading, spacing: 6) {

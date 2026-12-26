@@ -75,6 +75,7 @@ struct ConversationTranscriptEnvironment: Equatable, ViewModifier {
             .environment(\.conversationBackgroundTasks, values.conversationBackgroundTasks)
             .environment(\.conversationToolOutput, values.conversationToolOutput)
             .environment(\.promptImageLoader, values.promptImageLoader)
+            .environment(\.toolImageLoader, values.toolImageLoader)
             .environment(\.openAgentConversation, values.openAgentConversation)
             .environment(\.openURL, values.openURL)
     }

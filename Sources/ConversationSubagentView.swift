@@ -183,6 +183,7 @@ struct ConversationSubagentTranscript: View {
         }
         .modifier(FollowsLatestOutput())
         .environment(\.conversationToolOutput, nil)
+        .environment(\.toolImageLoader, nil)
         .environment(\.conversationSelection, selection)
         .environment(\.conversationExpansion, expansion)
         #if DEBUG
