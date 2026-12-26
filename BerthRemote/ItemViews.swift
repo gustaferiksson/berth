@@ -66,6 +66,7 @@ struct ItemBrowser: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .fill(openID == item.id ? Color.accentColor.opacity(0.18) : .clear)
                     )
+                    .accessibilityAddTraits(openID == item.id ? .isSelected : [])
                     .onAppear {
                         guard item.id == list?.items.last?.id, let cursor = list?.endCursor, list?.phase == .loaded, let scope else { return }
 
@@ -292,12 +293,13 @@ struct ItemDetailView: View {
             Text(client.notice ?? "")
         }
         .onChange(of: client.itemActions[key]) { old, new in
-            if old == .sending, new == nil, isSendingComment { comment = "" }
+            if old == .sending, new == nil, isSendingComment, client.state == .connected { comment = "" }
             if new != .sending { isSendingComment = false }
         }
         .task(id: client.state) {
             guard client.state == .connected else { return }
 
+            client.loadInbox()
             client.loadItemPage(repository: repository, number: number)
         }
     }

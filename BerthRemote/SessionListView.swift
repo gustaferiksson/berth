@@ -26,6 +26,7 @@ struct SessionListView: View {
     var body: some View {
         let offersItems = client.features.contains(RemoteItemFeature.name)
         let hasDetail = selection != nil || item != nil
+        let shownSessionID = item == nil ? selection : nil
 
         NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
             Group {
@@ -73,8 +74,8 @@ struct SessionListView: View {
             } message: {
                 Text(client.notice ?? "")
             }
-            .onChange(of: selection) {
-                UserDefaults.standard.set(selection, forKey: "remoteSession")
+            .onChange(of: shownSessionID) {
+                UserDefaults.standard.set(shownSessionID, forKey: "remoteSession")
             }
             .onChange(of: compactColumn) {
                 guard compactColumn == .sidebar, sizeClass == .compact else { return }
@@ -102,7 +103,8 @@ struct SessionListView: View {
                 ItemDetailView(repository: item.repository, number: item.number, title: item.title) {
                     segment = .sessions
                     self.item = nil
-                    compactColumn = .sidebar
+                    columnVisibility = .all
+                    if selection == nil { compactColumn = .sidebar }
                 }
                 .id(item.id)
             } else if let selection {
@@ -131,7 +133,7 @@ struct SessionListView: View {
             case .search:
                 segment = .sessions
                 columnVisibility = .all
-                isSearching = true
+                Task { isSearching = true }
 
             case .refresh: Task { await client.refresh() }
 
@@ -490,6 +492,7 @@ private struct SessionRow: View {
         )
         .accessibilityValue(session.isOpen ? Text("\(agent), Open on Mac") : Text(agent))
         .accessibilityHint("Opens the session")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .swipeActions(edge: .leading) {
             Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
                 .tint(.yellow)
