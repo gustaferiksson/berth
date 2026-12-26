@@ -127,6 +127,7 @@ final class ConversationModel {
     @ObservationIgnored private(set) lazy var openAgentAction = OpenAgentConversation { [weak self] in self?.openAgent(agentID: $0, toolUseID: $1) }
     @ObservationIgnored private(set) lazy var toolOutputAction = ConversationToolOutput { [weak self] in await self?.toolOutput(of: $0) }
     @ObservationIgnored private(set) lazy var promptImageAction = PromptImageLoader { [weak self] in await self?.promptImage(entryID: $0, index: $1) }
+    @ObservationIgnored private(set) lazy var toolImageAction = ToolImageLoader { [weak self] in await self?.toolImage(id: $0, variant: $1) }
 
     init(tabID: Tab.ID, store: Store) {
         self.tabID = tabID
@@ -617,6 +618,13 @@ final class ConversationModel {
         guard let url, let line = imageLines[TranscriptImages.promptImageID(entryID: entryID, index: index)] else { return nil }
 
         return await Task.detached { TranscriptImages.promptImage(entryID: entryID, index: index, in: url, line: line) }.value
+    }
+
+    func toolImage(id: String, variant: RemoteImageVariant) async -> Data? {
+        guard let url, let harness else { return nil }
+
+        let line = imageLines[id]
+        return await Task.detached { harness.readImage(id, variant, url, line) }.value
     }
 
     func openAgent(agentID: String?, toolUseID: String?) {

@@ -57,6 +57,7 @@ screen conversation-plan .gallery.png "" $WIDTH "$CONV -snapshotConversationStat
 screen conversation-slash .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationSlashCommands YES"
 screen conversation-codex .conversation.png ComposerTextView $WIDTH "$CONV -codexEnabled YES -snapshotConversationAgent codex -snapshotConversationStatus idle"
 screen conversation-delegates .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle -groupingMode tasks -snapshotConversationDelegates YES"
+screen conversation-tool-images .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle -snapshotConversationToolImages YES"
 screen conversation-narrow .conversation.png ComposerTextView $NARROW "$CONV -snapshotConversationStatus idle"
 screen sessions-task "" ComposerTextView $WIDTH "$TASKS -reviewEnabled NO"
 screen sessions-busy "" VisibleDropTerminalView $WIDTH "-snapshotBusySidebar YES -snapshotSelectSession busy-web-needs"

@@ -964,7 +964,7 @@ extension Snapshot {
             assistant(3, [use("t12", "SendMessage", ["to": "agent-docs", "message": "Also check the CSV header."])]),
             result("t12", "", 1, [:]),
             assistant(30, [use("t9", "Read", ["file_path": "\(conversationFolder)/docs/columns.md"])]),
-        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + delegateResultRecords(base: base) + delegateRecords(base: base, assistant: assistant, use: use, result: result) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + stoppedAgentRecords(base: base, assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use)
+        ] + pendingRecords(assistant: assistant, use: use, result: result) + queuedRecords(base: base) + imageOnlyRecords(base: base) + pastedImageRecords(base: base) + gappedImageRecords(base: base) + narrowImageRecords(base: base) + mentionRecords(base: base) + apiErrorRecords(base: base) + delegateResultRecords(base: base) + delegateRecords(base: base, assistant: assistant, use: use, result: result) + advisorRecords(base: base) + movedShellRecords(base: base) + runningShellRecords(base: base) + scriptRecords(base: base, assistant: assistant, use: use, result: result) + queuedScriptRecords(base: base, assistant: assistant, use: use, result: result) + overlappingShellRecords(base: base) + monitorRecords(assistant: assistant, use: use, result: result) + stoppedAgentRecords(base: base, assistant: assistant, use: use, result: result) + waitingRecords(assistant: assistant, use: use) + toolImageRecords(base: base, assistant: assistant, use: use)
         let repetitions = UserDefaults.standard.integer(forKey: "snapshotConversationRepeat")
         guard repetitions > 1 else { return records }
 
@@ -999,6 +999,20 @@ extension Snapshot {
             return true
         }
         return image.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: format, properties: [:]) } ?? Data()
+    }
+
+    private static func toolImageRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any], assistant: (TimeInterval, [[String: Any]]) -> [String: Any], use: (String, String, [String: Any]) -> [String: Any]) -> [[String: Any]] {
+        guard UserDefaults.standard.bool(forKey: "snapshotConversationToolImages") else { return [] }
+
+        let sizes = [NSSize(width: 480, height: 270), NSSize(width: 180, height: 390), NSSize(width: 320, height: 240), NSSize(width: 480, height: 270), NSSize(width: 480, height: 270), NSSize(width: 480, height: 270)]
+        let images: [[String: Any]] = sizes.map { ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": fixtureImage(size: $0).base64EncodedString()]] }
+        let rendered: [[String: Any]] = [["type": "tool_result", "tool_use_id": "timages", "content": [["type": "text", "text": "Rendered 6 screens"]] + images]]
+        return [
+            base("user", 1, ["role": "user", "content": "Show me the export screens."]),
+            assistant(2, [use("timages", "REPL", ["code": "await Read({file_path: 'export.png'})", "description": "Look at the export screens"])]),
+            base("user", 1, ["role": "user", "content": rendered]),
+            assistant(2, [["type": "text", "text": "The export screens now show the plan name."]]),
+        ]
     }
 
     private static func imageOnlyRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {

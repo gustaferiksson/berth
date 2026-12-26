@@ -187,6 +187,7 @@ struct ConversationView: View {
             .environment(\.conversationBackgroundTasks, isShown ? store.backgroundTasks : [])
             .environment(\.openURL, store.linkOpeningAction)
             .environment(\.promptImageLoader, model.promptImageAction)
+            .environment(\.toolImageLoader, model.toolImageAction)
             .accessibilityLabel("Conversation")
             .task(id: isShown) {
                 guard isShown else { return }
@@ -660,7 +661,8 @@ struct ConversationTurnView: View, Equatable {
             guard case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true else { return .part(view) }
 
             let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
-            return .fold(view, label: foldLabel(calls: calls, live: live, workCount: workCount), state: live == nil ? .finished : waitingFor != nil ? .waiting : .running)
+            let state: ConversationToolState = live == nil ? .finished : waitingFor != nil ? .waiting : .running
+            return .fold(view, label: foldLabel(calls: calls, live: live, workCount: workCount), state: state, images: calls.flatMap { $0.result?.imageRefs ?? [] })
         }
         let notice = turn.notice.flatMap { notice in turn.noticeSymbol.map { ConversationTurnPiece.notice(notice, symbol: $0) } }
         let prompt = turn.prompt.map { ConversationTurnPiece.prompt($0, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty) }
@@ -694,7 +696,7 @@ enum ConversationTurnPiece: Equatable, Identifiable {
     case notice(RemoteEntry, symbol: String)
     case prompt(RemoteEntry, selectionID: String, isShellRunning: Bool)
     case part(ConversationPartView)
-    case fold(ConversationPartView, label: String, state: ConversationToolState)
+    case fold(ConversationPartView, label: String, state: ConversationToolState, images: [RemoteImageRef])
     case changedFiles(FileChanges)
     case interrupted
     case working(Agent, since: Date?)
@@ -704,7 +706,7 @@ enum ConversationTurnPiece: Equatable, Identifiable {
         case .compaction: "compaction"
         case .notice: "notice"
         case .prompt: "prompt"
-        case let .part(view), let .fold(view, _, _): "part:\(view.part.id)"
+        case let .part(view), let .fold(view, _, _, _): "part:\(view.part.id)"
         case .changedFiles: "changes"
         case .interrupted: "interrupted"
         case .working: "working"
@@ -747,8 +749,8 @@ struct ConversationTurnPieceView: View {
         case let .part(view):
             view.equatable()
 
-        case let .fold(view, label, state):
-            ConversationFold(id: view.part.id, label: label, state: state) { view.equatable() }
+        case let .fold(view, label, state, images):
+            ConversationFold(id: view.part.id, label: label, state: state, images: images) { view.equatable() }
 
         case let .changedFiles(changes):
             changedFiles(changes)
@@ -878,6 +880,7 @@ private struct ConversationFold<Content: View>: View {
     let id: String
     let label: String
     let state: ConversationToolState
+    let images: [RemoteImageRef]
     @ViewBuilder let content: Content
 
     @Environment(\.ghosttyTheme) private var theme
@@ -904,6 +907,8 @@ private struct ConversationFold<Content: View>: View {
                             .frame(width: 1)
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                ConversationToolImages(refs: images)
             }
         }
         .clipped()
