@@ -793,25 +793,25 @@ private struct NewSessionView: View {
     var body: some View {
         NavigationStack {
             sessionForm
-            .navigationTitle("New Session")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
+                .navigationTitle("New Session")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Start", action: start)
+                            .disabled(folder.isEmpty)
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Start", action: start)
-                        .disabled(folder.isEmpty)
+                .onAppear {
+                    if folder.isEmpty { folder = client.folders.first ?? "" }
+                    client.loadLaunchOptions()
                 }
-            }
-            .onAppear {
-                if folder.isEmpty { folder = client.folders.first ?? "" }
-                client.loadLaunchOptions()
-            }
-            .onChange(of: client.launchOptions, initial: true) {
-                usesWorktree = client.launchOptions?.startsInWorktree ?? false
-            }
+                .onChange(of: client.launchOptions, initial: true) {
+                    usesWorktree = client.launchOptions?.startsInWorktree ?? false
+                }
         }
     }
 
