@@ -11,8 +11,8 @@ struct SessionListView: View {
         return UserDefaults.standard.string(forKey: "remoteSession")
     }()
 
-    @State private var columnVisibility = NavigationSplitViewVisibility.all
-    @State private var isListOverlaid = false
+    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
+    @State private var isListOverlaid: Bool?
 
     @FocusState private var isSearching: Bool
 
@@ -161,7 +161,7 @@ struct SessionListView: View {
             }
             .onChange(of: selection) {
                 UserDefaults.standard.set(selection, forKey: "remoteSession")
-                if isListOverlaid, selection != nil { columnVisibility = .detailOnly }
+                if isListOverlaid == true, selection != nil { columnVisibility = .detailOnly }
             }
             .task {
                 #if DEBUG
@@ -185,7 +185,7 @@ struct SessionListView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width < 780 } action: { isListOverlaid = $0 }
-        .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid && selection != nil ? .detailOnly : .all }
+        .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && selection != nil ? .detailOnly : .all }
         .focusedSceneValue(keyboard)
         .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
             keyboard.available = canStartSession ? [.newSession] : []
