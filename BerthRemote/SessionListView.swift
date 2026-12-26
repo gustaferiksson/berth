@@ -154,6 +154,11 @@ struct SessionListView: View {
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
             }
+            .alert("Berth", isPresented: Binding { client.notice != nil && selection == nil && !isStartingSession } set: { if !$0 { client.notice = nil } }) {
+                Button("OK") {}
+            } message: {
+                Text(client.notice ?? "")
+            }
             .onChange(of: selection) {
                 UserDefaults.standard.set(selection, forKey: "remoteSession")
             }

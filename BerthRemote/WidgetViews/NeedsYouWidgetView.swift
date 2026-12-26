@@ -9,7 +9,7 @@ struct NeedsYouWidgetView: View {
 
     var body: some View {
         switch family {
-        case .accessoryInline: inline
+        case .accessoryInline: summary
         case .accessoryCircular: circular
         case .accessoryRectangular: rectangular
         case .systemMedium: medium
@@ -17,8 +17,8 @@ struct NeedsYouWidgetView: View {
         }
     }
 
-    private var inline: some View {
-        Label(count == 0 ? "All clear" : "\(count) need you", systemImage: count == 0 ? "checkmark.circle" : "bell.badge")
+    private var summary: some View {
+        Label(count == 0 ? "All clear" : count == 1 ? "1 needs you" : "\(count) need you", systemImage: count == 0 ? "checkmark.circle" : "bell.badge")
     }
 
     private var circular: some View {
@@ -38,7 +38,7 @@ struct NeedsYouWidgetView: View {
 
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(count == 0 ? "All clear" : "\(count) need you", systemImage: count == 0 ? "checkmark.circle" : "bell.badge")
+            summary
                 .font(.headline)
                 .widgetAccentable()
             ForEach(snapshot.needsYou.prefix(2)) { item in

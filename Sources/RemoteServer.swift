@@ -1402,7 +1402,7 @@ final class RemoteServer {
         guard let agent, Store.isEnabled(agent), agent.harness.supports(.remote) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown agent")), to: connection) }
 
         let sendsOnLaunch = agent.harness.launchPromptVariable != nil
-        guard !sendsOnLaunch || !start.prompt.isEmpty else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) needs an opening prompt, so it wasn't started")), to: connection) }
+        guard !sendsOnLaunch || !start.prompt.isEmpty else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) needs an opening prompt, so it wasn’t started")), to: connection) }
 
         let checkout: NewSessionCheckout = switch start.checkout {
         case .main: .main

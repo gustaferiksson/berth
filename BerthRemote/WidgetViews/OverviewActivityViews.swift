@@ -111,7 +111,7 @@ struct OverviewRowView: View {
                         .lineLimit(1, reservesSpace: true)
                     Text(verbatim: row.repo)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                         .layoutPriority(1)
                 }
@@ -120,7 +120,7 @@ struct OverviewRowView: View {
                 if let since = row.since {
                     Text(timerInterval: since...since.addingTimeInterval(86_400), pauseTime: nil, countsDown: false, showsHours: true)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
                         .multilineTextAlignment(.trailing)
@@ -136,7 +136,7 @@ struct OverviewRowView: View {
                 }
             }
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondary)
             .lineLimit(1, reservesSpace: true)
             .padding(.leading, glyphWidth + 8)
         }
