@@ -18,12 +18,14 @@ enum SessionTiming {
 struct SessionView: View {
     let sessionID: String
 
+    static let readableWidth: CGFloat = 720
     private static let controlsInset: CGFloat = 24
     private static let keyboardInset: CGFloat = 8
 
     @Environment(RemoteClient.self) private var client
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var scroller = TranscriptScroller()
     @ScaledMetric(relativeTo: .subheadline) private var scrollButtonHeight: CGFloat = 36
     @State private var isKeyboardUp = false
@@ -88,7 +90,7 @@ struct SessionView: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {
-                if let tasks = activity?.tasks, !tasks.isEmpty {
+                if let tasks = activity?.tasks, !tasks.isEmpty, verticalSizeClass != .compact || session?.status != "waiting" {
                     RunningStrip(tasks: tasks) { isShowingRunning = true }
                 }
                 ConnectionStatus()
@@ -141,6 +143,7 @@ struct SessionView: View {
             }
             .padding(.horizontal, isKeyboardUp ? Self.keyboardInset : Self.controlsInset)
             .padding(.bottom, isKeyboardUp ? Self.keyboardInset : Self.controlsInset)
+            .frame(maxWidth: Self.readableWidth)
             .animation(.smooth(duration: 0.25), value: isKeyboardUp)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isKeyboardUp = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isKeyboardUp = false }

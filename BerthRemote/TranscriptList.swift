@@ -98,7 +98,8 @@ private struct TranscriptRowView: View {
         content
             .modifier(ConversationStyle())
             .padding(.horizontal)
-            .frame(width: width, alignment: .leading)
+            .frame(maxWidth: SessionView.readableWidth, alignment: .leading)
+            .frame(width: width)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { context.heightChanged(row.id, $0) }
             .frame(maxHeight: .infinity, alignment: .top)
