@@ -174,6 +174,7 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
 
     private let scroller: TranscriptScroller
     private let scrollView = UIScrollView()
+    private let content = UIView()
     private var items: [Item] = []
     private var indexes: [String: Int] = [:]
     private var hosts: [String: UIHostingController<TranscriptRowView>] = [:]
@@ -210,6 +211,7 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         scrollView.keyboardDismissMode = .interactive
         scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.delegate = self
+        scrollView.addSubview(content)
         view = scrollView
     }
 
@@ -257,8 +259,9 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.scrollView.contentOffset = end }
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
+    // UIKit updates its edge blur in the scroll view's own layout, so the offset has to be set before it.
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
         guard !isArranging else { return }
 
         let isScroll = !needsArrange && scrollView.bounds.size == arrangedSize
@@ -311,6 +314,7 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         for (id, host) in hosts where host.view.superview != nil && indexes[id].map(mounted.contains) != true { host.view.removeFromSuperview() }
         let place = { [self] in
             scrollView.contentSize = CGSize(width: bounds.width, height: contentHeight)
+            content.frame = CGRect(origin: .zero, size: scrollView.contentSize)
             for index in mounted {
                 guard let row = hosts[items[index].row.id]?.view else { continue }
 
@@ -385,7 +389,7 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
             }
             if host.view.superview == nil {
                 host.view.isHidden = true
-                scrollView.addSubview(host.view)
+                content.addSubview(host.view)
             }
             if known == nil { host.didMove(toParent: self) }
 
