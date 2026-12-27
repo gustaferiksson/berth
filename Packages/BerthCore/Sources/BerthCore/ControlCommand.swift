@@ -48,6 +48,7 @@ public enum ControlCommand {
            berth sim type <text> [--json]
            berth sim swipe <x1> <y1> <x2> <y2> [--json]
            berth sim button home|lock|side-button|siri [--json]
+           berth sim hinge open|closed [--json]
            berth show-pr <number|url> [--repo <path>] [--json]
            berth compacting
            berth review mark <path>:<start>[-<end>] [--note <text>] ... [--base <ref>] [--json]
@@ -443,6 +444,11 @@ public enum ControlCommand {
             guard positional.count == 1, let appearance = SimulatorAppearance(rawValue: positional[0]) else { throw UsageError(message: "Pass light or dark") }
 
             request.text = appearance.rawValue
+
+        case .simHinge:
+            guard positional.count == 1, let hinge = SimulatorHinge(rawValue: positional[0]) else { throw UsageError(message: "Pass open or closed") }
+
+            request.text = hinge.rawValue
 
         case .simTap, .simType, .simSwipe, .simButton:
             let input = try simulatorInput(for: request, positional: positional)

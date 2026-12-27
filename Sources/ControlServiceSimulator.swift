@@ -48,7 +48,7 @@ extension ControlService {
 
         default: break
         }
-        let isInput = [.simSnapshot, .simTap, .simType, .simSwipe, .simButton].contains(request.operation)
+        let isInput = [.simSnapshot, .simTap, .simType, .simSwipe, .simButton, .simHinge].contains(request.operation)
         if isInput, !model.hasAXe { return .failure(Self.needsAXe) }
         guard device.isBooted else { return .failure("\(device.name) is \(model.state(of: device).lowercased()). Run berth sim boot first") }
 
@@ -180,6 +180,14 @@ extension ControlService {
             case let .success(json):
                 let outline = AXeOutline.render(Data(json.utf8))
                 return outline.isEmpty ? .failure("The screen has no readable elements") : ControlResponse(text: outline)
+            }
+        }
+        if request.operation == .simHinge {
+            guard let hinge = request.text.flatMap(SimulatorHinge.init(rawValue:)) else { return .failure("Pass open or closed") }
+
+            switch await model.setHinge(hinge, of: udid) {
+            case let .failure(error): return .failure(error.message)
+            case .success: return ControlResponse(text: "\(device.name) is \(hinge.rawValue)")
             }
         }
         guard let input = request.input else { return .failure("Missing input") }

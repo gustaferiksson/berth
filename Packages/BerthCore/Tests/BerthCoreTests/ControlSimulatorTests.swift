@@ -38,6 +38,7 @@ struct ControlSimulatorTests {
         #expect(try parse(["install", "/abs/App.app"]).request == request(.simInstall, path: "/abs/App.app"))
         #expect(try parse(["openurl", "myapp://open?id=1"]).request == request(.simOpenURL, url: "myapp://open?id=1"))
         #expect(try parse(["appearance", "dark"]).request == request(.simAppearance, text: "dark"))
+        #expect(try parse(["hinge", "open"]).request == request(.simHinge, text: "open"))
     }
 
     @Test func screenshotDefaultsToATemporaryPNG() throws {
@@ -75,7 +76,7 @@ struct ControlSimulatorTests {
             [], ["bogus"], ["devices", "extra"], ["devices", "--bogus"], ["boot", "a", "b"], ["boot", ""], ["shutdown", "all"],
             ["install"], ["install", "a", "b"], ["launch"], ["launch", "bad id"], ["launch", "a;b"], ["launch", "a", "b"],
             ["openurl"], ["openurl", "file:///etc/passwd"], ["openurl", "javascript:alert(1)"], ["openurl", "a", "b"],
-            ["appearance"], ["appearance", "sepia"],
+            ["appearance"], ["appearance", "sepia"], ["hinge"], ["hinge", "ajar"],
             ["log", "--last"], ["log", "--last", "5"], ["log", "--last", "0s"], ["log", "--last", "25h"], ["log", "--last", "-5s"], ["log", "--process"], ["log", "extra"],
             ["tap"], ["tap", "1"], ["tap", "a", "b"], ["tap", "-1", "5"], ["tap", "1", "9999"], ["tap", "nan", "1"], ["tap", "--label"], ["tap", "--label", "A", "--id", "b"], ["tap", "--label", "A", "1", "2"],
             ["type"], ["type", "caf\u{E9}"], ["type", "a", "b"],
@@ -95,7 +96,7 @@ struct ControlSimulatorTests {
     }
 
     @Test func usageListsEverySimulatorCommand() {
-        for name in ["devices", "boot", "shutdown", "delete", "screenshot", "install", "launch", "openurl", "appearance", "log", "snapshot", "tap", "type", "swipe", "button"] {
+        for name in ["devices", "boot", "shutdown", "delete", "screenshot", "install", "launch", "openurl", "appearance", "log", "snapshot", "tap", "type", "swipe", "button", "hinge"] {
             #expect(ControlCommand.usage.contains("berth sim \(name)"), "\(name)")
         }
     }
