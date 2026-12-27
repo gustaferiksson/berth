@@ -14,7 +14,7 @@ public enum ControlOp: String, Codable, Sendable {
     case browserBack = "browser-back", browserForward = "browser-forward", browserEval = "browser-eval"
     case simDevices = "sim-devices", simBoot = "sim-boot", simShutdown = "sim-shutdown", simDelete = "sim-delete", simScreenshot = "sim-screenshot"
     case simInstall = "sim-install", simLaunch = "sim-launch", simOpenURL = "sim-openurl", simAppearance = "sim-appearance", simLog = "sim-log"
-    case simSnapshot = "sim-snapshot", simTap = "sim-tap", simType = "sim-type", simSwipe = "sim-swipe", simButton = "sim-button"
+    case simSnapshot = "sim-snapshot", simTap = "sim-tap", simType = "sim-type", simSwipe = "sim-swipe", simButton = "sim-button", simHinge = "sim-hinge"
     case capabilities
     case delegateTask = "delegate-task", delegateStatus = "delegate-status", delegateWait = "delegate-wait", delegateSend = "delegate-send", delegateCancel = "delegate-cancel", delegateList = "delegate-list", delegateInbox = "delegate-inbox"
 

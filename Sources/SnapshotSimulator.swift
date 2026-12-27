@@ -1,8 +1,10 @@
 #if DEBUG
 import AppKit
 import BerthCore
+import CoreImage
 import Darwin
 import Foundation
+import SwiftUI
 
 extension Snapshot {
     static let simulatorPressName = UserDefaults.standard.string(forKey: "snapshotSimulatorPress")
@@ -118,8 +120,12 @@ extension Snapshot {
 
         let live = Task { await model.showLive(of: device.udid, scale: .fit) }
         let deadline = ContinuousClock.now + .seconds(20)
-        while model.activeHelper(for: device.udid) == nil, ContinuousClock.now < deadline {
+        while model.activeHelper(for: device.udid) == nil, model.activeDisplays[device.udid] == nil, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
+        }
+        if model.activeDisplays[device.udid] != nil {
+            live.cancel()
+            await probeSimulatorFold(model: model, device: device, folder: fixedHome)
         }
         guard model.activeHelper(for: device.udid) != nil else { fail("the helper did not become ready") }
 
@@ -141,6 +147,57 @@ extension Snapshot {
         if only == nil { await probeSimulatorMapping(model: model, device: device) }
         live.cancel()
         exit(0)
+    }
+
+    private static func probeSimulatorFold(model: SimulatorModel, device: SimulatorDevice, folder: String) async -> Never {
+        let udid = device.udid
+        let screen = SimulatorScreen(
+            frames: model.frames, hasFrame: .constant(false), aspect: .constant(nil), isVisible: .constant(true), activeHelper: { nil },
+            onPointer: { start, end, size in Task { await model.send(pointerFrom: start, to: end, in: size, device: udid) } },
+            onTouch: { _, _, _ in nil }, onKey: { _, _ in }, onScreenChange: { _ in }
+        )
+        var failures = 0
+        for hinge in SimulatorHinge.allCases {
+            if case let .failure(error) = await model.setHinge(hinge, of: udid) { fail(error.message) }
+
+            _ = await SimctlRunner.run(arguments: ["simctl", "terminate", udid, "com.apple.Preferences"])
+            _ = await SimctlRunner.run(arguments: ["simctl", "launch", udid, "com.apple.Preferences"])
+            guard let points = model.screenSizes[udid] else { fail("no screen size with the device \(hinge.rawValue)") }
+
+            let host = NSHostingView(rootView: screen.frame(width: points.width, height: points.height))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: points), styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            let live = Task { await model.showLive(of: udid, scale: .fit) }
+            try? await Task.sleep(for: .seconds(6))
+            host.layoutSubtreeIfNeeded()
+            guard let view = model.frames.view as? SimulatorScreen.ScreenView, let aspect = model.frames.aspect, let surface = model.frames.surface,
+                  let context = CGContext(data: nil, width: Int(points.width), height: Int(points.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { fail("no live frame with the device \(hinge.rawValue)") }
+
+            // render(in:) leaves out IOSurface contents.
+            let frame = CIImage(ioSurface: surface)
+            view.screenLayer.contents = CIContext().createCGImage(frame, from: frame.extent)
+            view.layer?.render(in: context)
+            let path = folder + "/\(hinge.rawValue).png"
+            if let image = context.makeImage() { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(filePath: path)) }
+
+            let before = await model.runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid])
+            guard case let .success(outline) = before, let row = AXeOutline.frame(ofLabel: "Accessibility", in: Data(outline.utf8)) else { fail("no Settings row with the device \(hinge.rawValue)") }
+
+            let click = CGPoint(x: row.midX, y: row.midY)
+            view.onPointer(click, click, view.bounds.size)
+            try? await Task.sleep(for: .seconds(3))
+            let isTapped = await model.runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]) != before
+            let isFitted = abs(aspect / (points.width / points.height) - 1) < 0.01
+            if !isFitted || !isTapped || model.streamNote != nil { failures += 1 }
+            print("FOLD \(hinge.rawValue) fitted \(isFitted) tapped \(isTapped) note \(model.streamNote ?? "none") screen \(Int(points.width))x\(Int(points.height)) \(path)")
+            live.cancel()
+            await live.value
+        }
+        print(failures == 0 ? "FOLD PASS" : "FOLD FAIL")
+        exit(failures == 0 ? 0 : 1)
     }
 
     private static func probeSimulatorMapping(model: SimulatorModel, device: SimulatorDevice) async {

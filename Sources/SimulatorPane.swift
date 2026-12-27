@@ -20,6 +20,7 @@ struct SimulatorPane: View {
         let isVisible: Bool
         let hasAXe: Bool
         let scale: SimulatorScale
+        let display: Int?
     }
 
     private struct MacDisplay: Equatable {
@@ -50,7 +51,8 @@ struct SimulatorPane: View {
         let scaleHelp = store.simulatorScale != .fit && screenSize == nil ? "Scale uses Fit until display measurements are available" : "Scale"
         let refusal = model.capRefusal
         let error = model.errorMessage == refusal?.message ? nil : model.errorMessage
-        let needsAXe = !model.hasAXe && (model.helperExecutable == nil || model.helperFailed)
+        let hasSeveralScreens = device.map { model.activeDisplays[$0.udid] != nil } ?? false
+        let needsAXe = !model.hasAXe && (model.helperExecutable == nil || model.helperFailed || hasSeveralScreens)
         VStack(alignment: .leading, spacing: 0) {
             SimulatorHeader(store: store, model: model, device: device, state: state, session: session, scaleHelp: scaleHelp)
             if error != nil || model.screenshotMessage != nil || refusal != nil || needsAXe || model.streamNote != nil {
@@ -122,7 +124,7 @@ struct SimulatorPane: View {
 
             await model.loadChrome(for: device)
         }
-        .task(id: LiveView(session: session, udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe, scale: store.simulatorScale)) {
+        .task(id: LiveView(session: session, udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe, scale: store.simulatorScale, display: device.flatMap { model.activeDisplays[$0.udid]?.id })) {
             guard isScreenVisible, state == "Booted", let udid = device?.udid else { return }
 
             await model.showLive(of: udid, scale: store.simulatorScale)
@@ -312,6 +314,19 @@ private struct SimulatorHeader: View {
                 if model.hasActiveHelper {
                     Button("Side Button") { model.press(button: .side) }
                 }
+                if let device, let display = model.activeDisplays[device.udid] {
+                    Picker("Hinge", selection: Binding {
+                        display.hinge
+                    } set: { hinge in
+                        Task {
+                            model.errorMessage = nil
+                            if case let .failure(error) = await model.setHinge(hinge, of: device.udid) { model.errorMessage = error.message }
+                        }
+                    }) {
+                        ForEach(SimulatorHinge.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                }
             } label: {
                 BrowserHeader.controlIcon("ellipsis.circle")
             }
@@ -371,6 +386,7 @@ struct SimulatorScreen: NSViewRepresentable {
         var onKey: (UInt16, SimulatorHelperProtocol.Direction) -> Void = { _, _ in }
         var onScreenChange: (NSScreen?) -> Void = { _ in }
         let frames: SimulatorFrameSink
+        let screenLayer = CALayer()
         private var pointerStart: CGPoint?
         private var pointerDrag: Drag?
         private var scrollDrag: Drag?
@@ -383,13 +399,25 @@ struct SimulatorScreen: NSViewRepresentable {
             self.frames = frames
             super.init(frame: .zero)
             wantsLayer = true
-            layer?.contentsGravity = .resizeAspect
-            layer?.magnificationFilter = .trilinear
+            screenLayer.contentsGravity = .resizeAspect
+            screenLayer.magnificationFilter = .trilinear
+            layer?.addSublayer(screenLayer)
         }
 
         @available(*, unavailable)
         required init?(coder _: NSCoder) {
             fatalError("init(coder:) is not used")
+        }
+
+        override func layout() {
+            super.layout()
+            let isUpright = frames.rotation.isMultiple(of: 180)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            screenLayer.setAffineTransform(CGAffineTransform(rotationAngle: -CGFloat(frames.rotation) * .pi / 180))
+            screenLayer.bounds.size = isUpright ? bounds.size : CGSize(width: bounds.height, height: bounds.width)
+            screenLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            CATransaction.commit()
         }
 
         override func viewDidMoveToWindow() {
@@ -577,7 +605,7 @@ struct SimulatorScreen: NSViewRepresentable {
 
         override func viewDidChangeBackingProperties() {
             super.viewDidChangeBackingProperties()
-            layer?.contentsScale = window?.backingScaleFactor ?? 2
+            screenLayer.contentsScale = window?.backingScaleFactor ?? 2
             if let window { onScreenChange(window.screen) }
         }
 
@@ -596,7 +624,7 @@ struct SimulatorScreen: NSViewRepresentable {
         view.onVisibilityChange = { visible in
             if isVisible != visible { isVisible = visible }
         }
-        frames.attach(to: view) {
+        frames.attach(to: view, layer: view.screenLayer) {
             let ratio = frames.aspect
             if (ratio != nil) != hasFrame { hasFrame = ratio != nil }
             if let ratio, ratio != aspect { aspect = ratio }

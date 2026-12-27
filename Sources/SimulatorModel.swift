@@ -97,8 +97,10 @@ private final nonisolated class SimctlProcess: @unchecked Sendable {
 
 final class SimulatorFrameSink: NSObject {
     private(set) var latest: CGImage?
-    private var surface: IOSurface?
+    private(set) var surface: IOSurface?
+    private(set) var rotation = 0
     private(set) weak var view: NSView?
+    private weak var layer: CALayer?
     private var displayLink: CADisplayLink?
     var onFrame: (() -> Void)?
 
@@ -107,21 +109,25 @@ final class SimulatorFrameSink: NSObject {
     #endif
 
     var aspect: CGFloat? {
-        if let surface { return CGFloat(IOSurfaceGetWidth(surface)) / CGFloat(IOSurfaceGetHeight(surface)) }
+        if let surface {
+            let mounted = CGFloat(IOSurfaceGetWidth(surface)) / CGFloat(IOSurfaceGetHeight(surface))
+            return rotation.isMultiple(of: 180) ? mounted : 1 / mounted
+        }
 
         return latest.map { CGFloat($0.width) / CGFloat($0.height) }
     }
 
-    func attach(to view: NSView, screen: NSScreen? = nil, onFrame: (() -> Void)? = nil) {
+    func attach(to view: NSView, layer: CALayer? = nil, screen: NSScreen? = nil, onFrame: (() -> Void)? = nil) {
         displayLink?.invalidate()
         self.view = view
+        self.layer = layer ?? view.layer
         self.onFrame = onFrame
         let selector = #selector(presentSurface(_:))
         let link = screen?.displayLink(target: self, selector: selector) ?? view.displayLink(target: self, selector: selector)
         link.isPaused = true
         link.add(to: .main, forMode: .common)
         displayLink = link
-        view.layer?.contents = latest
+        self.layer?.contents = latest
         damage()
     }
 
@@ -136,17 +142,26 @@ final class SimulatorFrameSink: NSObject {
 
     func push(_ image: CGImage) {
         surface = nil
+        rotate(to: 0)
         displayLink?.isPaused = true
         latest = image
-        view?.layer?.contents = image
+        layer?.contents = image
         onFrame?()
     }
 
-    func push(_ surface: IOSurface) {
+    func push(_ surface: IOSurface, rotation: Int = 0) {
         latest = nil
         self.surface = surface
+        rotate(to: rotation)
         damage()
         onFrame?()
+    }
+
+    private func rotate(to degrees: Int) {
+        guard rotation != degrees else { return }
+
+        rotation = degrees
+        view?.needsLayout = true
     }
 
     func damage() {
@@ -157,7 +172,7 @@ final class SimulatorFrameSink: NSObject {
 
     @objc private func presentSurface(_ link: CADisplayLink) {
         link.isPaused = true
-        guard let surface, let layer = view?.layer else { return }
+        guard let surface, let layer else { return }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -172,7 +187,7 @@ final class SimulatorFrameSink: NSObject {
         latest = nil
         surface = nil
         displayLink?.isPaused = true
-        view?.layer?.contents = nil
+        layer?.contents = nil
         onFrame?()
     }
 }
@@ -194,6 +209,7 @@ final class SimulatorModel {
     private(set) var transitions: [String: String] = [:]
     private(set) var axePath: String?
     private(set) var screenSizes: [String: CGSize] = [:]
+    private(set) var activeDisplays: [String: SimulatorDisplay] = [:]
     private(set) var streamNote: String?
     private var activeHelper: SimulatorHelperClient?
     private(set) var helperFailed = false
@@ -211,6 +227,7 @@ final class SimulatorModel {
     @ObservationIgnored private var liveUDID: String?
     @ObservationIgnored private var isInputBusy = false
     @ObservationIgnored private var loadingScreenSizes: Set<String> = []
+    @ObservationIgnored private var singleScreenDevices: Set<String> = []
     @ObservationIgnored private var developerDirectory = ""
     @ObservationIgnored private var deviceTypeBundles: [String: String]?
     @ObservationIgnored private var loadingChromes: Set<String> = []
@@ -266,10 +283,46 @@ final class SimulatorModel {
         #endif
         guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with brew install axe")) }
 
+        // AXe 1 reports success on an iPhone Duo without the touch arriving.
+        if ["tap", "type", "swipe", "button", "hinge"].contains(arguments.first), await !drivesSeveralScreens(axe: axePath),
+           await SimulatorDisplay.inUse(among: Self.displays(of: udid)) != nil {
+            return .failure(SimulatorError("A simulator with two screens needs AXe 2 or later. Update it with: brew upgrade axe"))
+        }
+
         let result = await axe.run(executable: axePath, udid: udid, arguments: arguments, stdin: stdin)
         guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "AXe failed" : result.output)) }
 
         return .success(result.output)
+    }
+
+    private func drivesSeveralScreens(axe path: String) async -> Bool {
+        let version = await SimctlRunner.run(executable: path, arguments: ["--version"], timeout: .seconds(5))
+        return AXeCommand.drivesSeveralScreens(version: version.output)
+    }
+
+    private static func displays(of udid: String) async -> [SimulatorDisplay] {
+        let result = await SimctlRunner.run(arguments: ["devicectl", "--quiet", "device", "info", "displays", "--device", udid, "--json-output", "-"], timeout: .seconds(5))
+        return result.status == 0 ? SimulatorDisplay.integrated(devicectl: Data(result.output.utf8)) : []
+    }
+
+    private func loadActiveDisplay(of udid: String) async {
+        guard !singleScreenDevices.contains(udid) else { return }
+
+        let displays = await Self.displays(of: udid)
+        if displays.count == 1 { singleScreenDevices.insert(udid) }
+        guard let active = SimulatorDisplay.inUse(among: displays), activeDisplays[udid] != active else { return }
+
+        activeDisplays[udid] = active
+        screenSizes[udid] = active.points
+    }
+
+    func setHinge(_ hinge: SimulatorHinge, of udid: String) async -> Result<String, SimulatorError> {
+        await loadActiveDisplay(of: udid)
+        guard activeDisplays[udid] != nil else { return .failure(SimulatorError("This simulator has one screen and no hinge")) }
+
+        let result = await runAxe(udid: udid, arguments: ["hinge", "set", hinge.rawValue, "--udid", udid])
+        if case .success = result { await loadActiveDisplay(of: udid) }
+        return result
     }
 
     func loadScreenSize(of udid: String) async -> CGSize? {
@@ -507,21 +560,28 @@ final class SimulatorModel {
             if self.liveID == liveID { stopStream() }
         }
 
+        await loadActiveDisplay(of: udid)
+        guard self.liveID == liveID, !Task.isCancelled else { return }
+
+        let activeDisplay = activeDisplays[udid]
+
         if let executable = helperExecutable {
             for attempt in 1...2 {
                 let client = SimulatorHelperClient()
                 helper = client
-                let reason = await client.run(executable: executable, udid: udid) { event in
+                let reason = await client.run(executable: executable, udid: udid, display: activeDisplay) { event in
                     guard self.liveID == liveID else { return }
 
                     switch event {
                     case let .ready(points, _, surface, _):
-                        screenSizes[udid] = points
-                        activeHelper = client
-                        frames.push(surface)
+                        if activeDisplay == nil {
+                            screenSizes[udid] = points
+                            activeHelper = client
+                        }
+                        frames.push(surface, rotation: activeDisplay?.rotation ?? 0)
 
                     case let .surface(surface):
-                        frames.push(surface)
+                        frames.push(surface, rotation: activeDisplay?.rotation ?? 0)
 
                     case .frame:
                         frames.damage()
@@ -537,7 +597,7 @@ final class SimulatorModel {
                 if attempt == 2 {
                     helperFailed = true
                     let reason = reason.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                    streamNote = hasAXe ? "\(reason), so input and the live view use AXe." : "\(reason)."
+                    streamNote = hasAXe && activeDisplay == nil ? "\(reason), so input and the live view use AXe." : "\(reason)."
                     break
                 }
 
@@ -546,7 +606,8 @@ final class SimulatorModel {
             }
         }
 
-        if let axePath {
+        // AXe streams one chosen screen at about one frame a second.
+        if activeDisplay == nil, let axePath {
             Task { _ = await loadScreenSize(of: udid) }
             for attempt in 1...2 {
                 let live = SimulatorStream()
@@ -701,8 +762,11 @@ final class SimulatorModel {
     }
 
     static func writeScreenshot(of udid: String, to path: String, mask: String? = nil) async -> Result<String, SimulatorError> {
-        let maskArguments = mask.map { ["--mask=\($0)"] } ?? []
-        let result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--type=png"] + maskArguments + [path])
+        let options = ["--type=png"] + (mask.map { ["--mask=\($0)"] } ?? []) + [path]
+        var result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot"] + options)
+        if result.status != 0, let display = await SimulatorDisplay.inUse(among: displays(of: udid)) {
+            result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--display=\(display.id)"] + options)
+        }
         guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "Could not save the screenshot" : result.output)) }
 
         let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: path) } }.value

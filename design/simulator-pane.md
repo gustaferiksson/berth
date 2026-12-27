@@ -41,6 +41,7 @@ Ownership is kept in memory for the current launch. Devices Berth booted in an e
 - If the helper exits or reports an error, the pane retries after one second. After the second failure it shows the reason and falls back to AXe when installed. Snapshot fixtures skip the helper. The dedicated latency probe in docs/SNAPSHOTS.md exercises the real helper with a window-less sink.
 - The AXe path runs `stream-video` through `SimulatorStream`. It drops duplicate MJPEG frames and decodes the rest off the main thread into the same sink. If it exits or stalls for 15 seconds, Berth retries after 10 seconds, then switches to `simctl io screenshot` every two seconds. If both the helper and AXe are unavailable, the pane uses the screenshot loop and shows the AXe install banner.
 - The `berth sim` control path, including `snapshot`, still uses AXe for accessibility and input.
+- On a device with two screens the helper only shows the screen in use and AXe takes the input. See iPhone Duo.
 
 ## Pointer input
 
@@ -79,10 +80,16 @@ Home (⇧⌘H), Lock (⌘L), Siri, Save Screenshot (⌘S) and Toggle Appearance 
 ## iPhone Duo
 
 - Xcode 27.2 ships an "iPhone Duo" device type (iPhone19,4, its own runtime `iOS-27-2-iPhone19-4`) with two integrated displays in `capabilities.plist`: screen 1 "primary" (1398x2034, chrome phone15) and screen 3 "primary-1" (2007x2853, native rotation 270, chrome phone14), plus TV out, CarPlay and a resizable scene (`com.apple.CoreSimulator.display.resizableScene`).
-- `simctl io <udid> enumerate` lists both. `simctl io <udid> screenshot|recordVideo --display=primary|primary-1` captures either, and `simctl io <udid> screenConfig --display=<name|id> power on|off` accepted the power command for each screen; with screen 1 off, a screenshot without `--display` defaulted to screen 3. There is no fold, posture or hinge verb in `simctl` or its `io` help.
-- After `screenConfig --display=primary power off`, a screenshot of screen 1 failed with "Timeout waiting for screen surfaces" while screen 3 still captured, so the power command reaches the display, but it is a screen power switch, not a fold or posture event the guest sees as one.
-- Not verified: on two fresh devices of this type (iOS 27.2, 24B91016s) `bootstatus` ended with "Data Migration Failed" and every frame was black, so what the guest does when a screen powers down, and whether AXe follows the powered screen, is unknown. Simulator.app is not present in this Xcode install, so no menu was inspected. No `berth sim` command was added for this.
-- To see an app at the unfolded size, launch it, then run `xcrun devicectl device appResize start --device <udid> --preferred-size 951x669` (669x951 upright) and capture with `simctl io <udid> screenshot --display=5`. Taps and keys don't reach that display. `XCUIDevice.hinge` reports setting the angle as unsupported on this runtime. Powering a screen off with `screenConfig` crashed SpringBoard; a reboot of the device fixed it.
+- `xcrun devicectl device info displays --device <udid> --json-output -` lists both with `active`, `primary` and `currentOrientation` in about 0.2 s, without AXe. `SimulatorDisplay` reads it. A regular iPhone reports one display and no `active`. The displays' `uniqueId` changes on every boot.
+- Screenshots: `simctl io <udid> screenshot` refuses to choose between the two screens, so `writeScreenshot` retries with `--display=<id>` of the active one. The image is upright.
+- Input needs AXe 2. AXe 1.8.0 exits before the guest takes a tap (upstream issue 71) and sends every touch to the outer screen (issue 74), and reports success both times, so `runAxe` refuses tap, type, swipe, button and hinge on two screens with AXe 1.
+- Hinge: `axe hinge set open|closed` folds the device in 1 to 4 s, and the active display is right when it returns. `berth sim hinge open|closed` and Open and Closed in the pane's Device menu both go through `SimulatorModel.setHinge`. `simctl` and `devicectl` have no hinge command, and `XCUIDevice.hinge` reports setting the angle as unsupported.
+- Live view: the helper runs with `--display <width> <height> <scale>`, shows that panel and opens no HID client. Indigo touches to target 0x32 do nothing on the Duo or make `backboardd` abort in `-[SimHIDVirtualService dispatchEvent:]`, which restarts the home screen. AXe's stream is no substitute: it shows the inner panel by default and drops to about one frame a second with `--screen-id`.
+- The inner panel is mounted 90 degrees from how iOS draws on it. `SimulatorFrameSink.rotation` carries `currentOrientation` and `ScreenView` turns its screen layer.
+- In the pane a click is sent on mouse-up and a drag becomes one swipe, and there is no keyboard input. The open device gets the drawn frame, because a rotated frame matches no chrome.
+- A fold made outside Berth, for example in Device Hub, is not followed until the live view restarts.
+- Powering a screen off with `simctl io <udid> screenConfig` is not a fold and crashed SpringBoard. `bootstatus` can end with "Data Migration Failed" on a new device that then works.
+- To see an app at the unfolded size, launch it, then run `xcrun devicectl device appResize start --device <udid> --preferred-size 951x669` (669x951 upright) and capture with `simctl io <udid> screenshot --display=5`. Taps and keys don't reach that display.
 
 ## Quit
 

@@ -67,6 +67,10 @@ public enum SimulatorInput: Codable, Equatable, Sendable {
 }
 
 public enum AXeCommand {
+    public static func drivesSeveralScreens(version: String) -> Bool {
+        (Int(version.trimmingPrefix("v").prefix(while: \.isNumber)) ?? 0) >= 2
+    }
+
     /// Arguments for an already validated input; text travels on stdin so a leading dash is never an option.
     public static func arguments(for input: SimulatorInput, udid: String) -> (arguments: [String], stdin: Data?) {
         let number = { (value: Double) in String(format: "%g", value) }

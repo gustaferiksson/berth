@@ -27,7 +27,7 @@ final class SimulatorHelperClient {
     var pid: pid_t? { process?.processIdentifier }
     var isRunning: Bool { process?.isRunning == true }
 
-    func run(executable: URL, udid: String, receive: (Event) -> Void) async -> String? {
+    func run(executable: URL, udid: String, display: SimulatorDisplay? = nil, receive: (Event) -> Void) async -> String? {
         guard let device = UUID(uuidString: udid) else { return "The simulator identifier is invalid" }
 
         while Self.running[device]?.isRunning == true {
@@ -40,7 +40,8 @@ final class SimulatorHelperClient {
         let service = "dev.gustaf.berth.simhelper." + UUID().uuidString
         let process = Process()
         process.executableURL = executable
-        process.arguments = ["--udid", udid, "--service", service]
+        let displayArguments = display.map { ["--display", "\($0.pixels.width)", "\($0.pixels.height)", "\($0.scale)"] } ?? []
+        process.arguments = ["--udid", udid, "--service", service] + displayArguments
         var environment = ProcessInfo.processInfo.environment
         environment["CFFIXED_USER_HOME"] = nil
         environment["HOME"] = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? environment["HOME"]

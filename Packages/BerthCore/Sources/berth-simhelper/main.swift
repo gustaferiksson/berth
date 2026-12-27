@@ -15,6 +15,7 @@ struct HelperFailure: Error {
 private struct Arguments {
     enum Mode {
         case server(service: String)
+        case display(service: String, screen: SimulatorScreenGeometry)
         case probe(SimulatorProbe, point: CGPoint?)
     }
 
@@ -22,7 +23,7 @@ private struct Arguments {
     let mode: Mode
 
     init(_ args: [String]) throws {
-        let usage = "Usage: berth-simhelper --udid <UDID> --service <mach service name>"
+        let usage = "Usage: berth-simhelper --udid <UDID> --service <mach service name> [--display <pixel width> <pixel height> <scale>]"
         guard args.count >= 4, args[0] == "--udid", let udid = UUID(uuidString: args[1]) else {
             throw HelperFailure(usage)
         }
@@ -31,6 +32,11 @@ private struct Arguments {
         switch args[2] {
         case "--service" where args.count == 4:
             mode = .server(service: args[3])
+
+        case "--service" where args.count == 8 && args[4] == "--display":
+            guard let width = Double(args[5]), let height = Double(args[6]), let scale = Double(args[7]) else { throw HelperFailure(usage) }
+
+            mode = try .display(service: args[3], screen: SimulatorScreenGeometry(pixels: CGSize(width: width, height: height), scale: scale))
 
         case "--probe":
             guard let probe = SimulatorProbe(rawValue: args[3]), args.count == 4 || args.count == 6 else {
@@ -111,8 +117,10 @@ private func watchState(_ device: NSObject) -> any DispatchSourceTimer {
     return timer
 }
 
-private func readCommands(hid: SimulatorHID) throws {
+private func readCommands(hid: SimulatorHID?) throws {
     while let line = readLine() {
+        guard let hid else { continue }
+
         try autoreleasepool {
             guard let command = SimulatorHelperProtocol.Command(line: line) else {
                 throw HelperFailure("Invalid simulator input command")
@@ -123,7 +131,7 @@ private func readCommands(hid: SimulatorHID) throws {
     }
 }
 
-private func runServer(service: String, device: NSObject, screen: SimulatorScreenGeometry, frames: SimulatorFrames, hid: SimulatorHID) throws {
+private func runServer(service: String, device: NSObject, screen: SimulatorScreenGeometry, frames: SimulatorFrames, hid: SimulatorHID?) throws {
     let surfaceService = try SurfaceService(name: service, frames: frames)
     try CoreSimulatorDevice.requireBooted(device)
     frames.publishReady(screen)
@@ -137,6 +145,13 @@ private func run() async throws {
     let timer = watchState(device)
     defer { timer.cancel() }
 
+    // Indigo touches crash backboardd on a device with two screens, so this mode opens no HID client.
+    if case let .display(service, screen) = arguments.mode {
+        let frames = try SimulatorFrames(device: device, nativePixels: screen.pixels, probing: false)
+        try runServer(service: service, device: device, screen: screen, frames: frames, hid: nil)
+        return
+    }
+
     let screen = try SimulatorScreenGeometry(device: device)
     let hidStart = uptimeMilliseconds()
     let hid = try SimulatorHID(device: device, screen: screen)
@@ -147,6 +162,8 @@ private func run() async throws {
     let warm = try await hid.warmUp()
 
     switch arguments.mode {
+    case .display: break
+
     case let .server(service):
         try runServer(service: service, device: device, screen: screen, frames: frames, hid: hid)
 

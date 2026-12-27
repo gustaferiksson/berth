@@ -102,6 +102,14 @@ struct SimulatorScreenGeometry {
 
     var points: CGSize { CGSize(width: pixels.width / scale, height: pixels.height / scale) }
 
+    init(pixels: CGSize, scale: Double) throws {
+        guard Self.valid(pixels), scale.isFinite, scale > 0 else { throw HelperFailure("Invalid screen size") }
+
+        self.pixels = pixels
+        self.scale = scale
+        hasHomeIndicator = false
+    }
+
     init(device: NSObject) throws {
         guard let type = device.simulatorValue("deviceType") as? NSObject else {
             throw HelperFailure("Simulator device type is unavailable")
