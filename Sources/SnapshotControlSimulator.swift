@@ -122,6 +122,19 @@ extension Snapshot {
             report.skip("type", "the Settings outline has no text field on this screen")
         }
 
+        let unfolded = await sim("hinge", "open")
+        if unfolded.output.contains("no hinge") {
+            report.skip("hinge", "the device does not fold")
+        } else {
+            let innerURL = folder.appending(path: "inner.png")
+            _ = await sim("screenshot", "--out", innerURL.path)
+            let folded = await sim("hinge", "closed")
+            let outerURL = folder.appending(path: "outer.png")
+            _ = await sim("screenshot", "--out", outerURL.path)
+            let sizes = [innerURL, outerURL].map { NSImageRep(contentsOf: $0).map { "\($0.pixelsWide)x\($0.pixelsHigh)" } ?? "none" }
+            report.check("hinge", unfolded.status == 0 && folded.status == 0 && !sizes.contains("none") && sizes[0] != sizes[1], "\(unfolded.output) \(folded.output) \(sizes)")
+        }
+
         let opened = await sim("openurl", "https://example.com")
         report.check("openurl", opened.status == 0, opened.output)
 
