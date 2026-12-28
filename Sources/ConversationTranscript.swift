@@ -42,8 +42,29 @@ struct ConversationTranscriptRow: Equatable {
 struct ConversationTranscriptEnvironment: Equatable, ViewModifier {
     private let values: EnvironmentValues
 
-    init(_ values: EnvironmentValues) {
-        self.values = values
+    // A representable's EnvironmentValues share one read cache, so a stored one answers with the current values and never compares as changed.
+    init(_ live: EnvironmentValues) {
+        var copy = EnvironmentValues()
+        copy[Store.self] = live[Store.self]
+        copy.conversationSelection = live.conversationSelection
+        copy.conversationExpansion = live.conversationExpansion
+        copy.ghosttyTheme = live.ghosttyTheme
+        copy.isEnabled = live.isEnabled
+        copy.conversationIsShown = live.conversationIsShown
+        copy.conversationFolder = live.conversationFolder
+        copy.conversationDelegates = live.conversationDelegates
+        copy.conversationWorkingLabel = live.conversationWorkingLabel
+        copy.conversationIsCompacting = live.conversationIsCompacting
+        copy.conversationBackgroundWait = live.conversationBackgroundWait
+        copy.conversationAdvisorModel = live.conversationAdvisorModel
+        copy.conversationForeground = live.conversationForeground
+        copy.conversationBackgroundTasks = live.conversationBackgroundTasks
+        copy.conversationToolOutput = live.conversationToolOutput
+        copy.promptImageLoader = live.promptImageLoader
+        copy.toolImageLoader = live.toolImageLoader
+        copy.openAgentConversation = live.openAgentConversation
+        copy.openURL = live.openURL
+        values = copy
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
