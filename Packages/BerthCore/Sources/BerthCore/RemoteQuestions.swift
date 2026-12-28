@@ -53,13 +53,15 @@ public nonisolated struct RemoteQuestion: Equatable, Sendable, Identifiable {
     public let text: String
     public let isMultiSelect: Bool
     public let options: [Option]
+    public let takesText: Bool
 
-    public init(id: Int, header: String?, text: String, isMultiSelect: Bool, options: [Option]) {
+    public init(id: Int, header: String?, text: String, isMultiSelect: Bool, options: [Option], takesText: Bool = true) {
         self.id = id
         self.header = header
         self.text = text
         self.isMultiSelect = isMultiSelect
         self.options = options
+        self.takesText = takesText
     }
 
     public static func parse(_ input: [String: Any]?) -> [Self]? {
@@ -72,7 +74,7 @@ public nonisolated struct RemoteQuestion: Equatable, Sendable, Identifiable {
             }
             guard let text = question["question"] as? String, (1...9).contains(options.count) else { return nil }
 
-            parsed.append(Self(id: index, header: question["header"] as? String, text: text, isMultiSelect: question["multiSelect"] as? Bool == true, options: options))
+            parsed.append(Self(id: index, header: question["header"] as? String, text: text, isMultiSelect: question["multiSelect"] as? Bool == true, options: options, takesText: question["takesText"] as? Bool != false))
         }
         return parsed
     }

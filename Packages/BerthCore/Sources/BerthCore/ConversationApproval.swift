@@ -12,7 +12,7 @@ public enum PendingApproval: Equatable, Sendable {
     }
 
     case permission(tool: String, target: String, detail: String?, edit: Edit?)
-    case question(String, [Option])
+    case question(String, [Option], takesText: Bool = true)
     case questions([RemoteQuestion])
     case plan(String)
     case loading
@@ -22,7 +22,7 @@ public enum PendingApproval: Equatable, Sendable {
         if case let .permission(tool, target, detail, _) = self {
             return RemoteEntry(id: "pending-approval", kind: .toolUse, text: target, name: tool, command: target, detail: detail)
         }
-        if case let .question(question, options) = self {
+        if case let .question(question, options, takesText) = self {
             struct Question: Encodable {
                 struct Choice: Encodable {
                     let label: String
@@ -31,12 +31,13 @@ public enum PendingApproval: Equatable, Sendable {
 
                 let question: String
                 let options: [Choice]
+                let takesText: Bool?
             }
 
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             let choices = options.map { Question.Choice(label: $0.label, description: $0.detail) }
-            guard let data = try? encoder.encode(["questions": [Question(question: question, options: choices)]]) else { return nil }
+            guard let data = try? encoder.encode(["questions": [Question(question: question, options: choices, takesText: takesText ? nil : false)]]) else { return nil }
 
             return RemoteEntry(id: "pending-approval", kind: .toolUse, text: String(decoding: data, as: UTF8.self), name: "AskUserQuestion")
         }

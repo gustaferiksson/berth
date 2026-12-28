@@ -425,7 +425,7 @@ struct ConversationView: View {
             .onKeyPress(.return) { isActionable && isDraftEmpty && !isQuestionSet ? answer(keys.approve, waiting) : .ignored }
             .onKeyPress(.escape) { isActionable && canDeny ? deny(waiting) : .ignored }
             .onKeyPress(characters: .decimalDigits, phases: .down) { press in
-                guard case let .question(_, options)? = approval, isDraftEmpty, let digit = Int(press.characters), (1...options.count).contains(digit) else { return .ignored }
+                guard case let .question(_, options, _)? = approval, isDraftEmpty, let digit = Int(press.characters), (1...options.count).contains(digit) else { return .ignored }
 
                 return answer(RemoteKey(rawValue: "digit\(digit)") ?? .digit1, waiting)
             }
