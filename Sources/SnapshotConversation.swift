@@ -1378,6 +1378,21 @@ extension Snapshot {
                 print("idlescroll \(busy.isEmpty ? "PASS" : "FAIL still arranging at rest \(busy.joined(separator: " "))")")
                 if !busy.isEmpty { passed = false }
 
+            case "slowscroll":
+                guard let scroll = conversationComposer?.window?.contentView.map(descendants)?.lazy.compactMap({ $0 as? ConversationTranscriptScrollView }).first, let document = scroll.documentView else { break }
+
+                var jumps: [String] = []
+                for step in 0..<(Int(argument) ?? 60) {
+                    let distance = document.frame.height - scroll.contentView.bounds.minY + 2
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY - 2))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                    try? await Task.sleep(for: .milliseconds(50))
+                    let moved = document.frame.height - scroll.contentView.bounds.minY - distance
+                    if abs(moved) > 1 { jumps.append("\(step):\(Int(moved))") }
+                }
+                print("slowscroll \(jumps.isEmpty ? "PASS" : "FAIL jumped at \(jumps.joined(separator: " "))")")
+                if !jumps.isEmpty { passed = false }
+
             case "axtree":
                 func labels(_ element: Any) -> [String] {
                     guard let element = element as? any NSAccessibilityProtocol else { return [] }

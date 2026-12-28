@@ -373,8 +373,9 @@ final class ConversationTranscriptScrollView: NSScrollView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        // AppKit sets the same size again whenever a row is mounted.
+        if newSize != frame.size { setNeedsArrange() }
         super.setFrameSize(newSize)
-        setNeedsArrange()
     }
 
     override func layout() {
