@@ -27,7 +27,7 @@ public enum LiveLine: Equatable, Sendable {
     case waitsFor(String)
 
     public static func request(_ waitingFor: String?, approval: PendingApproval? = nil) -> String {
-        if case let .question(question, _) = approval { return question }
+        if case let .question(question, _, _) = approval { return question }
         if case let .questions(questions) = approval, let first = questions.first { return first.text }
         if case .plan = approval { return "Wants approval for a plan" }
         if case let .permission(tool, target, _, _) = approval {

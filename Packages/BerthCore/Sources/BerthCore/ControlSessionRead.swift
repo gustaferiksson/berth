@@ -46,7 +46,7 @@ public enum ControlSessionRead {
         case let .permission(tool, target, detail, _):
             ["Approve \(tool): \(target)", detail].compactMap(\.self).joined(separator: "\n")
 
-        case let .question(question, options):
+        case let .question(question, options, _):
             ([question] + options.map { "- " + $0.label }).joined(separator: "\n")
 
         case let .questions(questions):

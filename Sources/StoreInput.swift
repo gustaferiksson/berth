@@ -245,6 +245,7 @@ extension Store {
         let tab: Tab
         do { tab = try approvalTab(in: sessionID, answering: waitingFor, since: waitingSince) } catch { return .refused(error.message) }
 
+        if case .question(_, _, takesText: false)? = liveBySession[sessionID].flatMap(screenApproval) { return .refused("This question only takes one of its options") }
         guard tab.agent.harness.supports(.questionText) else { return .refused("Type the answer in \(tab.agent.harness.name) on your Mac") }
 
         lastKeyInput = .now
@@ -253,11 +254,36 @@ extension Store {
         return .sent
     }
 
+    // Claude ignores number keys in some of these dialogs, so the cursor is moved and checked before Enter
+    private func choose(_ number: Int, in terminal: TerminalViewState, of sessionID: String, since waitingSince: Double?) async {
+        guard let current = terminal.visibleLines.flatMap(ClaudeScreenDialog.selectedOption) else { return }
+
+        for _ in 0..<abs(number - current) {
+            terminal.sendKey(TerminalKeyPress(number > current ? .arrowDown : .arrowUp))
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        refreshLive()
+        guard liveBySession[sessionID]?.status == "waiting", liveBySession[sessionID]?.statusUpdatedAt == waitingSince,
+              terminal.visibleLines.flatMap(ClaudeScreenDialog.selectedOption) == number
+        else { return }
+
+        terminal.sendKey(.enter)
+    }
+
     func press(_ key: RemoteKey, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
         if key == .shiftTab, waitingFor == nil { return cycleMode(sessionID) }
 
         let tab: Tab
         do { tab = try approvalTab(in: sessionID, answering: waitingFor, since: waitingSince) } catch { return .refused(error.message) }
+
+        if key != .escape, case .question(_, _, takesText: false)? = liveBySession[sessionID].flatMap(screenApproval) {
+            guard let number = Int(key.rawValue.trimmingPrefix("digit")) else { return .refused("This question only takes one of its options") }
+
+            lastKeyInput = .now
+            Task { await choose(number, in: tab.terminal, of: sessionID, since: waitingSince) }
+            return .sent
+        }
 
         let harness = tab.agent.harness
         let mappedKey = key == .escape ? harness.approvalKeys.deny : key

@@ -14,11 +14,12 @@ public enum ClaudeScreenDialog {
     private static var option: Regex<(Substring, Substring, Substring)> { /^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$/ }
 
     public static func approval(lines: [String]) -> PendingApproval {
-        guard let rule = lines.lastIndex(where: { isRule($0, "─") }) else { return .unrepresentable(reason: "screen without a dialog") }
+        guard let rule = lines.lastIndex(where: { isRule($0, "─") || isRule($0, "▔") }) else { return .unrepresentable(reason: "screen without a dialog") }
 
         let dialog = Array(lines[(rule + 1)...])
         let afterBox = (dialog.lastIndex { isRule($0, "╌") } ?? -1) + 1
-        guard dialog.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ").contains("esc to cancel"),
+        let text = dialog.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard text.contains("esc to cancel"),
               let firstOption = dialog[afterBox...].firstIndex(where: { $0.firstMatch(of: option) != nil }),
               let titleIndex = dialog.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
               titleIndex < firstOption
@@ -32,7 +33,11 @@ public enum ClaudeScreenDialog {
         let boxRules = body.indices.filter { isRule(body[$0], "╌") }
         if let top = boxRules.first, let bottom = boxRules.last, top < bottom { return permission(title: title, body: body, box: top...bottom, rows: rows) }
 
-        return question(title: title, body: body.map { $0.trimmingCharacters(in: .whitespaces) }, rows: rows)
+        return question(title: title, body: body.map { $0.trimmingCharacters(in: .whitespaces) }, rows: rows, confirmsWithEnter: text.contains("enter to confirm"))
+    }
+
+    public static func selectedOption(lines: [String]) -> Int? {
+        lines.last { $0.contains("❯") }.flatMap { $0.firstMatch(of: option) }.flatMap { Int($0.1) }
     }
 
     // Claude draws dialog and box rules from column 0 and indents everything inside, so an indented rule is content
@@ -58,17 +63,24 @@ public enum ClaudeScreenDialog {
         return rows
     }
 
-    private static func question(title: String, body: [String], rows: [Row]) -> PendingApproval {
+    private static func question(title: String, body: [String], rows: [Row], confirmsWithEnter: Bool) -> PendingApproval {
         guard !title.contains("☐"), !title.contains("✔"), !title.contains("←") else { return .unrepresentable(reason: "screen question with tabs") }
         guard !rows.contains(where: { $0.label.hasPrefix("[") || $0.label.hasPrefix("☐") || $0.label.hasPrefix("☒") }) else { return .unrepresentable(reason: "screen question with multi-select") }
-        guard let other = rows.last, other.label.hasPrefix("Type something"), rows.count > 1 else { return .unrepresentable(reason: "screen question without a Type something row") }
+
+        let options = rows.map { PendingApproval.Option(label: $0.label, detail: $0.detail.isEmpty ? nil : $0.detail.joined(separator: " ")) }
+        let takesText = rows.last?.label.hasPrefix("Type something") == true
+        if confirmsWithEnter, !takesText {
+            let paragraphs = ([title] + body).split(whereSeparator: \.isEmpty).map { $0.joined(separator: " ") }
+            return .question(paragraphs.joined(separator: "\n"), options, takesText: false)
+        }
+        guard takesText, rows.count > 1 else { return .unrepresentable(reason: "screen question without a Type something row") }
 
         let lines = body.filter { !$0.isEmpty }
         let isLayout = lines.allSatisfy { $0.hasPrefix("│") }
         let text = isLayout ? lines.map { String($0.dropFirst($0.hasPrefix("│ ") ? 2 : 1)) }.joined(separator: "\n").trimmingCharacters(in: .newlines) : lines.joined(separator: " ")
         guard !text.isEmpty else { return .unrepresentable(reason: "screen question without text") }
 
-        return .question(text, rows.dropLast().map { PendingApproval.Option(label: $0.label, detail: $0.detail.isEmpty ? nil : $0.detail.joined(separator: " ")) })
+        return .question(text, options.dropLast())
     }
 
     private static func permission(title: String, body: [String], box: ClosedRange<Int>, rows: [Row]) -> PendingApproval {

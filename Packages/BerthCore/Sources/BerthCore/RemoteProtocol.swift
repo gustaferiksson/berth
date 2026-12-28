@@ -894,8 +894,9 @@ public struct RemoteLaunchAgent: Codable, Sendable, Hashable, Identifiable {
     public let models: [RemoteLaunchModel]?
     public let defaultModel: String?
     public let defaultEffort: String?
+    public let needsPrompt: Bool?
 
-    public init(id: String, name: String, asset: String, worktreeFolders: [String], models: [RemoteLaunchModel]? = nil, defaultModel: String? = nil, defaultEffort: String? = nil) {
+    public init(id: String, name: String, asset: String, worktreeFolders: [String], models: [RemoteLaunchModel]? = nil, defaultModel: String? = nil, defaultEffort: String? = nil, needsPrompt: Bool? = nil) {
         self.id = id
         self.name = name
         self.asset = asset
@@ -903,6 +904,7 @@ public struct RemoteLaunchAgent: Codable, Sendable, Hashable, Identifiable {
         self.models = models
         self.defaultModel = defaultModel
         self.defaultEffort = defaultEffort
+        self.needsPrompt = needsPrompt
     }
 }
 

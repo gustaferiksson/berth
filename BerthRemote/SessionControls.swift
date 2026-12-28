@@ -136,7 +136,7 @@ private struct ApprovalCard: View {
                             }
                         }
                     }
-                    if canStep, client.features.contains(RemoteQuestionTextFeature.name), agent.canAnswerWithText == true {
+                    if canStep, single.takesText, client.features.contains(RemoteQuestionTextFeature.name), agent.canAnswerWithText == true {
                         Button("Type Your Own Answer", systemImage: "character.cursor.ibeam") { isAnswering = true }
                             .buttonStyle(.bordered)
                             .tint(.primary)

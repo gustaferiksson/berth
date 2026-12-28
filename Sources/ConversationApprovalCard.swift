@@ -105,7 +105,7 @@ struct ConversationApprovalCard: View {
             }
             buttons(allow: "Allow", deny: "Deny", always: harness.approvalKeys.always)
 
-        case let .question(question, options):
+        case let .question(question, options, takesText):
             Text(verbatim: question)
                 .font(.headline)
             VStack(spacing: 8) {
@@ -138,9 +138,9 @@ struct ConversationApprovalCard: View {
                     .help("Choose \(option.label) (\(index + 1))")
                 }
             }
-            if harness.supports(.questionText) {
+            if takesText, harness.supports(.questionText) {
                 ConversationOtherAnswer(question: RemoteQuestion(id: 0, header: nil, text: question, isMultiSelect: false, options: options.map { .init(label: $0.label, detail: $0.detail) }), send: answerAll)
-            } else {
+            } else if takesText {
                 Text("For a different answer, choose Show Terminal in the More menu.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

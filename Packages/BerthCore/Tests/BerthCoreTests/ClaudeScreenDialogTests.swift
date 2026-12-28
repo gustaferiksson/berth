@@ -1,4 +1,5 @@
 @testable import BerthCore
+import Foundation
 import Testing
 
 struct ClaudeScreenDialogTests {
@@ -43,6 +44,32 @@ struct ClaudeScreenDialogTests {
         ]
 
         #expect(ClaudeScreenDialog.approval(lines: screen) == .question("Does this layout work?\n\n+--------------------+\n| Item one   [Open]  |\n+--------------------+", [.init(label: "Yes, build it", detail: nil), .init(label: "No, change it", detail: nil)]))
+    }
+
+    @Test func choiceWithoutATextRowKeepsEveryOption() {
+        let screen = prompt + [
+            "──────────────────────────────",
+            "❯ ",
+            "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "  Kitchen closed",
+            "",
+            "  The soup ran out before",
+            "  your order was ready.",
+            "",
+            "    1. Order the salad",
+            "  ❯ 2. Edit the order",
+            "       Goes back to the menu",
+            "",
+            "  enter to confirm · esc to",
+            "  cancel",
+        ]
+        let approval = ClaudeScreenDialog.approval(lines: screen)
+        let input = approval.remoteCall.flatMap { try? JSONSerialization.jsonObject(with: Data($0.text.utf8)) as? [String: Any] }
+
+        #expect(approval == .question("Kitchen closed\nThe soup ran out before your order was ready.", [.init(label: "Order the salad", detail: nil), .init(label: "Edit the order", detail: "Goes back to the menu")], takesText: false))
+        #expect(ClaudeScreenDialog.selectedOption(lines: screen) == 2)
+        #expect(RemoteQuestion.parse(input)?.first?.takesText == false)
+        #expect(RemoteQuestion.parse(input)?.first?.options.count == 2)
     }
 
     @Test func wideBashPermissionKeepsTheCommandRowsAsRead() {
