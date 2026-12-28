@@ -27,6 +27,7 @@ struct RunningStrip: View {
             HStack(spacing: 8) {
                 if !dynamicTypeSize.isAccessibilitySize {
                     ForEach(kinds, id: \.kind) { Image(systemName: $0.symbol) }
+                        .foregroundStyle(.green)
                 }
                 Text(summary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)

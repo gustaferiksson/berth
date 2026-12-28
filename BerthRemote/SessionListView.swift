@@ -29,7 +29,15 @@ struct SessionListView: View {
         let shownSessionID = item == nil ? selection : nil
 
         NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
-            Group {
+            VStack(spacing: 0) {
+                if offersItems {
+                    Picker("Show", selection: $segment) {
+                        ForEach(ListSegment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                }
                 if let kind = segment.kind {
                     ItemBrowser(kind: kind, openID: item?.id) { chosen in
                         item = chosen
@@ -40,16 +48,10 @@ struct SessionListView: View {
                     sessionList
                 }
             }
-            .safeAreaBar(edge: .top) {
-                if offersItems {
-                    Picker("Show", selection: $segment) {
-                        ForEach(ListSegment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
-                }
-            }
+            .scrollContentBackground(.hidden)
+            .background(sizeClass == .compact ? Color(.systemGroupedBackground) : .clear)
+            .navigationBarTitleDisplayMode(.inline)
+            .contentMargins(.top, 8, for: .scrollContent)
             .safeAreaInset(edge: .bottom) { ConnectionStatus() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -177,7 +179,7 @@ struct SessionListView: View {
                 Section {
                     if expansion.wrappedValue {
                         ForEach(listedSessions(in: group)) { session in
-                            SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: item == nil && selection == session.id) {
+                            SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: item == nil && selection == session.id, cardFill: Color(sizeClass == .compact ? .secondarySystemGroupedBackground : .tertiarySystemFill)) {
                                 open(session.id)
                             } didAct: { action in
                                 feedback = ActionFeedback(count: feedback.count + 1, action: action)
@@ -201,18 +203,25 @@ struct SessionListView: View {
                                     .hoverEffect()
                             }
                             .buttonStyle(.plain)
+                            .listRowInsets(.horizontal, SessionRow.inset)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                         }
                     }
                 } header: {
-                    if !isFiltering {
-                        SessionSectionHeader(title: group.title, count: count, needsAttention: group.id == "attention", isExpanded: expansion)
-                    } else {
-                        Text(group.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.secondary)
-                            .textCase(nil)
+                    Group {
+                        if !isFiltering {
+                            SessionSectionHeader(title: group.title, count: count, needsAttention: group.id == "attention", isExpanded: expansion)
+                        } else {
+                            Text(group.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.secondary)
+                                .textCase(nil)
+                        }
                     }
+                    .padding(.horizontal, SessionRow.inset - SessionRow.margin)
                 }
+                .listSectionMargins(.horizontal, 0)
             }
             if searchesTranscripts {
                 TranscriptSearchSection(query: searchedQuery) { hit in
@@ -456,11 +465,15 @@ struct ConnectionStatus: View {
 }
 
 private struct SessionRow: View {
+    static let margin = 16.0
+    static let inset = margin + 14
+
     let session: RemoteSession
     let groupID: String
     let isChild: Bool
     let isPinned: Bool
     let isSelected: Bool
+    let cardFill: Color
     let open: () -> Void
     let didAct: (RemoteSessionAction) -> Void
 
@@ -483,12 +496,13 @@ private struct SessionRow: View {
                 .hoverEffect()
         }
         .buttonStyle(.plain)
-        .listRowInsets(.vertical, 0)
+        .listRowInsets(EdgeInsets(top: 0, leading: Self.inset, bottom: 0, trailing: Self.inset))
         .listRowSeparator(.hidden)
         .listRowBackground(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.18) : isCard ? Color(.tertiarySystemFill) : .clear)
+                .fill(isSelected ? Color.accentColor.opacity(0.18) : isCard ? cardFill : .clear)
                 .padding(.vertical, isCard ? 2 : 0)
+                .padding(.horizontal, Self.margin)
         )
         .accessibilityValue(session.isOpen ? Text("\(agent), Open on Mac") : Text(agent))
         .accessibilityHint("Opens the session")
@@ -669,15 +683,16 @@ private struct SessionMark: View {
     var body: some View {
         let agent = session.agent ?? .legacyClaude
         let ring = ring
+        let tint = Color(SyntaxPalette.agent(agent.asset))
 
         Image(agent.asset)
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
             .frame(width: size * 0.5, height: size * 0.5)
-            .foregroundStyle(ring != nil || session.isOpen ? .primary : .secondary)
+            .foregroundStyle(tint.opacity(ring != nil || session.isOpen ? 1 : 0.55))
             .frame(width: size * 0.78, height: size * 0.78)
-            .background(.quaternary, in: .circle)
+            .background(tint.opacity(0.16), in: .circle)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
             .overlay {
