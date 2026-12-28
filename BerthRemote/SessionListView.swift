@@ -618,7 +618,7 @@ private struct SessionRowLabel: View {
         let delegates = session.waitingChildren.flatMap { $0 > 0 ? Text("^[\($0) delegate](inflect: true) waiting for you").foregroundStyle(Color.orange) : nil }
         let detail = session.line.map { Text(verbatim: $0).foregroundStyle(session.needsYou ? Color.orange : Color.secondary) }
             ?? delegates
-            ?? session.branch.map { Text(verbatim: $0).foregroundStyle(Color.teal) }
+            ?? session.branch.map { Text(verbatim: $0).foregroundStyle(Color(SyntaxPalette.branch)) }
 
         HStack(alignment: .top, spacing: 10) {
             SessionMark(session: session)
@@ -692,7 +692,7 @@ private struct SessionMark: View {
             .frame(width: size * 0.5, height: size * 0.5)
             .foregroundStyle(tint.opacity(ring != nil || session.isOpen ? 1 : 0.55))
             .frame(width: size * 0.78, height: size * 0.78)
-            .background(tint.opacity(0.16), in: .circle)
+            .background(tint.opacity(0.1), in: .circle)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
             .overlay {

@@ -68,7 +68,6 @@ struct TurnView: View {
     let liveCall: LiveCall?
     let openChanges: (() -> Void)?
 
-    @Environment(\.agentTint) private var agentTint
     @State private var showsWork = false
     @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 22
 
@@ -110,7 +109,6 @@ struct TurnView: View {
                         Text(turn.duration.map { "Worked for \($0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))" } ?? "Worked")
                     } icon: {
                         Text(verbatim: "✻")
-                            .foregroundStyle(agentTint)
                     }
                 }
                 .disclosureGroupStyle(WorkDisclosureStyle())
@@ -772,7 +770,6 @@ private struct WorkGroupView: View {
     let calls: [ToolCall]
     let liveCall: LiveCall?
 
-    @Environment(\.agentTint) private var agentTint
     @State private var isExpanded = expandsWork
 
     var body: some View {
@@ -790,7 +787,7 @@ private struct WorkGroupView: View {
                         Text(ToolCall.summary(of: done))
                     } icon: {
                         Text(verbatim: "✻")
-                            .foregroundStyle(done.contains { $0.result?.isError == true } ? .red : agentTint)
+                            .foregroundStyle(done.contains { $0.result?.isError == true } ? .red : .secondary)
                     }
                 }
                 .disclosureGroupStyle(WorkDisclosureStyle())
@@ -814,21 +811,11 @@ private struct ToolCallRow: View {
     var isNested = false
 
     @State private var isExpanded = expandsCalls
-    @Environment(\.agentTint) private var agentTint
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isError = call.result?.isError == true
         let isWaiting = live == .waiting(call.id)
-        let tint: Color = switch call.kind {
-        case .command, .script: .green
-        case .read, .search: .blue
-        case .edit: .orange
-        case .web, .worktree: .teal
-        case .agent, .delegate, .workflow: .indigo
-        case .skill, .mcp: .purple
-        default: .secondary
-        }
         let verb = Text(live == nil ? call.verb.past : isWaiting ? (call.use.name == "AskUserQuestion" ? "Waiting for your answer" : "Waiting for approval") : call.verb.present).fontWeight(isWaiting ? .semibold : nil)
         let subject = Text(call.subject).font([.command, .read, .edit, .search, .other].contains(call.kind) ? .subheadline.monospaced() : .subheadline)
         let description = [.command, .agent].contains(call.kind) ? call.use.detail.flatMap { $0.isEmpty ? nil : $0 } : nil
@@ -860,10 +847,8 @@ private struct ToolCallRow: View {
                             .accessibilityLabel("Failed")
                     } else if isNested {
                         Image(systemName: call.kind.icon)
-                            .foregroundStyle(tint)
                     } else {
                         Text(verbatim: "✻")
-                            .foregroundStyle(agentTint)
                     }
                 }
             }
