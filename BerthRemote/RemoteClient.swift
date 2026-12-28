@@ -345,7 +345,7 @@ final class RemoteClient {
             launchOptions = RemoteLaunchOptions(
                 agents: [
                     RemoteLaunchAgent(id: "claude", name: "Claude", asset: "HarnessClaude", worktreeFolders: Array(folders.prefix(2))),
-                    RemoteLaunchAgent(id: "codex", name: "Codex", asset: "HarnessCodex", worktreeFolders: Array(folders.prefix(1))),
+                    RemoteLaunchAgent(id: "codex", name: "Codex", asset: "HarnessCodex", worktreeFolders: Array(folders.prefix(1)), needsPrompt: true),
                 ],
                 defaultAgent: "claude",
                 startsInWorktree: true

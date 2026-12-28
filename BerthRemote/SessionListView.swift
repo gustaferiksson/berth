@@ -820,7 +820,7 @@ private struct NewSessionView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Start", action: start)
-                            .disabled(folder.isEmpty)
+                            .disabled(folder.isEmpty || agent?.needsPrompt == true && prompt.allSatisfy(\.isWhitespace))
                     }
                 }
                 .onAppear {
@@ -882,8 +882,12 @@ private struct NewSessionView: View {
                     Text("A worktree gets its own branch. Turn it off to work in the main checkout.")
                 }
             }
-            TextField("What should \(agent?.name ?? "Claude") do?", text: $prompt, axis: .vertical)
-                .lineLimit(3...8)
+            Section {
+                TextField("What should \(agent?.name ?? "Claude") do?", text: $prompt, axis: .vertical)
+                    .lineLimit(3...8)
+            } footer: {
+                if let agent, agent.needsPrompt == true { Text("\(agent.name) starts with your first message.") }
+            }
         }
     }
 

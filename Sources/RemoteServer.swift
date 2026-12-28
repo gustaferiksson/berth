@@ -1334,7 +1334,7 @@ final class RemoteServer {
         let agents = remoteAgents.map { agent in
             let defaults = LaunchChoice(agent: agent)
             let models = store.launchModels[agent]?.map { RemoteLaunchModel(slug: $0.slug, title: $0.title, efforts: $0.efforts) }
-            return RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) }, models: models, defaultModel: defaults.model.isEmpty ? nil : defaults.model, defaultEffort: defaults.effort.isEmpty ? nil : defaults.effort)
+            return RemoteLaunchAgent(id: agent.rawValue, name: agent.name, asset: agent.harness.asset, worktreeFolders: folders.filter { Store.canStartInWorktree(agent, in: $0) }, models: models, defaultModel: defaults.model.isEmpty ? nil : defaults.model, defaultEffort: defaults.effort.isEmpty ? nil : defaults.effort, needsPrompt: agent.harness.claimsNewSession)
         }
         return RemoteLaunchOptions(agents: agents, defaultAgent: defaultRemoteAgent.rawValue, startsInWorktree: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey))
     }
@@ -1409,7 +1409,8 @@ final class RemoteServer {
         guard let agent, Store.isEnabled(agent), agent.harness.supports(.remote) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown agent")), to: connection) }
 
         let sendsOnLaunch = agent.harness.launchPromptVariable != nil
-        guard !sendsOnLaunch || !start.prompt.isEmpty else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) needs an opening prompt, so it wasn’t started")), to: connection) }
+        let startsOnFirstMessage = agent.harness.claimsNewSession
+        guard !startsOnFirstMessage || !start.prompt.allSatisfy(\.isWhitespace) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) needs an opening prompt, so it wasn’t started")), to: connection) }
 
         let checkout: NewSessionCheckout = switch start.checkout {
         case .main: .main
@@ -1420,15 +1421,16 @@ final class RemoteServer {
         let options = start.model == nil && start.effort == nil ? nil : LaunchOptions(model: start.model, effort: start.effort)
         guard let tabID = store.openSession(agent, cwd: start.folder, checkout: checkout, pasting: launchPrompt, options: options) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
 
+        if startsOnFirstMessage, !sendsOnLaunch { await store.deliver(start.prompt, to: tabID) }
         var sessionID = store.tabs.first { $0.id == tabID }?.sessionID
         for _ in 0..<50 where sessionID == nil {
             try? await Task.sleep(for: .milliseconds(200))
             sessionID = store.tabs.first { $0.id == tabID }?.sessionID
         }
-        guard let sessionID else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) is starting on your Mac")), to: connection) }
+        guard let sessionID else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) hasn’t started the session yet. It may be waiting for an answer on your Mac.")), to: connection) }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.opened(sessionID: sessionID)), to: connection)
-        guard !sendsOnLaunch, !start.prompt.isEmpty else { return }
+        guard !startsOnFirstMessage, !start.prompt.isEmpty else { return }
 
         await submit(start.prompt, attachments: [], in: sessionID, from: connection)
     }
