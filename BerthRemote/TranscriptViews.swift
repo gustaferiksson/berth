@@ -68,6 +68,7 @@ struct TurnView: View {
     let liveCall: LiveCall?
     let openChanges: (() -> Void)?
 
+    @Environment(\.agentTint) private var agentTint
     @State private var showsWork = false
     @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 22
 
@@ -109,6 +110,7 @@ struct TurnView: View {
                         Text(turn.duration.map { "Worked for \($0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))" } ?? "Worked")
                     } icon: {
                         Text(verbatim: "✻")
+                            .foregroundStyle(agentTint)
                     }
                 }
                 .disclosureGroupStyle(WorkDisclosureStyle())
@@ -214,7 +216,7 @@ private struct WorkingStatus: View {
 
     @Environment(RemoteClient.self) private var client
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.agentTint) private var agentTint
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = 16
 
@@ -228,7 +230,7 @@ private struct WorkingStatus: View {
             TimelineView(.animation(minimumInterval: interval, paused: reduceMotion || scenePhase != .active)) { context in
                 Text(verbatim: reduceMotion ? frames[4] : frames[Int(context.date.timeIntervalSinceReferenceDate / interval) % frames.count])
             }
-            .foregroundStyle(isClaude ? Color.orange.mix(with: .brown, by: colorScheme == .dark ? 0.4 : 0.55) : Color.secondary)
+            .foregroundStyle(agentTint)
             .frame(width: glyphWidth)
             .accessibilityHidden(true)
             Text("Working")
@@ -299,12 +301,15 @@ private struct TurnPartView: View {
     let part: TurnPart
     let liveCall: LiveCall?
 
+    @Environment(\.agentTint) private var agentTint
+
     var body: some View {
         switch part {
         case let .reply(entry):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: "●")
                     .font(.caption2)
+                    .foregroundStyle(entry.isError ? Color.yellow : agentTint)
                     .accessibilityHidden(true)
                 if entry.isError {
                     Text(entry.text)
@@ -401,7 +406,7 @@ private struct PromptBubble: View {
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background { RoundedRectangle(cornerRadius: 14).fill(.fill.tertiary) }
+                    .background { RoundedRectangle(cornerRadius: 14).fill(Color(SyntaxPalette.prompt)) }
             }
             if showsText {
                 VStack(alignment: .leading, spacing: 0) {
@@ -426,7 +431,7 @@ private struct PromptBubble: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background { bubble.fill(.fill.tertiary) }
+                .background { bubble.fill(Color(SyntaxPalette.prompt)) }
             }
         }
         .opacity(isQueued ? 0.6 : 1)
@@ -619,7 +624,7 @@ private struct MarkdownBlockView: View {
     let block: MarkdownBlock
 
     var body: some View {
-        let text = Text(MarkdownBlock.linkedInline(block.lines.joined(separator: "\n")))
+        let text = InlineMarkdown(source: block.lines.joined(separator: "\n"))
 
         switch block.kind {
         case .paragraph:
@@ -661,6 +666,20 @@ private struct MarkdownBlockView: View {
     }
 }
 
+private struct InlineMarkdown: View {
+    let source: String
+
+    var body: some View {
+        let text = MarkdownBlock.linkedInline(source)
+
+        Text(text.runs.reduce(into: text) { result, run in
+            guard run.inlinePresentationIntent?.contains(.code) == true else { return }
+
+            result[run.range].swiftUI.foregroundColor = Color(SyntaxPalette.inlineCode)
+        })
+    }
+}
+
 private struct MarkdownTable: View {
     let lines: [String]
 
@@ -674,7 +693,7 @@ private struct MarkdownTable: View {
                 ForEach(rows.enumerated(), id: \.offset) { index, row in
                     GridRow {
                         ForEach(row.enumerated(), id: \.offset) { _, cell in
-                            Text(MarkdownBlock.linkedInline(cell))
+                            InlineMarkdown(source: cell)
                                 .bold(index == 0)
                         }
                     }
@@ -753,6 +772,7 @@ private struct WorkGroupView: View {
     let calls: [ToolCall]
     let liveCall: LiveCall?
 
+    @Environment(\.agentTint) private var agentTint
     @State private var isExpanded = expandsWork
 
     var body: some View {
@@ -770,7 +790,7 @@ private struct WorkGroupView: View {
                         Text(ToolCall.summary(of: done))
                     } icon: {
                         Text(verbatim: "✻")
-                            .foregroundStyle(done.contains { $0.result?.isError == true } ? .red : .secondary)
+                            .foregroundStyle(done.contains { $0.result?.isError == true } ? .red : agentTint)
                     }
                 }
                 .disclosureGroupStyle(WorkDisclosureStyle())
@@ -794,11 +814,21 @@ private struct ToolCallRow: View {
     var isNested = false
 
     @State private var isExpanded = expandsCalls
+    @Environment(\.agentTint) private var agentTint
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isError = call.result?.isError == true
         let isWaiting = live == .waiting(call.id)
+        let tint: Color = switch call.kind {
+        case .command, .script: .green
+        case .read, .search: .blue
+        case .edit: .orange
+        case .web, .worktree: .teal
+        case .agent, .delegate, .workflow: .indigo
+        case .skill, .mcp: .purple
+        default: .secondary
+        }
         let verb = Text(live == nil ? call.verb.past : isWaiting ? (call.use.name == "AskUserQuestion" ? "Waiting for your answer" : "Waiting for approval") : call.verb.present).fontWeight(isWaiting ? .semibold : nil)
         let subject = Text(call.subject).font([.command, .read, .edit, .search, .other].contains(call.kind) ? .subheadline.monospaced() : .subheadline)
         let description = [.command, .agent].contains(call.kind) ? call.use.detail.flatMap { $0.isEmpty ? nil : $0 } : nil
@@ -830,8 +860,10 @@ private struct ToolCallRow: View {
                             .accessibilityLabel("Failed")
                     } else if isNested {
                         Image(systemName: call.kind.icon)
+                            .foregroundStyle(tint)
                     } else {
                         Text(verbatim: "✻")
+                            .foregroundStyle(agentTint)
                     }
                 }
             }

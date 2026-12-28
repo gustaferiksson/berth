@@ -187,7 +187,7 @@ struct SessionView: View {
                                 Text(verbatim: "#\(pullRequest.number)")
                                     .font(.footnote.weight(.medium).monospacedDigit())
                             }
-                            .foregroundStyle(isFailing ? .red : .primary)
+                            .foregroundStyle(isFailing ? .red : pullRequest.state == "Open" ? .green : .primary)
                         }
                         .accessibilityLabel("Pull Request #\(String(pullRequest.number))\(isFailing ? ", checks failed" : "")")
                         .transition(.blurReplace)
@@ -238,6 +238,7 @@ struct SessionView: View {
                 }
             }
         }
+        .environment(\.agentTint, Color(SyntaxPalette.agent(agent.asset)))
         .task(id: client.features) { client.loadBrowserTabs(sessionID: sessionID) }
         .task(id: turns.isEmpty) {
             if !turns.isEmpty { client.rendered(sessionID, turns: turns.count) }

@@ -71,6 +71,7 @@ struct TranscriptList: UIViewControllerRepresentable {
         let values = context.environment
         controller.context.client = values[RemoteClient.self]
         if controller.context.scenePhase != values.scenePhase { controller.context.scenePhase = values.scenePhase }
+        if controller.context.agentTint != values.agentTint { controller.context.agentTint = values.agentTint }
         controller.context.sessionID = sessionID
         controller.context.showEarlier = showEarlier
         controller.context.openChanges = openChanges
@@ -82,6 +83,7 @@ struct TranscriptList: UIViewControllerRepresentable {
 @Observable
 final class TranscriptContext {
     var scenePhase = ScenePhase.active
+    var agentTint = EnvironmentValues().agentTint
     @ObservationIgnored var client: RemoteClient?
     @ObservationIgnored var sessionID = ""
     @ObservationIgnored var showEarlier: () -> Void = {}
@@ -105,6 +107,7 @@ private struct TranscriptRowView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .environment(context.client)
             .environment(\.scenePhase, context.scenePhase)
+            .environment(\.agentTint, context.agentTint)
     }
 
     @ViewBuilder private var content: some View {
