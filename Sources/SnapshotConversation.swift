@@ -1378,6 +1378,21 @@ extension Snapshot {
                 print("idlescroll \(busy.isEmpty ? "PASS" : "FAIL still arranging at rest \(busy.joined(separator: " "))")")
                 if !busy.isEmpty { passed = false }
 
+            case "reopen":
+                let presentation = store.presentation(of: tab.id)
+                let model = presentation.conversation
+                store.openShell(cwd: tab.folder)
+                presentation.conversation = nil
+                try? await Task.sleep(for: .milliseconds(400))
+                presentation.conversation = model
+                try? await Task.sleep(for: .seconds(1))
+                store.activate(tab.sessionID.map { .session($0) } ?? .tab(tab.id))
+                try? await Task.sleep(for: .seconds(1))
+                let scroll = conversationComposer?.window?.contentView.map(descendants)?.lazy.compactMap { $0 as? ConversationTranscriptScrollView }.first
+                let isTicking = scroll.map(descendants)?.contains { $0.layer?.animation(forKey: "frame") != nil } == true
+                print("reopen \(isTicking ? "PASS" : "FAIL the working glyph is still")")
+                if !isTicking { passed = false }
+
             case "slowscroll":
                 guard let scroll = conversationComposer?.window?.contentView.map(descendants)?.lazy.compactMap({ $0 as? ConversationTranscriptScrollView }).first, let document = scroll.documentView else { break }
 
