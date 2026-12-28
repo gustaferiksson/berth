@@ -30,15 +30,16 @@ nonisolated enum SyntaxPalette {
     static let variable = UIColor(light: 0x1F2328, dark: 0xE06C75)
     static let constant = UIColor(light: 0x0550AE, dark: 0xE5C07B)
     static let regexp = UIColor(light: 0x0A3069, dark: 0xE06C75)
-    static let prompt = UIColor(light: 0xDCEBFF, dark: 0x173A63)
-    static let inlineCode = UIColor(light: 0x4F46E5, dark: 0xB1B9F9)
+    static let prompt = UIColor(light: 0xECF1F8, dark: 0x222B37)
+    static let branch = UIColor(light: 0x4A7F8A, dark: 0x86AEB8)
+    static let inlineCode = UIColor(light: 0x57548F, dark: 0xB6BAD9)
     static let brackets = [UIColor(light: 0x0550AE, dark: 0xD19A66), UIColor(light: 0xCF222E, dark: 0xC678DD), UIColor(light: 0x8250DF, dark: 0x56B6C2)]
 
     static func agent(_ asset: String) -> UIColor {
         switch asset {
-        case "HarnessCodex": UIColor(light: 0x6E56CF, dark: 0xA99BFF)
-        case "HarnessAntigravity": UIColor(light: 0x1A73E8, dark: 0x8AB4F8)
-        default: UIColor(light: 0xC15F3C, dark: 0xE08A68)
+        case "HarnessCodex": UIColor(light: 0x776BAE, dark: 0xA8A1CF)
+        case "HarnessAntigravity": UIColor(light: 0x4C7DBB, dark: 0x96B0D6)
+        default: UIColor(light: 0xB0705A, dark: 0xCB957F)
         }
     }
 

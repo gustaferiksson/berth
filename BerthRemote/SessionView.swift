@@ -168,7 +168,7 @@ struct SessionView: View {
         .toolbar {
             ToolbarItem(placement: .subtitle) {
                 let repo = Text(verbatim: session.map { URL(filePath: $0.folder).lastPathComponent } ?? "").foregroundStyle(.tertiary)
-                let branch = Text(verbatim: session?.branch ?? "").foregroundStyle(Color.teal)
+                let branch = Text(verbatim: session?.branch ?? "").foregroundStyle(Color(SyntaxPalette.branch))
                 Text("\(repo) \(branch)")
                     .font(.footnote)
                     .monospaced()

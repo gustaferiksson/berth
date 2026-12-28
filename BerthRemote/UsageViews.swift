@@ -184,7 +184,7 @@ private struct UsageRing: View {
                     .stroke(.primary.opacity(0.3), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             }
             if let window, window.used > 0 {
-                let fill = UsageTrack.fill(for: window, at: now, neutral: .green)
+                let fill = UsageTrack.fill(for: window, at: now, neutral: .primary.opacity(0.92))
                 let dim = window.isAhead(at: now) ? 0.45 : 1
                 let end = min((1 + window.used) / 2, 1)
                 let split = min(max(pace, 0), end)
@@ -257,7 +257,7 @@ struct UsageTrack: View {
                         .offset(x: width * position - 0.5)
                 }
                 Rectangle()
-                    .fill(Self.fill(for: window, at: now, neutral: .green))
+                    .fill(Self.fill(for: window, at: now, neutral: .primary.opacity(0.92)))
                     .frame(width: width * window.used)
                 if window.pace(at: now) > 0 {
                     Capsule()
