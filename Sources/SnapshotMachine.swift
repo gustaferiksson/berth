@@ -15,6 +15,14 @@ extension Snapshot {
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
             let own = store.localSimulator
+            Task {
+                guard UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) else { return }
+
+                while store.sessionsByID.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+                let session = store.sessionsByID.values.first
+                let denial = await own.access.authorize(key: session?.id ?? "", title: session?.title ?? "", session: session, folder: session?.cwd ?? "", url: nil)
+                print("machine server simulator access \(denial ?? "allowed")")
+            }
             let udid = UserDefaults.standard.string(forKey: "snapshotSimulatorUDID")
             if let udid {
                 await own.refresh()
@@ -101,6 +109,10 @@ extension Snapshot {
 
     private static func probeSimulator(_ udid: String, on connection: MachineConnection, session: String, store: Store, window: NSWindow, output: URL, check: (String, () -> Bool) async -> Void) async {
         let model = connection.simulator
+        await check("asks for its agent’s simulator access") { model.access.requests.first.map { MachinePath.isElsewhere($0.folder) && $0.session?.id == session } == true }
+        try? await Task.sleep(for: .milliseconds(500))
+        if let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { try? png.write(to: output.deletingPathExtension().appendingPathExtension("access.png")) }
+        if let request = model.access.requests.first { model.access.resolve(request, with: .allowed) }
         await check("lists its simulators") { store.isSimulatorAvailable && store.simulator === model && model.devices.contains { $0.udid == udid && $0.isBooted } }
         guard let device = model.devices.first(where: { $0.udid == udid }) else { fail("no simulator") }
 
@@ -170,6 +182,7 @@ extension Snapshot {
         await check("shuts it down") { model.devices.contains { $0.udid == udid && !$0.isBooted } && !model.hasActiveHelper }
         store.resetSimulatorPanes()
         let booted = await model.boot(udid: udid, for: session)
+        if case let .failure(error) = booted { print("not booted: \(error.message)") }
         await check("boots it and shows the pane") { booted == .success(udid) && store.shownPane == .simulator }
         await check("shows the screen of the booted simulator") { show(true); return model.hasActiveHelper }
     }

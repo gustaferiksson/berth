@@ -25,7 +25,7 @@ final class BrowserAccess {
     }
 
     struct Request: Identifiable {
-        let id = UUID()
+        var id = UUID()
         let key: String
         let title: String
         let session: SessionSummary?
@@ -99,6 +99,7 @@ final class BrowserAccess {
     let subject: Subject
     private(set) var decisions: [String: Decision] = [:]
     private(set) var requests: [Request] = []
+    @ObservationIgnored var answerElsewhere: (Request, Decision) -> Void = { _, _ in }
     @ObservationIgnored private var waiters: [String: [CheckedContinuation<Decision?, Never>]] = [:]
 
     var policy: AgentBrowserPolicy {
@@ -139,8 +140,17 @@ final class BrowserAccess {
         guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
 
         requests.remove(at: index)
-        if let decision { decisions[request.key] = decision }
+        if let decision {
+            decisions[request.key] = decision
+            answerElsewhere(request, decision)
+        }
         for waiter in waiters.removeValue(forKey: request.key) ?? [] { waiter.resume(returning: decision) }
+    }
+
+    func mirror(_ waiting: [Request]) {
+        let known = Set(requests.map(\.id))
+        requests = waiting
+        for request in waiting where !known.contains(request.id) { notifyIfInactive(request) }
     }
 
     func decide(_ decision: Decision, for key: String) {

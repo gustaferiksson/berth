@@ -122,7 +122,11 @@ final class MachineConnection: Identifiable {
     }
 
     func send(_ message: MacClientMessage) {
-        guard let socket, state == .connected, let data = try? Self.encoder.encode(RemoteClientMessage.mac(message)) else { return }
+        send(remote: .mac(message))
+    }
+
+    private func send(remote message: RemoteClientMessage) {
+        guard let socket, state == .connected, let data = try? Self.encoder.encode(message) else { return }
 
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
@@ -187,6 +191,7 @@ final class MachineConnection: Identifiable {
         let open = screens.values
         let waiting = simulatorRequests.values
         sharesSimulators = false
+        simulator.access.mirror([])
         screens = [:]
         simulatorRequests = [:]
         for client in open { client.end("The connection to \(machine.name) was lost") }
@@ -273,6 +278,15 @@ final class MachineConnection: Identifiable {
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
             sharesSimulators = features?.contains(RemoteSimulatorState.feature) == true
             watchSimulators()
+            if features?.contains(RemoteAccessFeature.name) == true { send(remote: .accessRequests) }
+
+        case let .accessRequests(requests):
+            simulator.access.answerElsewhere = { [weak self] in self?.send(remote: .accessDecision(id: $0.id.uuidString, isAllowed: $1 == .allowed)) }
+            simulator.access.mirror(requests.filter { $0.subject == .simulator }.compactMap { request in
+                guard let id = UUID(uuidString: request.id), let session = request.sessionID else { return nil }
+
+                return BrowserAccess.Request(id: id, key: session, title: request.title, session: sessions[session], folder: MachinePath.wrapped(request.folder, on: machine.name), url: request.url)
+            })
 
         case let .mac(.library(library)):
             let isFirst = !hasLibrary
