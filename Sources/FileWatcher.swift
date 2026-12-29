@@ -1,13 +1,23 @@
+import BerthCore
 import CoreServices
 import Foundation
 
 final class FileWatcher {
+    private let id = UUID().uuidString
+    private let connection: MachineConnection?
     private var stream: FSEventStreamRef?
     private let onChange: ([String]) -> Void
     private(set) var isRunning = false
 
     init(paths: [String], latency: TimeInterval, onChange: @escaping ([String]) -> Void) {
         self.onChange = onChange
+        let elsewhere = paths.first(where: MachinePath.isElsewhere)
+        connection = elsewhere.flatMap { Store.shared.machines.connection(for: $0) }
+        guard elsewhere == nil else {
+            connection?.watch(paths, as: id, latency: latency, onChange: onChange)
+            return
+        }
+
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
         let callback: FSEventStreamCallback = { _, info, count, paths, _, _ in
             guard let info else { return }
@@ -28,6 +38,7 @@ final class FileWatcher {
     }
 
     isolated deinit {
+        connection?.unwatch(id)
         guard let stream else { return }
 
         FSEventStreamStop(stream)

@@ -16,9 +16,15 @@ final class MachineConnection: Identifiable {
         let message: String
     }
 
+    private struct Watch {
+        let paths: [String]
+        let latency: TimeInterval
+        let onChange: ([String]) -> Void
+    }
+
     private static let retryDelays = [1, 2, 3, 5, 10, 20, 30]
     // Escaped slashes can double base64, past what the server takes in one message.
-    private static let encoder = {
+    private nonisolated static let encoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         return encoder
@@ -27,6 +33,7 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
+    private(set) var takesCalls = false
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
@@ -39,6 +46,9 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private var marksSent = 0
     @ObservationIgnored private var surfaces: [String: RemoteSurface] = [:]
     @ObservationIgnored private var uploads: [String: CheckedContinuation<String, any Error>] = [:]
+    @ObservationIgnored private var calls: [String: CheckedContinuation<Data, any Error>] = [:]
+    @ObservationIgnored private var replies: [String: Data] = [:]
+    @ObservationIgnored private var watches: [String: Watch] = [:]
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
@@ -58,7 +68,7 @@ final class MachineConnection: Identifiable {
     func connect() {
         retry?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
-        failUploads()
+        failPending()
         state = .connecting
         let socket = URLSession.shared.webSocketTask(with: machine.url)
         socket.maximumMessageSize = 64 << 20
@@ -75,7 +85,7 @@ final class MachineConnection: Identifiable {
         let open = socket
         socket = nil
         open?.cancel(with: .goingAway, reason: nil)
-        failUploads()
+        failPending()
     }
 
     func reconnectIfNeeded() {
@@ -144,6 +154,46 @@ final class MachineConnection: Identifiable {
         throw UploadFailure(message: "\(file.lastPathComponent) could not be read.")
     }
 
+    func perform(_ call: MachineCall) async throws -> Data {
+        guard let socket, state == .connected else { throw ReviewGitError.elsewhere(message: "\(machine.name) is not connected.") }
+        guard takesCalls else { throw ReviewGitError.elsewhere(message: "Update Berth on \(machine.name) to see its changes and files here.") }
+
+        let id = UUID().uuidString
+        let messages = try await Self.messages(for: call, id: id)
+        for message in messages.dropLast() {
+            guard await (try? socket.send(.string(message))) != nil else { throw connectionLost }
+        }
+        guard self.socket === socket, state == .connected, let last = messages.last else { throw connectionLost }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            calls[id] = continuation
+            socket.send(.string(last)) { _ in }
+        }
+    }
+
+    private var connectionLost: ReviewGitError { .elsewhere(message: "The connection to \(machine.name) was lost.") }
+
+    @concurrent private nonisolated static func messages(for call: MachineCall, id: String) async throws -> [String] {
+        let data = try JSONEncoder().encode(call)
+        guard data.count <= MachineCall.maxBytes else { throw ReviewGitError.elsewhere(message: "That is too much to send at once.") }
+
+        return try stride(from: 0, to: data.count, by: MachineCall.chunkBytes).map { start in
+            let end = min(start + MachineCall.chunkBytes, data.count)
+            return try String(decoding: encoder.encode(RemoteClientMessage.mac(.request(id: id, chunk: data.subdata(in: start..<end), isLast: end == data.count))), as: UTF8.self)
+        }
+    }
+
+    /// Reports changes until `unwatch`, and once after every reconnect because changes were missed.
+    func watch(_ paths: [String], as id: String, latency: TimeInterval, onChange: @escaping ([String]) -> Void) {
+        watches[id] = Watch(paths: paths, latency: latency, onChange: onChange)
+        if takesCalls { send(.watch(id: id, paths: paths.map(MachinePath.unwrapped), latency: latency)) }
+    }
+
+    func unwatch(_ id: String) {
+        watches[id] = nil
+        if takesCalls { send(.unwatch(id: id)) }
+    }
+
     private func run(_ socket: URLSessionWebSocketTask) async {
         do {
             while true {
@@ -208,6 +258,7 @@ final class MachineConnection: Identifiable {
         case let .sessions(_, _, features):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
+                failPending()
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }
@@ -215,10 +266,17 @@ final class MachineConnection: Identifiable {
 
             hasAskedForLibrary = true
             failures = 0
+            takesCalls = features?.contains(MachineCall.feature) == true
             state = .connected
             send(.library)
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
+            guard takesCalls else { return }
+
+            for (id, watch) in watches {
+                send(.watch(id: id, paths: watch.paths.map(MachinePath.unwrapped), latency: watch.latency))
+                watch.onChange(watch.paths)
+            }
 
         case let .mac(.library(library)):
             let isFirst = !hasLibrary
@@ -231,6 +289,19 @@ final class MachineConnection: Identifiable {
 
         case let .mac(.terminalEnded(id, reason)):
             surfaces[id]?.ended(reason)
+
+        case let .mac(.reply(id, chunk, isLast, failure)):
+            guard let call = calls[id] else { return }
+
+            replies[id, default: Data()].append(chunk)
+            guard isLast else { return }
+
+            calls[id] = nil
+            let data = replies.removeValue(forKey: id) ?? Data()
+            if let failure { call.resume(throwing: failure) } else { call.resume(returning: data) }
+
+        case let .mac(.changed(id, paths)):
+            watches[id]?.onChange(paths.map { MachinePath.wrapped($0, on: machine.name) })
 
         case let .uploaded(id, error, path):
             let upload = uploads.removeValue(forKey: id)
@@ -253,9 +324,14 @@ final class MachineConnection: Identifiable {
         if home != library.home { home = library.home }
     }
 
-    private func failUploads() {
+    private func failPending() {
         let waiting = uploads.values
+        let asked = calls.values
         uploads = [:]
+        calls = [:]
+        replies = [:]
+        takesCalls = false
         for upload in waiting { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
+        for call in asked { call.resume(throwing: connectionLost) }
     }
 }
