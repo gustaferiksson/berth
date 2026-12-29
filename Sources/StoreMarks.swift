@@ -8,7 +8,11 @@ extension Store {
         pinnedIDs.removeAll { $0 == sessionID }
         if multiSelection.contains(.session(sessionID)) { multiSelection.removeAll { $0 == .session(sessionID) } }
         applyGroups()
-        if let tab = tab(forSession: sessionID) { close(tab.id) }
+        if let tab = tab(forSession: sessionID) {
+            close(tab.id)
+        } else if let session = sessionsByID[sessionID] {
+            machines.connection(for: session.cwd)?.send(.terminalClose(id: sessionID, endsTab: true))
+        }
         browser.discard(sessionID)
     }
 
@@ -75,15 +79,20 @@ extension Store {
         SessionMarks(archivedAt: archivedAt[sessionID], snooze: snoozes[sessionID], isPinned: pinnedIDs.contains(sessionID), isFlagged: flaggedIDs.contains(sessionID), seenAt: seenAt[sessionID])
     }
 
-    func setMarks(_ marks: SessionMarks, of sessionID: String) {
-        let current = self.marks(of: sessionID)
-        guard marks != current else { return }
+    func setMarks(_ marks: [String: SessionMarks]) {
+        let changed = marks.filter { self.marks(of: $0.key) != $0.value }
+        guard !changed.isEmpty else { return }
 
-        if marks.isFlagged != current.isFlagged { if marks.isFlagged { flag(sessionID) } else { unflag(sessionID) } }
-        if marks.seenAt != current.seenAt { seenAt[sessionID] = marks.seenAt }
-        if marks.isPinned != current.isPinned { if marks.isPinned { pinnedIDs.append(sessionID) } else { pinnedIDs.removeAll { $0 == sessionID } } }
-        if marks.snooze != current.snooze { snoozes[sessionID] = marks.snooze }
-        if marks.archivedAt != current.archivedAt { archivedAt[sessionID] = marks.archivedAt }
+        let flagged = flaggedIDs.subtracting(changed.keys).union(changed.filter(\.value.isFlagged).keys)
+        if flagged != flaggedIDs { flaggedIDs = flagged }
+        let pinned = pinnedIDs.filter { changed[$0]?.isPinned != false } + changed.filter { $0.value.isPinned && !pinnedIDs.contains($0.key) }.keys.sorted()
+        if pinned != pinnedIDs { pinnedIDs = pinned }
+        let seen = seenAt.filter { changed[$0.key] == nil }.merging(changed.compactMapValues(\.seenAt)) { $1 }
+        if seen != seenAt { seenAt = seen }
+        let snoozed = snoozes.filter { changed[$0.key] == nil }.merging(changed.compactMapValues(\.snooze)) { $1 }
+        if snoozed != snoozes { snoozes = snoozed }
+        let archived = archivedAt.filter { changed[$0.key] == nil }.merging(changed.compactMapValues(\.archivedAt)) { $1 }
+        if archived != archivedAt { archivedAt = archived }
         applyGroups()
     }
 }

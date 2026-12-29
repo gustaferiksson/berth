@@ -17,18 +17,26 @@ final class MachineConnection: Identifiable {
     }
 
     private static let retryDelays = [1, 2, 3, 5, 10, 20, 30]
+    // Escaped slashes can double base64, past what the server takes in one message.
+    private static let encoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        return encoder
+    }()
 
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
-    @ObservationIgnored private(set) var sessions: [String: SessionSummary] = [:]
-    @ObservationIgnored private(set) var live: [LiveSession] = []
+    @ObservationIgnored var sessions: [String: SessionSummary] = [:]
+    @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
     @ObservationIgnored private(set) var repositories: [String: String] = [:]
     @ObservationIgnored private(set) var tabs: [RemoteTab] = []
     @ObservationIgnored var marks: [String: SessionMarks] = [:]
     @ObservationIgnored private let token: () async -> String?
-    @ObservationIgnored private let onLibrary: (MachineConnection) -> Void
+    @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
+    @ObservationIgnored private var unconfirmedMarks: [String: SessionMarks] = [:]
+    @ObservationIgnored private var marksSent = 0
     @ObservationIgnored private var surfaces: [String: RemoteSurface] = [:]
     @ObservationIgnored private var uploads: [String: CheckedContinuation<String, any Error>] = [:]
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
@@ -36,11 +44,12 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var lastPong = ContinuousClock.now
     @ObservationIgnored private var hasAskedForLibrary = false
+    @ObservationIgnored private var hasLibrary = false
     @ObservationIgnored private var endedTabs: Set<UUID> = []
 
     var id: Machine.ID { machine.id }
 
-    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (MachineConnection) -> Void) {
+    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void) {
         self.machine = machine
         self.token = token
         self.onLibrary = onLibrary
@@ -55,6 +64,7 @@ final class MachineConnection: Identifiable {
         socket.maximumMessageSize = 64 << 20
         self.socket = socket
         hasAskedForLibrary = false
+        hasLibrary = false
         socket.resume()
         Task { await run(socket) }
         Task { await watch(socket) }
@@ -72,10 +82,21 @@ final class MachineConnection: Identifiable {
         if case .unreachable = state { connect() }
     }
 
-    func surface(for id: String, title: String? = nil) -> RemoteSurface {
-        let surface = RemoteSurface(id: id, title: title, connection: self)
-        surfaces[id] = surface
-        return surface
+    func add(_ surface: RemoteSurface) {
+        surfaces[surface.id] = surface
+    }
+
+    /// True once this connection's first library is in, which shows what still runs there.
+    var isReady: Bool { state == .connected && hasLibrary }
+
+    /// Marks set here win over the ones in libraries that left the other Mac before it had them.
+    func share(_ marks: SessionMarks, of sessionID: String) {
+        self.marks[sessionID] = marks
+        unconfirmedMarks[sessionID] = marks
+        guard state == .connected else { return }
+
+        marksSent += 1
+        send(.marks(sessionID: sessionID, marks: marks))
     }
 
     func remove(_ surface: RemoteSurface) {
@@ -86,12 +107,14 @@ final class MachineConnection: Identifiable {
     func end(_ surface: RemoteSurface) {
         guard state == .connected else { return }
 
-        send(.terminalClose(id: surface.id, endsTab: true))
-        if let tab = surface.tabID ?? UUID(uuidString: surface.id) { endedTabs.insert(tab) }
+        let tab = surface.tabID ?? UUID(uuidString: surface.id)
+        send(.terminalClose(id: surface.id, endsTab: false))
+        send(.terminalClose(id: tab?.uuidString ?? surface.id, endsTab: true))
+        if let tab { endedTabs.insert(tab) }
     }
 
     func send(_ message: MacClientMessage) {
-        guard let socket, state == .connected, let data = try? JSONEncoder().encode(RemoteClientMessage.mac(message)) else { return }
+        guard let socket, state == .connected, let data = try? Self.encoder.encode(RemoteClientMessage.mac(message)) else { return }
 
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
@@ -108,7 +131,7 @@ final class MachineConnection: Identifiable {
         for offset in stride(from: 0, to: max(size, 1), by: RemoteUpload.chunkBytes) {
             let chunk = try await Task.detached { try handle.read(upToCount: RemoteUpload.chunkBytes) ?? Data() }.value
             let isLast = offset + chunk.count >= size
-            let message = try JSONEncoder().encode(RemoteClientMessage.upload(id: id, name: file.lastPathComponent, offset: offset, chunk: chunk, isLast: isLast))
+            let message = try Self.encoder.encode(RemoteClientMessage.upload(id: id, name: file.lastPathComponent, offset: offset, chunk: chunk, isLast: isLast))
             guard !isLast else {
                 return try await withCheckedThrowingContinuation { continuation in
                     uploads[id] = continuation
@@ -194,19 +217,14 @@ final class MachineConnection: Identifiable {
             failures = 0
             state = .connected
             send(.library)
-            for surface in surfaces.values { surface.reopen() }
+            marksSent = 0
+            for (id, marks) in unconfirmedMarks { share(marks, of: id) }
 
         case let .mac(.library(library)):
-            let library = library.located(on: machine.name)
-            let listed = Set(library.sessionIDs)
-            sessions = sessions.filter { listed.contains($0.key) }.merging(library.changed.map { ($0.id, $0) }) { $1 }
-            live = library.live
-            roots = library.roots
-            repositories = library.repositories
-            tabs = library.tabs.filter { !endedTabs.contains($0.id) }
-            marks = library.marks
-            if home != library.home { home = library.home }
-            onLibrary(self)
+            let isFirst = !hasLibrary
+            hasLibrary = true
+            onLibrary(library.located(on: machine.name), self)
+            if isFirst { for surface in surfaces.values { surface.reopen() } }
 
         case let .mac(.terminalOutput(id, data)):
             surfaces[id]?.receive(data)
@@ -221,6 +239,18 @@ final class MachineConnection: Identifiable {
         default:
             return
         }
+    }
+
+    func take(_ library: RemoteLibrary) {
+        let listed = Set(library.sessionIDs)
+        sessions = sessions.filter { listed.contains($0.key) }.merging(library.changed.map { ($0.id, $0) }) { $1 }
+        live = library.live
+        roots = library.roots
+        repositories = library.repositories
+        tabs = library.tabs.filter { !endedTabs.contains($0.id) }
+        if library.marksReceived >= marksSent { unconfirmedMarks = [:] }
+        marks = library.marks.merging(unconfirmedMarks.filter { listed.contains($0.key) }) { $1 }
+        if home != library.home { home = library.home }
     }
 
     private func failUploads() {

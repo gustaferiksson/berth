@@ -15,7 +15,7 @@ extension Snapshot {
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
             for _ in 0..<120 where !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/stop") { try? await Task.sleep(for: .seconds(1)) }
-            print("machine server ends with \(store.tabs.count) tabs")
+            print("machine server ends with \(store.tabs.count) tabs, flagged \(store.flaggedIDs.count), pinned \(store.pinnedIDs.count)")
             await finish(store)
         }
 
@@ -65,6 +65,16 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(1))
         store.tabs.first { $0.id == shell }?.terminal.paste(text: "back-again")
         await check("shows the terminal again") { screen().contains("back-again") }
+        connection.disconnect()
+        store.flag(session.id)
+        store.newTerminal()
+        let offline = store.selectedTabID
+        try? await Task.sleep(for: .seconds(1))
+        connection.connect()
+        await check("shares what changed while disconnected") { connection.isReady && connection.marks[session.id]?.isFlagged == true && store.marks(of: session.id).isFlagged }
+        await check("starts a terminal asked for while disconnected") { store.tabs.contains { $0.id == offline && $0.remote?.session.readViewportText()?.contains(/\S/) == true } && connection.tabs.contains { $0.id == offline } }
+        if let offline { store.close(offline) }
+        await check("lists a session both Macs have once, as its own") { store.activeSessions.filter { $0.title == "On both Macs" }.map { MachinePath.isElsewhere($0.cwd) } == [false] }
         if let shell { store.close(shell) }
         try? await Task.sleep(for: .seconds(2))
         connection.connect()

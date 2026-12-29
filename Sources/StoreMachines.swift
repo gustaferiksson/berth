@@ -3,16 +3,28 @@ import BerthCore
 import GhosttyTerminal
 
 extension Store {
-    func applyLibrary(of connection: MachineConnection) {
+    func apply(_ library: RemoteLibrary, of connection: MachineConnection) {
+        // Before the library's marks replace what was just changed here.
+        machines.shareMarks()
+        connection.take(library)
+
+        // A session both Macs have, as after copying one Mac to the other, stays this Mac's.
+        let localIDs = Set(summaries.lazy.filter { !MachinePath.isElsewhere($0.cwd) }.map(\.id))
+        connection.sessions = connection.sessions.filter { !localIDs.contains($0.key) }
+        connection.live.removeAll { localIDs.contains($0.sessionId) }
+        // Marks of a session that isn't listed here are dropped here, which must not reach the other Mac.
+        let visibleIDs = Set(grouping.visible(Array(connection.sessions.values)).map(\.id))
+        connection.marks = connection.marks.filter { visibleIDs.contains($0.key) }
+
         let name = connection.machine.name
         let known = Dictionary(summaries.filter { MachinePath.split($0.cwd)?.machine == name }.map { ($0.id, $0.branches) }) { first, _ in first }
         repositories.merge(connection.repositories.mapValues { Optional($0) }) { $1 }
         repositoryRoots.merge(connection.roots) { $1 }
-        summaries = summaries.filter { connection.sessions[$0.id] == nil && known[$0.id] == nil } + connection.sessions.values
-        for (id, marks) in connection.marks { setMarks(marks, of: id) }
+        summaries = summaries.filter { known[$0.id] == nil } + connection.sessions.values
         followTabs(of: connection)
         applyGroups()
         refreshLive()
+        setMarks(connection.marks)
         if let home = connection.home, !launcherFolders.contains(where: { $0.path == home }) { refreshLauncherFolders() }
         // A new session or branch also needs its task, issue and pull request.
         if known != connection.sessions.mapValues(\.branches) { refresh() }
@@ -39,11 +51,11 @@ extension Store {
             let parent = tab.parentSessionID.flatMap { self.tab(forSession: $0)?.id }
             guard tab.parentSessionID == nil || parent != nil else { continue }
 
-            let surface = connection.surface(for: tab.id.uuidString, title: tab.title)
+            let surface = RemoteSurface(id: tab.id.uuidString, title: tab.title, connection: connection)
             surface.tabID = tab.id
             tabs.append(remoteTab(id: tab.id, kind: .shell, cwd: tab.folder, parent: parent, surface: surface))
         }
-        for tab in tabs where tab.kind == .shell && tab.remote?.connection === connection && tab.remote?.tabID.map({ listed[$0] == nil }) == true {
+        for tab in tabs where tab.remote?.connection === connection && tab.remote?.tabID.map({ listed[$0] == nil }) == true {
             close(tab.id, cause: .terminalExit)
         }
     }
@@ -52,16 +64,18 @@ extension Store {
         guard let connection = machines.connection(for: cwd) else { return nil }
 
         let id = UUID()
-        if sessionID == nil {
-            let chosen = options ?? LaunchChoice(agent: agent).options
-            let place: RemoteCheckout? = switch checkout {
-            case .main: .main
-            case .worktree: .worktree
-            case .preferred: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey) ? .worktree : .main
-            }
-            connection.send(.terminalStart(RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, agent: agent, checkout: place, prompt: prompt, model: chosen.model, effort: chosen.effort, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)))
+        let chosen = options ?? LaunchChoice(agent: agent).options
+        let place: RemoteCheckout = switch checkout {
+        case .main: .main
+        case .worktree: .worktree
+        case .preferred: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey) ? .worktree : .main
         }
-        var tab = remoteTab(id: id, kind: .claude, cwd: cwd, parent: nil, surface: connection.surface(for: sessionID ?? id.uuidString))
+        let start: RemoteTerminalStart? = if sessionID == nil {
+            RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, agent: agent, checkout: place, prompt: prompt, model: chosen.model, effort: chosen.effort, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
+        } else {
+            nil
+        }
+        var tab = remoteTab(id: id, kind: .claude, cwd: cwd, parent: nil, surface: RemoteSurface(id: sessionID ?? id.uuidString, starting: start, connection: connection))
         tab.sessionID = sessionID
         tab.agent = agent
         tabs.append(tab)
@@ -76,8 +90,8 @@ extension Store {
         guard let connection = machines.connection(for: cwd) else { return }
 
         let parentSession = tabs.first { $0.id == parent }?.sessionID
-        connection.send(.terminalStart(RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, parentSessionID: parentSession, command: command)))
-        var tab = remoteTab(id: id, kind: .shell, cwd: cwd, parent: parent, surface: connection.surface(for: id.uuidString))
+        let start = RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, parentSessionID: parentSession, command: command)
+        var tab = remoteTab(id: id, kind: .shell, cwd: cwd, parent: parent, surface: RemoteSurface(id: id.uuidString, starting: start, connection: connection))
         tab.taskTitle = taskTitle
         tabs.append(tab)
         selectedTabID = id

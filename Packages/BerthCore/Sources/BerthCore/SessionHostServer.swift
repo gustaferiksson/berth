@@ -49,6 +49,7 @@ public enum SessionHostServer {
         var modes = TerminalModes()
         var clients: [Client] = []
         var pendingInput: [UInt8] = []
+        var unfinishedQuery: [UInt8] = []
         var hangUpStart: Date?
         var status: Int32?
         var buffer = [UInt8](repeating: 0, count: 65_536)
@@ -62,7 +63,7 @@ public enum SessionHostServer {
             modes.read(bytes)
             clients.first { $0.isAttached && !$0.isGuest }?.outbox += HostFrame.output(bytes).encoded()
             // The tab's own terminal answers the program's queries; a second answer would reach it as typed text.
-            let guestFrame = clients.contains(where: \.isGuest) ? HostFrame.output(ReplayQueries.removed(from: bytes)).encoded() : []
+            let guestFrame = clients.contains(where: \.isGuest) ? HostFrame.output(ReplayQueries.removed(from: bytes, carrying: &unfinishedQuery)).encoded() : []
             for guest in clients where guest.isGuest && guest.isAttached {
                 guest.outbox += guestFrame
                 guard guest.outbox.count > guestBacklogLimit else { continue }

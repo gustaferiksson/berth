@@ -1018,7 +1018,7 @@ final class Store {
     func localCheckout(of repository: String) -> String? {
         let repository = repository.lowercased()
         if let root = knownFolders.lazy.compactMap({ self.repositoryRoots[$0.path] }).first(where: { root in
-            (self.repositories[root] ?? nil)?.lowercased() == repository && !missingPaths.contains(root)
+            (self.repositories[root] ?? nil)?.lowercased() == repository && !missingPaths.contains(root) && !MachinePath.isElsewhere(root)
         }) { return root }
 
         return siblingClones.keys.sorted().lazy
@@ -1180,7 +1180,8 @@ final class Store {
             catalogDirectory: Self.claudeDirectory.appending(path: "cache/model-catalog"),
             extraPaths: extraPaths
         ).run()
-        let summaries = result.summaries + machines.sessions
+        let localIDs = Set(result.summaries.map(\.id))
+        let summaries = result.summaries + machines.sessions.filter { !localIDs.contains($0.id) }
         let roots = result.roots.merging(machines.roots) { $1 }
         let checkouts = result.checkouts
         let catalog = result.catalog
@@ -1319,9 +1320,12 @@ final class Store {
         refreshLive()
         let threshold = GeneralSettings.unloadIdleThreshold
         let lastClaude = recentTabIDs.first { id in tabs.contains { $0.id == id && $0.kind == .claude && $0.agent.harness.supports(.idleUnload) } }
-        let candidates = tabs.filter { $0.kind == .claude && $0.remote == nil && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude && separateWindows[$0.id] == nil }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
+        let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude && separateWindows[$0.id] == nil && !remote.isViewed($0.id) }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
         let lastActivity = Dictionary(activeSessions.map { ($0.id, $0.lastActivity) }) { first, _ in first }
-        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil { close(id) }
+        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil {
+            // On another Mac this only stops showing it. That Mac unloads the session itself.
+            close(id, cause: tabs.contains { $0.id == id && $0.remote != nil } ? .terminalExit : .user)
+        }
     }
 
     private var fakeLive: [LiveSession] {
@@ -2226,7 +2230,7 @@ final class Store {
         let closingTab = tabs.first { $0.id == id }
         let shouldArchive = if let closingTab, delegateStates[id] != nil { control.delegateTabClosing(closingTab, cause: cause) } else { false }
         delegateStates[id] = nil
-        for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id) }
+        for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id, cause: terminal.remote == nil ? .user : cause) }
         if let window = separateWindows.removeValue(forKey: id) {
             window.unmount()
             window.window.close()

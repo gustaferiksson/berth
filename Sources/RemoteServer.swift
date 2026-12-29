@@ -59,6 +59,8 @@ final class RemoteServer {
         var wantsAccess = false
         var library: [String: SessionSummary]?
         var lastLibrary: RemoteLibrary?
+        var isSendingLibrary = false
+        var marksReceived = 0
         var browserSession: String?
         var browserTabs: Data?
     }
@@ -113,6 +115,10 @@ final class RemoteServer {
         push = RemotePush(store: store)
         terminals = RemoteTerminals(store: store)
         imageCache.totalCostLimit = 64 << 20
+    }
+
+    func isViewed(_ tab: Tab.ID) -> Bool {
+        terminals.isViewed(tab)
     }
 
     func update() {
@@ -429,8 +435,10 @@ final class RemoteServer {
 
         case let .mac(message):
             guard RemoteTerminals.isShared else { return }
-
-            guard case .library = message else { return terminals.handle(message, from: connection) }
+            guard case .library = message else {
+                if case .marks = message { clients[id]?.marksReceived += 1 }
+                return terminals.handle(message, from: connection)
+            }
 
             clients[id]?.library = [:]
             clients[id]?.lastLibrary = nil
@@ -1079,18 +1087,24 @@ final class RemoteServer {
         libraryObservation += 1
         let observation = libraryObservation
         for (id, client) in clients {
-            guard let known = client.library else { continue }
+            // One at a time, so a sleeping Mac doesn't pile them up.
+            guard let known = client.library, !client.isSendingLibrary else { continue }
 
             let library = withObservationTracking {
-                terminals.library(after: known)
+                terminals.library(after: known, marksReceived: client.marksReceived)
             } onChange: { [weak self] in
                 Task { @MainActor in if self?.libraryObservation == observation { self?.observeLibrary() } }
             }
-            guard library != client.lastLibrary else { continue }
+            guard let library, library != client.lastLibrary else { continue }
 
-            clients[id]?.library = known.filter { Set(library.sessionIDs).contains($0.key) }.merging(library.changed.map { ($0.id, $0) }) { $1 }
+            let listed = Set(library.sessionIDs)
+            clients[id]?.library = known.filter { listed.contains($0.key) }.merging(library.changed.map { ($0.id, $0) }) { $1 }
             clients[id]?.lastLibrary = library
-            send(try? JSONEncoder().encode(RemoteServerMessage.mac(.library(library))), to: client.connection)
+            clients[id]?.isSendingLibrary = true
+            terminals.send(.library(library), to: client.connection) { [weak self] in
+                self?.clients[id]?.isSendingLibrary = false
+                self?.observeLibrary()
+            }
         }
     }
 

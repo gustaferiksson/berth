@@ -80,8 +80,10 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
     public let marks: [String: SessionMarks]
     public let roots: [String: String]
     public let repositories: [String: String]
+    /// How many `marks` messages of this client are in `marks`.
+    public let marksReceived: Int
 
-    public init(home: String, sessionIDs: [String], changed: [SessionSummary], live: [LiveSession], compacting: [String], tabs: [RemoteTab], marks: [String: SessionMarks], roots: [String: String], repositories: [String: String]) {
+    public init(home: String, sessionIDs: [String], changed: [SessionSummary], live: [LiveSession], compacting: [String], tabs: [RemoteTab], marks: [String: SessionMarks], roots: [String: String], repositories: [String: String], marksReceived: Int = 0) {
         self.home = home
         self.sessionIDs = sessionIDs
         self.changed = changed
@@ -91,6 +93,7 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
         self.marks = marks
         self.roots = roots
         self.repositories = repositories
+        self.marksReceived = marksReceived
     }
 
     public func located(on machine: String) -> Self {
@@ -115,7 +118,8 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
             tabs: tabs.map { RemoteTab(id: $0.id, isShell: $0.isShell, agent: $0.agent, sessionID: $0.sessionID, parentSessionID: $0.parentSessionID, title: $0.title, folder: place($0.folder)) },
             marks: marks,
             roots: Dictionary(roots.map { (place($0.key), place($0.value)) }) { first, _ in first },
-            repositories: Dictionary(repositories.map { (place($0.key), $0.value) }) { first, _ in first }
+            repositories: Dictionary(repositories.map { (place($0.key), $0.value) }) { first, _ in first },
+            marksReceived: marksReceived
         )
     }
 }

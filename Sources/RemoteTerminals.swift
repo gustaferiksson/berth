@@ -16,24 +16,29 @@ final class RemoteTerminals {
     }
 
     private enum Lookup {
-        case found(socket: String)
+        case found(socket: String, tab: Tab.ID)
         case refused(String)
     }
 
     private unowned let store: Store
     private var windows: [Key: (cols: UInt16, rows: UInt16)] = [:]
     private var hosts: [Key: NWConnection] = [:]
+    private var viewed: [Key: Tab.ID] = [:]
 
     init(store: Store) {
         self.store = store
     }
 
-    func library(after known: [String: SessionSummary]) -> RemoteLibrary {
+    /// Nil until this Mac's sessions and tabs are back after a launch, because the other Mac drops what a library leaves out.
+    func library(after known: [String: SessionSummary], marksReceived: Int) -> RemoteLibrary? {
+        guard store.hasScanned, !store.isRestoringTabs else { return nil }
+
         // Marks live in unobserved storage; these lists change with them.
         _ = (store.pinnedSessions, store.snoozedSessions, store.archivedSessions)
         let sessions = store.sessionsByID.values.filter { !MachinePath.isElsewhere($0.cwd) }.sorted { $0.lastActivity > $1.lastActivity }.prefix(Self.listedSessions)
         let checkouts = Set(sessions.map(\.checkout))
         let roots = store.repositoryRoots.filter { checkouts.contains($0.key) }
+        let listedRoots = Set(roots.values)
         let live = store.liveBySession.values.filter { !MachinePath.isElsewhere($0.cwd) }.sorted { $0.sessionId < $1.sessionId }
         let sessionByTab = Dictionary(store.tabs.map { ($0.id, $0.sessionID) }) { first, _ in first }
         return RemoteLibrary(
@@ -47,14 +52,19 @@ final class RemoteTerminals {
             },
             marks: Dictionary(sessions.map { ($0.id, store.marks(of: $0.id)) }) { first, _ in first },
             roots: roots,
-            repositories: store.repositories.compactMapValues(\.self).filter { Set(roots.values).contains($0.key) }
+            repositories: store.repositories.compactMapValues(\.self).filter { listedRoots.contains($0.key) },
+            marksReceived: marksReceived
         )
+    }
+
+    func isViewed(_ tab: Tab.ID) -> Bool {
+        viewed.values.contains(tab)
     }
 
     func handle(_ message: MacClientMessage, from client: NWConnection) {
         switch message {
         case let .marks(sessionID, marks):
-            store.setMarks(marks, of: sessionID)
+            store.setMarks([sessionID: marks])
 
         case let .terminalStart(start):
             guard let reason = self.start(start) else { return }
@@ -95,6 +105,7 @@ final class RemoteTerminals {
 
     private func leave(_ key: Key) {
         windows[key] = nil
+        viewed[key] = nil
         hosts.removeValue(forKey: key)?.cancel()
     }
 
@@ -133,7 +144,8 @@ final class RemoteTerminals {
             leave(key)
             send(.terminalEnded(id: id, reason: reason), to: client)
 
-        case let .found(socket):
+        case let .found(socket, tab):
+            viewed[key] = tab
             let host = NWConnection(to: .unix(path: socket), using: .tcp)
             hosts[key] = host
             host.start(queue: .main)
@@ -173,11 +185,23 @@ final class RemoteTerminals {
                 self.send(.terminalOutput(id: key.id, data: output), to: client) { [weak self] in
                     guard isFinished else { return self?.relay(host, decoder: next, hasJoined: isJoined, key: key, to: client) ?? () }
 
-                    self?.leave(key)
-                    self?.send(.terminalEnded(id: key.id, reason: nil), to: client)
+                    Task { await self?.exited(key, client: client) }
                 }
             }
         }
+    }
+
+    // Reopening a tab here ends its process and starts another in the same tab.
+    private func exited(_ key: Key, client: NWConnection) async {
+        let tab = viewed[key]
+        for _ in 0..<10 where store.tabs.contains(where: { $0.id == tab }) { try? await Task.sleep(for: .milliseconds(100)) }
+        guard windows[key] != nil else { return }
+        guard store.tabs.contains(where: { $0.id == tab }) else {
+            leave(key)
+            return send(.terminalEnded(id: key.id, reason: nil), to: client)
+        }
+
+        await open(key.id, for: client)
     }
 
     private func lost(_ key: Key, hasJoined: Bool, client: NWConnection) {
@@ -191,6 +215,7 @@ final class RemoteTerminals {
     }
 
     private func lookUp(_ id: String) async -> Lookup {
+        while store.isRestoringTabs || !store.hasScanned { try? await Task.sleep(for: .milliseconds(100)) }
         if UUID(uuidString: id) != nil, let tab = store.tabs.first(where: { $0.id.uuidString == id && $0.remote == nil }) {
             return tab.isHosted ? await hostSocket(of: tab.id) : .refused("It was opened before terminals were shared. Reopen it on that Mac first.")
         }
@@ -224,14 +249,14 @@ final class RemoteTerminals {
         guard let socket = store.hostSocket(of: id) else { return .refused("That Mac can’t share terminals.") }
 
         for _ in 0..<100 {
-            if await Task.detached(operation: { SessionHost.probe(socketPath: socket) != nil }).value { return .found(socket: socket) }
+            if await Task.detached(operation: { SessionHost.probe(socketPath: socket) != nil }).value { return .found(socket: socket, tab: id) }
 
             try? await Task.sleep(for: .milliseconds(100))
         }
         return .refused("It did not start on that Mac.")
     }
 
-    private func send(_ message: MacServerMessage, to client: NWConnection, then next: (@MainActor @Sendable () -> Void)? = nil) {
+    func send(_ message: MacServerMessage, to client: NWConnection, then next: (@MainActor @Sendable () -> Void)? = nil) {
         guard let data = try? JSONEncoder().encode(RemoteServerMessage.mac(message)) else { return }
 
         let context = NWConnection.ContentContext(identifier: "message", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])

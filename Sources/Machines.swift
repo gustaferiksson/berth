@@ -29,7 +29,7 @@ final class Machines {
     }
 
     func connect(to machine: Machine, token: @escaping () async -> String?) {
-        let connection = MachineConnection(machine: machine, token: token) { [weak self] in self?.store.applyLibrary(of: $0) }
+        let connection = MachineConnection(machine: machine, token: token) { [weak self] in self?.store.apply($0, of: $1) }
         connections.append(connection)
         connection.connect()
     }
@@ -41,6 +41,7 @@ final class Machines {
     /// Returns why the Mac could not be added.
     func add(link: String, name: String) -> String? {
         guard let pairing = RemotePairing.parse(link.trimmingCharacters(in: .whitespacesAndNewlines)) else { return "That is not a Berth link. Copy it from Berth’s Remote settings on the other Mac." }
+        guard pairing.token != UserDefaults.standard.string(forKey: RemoteServer.tokenKey) else { return "That is this Mac’s own link. If the other Mac was set up as a copy of this one, choose Regenerate Token there and copy a new link." }
 
         let host = pairing.url.host()?.split(separator: ".").first.map(String.init) ?? "Mac"
         let typed = name.replacing("/", with: "-").trimmingCharacters(in: .whitespaces)
@@ -64,20 +65,21 @@ final class Machines {
         store.refresh()
     }
 
-    // Marks change several at a time, so this compares them once they settle.
+    // Marks change several at a time, so they are compared once they settle.
     func marksDidChange() {
         guard !connections.isEmpty, marksSync == nil else { return }
 
         marksSync = Task {
             marksSync = nil
-            for connection in connections where connection.state == .connected {
-                for id in connection.sessions.keys {
-                    let marks = store.marks(of: id)
-                    guard connection.marks[id] != nil, connection.marks[id] != marks else { continue }
+            shareMarks()
+        }
+    }
 
-                    connection.marks[id] = marks
-                    connection.send(.marks(sessionID: id, marks: marks))
-                }
+    func shareMarks() {
+        for connection in connections {
+            for (id, known) in connection.marks {
+                let marks = store.marks(of: id)
+                if marks != known { connection.share(marks, of: id) }
             }
         }
     }

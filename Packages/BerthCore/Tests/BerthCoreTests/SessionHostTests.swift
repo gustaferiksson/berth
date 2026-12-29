@@ -47,6 +47,10 @@ struct SessionHostTests {
 
         let kept = "\u{1B}[31mred\u{1B}[0m\u{1B}[2J\u{1B}[10;5H\u{1B}[?25l\u{1B}[8;24;80t\u{1B}]0;title\u{07}\u{1B}]11;rgb:00/00/00\u{07}\u{1B}]8;;https://x.y\u{1B}\\link\u{1B}[?1049h\u{1B}[>1u"
         #expect(ReplayQueries.removed(from: Array(kept.utf8)) == Array(kept.utf8))
+
+        var unfinished: [UInt8] = []
+        let reads = ["a\u{1B}", "[6", "nb\u{1B}]11;", "?\u{07}c\u{1B}[3", "1md"].flatMap { ReplayQueries.removed(from: Array($0.utf8), carrying: &unfinished) }
+        #expect(reads == Array("abc\u{1B}[31md".utf8))
     }
 
     @Test func socketPathsUseAShortStableName() throws {

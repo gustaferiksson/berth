@@ -28,6 +28,7 @@ The terminal is libghostty and uses your own Ghostty config. Berth keeps no data
 | **Codex** | Lists, resumes and shows Codex sessions in the Conversation view. Opt in. |
 | **Agent control** | A `berth` command, skill and hook that let a session open tabs, run dev servers and read the Browser. Installed only when you click. |
 | **Berth Remote** | An iOS app that watches and answers your sessions over Tailscale. Opt in. |
+| **Other Macs** | Sessions on another Mac of yours show in the same sidebar and open like local ones, over Tailscale. Opt in. |
 | **Updates** | Checks GitHub Releases and installs new versions in place. |
 
 Everything beyond the sidebar and terminal is **off** by default. Turn features on in Settings (⌘,). Stored keys are listed in [docs/SETTINGS.md](docs/SETTINGS.md).
@@ -65,6 +66,10 @@ You also need the `claude` CLI.
 Berth Remote is an iOS app for watching sessions and sending prompts from your phone. Turn on Remote in Settings, then reach the Mac over Tailscale. Berth listens on 127.0.0.1 only, and the token never leaves your devices.
 
 The app is an Ad Hoc build for registered devices. Open <https://gustaferiksson.github.io/berth/> in Safari on the device and tap Install.
+
+## Other Macs
+
+On the Mac that runs the sessions, turn on **Allow remote control** in Settings > Remote and choose **Copy Link for Another Mac**. On the Mac you work at, paste it under **Add Mac**. Its sessions then show in the sidebar next to the local ones, and files and images you drop or paste are copied over. Both Macs need Tailscale, and Berth has to be open on both.
 
 <details>
 <summary><b>Building from source</b></summary>

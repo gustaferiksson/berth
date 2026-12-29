@@ -13,9 +13,9 @@ struct RemoteSettings: View {
     @State private var isTokenShown = false
     @State private var isChoosingPushKey = false
     @State private var pushTestResult: String?
-    @State private var isPairing = Self.startsPairing
-    @State private var isLinkingMac = false
-    @State private var isAddingMac = false
+    @State private var isPairing = Self.shownSheet == "YES"
+    @State private var isLinkingMac = Self.shownSheet == "mac"
+    @State private var isAddingMac = Self.shownSheet == "add"
     @State private var removedMac: Machine?
     @Environment(Store.self) private var store
 
@@ -142,11 +142,11 @@ struct RemoteSettings: View {
         }
     }
 
-    private static var startsPairing: Bool {
+    private static var shownSheet: String? {
         #if DEBUG
-        UserDefaults.standard.bool(forKey: "snapshotPairShown")
+        UserDefaults.standard.string(forKey: "snapshotPairShown")
         #else
-        false
+        nil
         #endif
     }
 }
