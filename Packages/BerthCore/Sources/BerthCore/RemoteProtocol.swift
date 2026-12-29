@@ -363,9 +363,13 @@ public extension RemoteEntry {
     var hiddenCharacters: Int { fullLength.map { max(0, $0 - (newText ?? text).count) } ?? 0 }
 
     mutating func markCut(full: String, limit: Int) {
-        guard full.count > limit else { return }
+        // JSONSerialization returns bridged strings, which count and split many times slower than native ones
+        var full = full
+        full.makeContiguousUTF8()
+        let count = full.count
+        guard count > limit else { return }
 
-        fullLength = full.count
+        fullLength = count
         lineCount = full.physicalLineCount
     }
 }

@@ -452,6 +452,21 @@ struct TranscriptTailTests {
         #expect(chunk.entries.count(where: { $0.kind == .prompt }) == 6)
     }
 
+    @Test func stopsAtTheLatestPromptsOnceTheTailIsLong() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "tail-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let output = String(repeating: "x", count: 30_000)
+        let turns = (0..<6).flatMap { turn in
+            [#"{"type":"user","uuid":"p\#(turn)","message":{"role":"user","content":"prompt \#(turn)"}}"#]
+                + (0..<60).map { #"{"type":"user","uuid":"r\#(turn)-\#($0)","message":{"content":[{"type":"tool_result","tool_use_id":"t\#(turn)-\#($0)","content":"\#(output)"}]}}"# }
+        }
+        try Data((turns.joined(separator: "\n") + "\n").utf8).write(to: url)
+
+        let chunk = try #require(TranscriptTail.read(url, after: nil))
+        #expect(chunk.entries.filter { $0.kind == .prompt }.map(\.text) == ["prompt 4", "prompt 5"])
+        #expect(chunk.start > 0)
+    }
+
     @Test func continuesFromTheLastCompleteLine() throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "tail-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: url) }

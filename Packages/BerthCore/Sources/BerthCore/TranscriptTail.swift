@@ -22,6 +22,7 @@ public enum TranscriptTail {
 
     public static let earlierBytes = 8 * 1024 * 1024
     static let tailBytes = 256 * 1024
+    static let longTailBytes = 4 * 1024 * 1024
     static let maxTailBytes = 32 * 1024 * 1024
     static let maxText = 4000
     static let maxApprovalInputBytes = 64 * 1024
@@ -97,7 +98,8 @@ public enum TranscriptTail {
             guard (try? handle.seek(toOffset: UInt64(start))) != nil else { return nil }
 
             let chunk = parse((try? handle.readToEnd()) ?? Data(), start > 0, start, false)
-            if start == 0 || window >= maxTailBytes || chunk.entries.count >= minEntries && chunk.entries.count(where: { $0.kind == .prompt }) >= minPrompts { return chunk }
+            let wantedPrompts = window < longTailBytes ? minPrompts : 1
+            if start == 0 || window >= maxTailBytes || chunk.entries.count >= minEntries && chunk.entries.count(where: { $0.kind == .prompt }) >= wantedPrompts { return chunk }
 
             window *= 2
         }
@@ -167,8 +169,8 @@ public enum TranscriptTail {
             let blocks = message["content"] as? [[String: Any]] ?? []
             if type == "user", let wake = channelWake(message["content"] as? String, origin: object["origin"]) { return [prompt(id: uuid, text: wake, date: date, blocks: [])] }
 
-            if type == "user", let record = try? decoder.decode(Record.self, from: Data(line)) {
-                let raw = record.message?.content.first(where: { $0.type == "text" })?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if type == "user", let record = try? decoder.decode(Record.self, from: Data(line)), let typed = record.message?.content.first(where: { $0.type == "text" }) {
+                let raw = typed.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if let input = raw.wholeMatch(of: /(?s)<bash-input>(.*)<\/bash-input>/) {
                     let command = String(input.1.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxText))
                     return [RemoteEntry(id: uuid, kind: .prompt, text: command, name: "bash", command: command, date: date)]
