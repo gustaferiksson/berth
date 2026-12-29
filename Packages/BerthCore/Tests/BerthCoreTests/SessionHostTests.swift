@@ -5,7 +5,7 @@ import Testing
 
 struct SessionHostTests {
     @Test func framesSurviveSplitReads() throws {
-        let frames: [HostFrame] = [.attach(cols: 120, rows: 40), .input([1, 2, 3]), .resize(cols: 80, rows: 24), .hangUp, .probe, .output(Array(repeating: 7, count: 70_000)), .exit(-9), .replaced, .hello(host: 1234, child: 5678)]
+        let frames: [HostFrame] = [.attach(cols: 120, rows: 40), .join(cols: 90, rows: 20), .input([1, 2, 3]), .resize(cols: 80, rows: 24), .hangUp, .probe, .output(Array(repeating: 7, count: 70_000)), .exit(-9), .replaced, .hello(host: 1234, child: 5678)]
         let stream = frames.flatMap { $0.encoded() }
         var decoder = HostFrameDecoder()
         var decoded: [HostFrame] = []
@@ -121,6 +121,54 @@ struct SessionHostTests {
         #expect(try !Self.frames(attached).contains(.replaced))
 
         SessionHost.hangUp(socketPath: path)
+    }
+
+    @Test func aGuestSharesTheTerminalAndTheOneTypedInLastDecidesTheSize() async throws {
+        let directory = try Self.shortDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+
+        let id = UUID().uuidString
+        try await Self.start(directory: directory, id: id, command: "stty -echo; echo ready; while read line; do echo \"$line $(stty size)\"; done")
+        let path = try SessionHost.socketPath(directory: directory, id: id)
+        let own = try HostConnection(socketPath: path)
+        own.send(.attach(cols: 80, rows: 24))
+        #expect(try Self.read(own, until: "ready").contains("ready"))
+
+        try {
+            let guest = try HostConnection(socketPath: path)
+            guest.send(.join(cols: 132, rows: 50))
+            #expect(try Self.read(guest, until: "ready").contains("ready"))
+
+            guest.send(.input(Array("from-guest\n".utf8)))
+            #expect(try Self.read(guest, until: "from-guest 50 132").contains("from-guest 50 132"))
+            #expect(try Self.read(own, until: "from-guest 50 132").contains("from-guest 50 132"))
+
+            own.send(.input(Array("at-home\n".utf8)))
+            #expect(try Self.read(guest, until: "at-home 24 80").contains("at-home 24 80"))
+
+            guest.send(.input(Array("\u{1B}[I".utf8)))
+            guest.send(.input(Array("away\n".utf8)))
+            #expect(try Self.read(own, until: "away 50 132").contains("away 50 132"))
+        }()
+
+        let revertsToOwnSize = Self.eventually {
+            own.send(.input(Array("from-own\n".utf8)))
+            return (try? Self.frames(own).contains { if case let .output(bytes) = $0 { String(decoding: bytes, as: UTF8.self).contains("from-own 24 80") } else { false } }) == true
+        }
+        #expect(revertsToOwnSize)
+        SessionHost.hangUp(socketPath: path)
+    }
+
+    @Test func modesOutliveTheirSequencesInTheScrollback() {
+        var modes = TerminalModes()
+        for chunk in ["\u{1B}[?2004h\u{1B}[?25l text \u{1B}[?10", "49h\u{1B}[>1u\u{1B}[?2026h", "\u{1B}[31mred\u{1B}", "[?1004;1006h"] { modes.read(Array(chunk.utf8)) }
+        #expect(String(decoding: modes.restoring, as: UTF8.self) == "\u{1B}[?1049h\u{1B}[?25l\u{1B}[?1004h\u{1B}[?1006h\u{1B}[?2004h\u{1B}[=1;1u")
+
+        modes.read(Array("\u{1B}[<u\u{1B}[?1049l".utf8))
+        #expect(String(decoding: modes.restoring, as: UTF8.self) == "\u{1B}[?1049l\u{1B}[?25l\u{1B}[?1004h\u{1B}[?1006h\u{1B}[?2004h")
+
+        modes.read(Array("\u{1B}c".utf8))
+        #expect(modes.restoring.isEmpty)
     }
 
     @Test func clientsReceiveTheChildsExitStatus() async throws {

@@ -12,12 +12,16 @@ public enum SessionHostServer {
         var decoder = HostFrameDecoder()
         var outbox: [UInt8] = []
         var isAttached = false
+        var isGuest = false
+        var window: (cols: UInt16, rows: UInt16) = (80, 24)
         var closesWhenFlushed = false
 
         init(descriptor: Int32) {
             self.descriptor = descriptor
         }
     }
+
+    private static let guestBacklogLimit = 4 << 20
 
     /// Owns one pty and its child until the child exits. Single-threaded poll loop; returns the child's status.
     public static func run(socketPath: String, command: String) -> Int32 {
@@ -42,6 +46,7 @@ public enum SessionHostServer {
         _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK)
         _ = fcntl(master, F_SETFD, FD_CLOEXEC)
         var ring = ScrollbackRing(capacity: SessionHost.ringCapacity)
+        var modes = TerminalModes()
         var clients: [Client] = []
         var pendingInput: [UInt8] = []
         var hangUpStart: Date?
@@ -54,7 +59,18 @@ public enum SessionHostServer {
 
             let bytes = Array(buffer.prefix(count))
             ring.append(bytes)
-            clients.first(where: \.isAttached)?.outbox += HostFrame.output(bytes).encoded()
+            modes.read(bytes)
+            clients.first { $0.isAttached && !$0.isGuest }?.outbox += HostFrame.output(bytes).encoded()
+            // The tab's own terminal answers the program's queries; a second answer would reach it as typed text.
+            let guestFrame = clients.contains(where: \.isGuest) ? HostFrame.output(ReplayQueries.removed(from: bytes)).encoded() : []
+            for guest in clients where guest.isGuest && guest.isAttached {
+                guest.outbox += guestFrame
+                guard guest.outbox.count > guestBacklogLimit else { continue }
+
+                guest.isAttached = false
+                guest.outbox = []
+                guest.closesWhenFlushed = true
+            }
             return true
         }
 
@@ -63,29 +79,49 @@ public enum SessionHostServer {
             _ = ioctl(master, TIOCSWINSZ, &size)
         }
 
+        var viewer: Client?
+
+        // The Mac typed on last decides the size. Escape sequences don't count: a terminal sends those itself, for focus and query replies.
+        func fitWindow(redrawing: Bool = false) {
+            if viewer?.isAttached != true { viewer = clients.last(where: \.isAttached) }
+            guard let viewer else { return }
+
+            if redrawing {
+                setWindow(cols: viewer.window.cols, rows: viewer.window.rows + 1)
+                poll(nil, 0, 20)
+            }
+            setWindow(cols: viewer.window.cols, rows: viewer.window.rows)
+        }
+
         func handle(_ frame: HostFrame, from client: Client) {
             switch frame {
-            case let .attach(cols, rows):
-                for other in clients where other.isAttached && other !== client {
+            case let .attach(cols, rows), let .join(cols, rows):
+                if case .join = frame { client.isGuest = true }
+                for other in clients where other.isAttached && !other.isGuest && !client.isGuest && other !== client {
                     other.outbox += HostFrame.replaced.encoded()
                     other.isAttached = false
                     other.closesWhenFlushed = true
                 }
                 client.isAttached = true
+                client.window = (cols, min(rows, .max - 1))
                 client.outbox += HostFrame.hello(host: getpid(), child: child).encoded()
-                let replay = ReplayQueries.removed(from: ring.contents)
+                let replay = (ring.isTruncated ? modes.restoring : []) + ReplayQueries.removed(from: ring.contents)
                 for start in stride(from: 0, to: replay.count, by: 32_768) {
                     client.outbox += HostFrame.output(Array(replay[start..<min(start + 32_768, replay.count)])).encoded()
                 }
-                setWindow(cols: cols, rows: rows + 1)
-                poll(nil, 0, 20)
-                setWindow(cols: cols, rows: rows)
+                viewer = client
+                fitWindow(redrawing: true)
 
             case let .input(bytes) where client.isAttached:
                 pendingInput += bytes
+                guard viewer !== client, bytes.first != 0x1B else { return }
+
+                viewer = client
+                fitWindow()
 
             case let .resize(cols, rows) where client.isAttached:
-                setWindow(cols: cols, rows: rows)
+                client.window = (cols, min(rows, .max - 1))
+                fitWindow()
 
             case .hangUp:
                 if hangUpStart == nil { hangUpStart = .now }
@@ -130,6 +166,10 @@ public enum SessionHostServer {
 
                 close(client.descriptor)
                 return true
+            }
+            if let last = viewer, !clients.contains(where: { $0 === last }) {
+                viewer = nil
+                fitWindow()
             }
             var descriptors = [pollfd(fd: listener, events: Int16(POLLIN), revents: 0), pollfd(fd: master, events: Int16(POLLIN) | (pendingInput.isEmpty ? 0 : Int16(POLLOUT)), revents: 0)]
             descriptors += clients.map { pollfd(fd: $0.descriptor, events: Int16(POLLIN) | ($0.outbox.isEmpty ? 0 : Int16(POLLOUT)), revents: 0) }
