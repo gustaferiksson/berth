@@ -526,7 +526,7 @@ extension Store {
 
     private func showInReview(_ pullRequests: [PullRequestLink], of sessionID: String) {
         for link in pullRequests {
-            guard let root = localCheckout(of: link.repository) else { continue }
+            guard let root = localCheckout(of: link.repository, near: tab(forSession: sessionID)?.cwd) else { continue }
 
             pullRequestMemory.add(link, root: root, to: sessionID)
         }

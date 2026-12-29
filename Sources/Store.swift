@@ -1005,25 +1005,29 @@ final class Store {
         while let cloneScan, !Task.isCancelled { await cloneScan.value }
     }
 
-    func opening(of pullRequest: PullRequestLink) -> PullRequestOpening {
+    func opening(of pullRequest: PullRequestLink, near folder: String? = nil) -> PullRequestOpening {
         let matching = sessions(for: pullRequest)
         if let session = matching.first { return .session(session) }
         let repository = pullRequest.repository.lowercased()
         let link = PullRequestLink(repository: repository, number: pullRequest.number)
         if let id = pullRequestTabs[link], tabs.contains(where: { $0.id == id }) { return .tab(id) }
 
-        return localCheckout(of: repository).map(PullRequestOpening.worktree) ?? .noCheckout
+        return localCheckout(of: repository, near: folder).map(PullRequestOpening.worktree) ?? .noCheckout
     }
 
-    func localCheckout(of repository: String) -> String? {
+    /// Next to a folder only its own Mac counts. Otherwise this Mac comes before the others.
+    func localCheckout(of repository: String, near folder: String? = nil) -> String? {
         let repository = repository.lowercased()
-        if let root = knownFolders.lazy.compactMap({ self.repositoryRoots[$0.path] }).first(where: { root in
-            (self.repositories[root] ?? nil)?.lowercased() == repository && !missingPaths.contains(root) && !MachinePath.isElsewhere(root)
-        }) { return root }
+        let roots = knownFolders.lazy.compactMap { self.repositoryRoots[$0.path] }.filter { root in
+            (self.repositories[root] ?? nil)?.lowercased() == repository && !self.missingPaths.contains(root)
+        }
+        if let machine = folder.flatMap(MachinePath.split)?.machine { return roots.first { MachinePath.split($0)?.machine == machine } }
+        if let root = roots.first(where: { !MachinePath.isElsewhere($0) }) { return root }
 
-        return siblingClones.keys.sorted().lazy
+        let clone = siblingClones.keys.sorted().lazy
             .flatMap { self.siblingClones[$0, default: [:]].filter { $0.value == repository }.keys.sorted() }
             .first { !missingPaths.contains($0) }
+        return clone ?? (folder == nil ? roots.first(where: machines.canReach) : nil)
     }
 
     @discardableResult
@@ -1057,7 +1061,7 @@ final class Store {
     }
 
     func pullRequestWorktree(_ key: PullRequestLink, in root: String) async throws -> String {
-        if let worktrunk = PullRequestStatus.worktrunk { return try await PullRequestCheckout.prepare(root: root, number: key.number, worktrunk: worktrunk) }
+        if !MachinePath.isElsewhere(root), let worktrunk = PullRequestStatus.worktrunk { return try await PullRequestCheckout.prepare(root: root, number: key.number, worktrunk: worktrunk) }
 
         guard let head = await Task.detached(operation: { PullRequestStatus.head(of: key) }).value else {
             throw ReviewFolderFailure(message: "Couldn’t read the head branch of PR #\(key.number). Check that the GitHub CLI (gh) is signed in.")
@@ -1098,7 +1102,7 @@ final class Store {
     }
 
     private func resolvePullRequests() {
-        let unresolved = Set(summaries.compactMap { repositoryRoots[$0.checkout] } + reviewRepositories.values.flatMap { $0.map(\.root) }).filter { repositories[$0] == nil && !resolvingRepositories.contains($0) }
+        let unresolved = Set(summaries.compactMap { repositoryRoots[$0.checkout] } + reviewRepositories.values.flatMap { $0.map(\.root) }).filter { repositories[$0] == nil && !resolvingRepositories.contains($0) && machines.canReach($0) }
         resolvingRepositories.formUnion(unresolved)
         Task {
             if !unresolved.isEmpty {
@@ -1856,8 +1860,7 @@ final class Store {
 
     func openWorktreeFile(_ path: String, in worktree: CheckedOutWorktree, origin: ReviewPullRequestOrigin, from source: ReviewModel) async -> Bool {
         let filePath = (worktree.path as NSString).appendingPathComponent(path)
-        let exists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: filePath) } }.value
-        guard exists,
+        guard await (try? MachineFiles.kinds(of: [filePath]))?.isEmpty == false,
               let sessionID = reviewModels.first(where: { $0.value === source })?.key.split(separator: "\n").first.map(String.init)
         else { return false }
 
@@ -1908,25 +1911,33 @@ final class Store {
     }
 
     func refreshEditedRepositories() {
-        guard showsReviewPanel, UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let tab = sessionTab, let sessionID = tab.sessionID, let url = sessionIndex(for: tab.agent).url(ofSession: sessionID) else { return }
+        guard showsReviewPanel, UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey), let tab = sessionTab, let sessionID = tab.sessionID else { return }
 
         editedTask = Task { [previous = editedTask] in
             await previous?.value
-            let cached = editedTranscripts[sessionID].flatMap { $0.url == url ? $0.edits : nil } ?? TranscriptEdits(agent: tab.agent)
-            let (edits, files) = await Task.detached {
-                var edits = cached
-                edits.read(url)
-                return (edits, edits.existingFiles)
-            }.value
-            let open = Set(tabs.compactMap(\.sessionID))
-            editedTranscripts = editedTranscripts.filter { open.contains($0.key) }.merging([sessionID: (url, edits)]) { $1 }
-            guard editedRepositories[sessionID] ?? [:] != edits.repositories || editedFiles[sessionID] ?? [] != files else { return }
+            let machine = MachinePath.split(tab.cwd)?.machine
+            let found = if let machine { try? await MachineFiles.edits(ofSession: sessionID, on: machine) } else { await edits(ofSession: sessionID, by: tab.agent) }
+            guard let found, editedRepositories[sessionID] ?? [:] != found.repositories || editedFiles[sessionID] ?? [] != found.files else { return }
 
-            editedRepositories[sessionID] = edits.repositories
-            editedFiles[sessionID] = files
+            editedRepositories[sessionID] = found.repositories
+            editedFiles[sessionID] = found.files
             prepareReviewModel()
             resolvePullRequests()
         }
+    }
+
+    func edits(ofSession sessionID: String, by agent: Agent) async -> SessionEdits? {
+        guard let url = sessionIndex(for: agent).url(ofSession: sessionID) else { return nil }
+
+        let cached = editedTranscripts[sessionID].flatMap { $0.url == url ? $0.edits : nil } ?? TranscriptEdits(agent: agent)
+        let (edits, files) = await Task.detached {
+            var edits = cached
+            edits.read(url)
+            return (edits, edits.existingFiles)
+        }.value
+        let open = Set(tabs.compactMap(\.sessionID))
+        editedTranscripts = editedTranscripts.filter { open.contains($0.key) }.merging([sessionID: (url, edits)]) { $1 }
+        return SessionEdits(repositories: edits.repositories, files: files)
     }
 
     func watchReview(_ roots: [String]) async {
@@ -2030,8 +2041,13 @@ final class Store {
     }
 
     static func canStartInWorktree(_ agent: Agent, in path: String) -> Bool {
+        guard agent.harness.supports(.worktrees) else { return false }
+
+        let root = RepositoryRoot.resolve(path)
+        if MachinePath.isElsewhere(root) { return (shared.repositories[root] ?? nil) != nil }
+
         // swiftlint:disable:next main_thread_file_probe - single check when launching a session to decide worktree vs main checkout
-        agent.harness.supports(.worktrees) && FileManager.default.fileExists(atPath: URL(filePath: RepositoryRoot.resolve(path)).appending(path: ".git").path)
+        return FileManager.default.fileExists(atPath: URL(filePath: root).appending(path: ".git").path)
     }
 
     @discardableResult

@@ -91,12 +91,10 @@ extension AppAction {
         case .copyReviewRelativePath: Self.closeReviewTab.isAvailable(in: store) && store.reviewModel?.selectedDocument?.path.isEmpty == false
 
         case .revealReviewFile: Self.copyReviewPath.isAvailable(in: store) && store.reviewModel === store.primaryReviewModel && store.reviewModel?.selectedDocument?.pullRequestLink == nil
-            // swiftlint:disable:next main_thread_file_probe - single selected-document check when opening the command palette or menu
-            && reviewFilePath(in: store).map { FileManager.default.fileExists(atPath: $0) } == true
+            && store.reviewModel?.selectedDocument.map { store.reviewModel?.hasFile($0.path) == true } == true
 
         case .openReviewFile: Self.copyReviewPath.isAvailable(in: store) && store.reviewModel?.selectedDocument?.compare != nil
-            // swiftlint:disable:next main_thread_file_probe - single selected-document check when opening the command palette or menu
-            && store.reviewModel?.selectedDocument?.pullRequestLink == nil && reviewFilePath(in: store).map { FileManager.default.fileExists(atPath: $0) } == true
+            && store.reviewModel?.selectedDocument?.pullRequestLink == nil && store.reviewModel?.selectedDocument.map { store.reviewModel?.hasFile($0.path) == true } == true
 
         case .toggleIgnoredFiles: currentFiles(in: store) != nil
 
@@ -105,6 +103,8 @@ extension AppAction {
         case .openSelectedFile, .revealSelectedFile, .openFileInDefaultApp, .copyFilePath, .copyRelativeFilePath:
             currentFiles(in: store).map { files in
                 guard let path = files.cursor ?? files.selected, !files.root.isEmpty else { return false }
+
+                if [.revealSelectedFile, .openFileInDefaultApp].contains(self), MachinePath.isElsewhere(files.root) { return false }
 
                 if !files.filter.isEmpty { return files.matches.contains(path) }
                 guard let row = files.rows.first(where: { $0.id == path }) else { return false }
@@ -272,7 +272,7 @@ extension AppAction {
             let url = URL(filePath: files.root).appending(path: path)
             if self == .revealSelectedFile { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             if self == .openFileInDefaultApp { NSWorkspace.shared.open(url) }
-            if self == .copyFilePath { copyToPasteboard(url.path) }
+            if self == .copyFilePath { copyToPasteboard(MachinePath.unwrapped(url.path)) }
             if self == .copyRelativeFilePath { copyToPasteboard(path) }
             if self == .openSelectedFile, let review = store.primaryReviewModel {
                 store.openFile(path, in: files, review: review)
@@ -299,7 +299,7 @@ extension AppAction {
         guard let model = store.reviewModel, let document = model.selectedDocument, !document.path.isEmpty,
               let root = document.root ?? model.changes?.root else { return nil }
 
-        return (root as NSString).appendingPathComponent(document.path)
+        return MachinePath.unwrapped((root as NSString).appendingPathComponent(document.path))
     }
 
     private func hasReviewTreeChanges(in store: Store) -> Bool {

@@ -22,6 +22,7 @@ final class FilesModel {
     private(set) var root = ""
     private(set) var entries: [String: [FileEntry]] = [:]
     private(set) var matches: [String] = []
+    private(set) var failure: String?
     var expanded: Set<String> = []
     var selected: String?
     var cursor: String?
@@ -83,10 +84,16 @@ final class FilesModel {
         reloading?.cancel()
         reloading = Task {
             var listed: [String: [FileEntry]] = [:]
-            for folder in folders { listed[folder] = await Self.list(folder, in: root) }
+            var failure: String?
+            do {
+                for folder in folders { listed[folder] = try await Self.list(folder, in: root) }
+            } catch {
+                failure = error.localizedDescription
+            }
             guard !Task.isCancelled else { return }
 
-            entries = listed
+            self.failure = failure
+            entries = failure == nil ? listed : [:]
             allFiles = nil
             search()
         }
@@ -109,24 +116,20 @@ final class FilesModel {
         }
     }
 
-    private static func list(_ folder: String, in root: String) async -> [FileEntry] {
-        let directory = folder.isEmpty ? root : root + "/" + folder
-        let listed = await Task.detached { () -> [(path: String, isFolder: Bool)] in
-            guard let names = assertingOffMain({ try? FileManager.default.contentsOfDirectory(atPath: directory) }) else { return [] }
-
-            return names.filter { $0 != ".git" }.map { name in
-                let path = folder.isEmpty ? name : folder + "/" + name
-                var isFolder: ObjCBool = false
-                assertingOffMain { _ = FileManager.default.fileExists(atPath: root + "/" + path, isDirectory: &isFolder) }
-                return (path, isFolder.boolValue)
-            }
-        }.value
+    private static func list(_ folder: String, in root: String) async throws -> [FileEntry] {
+        let prefix = folder.isEmpty ? "" : folder + "/"
+        let listed: [FileKind]
+        do {
+            listed = try await MachineFiles.list(folder.isEmpty ? root : root + "/" + folder).filter { $0.path != ".git" }
+        } catch let error as ReviewGitError where folder.isEmpty {
+            throw error
+        } catch {
+            return []
+        }
         guard !listed.isEmpty else { return [] }
 
-        let ignored = await ReviewGit.ignored(listed.map(\.path), in: root)
-        let entries = listed.map { item in
-            FileEntry(path: item.path, name: (item.path as NSString).lastPathComponent, isFolder: item.isFolder, isIgnored: ignored.contains(item.path))
-        }
+        let ignored = await ReviewGit.ignored(listed.map { prefix + $0.path }, in: root)
+        let entries = listed.map { FileEntry(path: prefix + $0.path, name: $0.path, isFolder: $0.isFolder, isIgnored: ignored.contains(prefix + $0.path)) }
         return entries.sorted { left, right in
             if left.isFolder != right.isFolder { return left.isFolder }
             return left.name.localizedStandardCompare(right.name) == .orderedAscending

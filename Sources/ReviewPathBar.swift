@@ -105,7 +105,7 @@ struct ReviewPathBar: View {
             case let .commit(sha): Text("Commit \(sha.prefix(7))")
 
             case .range:
-                if let link = document.pullRequestLink, document.pullRequestTab != .details, model.pullRequestCopies[link] == nil {
+                if let link = document.pullRequestLink, document.pullRequestTab != .details, model.pullRequestCopies[link] == nil, !MachinePath.isElsewhere(document.root ?? "") {
                     Text("Check out the branch for language features")
                 }
 
@@ -126,7 +126,7 @@ struct ReviewPathBar: View {
 
     private var sessionFolder: String {
         let folder = "/" + (document.path as NSString).deletingLastPathComponent
-        return folder.hasPrefix(Store.resolvedHome + "/") ? "~" + folder.dropFirst(Store.resolvedHome.count) : folder
+        return folder.hasPrefix(Store.resolvedHome + "/") ? "~" + folder.dropFirst(Store.resolvedHome.count) : MachinePath.display(folder)
     }
 
     private var chevron: some View {

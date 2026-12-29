@@ -32,7 +32,7 @@ extension ReviewModel {
     func pullRequestCopy(of entry: ReviewPullRequest, head: String) async -> ReviewPullRequestCopy? {
         let link = entry.id
         Self.pullRequestStates[link] = entry.pullRequest.state
-        guard UserDefaults.standard.bool(forKey: GeneralSettings.languageServersKey), [.open, .draft].contains(entry.pullRequest.state) else { return nil }
+        guard UserDefaults.standard.bool(forKey: GeneralSettings.languageServersKey), !MachinePath.isElsewhere(entry.location.root), [.open, .draft].contains(entry.pullRequest.state) else { return nil }
 
         if let copy = pullRequestCopies[link], copy.head == head { return copy }
         guard !Self.declinedCopies.contains(link), await approvesPullRequestCopy(entry) else { return nil }

@@ -45,6 +45,17 @@ private struct FilesList: View {
                 }
             }
             .listStyle(.sidebar)
+            .overlay {
+                if let failure = files.failure {
+                    ContentUnavailableView {
+                        Label("Can’t Read Files", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(failure)
+                    } actions: {
+                        Button("Try Again", action: files.reload)
+                    }
+                }
+            }
             .focusable()
             .focused($isFocused)
             .onChange(of: isFocused) { store.isFilesPanelFocused = isFocused }
@@ -225,10 +236,12 @@ private struct FilesRow: View {
         .listRowBackground(RowFill(opacity: isSelected ? 0.18 : isCursor ? 0.1 : isHovering ? 0.06 : 0, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1))
         .help(entry.path)
         .contextMenu {
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: absolute)]) }
-            Button("Open in Default App") { NSWorkspace.shared.open(URL(filePath: absolute)) }
-            Divider()
-            Button("Copy Path") { copy(absolute) }
+            if !MachinePath.isElsewhere(root) {
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: absolute)]) }
+                Button("Open in Default App") { NSWorkspace.shared.open(URL(filePath: absolute)) }
+                Divider()
+            }
+            Button("Copy Path") { copy(MachinePath.unwrapped(absolute)) }
             Button("Copy Relative Path") { copy(entry.path) }
             Divider()
             Button("Delete", role: .destructive) { store.trashFile(entry.path, root: root, in: review) }

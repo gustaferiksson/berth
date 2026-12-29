@@ -100,7 +100,7 @@ extension Store {
         }) { first, _ in first }
         let ownRepository = ownRepository?.lowercased()
         return Set(links.map { $0.repository.lowercased() }).union(rememberedRoots.keys).compactMap { repository -> ReviewRepository? in
-            guard repository != ownRepository, let root = rememberedRoots[repository] ?? localCheckout(of: repository) else { return nil }
+            guard repository != ownRepository, let root = rememberedRoots[repository] ?? localCheckout(of: repository, near: sessionsByID[sessionID]?.cwd) else { return nil }
 
             return ReviewRepository(root: root, folder: root, isEdited: false)
         }.sorted { $0.root < $1.root }
@@ -114,7 +114,7 @@ extension Store {
             let repository = link.repository.lowercased()
             guard let pullRequest = linkedPullRequests[link], !(link.number == branchNumber && repository == ownRepository) else { return nil }
 
-            return ReviewPullRequest(location: ReviewPullRequestLocation(link: PullRequestLink(repository: repository, number: link.number), root: localCheckout(of: repository) ?? ownRoot), pullRequest: pullRequest)
+            return ReviewPullRequest(location: ReviewPullRequestLocation(link: PullRequestLink(repository: repository, number: link.number), root: localCheckout(of: repository, near: ownRoot) ?? ownRoot), pullRequest: pullRequest)
         }
     }
 
@@ -180,7 +180,7 @@ extension Store {
         refreshLocalClones()
         await waitForLocalClones()
         let link = PullRequestLink(repository: repository, number: number)
-        if let clone = localCheckout(of: repository), await RepositoryRoot.gitHubRepository(at: clone)?.lowercased() == repository {
+        if let clone = localCheckout(of: repository, near: session), await RepositoryRoot.gitHubRepository(at: clone)?.lowercased() == repository {
             return ReviewPullRequestLocation(link: link, root: clone)
         }
 

@@ -65,7 +65,7 @@ extension Store {
 
     func checkOutPullRequest(of page: ItemPage) async -> String? {
         let preview = page.preview
-        guard let sessionID = selectedSessionID, let root = localCheckout(of: preview.repository) else { return "Berth has no local clone of \(preview.repository)" }
+        guard let sessionID = selectedSessionID, let root = localCheckout(of: preview.repository, near: tab(forSession: sessionID)?.cwd) else { return "Berth has no local clone of \(preview.repository)" }
 
         let pullRequest = PullRequest(number: preview.number, url: preview.url, title: preview.title, state: .open, baseRefName: preview.baseRefName, headRefName: preview.headRefName)
         return await checkOutReviewPullRequest(pullRequest, replacing: root, in: sessionID)
