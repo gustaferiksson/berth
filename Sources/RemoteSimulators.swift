@@ -99,6 +99,8 @@ final class RemoteSimulators {
     }
 
     private func perform(_ action: RemoteSimulatorAction) async -> RemoteSimulatorResult {
+        guard model.hasSimctl else { return RemoteSimulatorResult(error: "Xcode’s simctl isn’t available on that Mac.") }
+
         if let udid = action.udid, !model.devices.contains(where: { $0.udid == udid }) { return RemoteSimulatorResult(error: "That simulator no longer exists.") }
         if let session = action.session, store.sessionsByID[session] == nil, !store.tabs.contains(where: { BrowserModel.key(of: $0) == session }) { return RemoteSimulatorResult(error: "That session is no longer on that Mac.") }
 

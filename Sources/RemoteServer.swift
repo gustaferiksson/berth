@@ -447,7 +447,8 @@ final class RemoteServer {
             clients[id]?.lastSimulators = nil
             Task {
                 await store.localSimulator.detect()
-                await store.localSimulator.refresh()
+                // Without Xcode, xcrun asks to install the developer tools.
+                if store.localSimulator.hasSimctl { await store.localSimulator.refresh() }
                 observeSimulators()
             }
 
