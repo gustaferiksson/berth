@@ -115,6 +115,14 @@ final class TranscriptProbe {
         await observeStill("show earlier", round: round) {
             client.demoApply(.earlier(sessionID: id, before: 1, entries: transcript(turns: 6) + entries.prefix(1), start: nil))
         }
+        var isStuck = false
+        while let scrollView, !isStuck, scrollView.contentOffset.y + 1 < scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height {
+            let offset = scrollView.contentOffset.y
+            scrollView.contentOffset.y += 1 / 3
+            scrollView.layoutIfNeeded()
+            isStuck = scrollView.contentOffset.y <= offset
+        }
+        await observe("scroll down slowly", round: round, for: 1)
     }
 
     private func observeStill(_ name: String, round: Int, change: () -> Void) async {
