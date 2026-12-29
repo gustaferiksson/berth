@@ -35,6 +35,10 @@ final class Machines {
             self?.store.refreshBackgroundWaits()
             self?.store.refreshPullRequestWatches()
         }
+        connection.onTunnel = { [weak self] in self?.store.browser.reloadFailedPages(on: machine.id) }
+        connection.onAccessRequests = { [weak self, weak connection] requests in
+            if let connection { self?.store.show(requests, of: connection) }
+        }
         connections.append(connection)
         connection.connect()
     }
@@ -64,9 +68,11 @@ final class Machines {
 
         let connection = connections.remove(at: index)
         connection.disconnect()
+        connection.tunnel.stop()
         MachineToken.delete(id)
         save()
         for tab in store.tabs where tab.remote?.connection === connection { store.close(tab.id, cause: .terminalExit) }
+        store.browser.leave(id)
         store.refresh()
     }
 

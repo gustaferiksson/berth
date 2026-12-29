@@ -3,6 +3,7 @@ import AppKit
 import BerthCore
 import Foundation
 import GhosttyTerminal
+import WebKit
 
 extension Snapshot {
     /// `server` shares the sessions of its temporary home, `client` opens them as another Mac would.
@@ -12,6 +13,8 @@ extension Snapshot {
             launchCommandOverride = "/bin/sh -c 'echo agent-marker; exec cat'"
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
+            do { try SnapshotDevServer.start() } catch { fail("no dev server: \(error)") }
+            Task { await openAgentPage(store: store) }
             store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle") }
             store.fakeLiveLines = Dictionary(store.fakeLiveSessions.map { ($0.sessionId, .doing("Checking the tides")) }) { first, _ in first }
             store.liveLines = store.fakeLiveLines
@@ -24,10 +27,10 @@ extension Snapshot {
         }
 
         func screen() -> String { store.tabs.first { $0.id == store.selectedTabID }?.remote?.session.readViewportText() ?? "" }
-        func check(_ label: String, within seconds: Double = 15, _ condition: () -> Bool) async {
+        func check(_ label: String, within seconds: Double = 15, _ condition: () async -> Bool) async {
             let deadline = Date.now.addingTimeInterval(seconds)
-            while !condition(), Date.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
-            guard condition() else { fail("machine \(label) FAIL, connection \(store.machines.connections.first.map { "\($0.state), \($0.sessions.count) sessions, \($0.tabs.count) tabs" } ?? "none"), problem \(store.tabs.first { $0.id == store.selectedTabID }?.remote?.problem ?? "none"), screen \(screen().debugDescription)") }
+            while await !condition(), Date.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+            guard await condition() else { fail("machine \(label) FAIL, connection \(store.machines.connections.first.map { "\($0.state), \($0.sessions.count) sessions, \($0.tabs.count) tabs" } ?? "none"), problem \(store.tabs.first { $0.id == store.selectedTabID }?.remote?.problem ?? "none"), page \(store.browser.shownTab.map { "\($0.loadedWebView?.url?.absoluteString ?? "none"), loading \($0.isLoading), \($0.loadError?.explanation ?? "no error")" } ?? "none"), screen \(screen().debugDescription)") }
 
             print("machine \(label) PASS")
         }
@@ -88,6 +91,8 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(2))
         connection.connect()
         await check("ends the terminal there") { connection.state == .connected && connection.tabs.count == 2 }
+        await checkMachineBrowser(store: store, session: session.id, connection: connection) { await check($0, $1) }
+        await checkMachineAgent(store: store, session: session.id, connection: connection) { await check($0, $1) }
         await finish(store)
     }
 

@@ -2,6 +2,7 @@ import BerthCore
 import CryptoKit
 import Foundation
 import os
+import WebKit
 
 private let machineLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth", category: "machines")
 
@@ -27,12 +28,17 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
+    private(set) var pages: [RemotePage] = []
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
     @ObservationIgnored private(set) var repositories: [String: String] = [:]
     @ObservationIgnored private(set) var tabs: [RemoteTab] = []
     @ObservationIgnored var marks: [String: SessionMarks] = [:]
+    @ObservationIgnored private(set) lazy var tunnel = TunnelEntry(host: LoopbackRewrite(machine: machine.id).host) { [weak self] in self?.socket?.send(.data($0.encoded)) { _ in } }
+    @ObservationIgnored private(set) var redirects: WKContentRuleList?
+    @ObservationIgnored var onTunnel: () -> Void = {}
+    @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
     @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
@@ -64,7 +70,7 @@ final class MachineConnection: Identifiable {
     func connect() {
         retry?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
-        failRequests()
+        dropOpenWork()
         state = .connecting
         let socket = URLSession.shared.webSocketTask(with: machine.url)
         socket.maximumMessageSize = 64 << 20
@@ -81,7 +87,7 @@ final class MachineConnection: Identifiable {
         let open = socket
         socket = nil
         open?.cancel(with: .goingAway, reason: nil)
-        failRequests()
+        dropOpenWork()
         state = .unreachable
     }
 
@@ -121,7 +127,11 @@ final class MachineConnection: Identifiable {
     }
 
     func send(_ message: MacClientMessage) {
-        guard let socket, state == .connected, let data = try? Self.encoder.encode(RemoteClientMessage.mac(message)) else { return }
+        send(RemoteClientMessage.mac(message))
+    }
+
+    func send(_ message: RemoteClientMessage) {
+        guard let socket, state == .connected, let data = try? Self.encoder.encode(message) else { return }
 
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
@@ -177,7 +187,9 @@ final class MachineConnection: Identifiable {
     private func run(_ socket: URLSessionWebSocketTask) async {
         do {
             while true {
-                guard case let .string(text) = try await socket.receive() else { continue }
+                let received = try await socket.receive()
+                if case let .data(data) = received, self.socket === socket, let frame = TunnelFrame(data) { tunnel.receive(frame) }
+                guard case let .string(text) = received else { continue }
 
                 let message = try await Self.decoded(text)
                 guard self.socket === socket else { return }
@@ -242,7 +254,7 @@ final class MachineConnection: Identifiable {
         case let .sessions(_, _, features):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
-                failRequests()
+                dropOpenWork()
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }
@@ -260,6 +272,11 @@ final class MachineConnection: Identifiable {
             }
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
+            if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
+            guard features?.contains(TunnelFrame.feature) == true else { return }
+
+            tunnel.isConnected = true
+            Task { await openTunnel() }
 
         case let .mac(.library(library)):
             let isFirst = !hasLibrary
@@ -272,6 +289,9 @@ final class MachineConnection: Identifiable {
 
         case let .mac(.terminalEnded(id, reason)):
             surfaces[id]?.ended(reason)
+
+        case let .accessRequests(requests) where state == .connected:
+            onAccessRequests(requests)
 
         case let .mac(.answer(id, value)):
             calls.removeValue(forKey: id)?.resume(returning: value)
@@ -302,9 +322,19 @@ final class MachineConnection: Identifiable {
         if library.marksReceived >= marksSent { unconfirmedMarks = [:] }
         marks = library.marks.merging(unconfirmedMarks.filter { listed.contains($0.key) }) { $1 }
         if home != library.home { home = library.home }
+        let pages = (library.pages ?? []).prefix(RemotePage.maxCount).filter { listed.contains($0.sessionID) && $0.link != nil }
+        if self.pages != pages { self.pages = pages }
     }
 
-    private func failRequests() {
+    private func openTunnel() async {
+        if redirects == nil { redirects = await LoopbackRewrite(machine: machine.id).redirects() }
+        await tunnel.start()
+        onTunnel()
+    }
+
+    private func dropOpenWork() {
+        tunnel.isConnected = false
+        onAccessRequests([])
         let waiting = (uploads: uploads.values, calls: calls.values)
         uploads = [:]
         calls = [:]

@@ -64,7 +64,9 @@ extension AppAction {
 
         case .stopBrowserLoading: store.shownPane == .browser && store.browser.shownTab?.isLoading == true && store.browser.shownTab?.loadedWebView != nil
 
-        case .copyBrowserURL, .openInDefaultBrowser: store.shownPane == .browser && store.browser.shownTab?.url != nil
+        case .copyBrowserURL: store.shownPane == .browser && store.browser.shownTab?.url != nil
+
+        case .openInDefaultBrowser: store.shownPane == .browser && store.browser.shownTab?.url != nil && store.browser.shownTab?.isTunnelled == false
 
         case .findInReview: (store.paletteResponder as? ReviewTextView)?.window != nil
 
