@@ -9,15 +9,22 @@ public enum MacClientMessage: Codable, Sendable {
     case terminalInput(id: String, data: Data)
     case terminalResize(id: String, cols: UInt16, rows: UInt16)
     case terminalClose(id: String, endsTab: Bool)
-    case request(id: String, chunk: Data, isLast: Bool)
-    case watch(id: String, paths: [String], latency: TimeInterval)
-    case unwatch(id: String)
+    case session(id: UUID, sessionID: String, call: SessionCall)
+    case watchTranscripts(Bool)
+    case watchProgress
+    case request(id: UUID, chunk: Data, isLast: Bool)
+    case watch(id: UUID, paths: [String], latency: TimeInterval)
+    case unwatch(id: UUID)
 }
 
 public enum MacServerMessage: Codable, Sendable {
     case library(RemoteLibrary)
     case terminalOutput(id: String, data: Data)
     case terminalEnded(id: String, reason: String?)
-    case reply(id: String, chunk: Data, isLast: Bool, failure: ReviewGitError?)
-    case changed(id: String, paths: [String])
+    case answer(id: UUID, value: Data?)
+    case transcriptsChanged(paths: [String])
+    case progress(SessionProgress)
+    /// Comes before the answer. A nil answer after a part means the part is a `ReviewGitError`.
+    case part(id: UUID, data: Data)
+    case changed(id: UUID, paths: [String])
 }

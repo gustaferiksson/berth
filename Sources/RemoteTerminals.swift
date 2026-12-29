@@ -57,6 +57,15 @@ final class RemoteTerminals {
         )
     }
 
+    var progress: SessionProgress {
+        let isHere = { (id: String) in !MachinePath.isElsewhere(self.store.sessionsByID[id]?.cwd ?? "") }
+        return SessionProgress(
+            lines: store.liveLines.filter { isHere($0.key) },
+            waits: store.backgroundWaits.filter { isHere($0.key) },
+            watches: store.transcriptWatches.filter { isHere($0.key) }
+        )
+    }
+
     func isViewed(_ tab: Tab.ID) -> Bool {
         viewed.values.contains(tab)
     }
@@ -86,7 +95,7 @@ final class RemoteTerminals {
             leave(key(id, client))
             if endsTab, let tab = tab(id) { store.close(tab.id) }
 
-        case .library, .request, .watch, .unwatch:
+        case .library, .session, .watchTranscripts, .watchProgress, .request, .watch, .unwatch:
             return
         }
     }

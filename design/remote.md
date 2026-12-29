@@ -107,14 +107,18 @@ A layout that ends with no row in view reports `The transcript has no message in
 A Mac shows and drives the sessions of another Mac over the same server, address and token as Berth Remote. The other Mac turns on `remoteTerminalsEnabled`; this one adds its link (`Machines`, `MachineConnection`, token in the Keychain).
 
 - The server sends a `RemoteLibrary`: session summaries (only the changed ones after the first), live status, tabs, marks (pins, flags, snoozes, archived, read) and repository names. `RemoteLibrary.located(on:)` puts `/@<name>` in front of every folder. `MachinePath` is the one place that knows the prefix, and code that touches the disk or starts a process goes through `ReviewGit` or `MachineFiles`, or checks `MachinePath.isElsewhere` first.
-- `Store.applyLibrary` merges it, so remote sessions are ordinary `SessionSummary` and `LiveSession` values in every list. A live one has pid 0, so nothing here signals or locks it. Its tab carries a `RemoteSurface` and is never saved.
+- `Store.apply(_:of:)` merges it, so remote sessions are ordinary `SessionSummary` and `LiveSession` values in every list. A live one has pid 0, so nothing here signals or locks it. Its tab carries a `RemoteSurface` and is never saved.
 - Marks belong to the Mac that runs the session. `Machines.marksDidChange` sends local changes there.
 - A terminal is the other Mac's session host, joined as a guest (`HostFrame.join`), so both Macs show the same screen. The window has the size of the Mac that typed last. Guests get no terminal queries, so only one side answers them.
 - Files and images dropped on or pasted into a remote terminal are copied to the other Mac's upload folder and pasted as the path there.
-- Review and Files work on the other Mac's disk. `ReviewGit`, `MachineFiles` and `PullRequestCheckout` take a wrapped path and send a `MachineCall` (git, read, save, list, Trash, edited files) through `MachineLink`; `RemoteCalls` runs it there, only for paths of its own disk. A Mac that takes calls lists `calls` in its features, and one that doesn't gets none, because an unknown message closes the connection.
+- What a session wrote and runs is read through `SessionReader`: the transcript, its history, tool output, images, subagents and background tasks. It reads the files here or asks the Mac that has them (`SessionCall`, answered by `RemoteSessions` with the same reader). Code that shows a session must use it instead of `SessionIndex.url(ofSession:)`, which is nil for a session elsewhere. The other Mac announces changed transcripts while something watches them.
+- Messages go out by typing into the session's terminal, like here, so the terminal stays open behind the conversation. Attachments are copied over first.
+- `SessionProgress` carries the sidebar's status lines, waits and pull request watches.
+- Review and Files work on the other Mac's disk. `ReviewGit`, `MachineFiles` and `PullRequestCheckout` take a wrapped path and send a `MachineCall` (git, read, save, list, Trash, edited files) through `MachineLink`; `RemoteCalls` runs it there, only for paths of its own disk.
 - A save carries the text it replaces. The other Mac refuses it when the file changed, which shows the same Reload and Keep Mine bar as here.
 - Requests and replies travel in chunks of 512 KB. A client has one reply chunk on its way at a time and its replies take turns, so terminal output passes a large file.
 - A `FileWatcher` on a wrapped path watches there. Changes in ignored folders are dropped there, and it reports once after every reconnect.
 - `RepositoryRoot` knows folders on another Mac only from what that Mac reported (library, worktree list, edited files). Language servers, pull request copies, Worktrunk, Finder and sibling clones without sessions are left out.
+- An unknown message ends the connection in older versions, so a new one needs a feature name in the sessions message (`SessionCall.feature`, `MachineCall.feature`).
 - A Mac never passes on sessions it got from another Mac.
 - The server's listener delivers pings as messages even with `autoReplyPing`; `receive(on:)` skips them.

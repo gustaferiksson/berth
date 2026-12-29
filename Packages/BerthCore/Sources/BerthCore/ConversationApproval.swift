@@ -1,12 +1,12 @@
 import Foundation
 
-public enum PendingApproval: Equatable, Sendable {
-    public struct Option: Equatable, Sendable {
+public enum PendingApproval: Codable, Equatable, Sendable {
+    public struct Option: Codable, Equatable, Sendable {
         public let label: String
         public let detail: String?
     }
 
-    public struct Edit: Equatable, Sendable {
+    public struct Edit: Codable, Equatable, Sendable {
         public let old: String
         public let new: String
     }

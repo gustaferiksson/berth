@@ -11,25 +11,23 @@ final class ConversationSubagentModel {
     private(set) var details: [String: ToolCallDetails] = [:]
     private(set) var started: Date?
     private(set) var ended: Date?
-    private let root: URL
-    private let session: URL
-    let harness: Harness
+    private let reader: SessionReader
     @ObservationIgnored private var entries: [RemoteEntry] = []
     @ObservationIgnored private var end: Int?
     @ObservationIgnored private var queue: [String] = []
-    @ObservationIgnored private var watcher: FileWatcher?
+    @ObservationIgnored private var watcher: AnyObject?
     @ObservationIgnored private var read: Task<Void, Never>?
     @ObservationIgnored private var needsRead = false
 
-    init(subagent: Subagent, root: URL, session: URL, harness: Harness) {
+    var harness: Harness { reader.harness }
+
+    init(subagent: Subagent, reader: SessionReader) {
         self.subagent = subagent
-        self.root = root
-        self.session = session
-        self.harness = harness
+        self.reader = reader
     }
 
     func start() {
-        watcher = FileWatcher(paths: [subagent.url.deletingLastPathComponent().path], latency: 0.3) { [weak self] _ in self?.refresh() }
+        watcher = reader.watch(subagent) { [weak self] _ in self?.refresh() }
         refresh()
     }
 
@@ -46,22 +44,12 @@ final class ConversationSubagentModel {
         }
 
         needsRead = false
-        let url = subagent.url
-        let offset = end
-        let queue = queue
-        let id = subagent.id
-        let root = root
-        let session = session
-        let harness = harness
         read = Task {
-            let (chunk, updated) = await Task.detached {
-                let chunk = harness.readSubagentTranscript(url, offset, queue)
-                return (chunk, harness.locateSubagent(root, session, id, nil))
-            }.value
+            let reading = await reader.transcript(of: subagent, after: end, queue: queue)
             guard !Task.isCancelled else { return }
 
-            if let updated { subagent = updated }
-            if let chunk {
+            if let updated = reading?.subagent { subagent = updated }
+            if let chunk = reading?.chunk {
                 end = chunk.end
                 self.queue = chunk.queue
                 if !chunk.isContinuation || !chunk.entries.isEmpty {

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum TranscriptTail {
-    public struct Chunk: Sendable {
+    public struct Chunk: Codable, Sendable {
         public var entries: [RemoteEntry]
         public let end: Int
         public let isContinuation: Bool

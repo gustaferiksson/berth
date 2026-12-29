@@ -34,7 +34,12 @@ final class Machines {
     }
 
     func connect(to machine: Machine, token: @escaping () async -> String?) {
-        let connection = MachineConnection(machine: machine, token: token) { [weak self] in self?.store.apply($0, of: $1) }
+        let connection = MachineConnection(machine: machine, token: token) { [weak self] library, connection in
+            self?.store.apply(library, of: connection)
+        } onProgress: { [weak self] in
+            self?.store.refreshBackgroundWaits()
+            self?.store.refreshPullRequestWatches()
+        }
         connections.append(connection)
         connection.connect()
     }
@@ -46,7 +51,7 @@ final class Machines {
     func canReach(_ path: String) -> Bool {
         guard MachinePath.isElsewhere(path) else { return true }
 
-        return connection(for: path).map { $0.state == .connected && $0.takesCalls } ?? false
+        return connection(for: path).map { $0.state == .connected && $0.sharesFiles } ?? false
     }
 
     /// Returns why the Mac could not be added.

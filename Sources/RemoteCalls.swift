@@ -8,9 +8,9 @@ final class RemoteCalls {
     private static let maxPending = 64
 
     private struct Reply {
-        let id: String
+        let id: UUID
         let data: Data
-        let failure: ReviewGitError?
+        let hasFailed: Bool
         var sent = 0
     }
 
@@ -28,10 +28,10 @@ final class RemoteCalls {
 
     private final class Client {
         let connection: NWConnection
-        var requests: [String: Data] = [:]
+        var requests: [UUID: Data] = [:]
         var replies: [Reply] = []
         var isReplying = false
-        var watches: [String: Watch] = [:]
+        var watches: [UUID: Watch] = [:]
 
         init(connection: NWConnection) {
             self.connection = connection
@@ -64,26 +64,24 @@ final class RemoteCalls {
         }
     }
 
-    private func receive(_ chunk: Data, isLast: Bool, of id: String, from client: Client) {
+    private func receive(_ chunk: Data, isLast: Bool, of id: UUID, from client: Client) {
         client.requests[id, default: Data()].append(chunk)
-        guard let data = client.requests[id], data.count <= MachineCall.maxBytes, client.requests.count <= Self.maxPending else {
-            client.requests[id] = nil
-            return reply(Reply(id: id, data: Data(), failure: .elsewhere(message: "That is too much to send at once.")), to: client)
-        }
-        guard isLast else { return }
+        guard let data = client.requests[id], isLast || data.count > MachineCall.maxBytes || client.requests.count > Self.maxPending else { return }
 
         client.requests[id] = nil
         Task {
-            let (result, failure) = await Self.answer(data) { [weak self] in await self?.edits(ofSession: $0) ?? SessionEdits(repositories: [:], files: []) }
-            reply(Reply(id: id, data: result, failure: failure), to: client)
+            let (result, hasFailed) = await Self.answer(data) { [weak self] in await self?.edits(ofSession: $0) ?? SessionEdits(repositories: [:], files: []) }
+            reply(Reply(id: id, data: result, hasFailed: hasFailed), to: client)
         }
     }
 
-    @concurrent private nonisolated static func answer(_ data: Data, edits: @Sendable (String) async throws -> SessionEdits) async -> (Data, ReviewGitError?) {
+    @concurrent private nonisolated static func answer(_ data: Data, edits: @Sendable (String) async throws -> SessionEdits) async -> (Data, hasFailed: Bool) {
         do {
-            return try await (JSONDecoder().decode(MachineCall.self, from: data).run(edits: edits), nil)
+            guard data.count <= MachineCall.maxBytes else { throw ReviewGitError.elsewhere(message: "That is too much to send at once.") }
+
+            return try await (JSONDecoder().decode(MachineCall.self, from: data).run(edits: edits), false)
         } catch {
-            return (Data(), error as? ReviewGitError ?? .elsewhere(message: error.localizedDescription))
+            return ((try? JSONEncoder().encode(error as? ReviewGitError ?? .elsewhere(message: error.localizedDescription))) ?? Data(), true)
         }
     }
 
@@ -107,14 +105,19 @@ final class RemoteCalls {
             var reply = client.replies.removeFirst()
             let chunk = Data(reply.data.dropFirst(reply.sent).prefix(MachineCall.chunkBytes))
             reply.sent += chunk.count
-            let isLast = reply.sent == reply.data.count
-            if !isLast { client.replies.append(reply) }
-            await Self.send(.reply(id: reply.id, chunk: chunk, isLast: isLast, failure: reply.failure), to: client.connection)
+            guard reply.sent == reply.data.count else {
+                client.replies.append(reply)
+                await Self.send(.part(id: reply.id, data: chunk), to: client.connection)
+                continue
+            }
+
+            if reply.hasFailed { await Self.send(.part(id: reply.id, data: chunk), to: client.connection) }
+            await Self.send(.answer(id: reply.id, value: reply.hasFailed ? nil : chunk), to: client.connection)
         }
         client.isReplying = false
     }
 
-    private func watch(_ paths: [String], latency: TimeInterval, as id: String, for client: Client) {
+    private func watch(_ paths: [String], latency: TimeInterval, as id: UUID, for client: Client) {
         guard let root = paths.first, paths.count <= Self.maxPending, paths.allSatisfy(MachineCall.isLocal), client.watches.count < Self.maxPending else { return }
 
         let watch = Watch(root: root)
@@ -127,7 +130,7 @@ final class RemoteCalls {
         Task { watch.ignored = await Self.ignored(in: root) }
     }
 
-    private func note(_ paths: [String], by id: String, _ watch: Watch, for client: Client) {
+    private func note(_ paths: [String], by id: UUID, _ watch: Watch, for client: Client) {
         // A Mac that sleeps takes nothing for a while. The root alone says as much as thousands of paths.
         watch.changed = watch.changed.count + paths.count > Self.maxPaths * 20 ? [watch.root] : watch.changed.union(paths)
         guard !watch.isReporting else { return }
@@ -136,7 +139,7 @@ final class RemoteCalls {
         Task { await report(watch, as: id, to: client) }
     }
 
-    private func report(_ watch: Watch, as id: String, to client: Client) async {
+    private func report(_ watch: Watch, as id: UUID, to client: Client) async {
         while client.watches[id] === watch, !watch.changed.isEmpty {
             let changed = watch.changed
             watch.changed = []

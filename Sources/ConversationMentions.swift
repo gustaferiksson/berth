@@ -29,14 +29,21 @@ enum PromptMentions {
     }
 
     @MainActor
-    static func resolve(_ text: String, folder: String) -> Result {
-        let key = "\(folder)\u{0}\(text)" as NSString
+    static func resolve(_ text: String, folder: String, reported: [RemoteMention]?) -> Result {
+        let isElsewhere = MachinePath.isElsewhere(folder)
+        let key = "\(folder)\u{0}\(text)\u{0}\(isElsewhere ? reported?.count ?? 0 : 0)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
 
-        let occurrences = text.contains("@") ? PromptTextPart.prose(in: text).flatMap { prose in
-            // swiftlint:disable:next main_thread_file_probe - cached in PromptMentions.cache per prompt for synchronous first-frame layout and selection
-            FileMentions.extract(from: prose, folder: folder) { FileManager.default.fileExists(atPath: $0) }.occurrences
-        } : []
+        let occurrences = if isElsewhere {
+            FileMentions.occurrences(of: reported ?? [], in: text, folder: folder)
+        } else if text.contains("@") {
+            PromptTextPart.prose(in: text).flatMap { prose in
+                // swiftlint:disable:next main_thread_file_probe - cached in PromptMentions.cache per prompt for synchronous first-frame layout and selection
+                FileMentions.extract(from: prose, folder: folder) { FileManager.default.fileExists(atPath: $0) }.occurrences
+            }
+        } else {
+            [FileMentions.Occurrence]()
+        }
         let result = Result(text: text, occurrences: occurrences)
         cache.setObject(result, forKey: key)
         return result

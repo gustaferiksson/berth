@@ -3,7 +3,7 @@ import CoreServices
 import Foundation
 
 final class FileWatcher {
-    private let id = UUID().uuidString
+    private let id = UUID()
     private let connection: MachineConnection?
     private var stream: FSEventStreamRef?
     private let onChange: ([String]) -> Void

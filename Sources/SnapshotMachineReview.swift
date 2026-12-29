@@ -177,7 +177,8 @@ extension Snapshot {
         store.showReviewPane(.changes)
         try? await Task.sleep(for: .seconds(1))
         save("offline")
-        await check("finds it again") { connection.isReady }
+        await check("finds it again") { connection.isReady && store.activeSessions.contains { $0.id == sessionID } }
+        try? await Task.sleep(for: .seconds(1))
         store.activate(.session(sessionID))
         store.showReviewPane(.changes)
         await check("reads the changes again") { store.primaryReviewModel?.error == nil && store.primaryReviewModel?.changes?.uncommitted.contains { $0.path == "again.txt" } == true }

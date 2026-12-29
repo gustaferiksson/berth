@@ -2127,7 +2127,7 @@ final class Store {
         return id
     }
 
-    private func applyConversationView(to id: Tab.ID, agent: Agent, saved: Bool?) {
+    func applyConversationView(to id: Tab.ID, agent: Agent, saved: Bool?) {
         guard isConversationEnabled, agent.harness.supports(.conversation) else { return }
 
         let isShown = saved ?? (UserDefaults.standard.string(forKey: GeneralSettings.conversationViewKey) == "conversation")

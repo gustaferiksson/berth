@@ -66,6 +66,29 @@ public enum FileMentions {
         return (String(text), occurrences)
     }
 
+    /// The mentions found by the Mac that has the files. Like there, only prose counts, not the same path in a code block before it.
+    public static func occurrences(of mentions: [RemoteMention], in text: String, folder: String) -> [Occurrence] {
+        var occurrences: [Occurrence] = []
+        var prose = PromptTextPart.prose(in: text)
+        for mention in mentions {
+            guard let index = prose.firstIndex(where: { $0.contains(mention.token) }), let range = prose[index].range(of: mention.token) else { continue }
+
+            let path = elsewherePath(String(mention.token.dropFirst()), folder: folder)
+            occurrences.append(Occurrence(token: prose[index][range], mention: FileMention(path: path, exists: mention.exists)))
+            prose[index] = prose[index][range.upperBound...]
+            prose.removeFirst(index)
+        }
+        return occurrences
+    }
+
+    // A home folder there is unknown here, so its paths stay as typed.
+    private static func elsewherePath(_ raw: String, folder: String) -> String {
+        let path = raw.hasPrefix("~") ? "/\(raw)" : absolutePath(raw, folder: folder)
+        guard let machine = MachinePath.split(folder)?.machine, !MachinePath.isElsewhere(path) else { return path }
+
+        return MachinePath.wrapped(path, on: machine)
+    }
+
     private static func resolve(_ line: Substring, folder: String, exists: (String) -> Bool) -> (FileMention, String.Index)? {
         let ends = line.indices.filter { line[$0].isWhitespace }.prefix(maxWords - 1) + [line.endIndex]
         for end in ends.reversed() {

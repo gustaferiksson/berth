@@ -33,22 +33,26 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
-    private(set) var takesCalls = false
+    private(set) var sharesFiles = false
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
     @ObservationIgnored private(set) var repositories: [String: String] = [:]
     @ObservationIgnored private(set) var tabs: [RemoteTab] = []
     @ObservationIgnored var marks: [String: SessionMarks] = [:]
+    @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
+    @ObservationIgnored private let onProgress: () -> Void
     @ObservationIgnored private var unconfirmedMarks: [String: SessionMarks] = [:]
     @ObservationIgnored private var marksSent = 0
     @ObservationIgnored private var surfaces: [String: RemoteSurface] = [:]
     @ObservationIgnored private var uploads: [String: CheckedContinuation<String, any Error>] = [:]
-    @ObservationIgnored private var calls: [String: CheckedContinuation<Data, any Error>] = [:]
-    @ObservationIgnored private var replies: [String: Data] = [:]
-    @ObservationIgnored private var watches: [String: Watch] = [:]
+    @ObservationIgnored private(set) var answersCalls = false
+    @ObservationIgnored private var calls: [UUID: CheckedContinuation<Data?, Never>] = [:]
+    @ObservationIgnored private var parts: [UUID: Data] = [:]
+    @ObservationIgnored private var watches: [UUID: Watch] = [:]
+    @ObservationIgnored private var transcriptWatches: [UUID: ([String]) -> Void] = [:]
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
@@ -59,16 +63,17 @@ final class MachineConnection: Identifiable {
 
     var id: Machine.ID { machine.id }
 
-    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void) {
+    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void, onProgress: @escaping () -> Void) {
         self.machine = machine
         self.token = token
         self.onLibrary = onLibrary
+        self.onProgress = onProgress
     }
 
     func connect() {
         retry?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
-        failPending()
+        failRequests()
         state = .connecting
         let socket = URLSession.shared.webSocketTask(with: machine.url)
         socket.maximumMessageSize = 64 << 20
@@ -85,7 +90,8 @@ final class MachineConnection: Identifiable {
         let open = socket
         socket = nil
         open?.cancel(with: .goingAway, reason: nil)
-        failPending()
+        failRequests()
+        state = .unreachable
     }
 
     func reconnectIfNeeded() {
@@ -129,6 +135,29 @@ final class MachineConnection: Identifiable {
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
 
+    /// Nil when there is nothing there, when the connection is lost, and when that Mac's Berth is too old to answer.
+    func ask<Answer: Decodable & Sendable>(_ call: SessionCall, of sessionID: String) async -> Answer? {
+        guard let socket, state == .connected, answersCalls else { return nil }
+
+        let id = UUID()
+        guard let message = try? Self.encoder.encode(RemoteClientMessage.mac(.session(id: id, sessionID: sessionID, call: call))), message.count <= RemoteLibrary.maxMessageBytes else { return nil }
+
+        let answer = await withCheckedContinuation { continuation in
+            calls[id] = continuation
+            socket.send(.string(String(decoding: message, as: UTF8.self))) { _ in }
+        }
+        guard let answer else { return nil }
+
+        return await Self.decoded(answer)
+    }
+
+    /// Calls back with the transcripts that change there, and with none after a reconnect, when any may have.
+    func watchTranscripts(_ id: UUID, onChange: (([String]) -> Void)?) {
+        let wasWatching = !transcriptWatches.isEmpty
+        transcriptWatches[id] = onChange
+        if answersCalls, wasWatching == transcriptWatches.isEmpty { send(.watchTranscripts(!wasWatching)) }
+    }
+
     /// Copies a file to the other Mac and returns the path it got there.
     func upload(_ file: URL) async throws -> String {
         guard let socket, state == .connected else { throw UploadFailure(message: "\(machine.name) is not connected.") }
@@ -156,24 +185,29 @@ final class MachineConnection: Identifiable {
 
     func perform(_ call: MachineCall) async throws -> Data {
         guard let socket, state == .connected else { throw ReviewGitError.elsewhere(message: "\(machine.name) is not connected.") }
-        guard takesCalls else { throw ReviewGitError.elsewhere(message: "Update Berth on \(machine.name) to see its changes and files here.") }
+        guard sharesFiles else { throw ReviewGitError.elsewhere(message: "Update Berth on \(machine.name) to see its changes and files here.") }
 
-        let id = UUID().uuidString
+        let id = UUID()
         let messages = try await Self.messages(for: call, id: id)
         for message in messages.dropLast() {
             guard await (try? socket.send(.string(message))) != nil else { throw connectionLost }
         }
         guard self.socket === socket, state == .connected, let last = messages.last else { throw connectionLost }
 
-        return try await withCheckedThrowingContinuation { continuation in
+        let answer = await withCheckedContinuation { continuation in
             calls[id] = continuation
             socket.send(.string(last)) { _ in }
         }
+        var data = parts.removeValue(forKey: id) ?? Data()
+        guard let answer else { throw (try? JSONDecoder().decode(ReviewGitError.self, from: data)) ?? connectionLost }
+
+        data.append(answer)
+        return data
     }
 
     private var connectionLost: ReviewGitError { .elsewhere(message: "The connection to \(machine.name) was lost.") }
 
-    @concurrent private nonisolated static func messages(for call: MachineCall, id: String) async throws -> [String] {
+    @concurrent private nonisolated static func messages(for call: MachineCall, id: UUID) async throws -> [String] {
         let data = try JSONEncoder().encode(call)
         guard data.count <= MachineCall.maxBytes else { throw ReviewGitError.elsewhere(message: "That is too much to send at once.") }
 
@@ -184,14 +218,14 @@ final class MachineConnection: Identifiable {
     }
 
     /// Reports changes until `unwatch`, and once after every reconnect because changes were missed.
-    func watch(_ paths: [String], as id: String, latency: TimeInterval, onChange: @escaping ([String]) -> Void) {
+    func watch(_ paths: [String], as id: UUID, latency: TimeInterval, onChange: @escaping ([String]) -> Void) {
         watches[id] = Watch(paths: paths, latency: latency, onChange: onChange)
-        if takesCalls { send(.watch(id: id, paths: paths.map(MachinePath.unwrapped), latency: latency)) }
+        if sharesFiles { send(.watch(id: id, paths: paths.map(MachinePath.unwrapped), latency: latency)) }
     }
 
-    func unwatch(_ id: String) {
+    func unwatch(_ id: UUID) {
         watches[id] = nil
-        if takesCalls { send(.unwatch(id: id)) }
+        if sharesFiles { send(.unwatch(id: id)) }
     }
 
     private func run(_ socket: URLSessionWebSocketTask) async {
@@ -253,12 +287,16 @@ final class MachineConnection: Identifiable {
         try JSONDecoder().decode(RemoteServerMessage.self, from: Data(text.utf8))
     }
 
+    @concurrent private nonisolated static func decoded<Answer: Decodable & Sendable>(_ data: Data) async -> Answer? {
+        try? JSONDecoder().decode(Answer.self, from: data)
+    }
+
     private func apply(_ message: RemoteServerMessage) {
         switch message {
         case let .sessions(_, _, features):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
-                failPending()
+                failRequests()
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }
@@ -266,12 +304,18 @@ final class MachineConnection: Identifiable {
 
             hasAskedForLibrary = true
             failures = 0
-            takesCalls = features?.contains(MachineCall.feature) == true
+            sharesFiles = features?.contains(MachineCall.feature) == true
             state = .connected
+            answersCalls = features?.contains(SessionCall.feature) == true
             send(.library)
+            if answersCalls { send(.watchProgress) }
+            if answersCalls, !transcriptWatches.isEmpty {
+                send(.watchTranscripts(true))
+                for onChange in transcriptWatches.values { onChange([]) }
+            }
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
-            guard takesCalls else { return }
+            guard sharesFiles else { return }
 
             for (id, watch) in watches {
                 send(.watch(id: id, paths: watch.paths.map(MachinePath.unwrapped), latency: watch.latency))
@@ -290,15 +334,20 @@ final class MachineConnection: Identifiable {
         case let .mac(.terminalEnded(id, reason)):
             surfaces[id]?.ended(reason)
 
-        case let .mac(.reply(id, chunk, isLast, failure)):
-            guard let call = calls[id] else { return }
+        case let .mac(.part(id, data)):
+            guard calls[id] != nil else { return }
 
-            replies[id, default: Data()].append(chunk)
-            guard isLast else { return }
+            parts[id, default: Data()].append(data)
 
-            calls[id] = nil
-            let data = replies.removeValue(forKey: id) ?? Data()
-            if let failure { call.resume(throwing: failure) } else { call.resume(returning: data) }
+        case let .mac(.answer(id, value)):
+            calls.removeValue(forKey: id)?.resume(returning: value)
+
+        case let .mac(.transcriptsChanged(paths)):
+            for onChange in transcriptWatches.values { onChange(paths) }
+
+        case let .mac(.progress(progress)):
+            self.progress = progress
+            onProgress()
 
         case let .mac(.changed(id, paths)):
             watches[id]?.onChange(paths.map { MachinePath.wrapped($0, on: machine.name) })
@@ -324,14 +373,12 @@ final class MachineConnection: Identifiable {
         if home != library.home { home = library.home }
     }
 
-    private func failPending() {
-        let waiting = uploads.values
-        let asked = calls.values
+    private func failRequests() {
+        let waiting = (uploads: uploads.values, calls: calls.values)
         uploads = [:]
         calls = [:]
-        replies = [:]
-        takesCalls = false
-        for upload in waiting { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
-        for call in asked { call.resume(throwing: connectionLost) }
+        sharesFiles = false
+        for upload in waiting.uploads { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
+        for call in waiting.calls { call.resume(returning: nil) }
     }
 }

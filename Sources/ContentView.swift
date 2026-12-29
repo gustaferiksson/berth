@@ -435,7 +435,7 @@ private struct SelectedSessionWatchers: View {
                 Task { for model in store.sessionReviewModels { await model.load() } }
             }
             .task(id: taskSource) {
-                if let taskSource, taskSource.agent.harness.usesTranscriptActivity {
+                if let taskSource, taskSource.reader.harness.usesTranscriptActivity {
                     await store.backgroundTaskModel.observe(taskSource, store: store)
                 }
             }
@@ -842,7 +842,9 @@ struct TerminalAreaTab: View {
         .allowsHitTesting(showsSurface)
         .onChange(of: showsSurface, initial: true) {
             tab.terminal.isSurfaceVisible = showsSurface
-            if showsSurface { tab.remote?.show() }
+        }
+        .onChange(of: showsSurface || presentation.showsConversation, initial: true) { _, isShown in
+            if isShown { tab.remote?.show() }
         }
         .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
         .overlay {
@@ -856,6 +858,7 @@ struct TerminalAreaTab: View {
                     .conversationTypography()
             }
             .environment(\.conversationIsShown, showsConversation)
+            .overlay { if let remote = tab.remote { RemoteSurfaceStatus(remote: remote) } }
             .opacity(showsConversation ? 1 : 0)
             .allowsHitTesting(showsConversation)
             .accessibilityHidden(!showsConversation)

@@ -13,6 +13,10 @@ extension Snapshot {
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
             if machineReview != nil { await makeMachineReviewFixture(store) }
+            store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle") }
+            store.fakeLiveLines = Dictionary(store.fakeLiveSessions.map { ($0.sessionId, .doing("Checking the tides")) }) { first, _ in first }
+            store.liveLines = store.fakeLiveLines
+            store.refreshLive()
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
             for _ in 0..<120 where !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/stop") { try? await Task.sleep(for: .seconds(1)) }
@@ -43,6 +47,7 @@ extension Snapshot {
         guard let session = store.activeSessions.first(where: { MachinePath.isElsewhere($0.cwd) }) else { fail("no session") }
 
         print("session \(session.title), \(MachinePath.display(session.cwd))")
+        await check("says what it is doing") { store.liveLines[session.id] == .doing("Checking the tides") }
         await check("lists its terminals") { store.terminals.contains { $0.remote != nil } }
         store.pin(session.id)
         await check("shares a pin") { connection.marks[session.id]?.isPinned == true }
@@ -63,7 +68,9 @@ extension Snapshot {
         pasteboard.writeObjects([file as NSURL])
         _ = store.tabs.first { $0.id == store.selectedTabID }?.remote?.pasteFiles(from: pasteboard)
         await check("copies a file") { screen().replacing("\n", with: "").contains("machine-note.txt") }
+        if store.isConversationEnabled { await checkConversation(of: session, on: connection, store: store, screen: screen) { await check($0, within: $1, $2) } }
         if let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { try? png.write(to: output) }
+        store.setConversation(false)
 
         store.newTerminal()
         await check("starts a terminal there") { store.tabs.first { $0.id == store.selectedTabID }?.kind == .shell && !screen().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -75,6 +82,8 @@ extension Snapshot {
         store.tabs.first { $0.id == shell }?.terminal.paste(text: "back-again")
         await check("shows the terminal again") { screen().contains("back-again") }
         connection.disconnect()
+        let lost = await store.submit("lost", files: [], to: session.id)
+        await check("refuses a message while disconnected") { if case .refused = lost { true } else { false } }
         store.flag(session.id)
         store.newTerminal()
         let offline = store.selectedTabID
@@ -89,6 +98,44 @@ extension Snapshot {
         connection.connect()
         await check("ends the terminal there") { connection.state == .connected && connection.tabs.count == 2 }
         await finish(store)
+    }
+
+    private static func checkConversation(of session: SessionSummary, on connection: MachineConnection, store: Store, screen: @escaping () -> String, check: (String, Double, () -> Bool) async -> Void) async {
+        store.setConversation(true)
+        guard let tab = store.sessionTab, let home = connection.home.flatMap({ MachinePath.split($0)?.path }), let folder = MachinePath.split(session.cwd)?.path else { fail("no session tab") }
+
+        func text() -> String { store.conversationModels[tab.id]?.turns.flatMap { [$0.prompt?.text ?? ""] + $0.parts.map { if case let .reply(entry) = $0 { entry.text } else { "" } } }.joined(separator: "\n") ?? "" }
+        await check("shows the conversation", 15) { text().contains("The charts are tidy.") }
+        guard let model = store.conversationModels[tab.id] else { fail("no conversation") }
+
+        let transcript = URL(filePath: "\(home)/.claude/projects/\(folder.replacing("/", with: "-"))/\(session.id).jsonl")
+        if let handle = try? FileHandle(forWritingTo: transcript), (try? handle.seekToEnd()) != nil {
+            try? handle.write(contentsOf: Data((#"{"type":"assistant","uuid":"later","timestamp":"\#(Date.now.formatted(.iso8601))","message":{"id":"later","role":"assistant","content":[{"type":"text","text":"Written while watched."}]}}"# + "\n").utf8))
+        }
+        await check("follows the conversation", 15) { text().contains("Written while watched.") }
+
+        let output = await model.toolOutput(of: "tool-1")?.text
+        await check("reads a tool’s whole output", 1) { output?.contains("line 900") == true }
+        let image = await model.promptImage(entryID: "prompt-1", index: 0)
+        await check("reads an image from a prompt", 1) { image != nil }
+        model.openAgent(agentID: "tides", toolUseID: nil)
+        await check("opens a subagent", 15) { model.openSubagent?.turns.isEmpty == false }
+        model.openSubagent = nil
+        let commands: [SlashCommand] = await connection.ask(.commands(folder: folder, agent: .claude), of: "") ?? []
+        await check("lists its slash commands", 1) { commands.contains { $0.name == "/tidy" } }
+        let files: [String] = await connection.ask(.files(folder: folder), of: "") ?? []
+        await check("completes its files", 1) { files.contains("tides.txt") }
+        await check("knows which mentioned files are there", 1) {
+            let mentions = model.turns.first?.prompt.map { PromptMentions.resolve($0.text, folder: session.cwd, reported: $0.mentions).occurrences.map(\.mention.exists) }
+            return mentions == [true, false]
+        }
+
+        let picture = URL.temporaryDirectory.appending(path: "machine-picture.png")
+        try? NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?.representation(using: .png, properties: [:])?.write(to: picture)
+        model.append([picture])
+        model.setText(model.draft.text + "sent-from-afar")
+        await model.send()
+        await check("sends a message with an image", 15) { screen().contains("sent-from-afar") && screen().replacing("\n", with: "").contains("machine-picture.png") && model.notice == nil }
     }
 
     private static func finish(_ store: Store) async -> Never {
