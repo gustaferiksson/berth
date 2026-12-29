@@ -33,7 +33,7 @@ extension Store {
     }
 
     func openExternalLink(_ url: URL) {
-        guard !browser.isSnapshot, LinkDestination.resolve(url) == .berth, let session = sessionTab else {
+        guard !browser.isSnapshot, let session = sessionTab, LinkDestination.resolve(url) == .berth || session.remote != nil && LoopbackURL.allows(url) else {
             browser.openOutside(url)
             return
         }

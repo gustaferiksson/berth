@@ -24,6 +24,7 @@ final class RemoteTerminals {
     private var windows: [Key: (cols: UInt16, rows: UInt16)] = [:]
     private var hosts: [Key: NWConnection] = [:]
     private var viewed: [Key: Tab.ID] = [:]
+    private var tunnels: [ObjectIdentifier: TunnelExit] = [:]
 
     init(store: Store) {
         self.store = store
@@ -40,6 +41,14 @@ final class RemoteTerminals {
         let roots = store.repositoryRoots.filter { checkouts.contains($0.key) }
         let listedRoots = Set(roots.values)
         let live = store.liveBySession.values.filter { !MachinePath.isElsewhere($0.cwd) }.sorted { $0.sessionId < $1.sessionId }
+        let listed = Set(sessions.map(\.id))
+        let pages = store.browser.sessionTabs.filter { listed.contains($0.key) }.sorted { $0.key < $1.key }.flatMap { sessionID, tabs in
+            tabs.compactMap { tab -> RemotePage? in
+                guard tab.elsewhere == nil, let url = tab.url, WebAddress.allows(url) else { return nil }
+
+                return RemotePage(id: tab.id, sessionID: sessionID, url: url.absoluteString, title: tab.title, isDrivenByAgent: tab.isDrivenByAgent)
+            }
+        }
         let sessionByTab = Dictionary(store.tabs.map { ($0.id, $0.sessionID) }) { first, _ in first }
         return RemoteLibrary(
             home: NSHomeDirectory(),
@@ -53,7 +62,8 @@ final class RemoteTerminals {
             marks: Dictionary(sessions.map { ($0.id, store.marks(of: $0.id)) }) { first, _ in first },
             roots: roots,
             repositories: store.repositories.compactMapValues(\.self).filter { listedRoots.contains($0.key) },
-            marksReceived: marksReceived
+            marksReceived: marksReceived,
+            pages: Array(pages.prefix(RemotePage.maxCount))
         )
     }
 
@@ -100,8 +110,21 @@ final class RemoteTerminals {
         }
     }
 
+    func receive(_ frame: TunnelFrame, from client: NWConnection) {
+        guard Self.isShared else { return }
+
+        let id = ObjectIdentifier(client)
+        let tunnel = tunnels[id] ?? TunnelExit { frame in
+            let context = NWConnection.ContentContext(identifier: "tunnel", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
+            client.send(content: frame.encoded, contentContext: context, isComplete: true, completion: .idempotent)
+        }
+        tunnels[id] = tunnel
+        tunnel.receive(frame)
+    }
+
     func leaveAll(of client: ObjectIdentifier? = nil) {
         for key in windows.keys where client == nil || key.client == client { leave(key) }
+        for id in tunnels.keys where client == nil || id == client { tunnels.removeValue(forKey: id)?.stop() }
     }
 
     private func tab(_ id: String) -> Tab? {
