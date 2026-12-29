@@ -565,10 +565,27 @@ private struct SidebarList: View, Equatable {
             }
         } header: { expansion in
             SidebarSectionHeader(title: "Terminals", help: "Terminals", count: layout.terminalIDs.count, isExpanded: expansion) {
-                Button("New Terminal", systemImage: "plus") { store.newTerminal() }
-                    .help("New terminal (⌘T)")
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(HeaderButtonStyle())
+                let machines = store.machines.connections
+                SwiftUI.Group {
+                    if machines.isEmpty {
+                        Button("New Terminal", systemImage: "plus") { store.newTerminal() }
+                    } else {
+                        Menu("New Terminal", systemImage: "plus") {
+                            ForEach(machines) { machine in
+                                Button("New Terminal on \(machine.machine.name)") { machine.home.map { store.newTerminal(in: $0) } }
+                                    .disabled(machine.state != .connected || machine.home == nil)
+                            }
+                        } primaryAction: {
+                            store.newTerminal()
+                        }
+                        .menuStyle(.button)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    }
+                }
+                .help("New terminal (⌘T)")
+                .labelStyle(.iconOnly)
+                .buttonStyle(HeaderButtonStyle())
             }
         }
     }
@@ -639,7 +656,7 @@ private struct SidebarList: View, Equatable {
         }
         let header = SidebarSectionHeader(
             title: source.title,
-            help: source.folder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? custom.map { $0.rules.map { ($0.path as NSString).abbreviatingWithTildeInPath }.joined(separator: ", ") } ?? source.title,
+            help: source.folder.map { MachinePath.display($0) } ?? custom.map { $0.rules.map { MachinePath.display($0.path) }.joined(separator: ", ") } ?? source.title,
             count: group.count,
             symbol: source.folder == nil && custom == nil ? nil : "folder",
             isExpanded: expansion,
@@ -780,13 +797,13 @@ private struct TabItem: View {
             HStack(spacing: 0) {
                 if let tab, tab.kind == .shell {
                     TabRow(tab: tab)
-                        .help((tab.folder as NSString).abbreviatingWithTildeInPath)
+                        .help(MachinePath.display(tab.folder))
                 } else if let tab {
                     TabRow(tab: tab, status: tab.sessionID.flatMap { store.rowState(of: .session($0)).status }, watch: watch, waitingChildren: waitingDelegates)
                 }
             }
             .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: card == nil ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.cardHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, card: card))
-            .help(tab?.kind == .shell ? (tab?.folder as NSString?)?.abbreviatingWithTildeInPath ?? "" : "")
+            .help(tab?.kind == .shell ? tab.map { MachinePath.display($0.folder) } ?? "" : "")
             .contextMenu {
                 if store.multiSelection.contains(.tab(id)) {
                     MultiSelectionMenu()

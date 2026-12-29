@@ -277,7 +277,7 @@ struct SessionHoverCard: View {
     }
 
     private var folderRow: some View {
-        Text((session.cwd as NSString).abbreviatingWithTildeInPath)
+        Text(MachinePath.display(session.cwd))
             .font(.caption.monospaced())
             .foregroundStyle(.secondary)
             .lineLimit(1)

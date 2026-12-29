@@ -256,7 +256,7 @@ private struct WindowLayout: View, Equatable {
         }
         .alert("Folder Not Found", isPresented: Binding(get: { store.missingFolder != nil }, set: { if !$0 { store.missingFolder = nil } }), presenting: store.missingFolder) { _ in
         } message: { folder in
-            Text("\((folder as NSString).abbreviatingWithTildeInPath) no longer exists, so the agent can’t start there.")
+            Text("\(MachinePath.display(folder)) no longer exists, so the agent can’t start there.")
         }
     }
 }
@@ -833,8 +833,14 @@ struct TerminalAreaTab: View {
         }
         .opacity(showsSurface ? 1 : 0)
         .allowsHitTesting(showsSurface)
-        .onChange(of: showsSurface, initial: true) { tab.terminal.isSurfaceVisible = showsSurface }
+        .onChange(of: showsSurface, initial: true) {
+            tab.terminal.isSurfaceVisible = showsSurface
+            if showsSurface { tab.remote?.show() }
+        }
         .background { SelectsOnFocus(store: store, id: tab.id, terminal: tab.terminal) }
+        .overlay {
+            if showsSurface, let remote = tab.remote { RemoteSurfaceStatus(remote: remote) }
+        }
         if let model = presentation.conversation {
             let showsConversation = presentation.showsConversation
             FrozenWhenHidden(isShown: showsConversation) {
@@ -956,7 +962,7 @@ struct TabTitle: View {
     var body: some View {
         Color.clear
             .navigationTitle(tab.title(terminalTitle: tab.label.title, sessionTitle: sessionTitle))
-            .navigationSubtitle((tab.folder as NSString).abbreviatingWithTildeInPath)
+            .navigationSubtitle(MachinePath.display(tab.folder))
     }
 }
 

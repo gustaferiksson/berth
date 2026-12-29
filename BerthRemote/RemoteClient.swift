@@ -1406,7 +1406,7 @@ final class RemoteClient {
         case let .subagentTranscript(_, taskID, entries):
             subagentTranscripts[taskID] = entries ?? []
 
-        case let .uploaded(id, error):
+        case let .uploaded(id, error, _):
             uploads[id] = error.map(UploadState.failed) ?? .done
 
         case let .pullRequest(sessionID, number, detail):

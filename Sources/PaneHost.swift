@@ -1,3 +1,4 @@
+import BerthCore
 import BerthUI
 import Combine
 import GhosttyTerminal
@@ -61,7 +62,7 @@ private struct TerminalPathBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text((tab.folder as NSString).abbreviatingWithTildeInPath)
+            Text(MachinePath.display(tab.folder))
                 .truncationMode(.head)
             Image(systemName: "chevron.right")
                 .font(.system(size: 8, weight: .semibold))
@@ -221,7 +222,7 @@ private struct TerminalListRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(tab.title(terminalTitle: tab.label.title, sessionTitle: nil))
                     .lineLimit(1)
-                Text((tab.folder as NSString).abbreviatingWithTildeInPath)
+                Text(MachinePath.display(tab.folder))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

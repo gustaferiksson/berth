@@ -1,6 +1,6 @@
 import Foundation
 
-public enum SessionSnooze: Equatable, Sendable {
+public enum SessionSnooze: Equatable, Sendable, Codable {
     case until(Date)
     case needsYou
 

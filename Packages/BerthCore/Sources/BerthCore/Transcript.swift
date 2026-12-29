@@ -58,7 +58,7 @@ public struct SessionModelSettings: Sendable, Hashable, Codable {
 
 public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let id: String
-    public let cwd: String
+    public var cwd: String
     public var title: String
     public let lastActivity: Date
     public let lastPrompt: Date
@@ -72,7 +72,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let issueNumbers: [Int]
     public var referencedPullRequests: [PullRequestLink]
     public let continuedIn: String?
-    public let originalCwd: String?
+    public var originalCwd: String?
     public var checkout: String
     public var context: SessionContext?
     public let modelSettings: SessionModelSettings?

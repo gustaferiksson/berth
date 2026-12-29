@@ -41,7 +41,7 @@ public enum SettingID: String, CaseIterable, Sendable {
     case projectsEnabled, projectList, projectsAllowsEditing
     case browserSearchEngine, browserAppearance, browserKeepsWebsiteData, browserDeveloperTools, agentBrowserControl, browserExtensionsEnabled, browserExtensionList, addBrowserExtension
     case simulatorEnabled, agentSimulatorControl, simulatorMaxRunning
-    case remoteEnabled, remoteToken, pairIPhone, regenerateRemoteToken, remotePushKeyFile, remotePushKeyID, remotePushTeamID, sendTestNotification
+    case remoteEnabled, remoteTerminals, remoteToken, pairIPhone, copyMacLink, regenerateRemoteToken, otherMacs, addMac, remotePushKeyFile, remotePushKeyID, remotePushTeamID, sendTestNotification
     case checkForUpdates
 }
 

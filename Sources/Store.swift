@@ -34,6 +34,7 @@ struct Tab: Identifiable {
     var cleared: (sessionID: String, date: Date)?
     var isHosted = false
     var taskTitle: String?
+    var remote: RemoteSurface?
     let label: TerminalLabel
 
     init(id: UUID, kind: Kind, cwd: String, sessionID: String?, agent: Agent = .claude, parentTabID: Self.ID? = nil, terminal: TerminalViewState, isHosted: Bool = false, taskTitle: String? = nil) {
@@ -53,14 +54,14 @@ struct Tab: Identifiable {
 extension Tab {
     func title(terminalTitle: String, sessionTitle: String?) -> String {
         if let sessionTitle { return sessionTitle }
-        let terminalTitle = agent.harness.isStatusTitle(terminalTitle) ? "" : terminalTitle
+        let terminalTitle = agent.harness.isStatusTitle(terminalTitle) ? "" : terminalTitle.isEmpty ? remote?.title ?? "" : terminalTitle
         if kind == .claude { return terminalTitle.isEmpty ? "New \(agent.name) Session" : terminalTitle }
         let isPath = terminalTitle.isEmpty || terminalTitle.hasPrefix("/") || terminalTitle.hasPrefix("~")
         return isPath ? URL(filePath: folder).lastPathComponent : terminalTitle
     }
 
     var folder: String {
-        kind == .shell && !isHosted ? label.workingDirectory ?? cwd : cwd
+        kind == .shell && !isHosted && remote == nil ? label.workingDirectory ?? cwd : cwd
     }
 
     func relaunched(in terminal: TerminalViewState, isHosted: Bool, sessionID: String?) -> Self {
@@ -128,6 +129,7 @@ final class Store {
     }()
 
     @ObservationIgnored lazy var remote = RemoteServer(store: self)
+    @ObservationIgnored lazy var machines = Machines(store: self)
     @ObservationIgnored lazy var control = ControlService(store: self)
     @ObservationIgnored lazy var browser = BrowserModel(store: self)
     @ObservationIgnored private(set) lazy var linkOpeningAction = OpenURLAction { [weak self] url in
@@ -423,10 +425,11 @@ final class Store {
     private(set) var turnStarts = TurnStarts()
     var screenApprovals: [String: (since: Double?, approval: PendingApproval)] = [:]
     @ObservationIgnored var compactions = CompactionTracker()
-    private(set) var seenAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
+    var seenAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "seenSessions") as? [String: Date] ?? [:] {
         didSet {
             requestSeenSave()
             syncSidebarRows()
+            machines.marksDidChange()
         }
     }
 
@@ -443,7 +446,10 @@ final class Store {
     }
 
     var flaggedIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "flaggedSessions") ?? []) {
-        didSet { scheduleDefaultsSave(for: "flaggedSessions") { self.flaggedIDs.sorted() } }
+        didSet {
+            scheduleDefaultsSave(for: "flaggedSessions") { self.flaggedIDs.sorted() }
+            machines.marksDidChange()
+        }
     }
 
     var isAppActive = true {
@@ -551,7 +557,7 @@ final class Store {
     @ObservationIgnored private var formation = TaskFormationMemo()
     @ObservationIgnored private var unreadableTasks: [String] = TaskState.stored(UserDefaults.standard.string(forKey: "tasks")).unreadable
     @ObservationIgnored private var groupOrder: [String] = []
-    @ObservationIgnored private(set) var repositoryRoots: [String: String] = [:] {
+    @ObservationIgnored var repositoryRoots: [String: String] = [:] {
         didSet {
             guard oldValue != repositoryRoots else { return }
 
@@ -562,7 +568,7 @@ final class Store {
 
     @ObservationIgnored private var checkouts: [String: String] = [:]
     @ObservationIgnored private var catalogModels: [String: (window: Int?, name: String?)] = [:]
-    private(set) var repositories: [String: String?] = Snapshot.fixtureRepositories {
+    var repositories: [String: String?] = Snapshot.fixtureRepositories {
         didSet {
             guard oldValue != repositories else { return }
 
@@ -582,20 +588,27 @@ final class Store {
     @ObservationIgnored private var scannedCloneRoots: Set<String> = []
     @ObservationIgnored private var clonesScannedAt = Date.distantPast
     @ObservationIgnored private var cloneScan: Task<Void, Never>?
-    @ObservationIgnored private var archivedAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "archivedSessions") as? [String: Date] ?? [:] {
-        didSet { scheduleDefaultsSave(for: "archivedSessions") { self.archivedAt } }
+    @ObservationIgnored var archivedAt: [String: Date] = UserDefaults.standard.dictionary(forKey: "archivedSessions") as? [String: Date] ?? [:] {
+        didSet {
+            scheduleDefaultsSave(for: "archivedSessions") { self.archivedAt }
+            machines.marksDidChange()
+        }
     }
 
-    @ObservationIgnored private var snoozes: [String: SessionSnooze] = (UserDefaults.standard.dictionary(forKey: "snoozedSessions") ?? [:]).compactMapValues(SessionSnooze.init(stored:)) {
+    @ObservationIgnored var snoozes: [String: SessionSnooze] = (UserDefaults.standard.dictionary(forKey: "snoozedSessions") ?? [:]).compactMapValues(SessionSnooze.init(stored:)) {
         didSet {
             scheduleDefaultsSave(for: "snoozedSessions") { self.snoozes.mapValues(\.stored) }
             scheduleSnoozeWake()
+            machines.marksDidChange()
         }
     }
 
     @ObservationIgnored private var snoozeWake: Task<Void, Never>?
     @ObservationIgnored var pinnedIDs: [String] = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
-        didSet { scheduleDefaultsSave(for: "pinnedSessions") { self.pinnedIDs } }
+        didSet {
+            scheduleDefaultsSave(for: "pinnedSessions") { self.pinnedIDs }
+            machines.marksDidChange()
+        }
     }
 
     var pendingHandoffs: [Tab.ID: Agent] = [:]
@@ -662,7 +675,7 @@ final class Store {
     @ObservationIgnored private var tabTouches: [Tab.ID: Date] = [:]
     @ObservationIgnored private var restoredTabIDs: Set<Tab.ID> = []
     @ObservationIgnored var isTerminating = false
-    @ObservationIgnored private(set) var recentTabIDs: [Tab.ID] = []
+    @ObservationIgnored var recentTabIDs: [Tab.ID] = []
     @ObservationIgnored var mainWindowReturnTabID: Tab.ID?
 
     var separateWindows: [Tab.ID: SeparateWindow] = [:] {
@@ -1005,7 +1018,7 @@ final class Store {
     func localCheckout(of repository: String) -> String? {
         let repository = repository.lowercased()
         if let root = knownFolders.lazy.compactMap({ self.repositoryRoots[$0.path] }).first(where: { root in
-            (self.repositories[root] ?? nil)?.lowercased() == repository && !missingPaths.contains(root)
+            (self.repositories[root] ?? nil)?.lowercased() == repository && !missingPaths.contains(root) && !MachinePath.isElsewhere(root)
         }) { return root }
 
         return siblingClones.keys.sorted().lazy
@@ -1167,15 +1180,16 @@ final class Store {
             catalogDirectory: Self.claudeDirectory.appending(path: "cache/model-catalog"),
             extraPaths: extraPaths
         ).run()
-        let summaries = result.summaries
-        let roots = result.roots
+        let localIDs = Set(result.summaries.map(\.id))
+        let summaries = result.summaries + machines.sessions.filter { !localIDs.contains($0.id) }
+        let roots = result.roots.merging(machines.roots) { $1 }
         let checkouts = result.checkouts
         let catalog = result.catalog
         (index, codexIndex, antigravityIndex) = (result.indexes.claude, result.indexes.codex, result.indexes.antigravity)
         guard enabled == Set(Agent.allCases.filter(Self.isEnabled)) else { return }
 
         existingPaths = result.existingPaths
-        missingPaths = result.missingPaths
+        missingPaths = result.missingPaths.filter { !MachinePath.isElsewhere($0) }
 
         refreshConversations()
         self.checkouts = checkouts
@@ -1241,7 +1255,7 @@ final class Store {
     }
 
     func refreshLive() {
-        let live = fakeLive + Harness.all.flatMap { harness -> [LiveSession] in
+        let live = fakeLive + machines.live + Harness.all.flatMap { harness -> [LiveSession] in
             guard Self.isEnabled(harness.agent) else { return [] }
 
             let openTabs: [LiveProbe.Tab] = harness.liveSource == .tabSignals ? tabs.compactMap { tab in
@@ -1306,9 +1320,12 @@ final class Store {
         refreshLive()
         let threshold = GeneralSettings.unloadIdleThreshold
         let lastClaude = recentTabIDs.first { id in tabs.contains { $0.id == id && $0.kind == .claude && $0.agent.harness.supports(.idleUnload) } }
-        let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude && separateWindows[$0.id] == nil }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
+        let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude && separateWindows[$0.id] == nil && !remote.isViewed($0.id) }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
         let lastActivity = Dictionary(activeSessions.map { ($0.id, $0.lastActivity) }) { first, _ in first }
-        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil { close(id) }
+        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil {
+            // On another Mac this only stops showing it. That Mac unloads the session itself.
+            close(id, cause: tabs.contains { $0.id == id && $0.remote != nil } ? .terminalExit : .user)
+        }
     }
 
     private var fakeLive: [LiveSession] {
@@ -1337,13 +1354,13 @@ final class Store {
     }
 
     var busySessionCount: Int {
-        tabs.filter { !$0.isHosted }.compactMap(\.sessionID).count { (liveBySession[$0]?.activity ?? .idle) != .idle }
+        tabs.filter { !$0.isHosted && $0.remote == nil }.compactMap(\.sessionID).count { (liveBySession[$0]?.activity ?? .idle) != .idle }
     }
 
     var isIdle: Bool {
         busySessionCount == 0
             && lastKeyInput.timeIntervalSinceNow < -30
-            && !tabs.contains { $0.kind == .shell && !$0.isHosted && $0.title(terminalTitle: $0.terminal.title, sessionTitle: nil) == $0.terminal.title }
+            && !tabs.contains { $0.kind == .shell && !$0.isHosted && $0.remote == nil && $0.title(terminalTitle: $0.terminal.title, sessionTitle: nil) == $0.terminal.title }
             && !reviewModels.values.contains(where: \.hasUnsavedEdits)
     }
 
@@ -1543,6 +1560,9 @@ final class Store {
     }
 
     func openShell(cwd: String, command: String? = nil, id: UUID = UUID(), parent: Tab.ID? = nil, taskTitle: String? = nil) {
+        if MachinePath.isElsewhere(cwd) {
+            return openRemoteShell(cwd: cwd, command: command, id: id, parent: parent, taskTitle: taskTitle)
+        }
         let launch = hostLaunch(command, id: id)
         let surface = terminal(id: id, cwd: cwd, command: launch.command, environment: launch.isHosted && command == nil ? Self.zshIntegrationEnvironment : [:]) { [weak self] in self?.close(id) }
         if let index = tabs.firstIndex(where: { $0.id == id }) {
@@ -1554,9 +1574,9 @@ final class Store {
         selectedTabID = id
     }
 
-    func newTerminal() {
+    func newTerminal(in folder: String? = nil) {
         launcherMode = nil
-        openShell(cwd: currentCwd)
+        openShell(cwd: folder ?? currentCwd)
         activate(selectedTabID.map(SidebarItem.tab))
     }
 
@@ -2016,6 +2036,9 @@ final class Store {
 
     @discardableResult
     func openSession(_ agent: Agent = Store.defaultAgent, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil) -> Tab.ID? {
+        if MachinePath.isElsewhere(cwd) {
+            return openRemoteSession(agent, cwd: cwd, resuming: sessionID, checkout: checkout, pasting: prompt, options: options, selectsTab: selectsTab)
+        }
         let harness = agent.harness
         let session = sessionID ?? (harness.claimsNewSession ? nil : UUID().uuidString.lowercased())
         let attachID = session.flatMap { liveBySession[$0]?.attachID }
@@ -2190,42 +2213,6 @@ final class Store {
         customGroups = moved
     }
 
-    func archive(_ sessionID: String) {
-        archivedAt[sessionID] = .now
-        snoozes[sessionID] = nil
-        pinnedIDs.removeAll { $0 == sessionID }
-        if multiSelection.contains(.session(sessionID)) { multiSelection.removeAll { $0 == .session(sessionID) } }
-        applyGroups()
-        if let tab = tab(forSession: sessionID) { close(tab.id) }
-        browser.discard(sessionID)
-    }
-
-    func archiveKeepingTab(_ sessionID: String) {
-        archivedAt[sessionID] = .now
-        applyGroups()
-    }
-
-    func unarchive(_ sessionID: String) {
-        archivedAt[sessionID] = nil
-        applyGroups()
-    }
-
-    func snooze(_ sessionID: String, _ snooze: SessionSnooze) {
-        snoozes[sessionID] = snooze
-        pinnedIDs.removeAll { $0 == sessionID }
-        multiSelection.removeAll { $0 == .session(sessionID) }
-        applyGroups()
-    }
-
-    func unsnooze(_ sessionID: String) {
-        snoozes[sessionID] = nil
-        applyGroups()
-    }
-
-    func snooze(of sessionID: String) -> SessionSnooze? {
-        snoozes[sessionID]
-    }
-
     private func scheduleSnoozeWake() {
         snoozeWake?.cancel()
         let due = snoozes.values.compactMap { snooze -> Date? in if case let .until(date) = snooze { date } else { nil } }.min()
@@ -2239,44 +2226,11 @@ final class Store {
         }
     }
 
-    func markRead(_ sessionID: String) {
-        seenAt[sessionID] = .now
-    }
-
-    func markUnread(_ sessionID: String) {
-        seenAt[sessionID] = .distantPast
-    }
-
-    func flag(_ sessionID: String) {
-        flaggedIDs.insert(sessionID)
-    }
-
-    func unflag(_ sessionID: String) {
-        flaggedIDs.remove(sessionID)
-    }
-
-    func pin(_ sessionID: String) {
-        guard !pinnedIDs.contains(sessionID) else { return }
-
-        pinnedIDs.append(sessionID)
-        applyGroups()
-    }
-
-    func unpin(_ sessionID: String) {
-        pinnedIDs.removeAll { $0 == sessionID }
-        applyGroups()
-    }
-
-    func movePin(_ sessionID: String, onto index: Int) {
-        pinnedIDs = SessionPins.moving(pinnedIDs, sessionID, onto: index)
-        applyGroups()
-    }
-
     func close(_ id: Tab.ID, stopsTask: Bool = false, cause: Tab.CloseCause = .user) {
         let closingTab = tabs.first { $0.id == id }
         let shouldArchive = if let closingTab, delegateStates[id] != nil { control.delegateTabClosing(closingTab, cause: cause) } else { false }
         delegateStates[id] = nil
-        for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id) }
+        for terminal in tabs.filter({ $0.parentTabID == id }) { close(terminal.id, cause: terminal.remote == nil ? .user : cause) }
         if let window = separateWindows.removeValue(forKey: id) {
             window.unmount()
             window.window.close()
@@ -2290,6 +2244,7 @@ final class Store {
         let processes = ProcessAncestry.descendants()
         let sessionID = closingTab?.sessionID
         if !isTerminating, tabs.first(where: { $0.id == id })?.isHosted == true { hangUpHost(of: id) }
+        closingTab?.remote?.close(endsTab: cause == .user && !isTerminating)
         hostChildren[id] = nil
         staleTabIDs.remove(id)
         reopensAfterTurn.remove(id)

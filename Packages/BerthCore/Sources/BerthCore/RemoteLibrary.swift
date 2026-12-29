@@ -1,0 +1,125 @@
+import Foundation
+
+public struct SessionMarks: Codable, Sendable, Equatable {
+    public let archivedAt: Date?
+    public let snooze: SessionSnooze?
+    public let isPinned: Bool
+    public let isFlagged: Bool
+    public let seenAt: Date?
+
+    public init(archivedAt: Date?, snooze: SessionSnooze?, isPinned: Bool, isFlagged: Bool, seenAt: Date?) {
+        self.archivedAt = archivedAt
+        self.snooze = snooze
+        self.isPinned = isPinned
+        self.isFlagged = isFlagged
+        self.seenAt = seenAt
+    }
+}
+
+public struct RemoteTab: Codable, Sendable, Hashable, Identifiable {
+    public let id: UUID
+    public let isShell: Bool
+    public let agent: Agent
+    public let sessionID: String?
+    public let parentSessionID: String?
+    public let title: String
+    public let folder: String
+
+    public init(id: UUID, isShell: Bool, agent: Agent, sessionID: String?, parentSessionID: String?, title: String, folder: String) {
+        self.id = id
+        self.isShell = isShell
+        self.agent = agent
+        self.sessionID = sessionID
+        self.parentSessionID = parentSessionID
+        self.title = title
+        self.folder = folder
+    }
+}
+
+public struct RemoteTerminalStart: Codable, Sendable, Equatable {
+    public let id: UUID
+    public let folder: String
+    /// Nil opens a shell.
+    public let agent: Agent?
+    public let parentSessionID: String?
+    public let command: String?
+    public let checkout: RemoteCheckout?
+    public let prompt: String?
+    public let model: String?
+    public let effort: String?
+    public let startsInPlan: Bool
+    public let trustsFolder: Bool
+
+    public init(id: UUID, folder: String, agent: Agent? = nil, parentSessionID: String? = nil, command: String? = nil, checkout: RemoteCheckout? = nil, prompt: String? = nil, model: String? = nil, effort: String? = nil, startsInPlan: Bool = false, trustsFolder: Bool = false) {
+        self.id = id
+        self.folder = folder
+        self.agent = agent
+        self.parentSessionID = parentSessionID
+        self.command = command
+        self.checkout = checkout
+        self.prompt = prompt
+        self.model = model
+        self.effort = effort
+        self.startsInPlan = startsInPlan
+        self.trustsFolder = trustsFolder
+    }
+}
+
+/// What another Mac needs to list this Mac's sessions as its own.
+public struct RemoteLibrary: Codable, Sendable, Equatable {
+    public static let feature = "library"
+    public static let maxInputBytes = 256 << 10
+
+    public let home: String
+    public let sessionIDs: [String]
+    /// Only the sessions that changed since the last library this client got.
+    public let changed: [SessionSummary]
+    public let live: [LiveSession]
+    public let compacting: [String]
+    public let tabs: [RemoteTab]
+    public let marks: [String: SessionMarks]
+    public let roots: [String: String]
+    public let repositories: [String: String]
+    /// How many `marks` messages of this client are in `marks`.
+    public let marksReceived: Int
+
+    public init(home: String, sessionIDs: [String], changed: [SessionSummary], live: [LiveSession], compacting: [String], tabs: [RemoteTab], marks: [String: SessionMarks], roots: [String: String], repositories: [String: String], marksReceived: Int = 0) {
+        self.home = home
+        self.sessionIDs = sessionIDs
+        self.changed = changed
+        self.live = live
+        self.compacting = compacting
+        self.tabs = tabs
+        self.marks = marks
+        self.roots = roots
+        self.repositories = repositories
+        self.marksReceived = marksReceived
+    }
+
+    public func located(on machine: String) -> Self {
+        let place = { (path: String) in MachinePath.wrapped(path, on: machine) }
+        return Self(
+            home: place(home),
+            sessionIDs: sessionIDs,
+            changed: changed.map { session in
+                var placed = session
+                placed.cwd = place(session.cwd)
+                placed.originalCwd = session.originalCwd.map(place)
+                placed.checkout = place(session.checkout)
+                return placed
+            },
+            // The pid means nothing here, and 0 keeps this Mac from signalling its own process with that number.
+            live: live.map { session in
+                var placed = LiveSession(pid: 0, sessionId: session.sessionId, cwd: place(session.cwd), kind: session.kind, status: session.status, waitingFor: session.waitingFor, statusUpdatedAt: session.statusUpdatedAt, startedAt: session.startedAt, observesWaiting: session.observesWaiting, version: session.version)
+                placed.isCompacting = compacting.contains(session.sessionId)
+                return placed
+            },
+            compacting: compacting,
+            tabs: tabs.map { RemoteTab(id: $0.id, isShell: $0.isShell, agent: $0.agent, sessionID: $0.sessionID, parentSessionID: $0.parentSessionID, title: $0.title, folder: place($0.folder)) },
+            marks: marks,
+            roots: Dictionary(roots.map { (place($0.key), place($0.value)) }) { first, _ in first },
+            repositories: Dictionary(repositories.map { (place($0.key), $0.value) }) { first, _ in first },
+            marksReceived: marksReceived
+        )
+    }
+}

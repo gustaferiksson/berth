@@ -7,7 +7,7 @@ extension Store {
     static let hostsDirectory = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "hosts").path
 
     #if DEBUG
-    private static let isHostingAllowed = (Snapshot.output == nil && SettingsSnapshot.output == nil) || UserDefaults.standard.string(forKey: "snapshotHost") != nil || UserDefaults.standard.string(forKey: "snapshotTerminalResize") == "hosted"
+    private static let isHostingAllowed = (Snapshot.output == nil && SettingsSnapshot.output == nil) || UserDefaults.standard.string(forKey: "snapshotHost") != nil || UserDefaults.standard.string(forKey: "snapshotTerminalResize") == "hosted" || UserDefaults.standard.string(forKey: "snapshotMachine") == "server"
     #else
     private static let isHostingAllowed = true
     #endif
@@ -40,7 +40,7 @@ extension Store {
     }
 
     func hostLaunch(_ command: String?, id: UUID) -> (command: String?, isHosted: Bool) {
-        guard UserDefaults.standard.bool(forKey: GeneralSettings.keepsSessionsRunningKey), let tool = Self.hostTool, hostSocket(of: id) != nil else { return (command, false) }
+        guard UserDefaults.standard.bool(forKey: GeneralSettings.keepsSessionsRunningKey) || RemoteTerminals.isShared, let tool = Self.hostTool, hostSocket(of: id) != nil else { return (command, false) }
 
         return (SessionHost.newCommand(tool: tool, directory: Self.hostsDirectory, id: id.uuidString, command: command ?? "/bin/zsh -il", build: Self.build), true)
     }

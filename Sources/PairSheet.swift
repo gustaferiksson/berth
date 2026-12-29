@@ -2,12 +2,20 @@ import BerthCore
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-struct PairIPhoneSheet: View {
+struct PairSheet: View {
+    enum Device {
+        case iPhone, mac
+    }
+
+    let device: Device
     let token: String
 
     @AppStorage("remotePairAddress") private var typedAddress = ""
     @State private var tailscale: TailscaleDetection.Result?
     @State private var isChoosingAddress = false
+    @State private var isServing = false
+    @State private var serveFailure: String?
+    @State private var hasCopied = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -16,7 +24,7 @@ struct PairIPhoneSheet: View {
         let address = typed.isEmpty ? detected : typed
 
         VStack(spacing: 16) {
-            Text("Pair iPhone")
+            Text(device == .iPhone ? "Pair iPhone" : "Add This Mac to Another Mac")
                 .font(.title2.bold())
             if let address {
                 code(for: address)
@@ -52,6 +60,20 @@ struct PairIPhoneSheet: View {
     @ViewBuilder
     private func code(for address: String) -> some View {
         switch RemotePairing.payload(address: address, token: token) {
+        case let .success(payload) where device == .mac:
+            Text("Copy the link, then paste it on your other Mac in Berth’s Settings, under Remote, with Add Mac. Anyone with this link can control this Mac, so don’t share it.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button(hasCopied ? "Copied" : "Copy Link", systemImage: hasCopied ? "checkmark" : "link") {
+                let item = NSPasteboardItem()
+                item.setString(payload, forType: .string)
+                // Clipboard managers leave out what carries this type.
+                item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([item])
+                hasCopied = true
+            }
+
         case let .success(payload):
             if let image = Self.qrCode(payload) {
                 Image(nsImage: image)
@@ -84,27 +106,36 @@ struct PairIPhoneSheet: View {
             VStack(spacing: 8) {
                 Text("Tailscale is not serving Berth")
                     .font(.headline)
-                Text("Run this in Terminal, then open this again to see the code.")
+                Text("This makes Berth reachable for your own devices on Tailscale, and for nobody else.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                HStack {
-                    Text(Self.serveCommand)
-                        .monospaced()
-                        .textSelection(.enabled)
-                    Button("Copy", systemImage: "doc.on.doc") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(Self.serveCommand, forType: .string)
+                    .multilineTextAlignment(.center)
+                Button("Turn On") {
+                    isServing = true
+                    Task {
+                        serveFailure = await TailscaleDetection.serve(port: RemoteServer.port)
+                        tailscale = await TailscaleDetection.detect(port: RemoteServer.port)
+                        isServing = false
                     }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
                 }
+                .disabled(isServing)
+                if let serveFailure {
+                    Text(serveFailure)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+                Text(Self.serveCommand)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
 
         case .notInstalled:
             VStack(spacing: 8) {
                 Text("Tailscale is not installed")
                     .font(.headline)
-                Text("Install it to reach Berth from your phone.")
+                Text("Install it to reach Berth from your other devices.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

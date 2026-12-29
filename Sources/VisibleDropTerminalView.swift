@@ -20,6 +20,24 @@ final class VisibleDropTerminalView: AppTerminalView {
         return super.becomeFirstResponder()
     }
 
+    private var remote: RemoteSurface? {
+        Store.shared.tabs.first { $0.terminal.attachedPlatformView === self }?.remote
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        remote?.pasteFiles(from: sender.draggingPasteboard, prefersImage: true) == true || super.performDragOperation(sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        if remote?.pasteFiles(from: .general) != true { super.paste(sender) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Agents read an image from the clipboard on ⌃V, but theirs is the other Mac's clipboard.
+        let isControlV = event.charactersIgnoringModifiers == "v" && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .control
+        if !isControlV || remote?.pasteFiles(from: .general) != true { super.keyDown(with: event) }
+    }
+
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(bounds, cursor: .iBeam)
