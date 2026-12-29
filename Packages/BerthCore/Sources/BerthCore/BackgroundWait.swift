@@ -1,6 +1,6 @@
 import Foundation
 
-public struct BackgroundWait: Equatable, Sendable {
+public struct BackgroundWait: Codable, Equatable, Sendable {
     public let tasks: String
     public let since: Date?
     public let waitsOnAgent: Bool

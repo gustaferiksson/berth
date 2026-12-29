@@ -291,16 +291,13 @@ private struct BackgroundTaskDetail: View {
         let toolUseID = task.toolUseID
         repeat {
             let needsTranscript = task.kind == .agent && agent == nil
-            let (output, subagent) = await Task.detached {
-                let output = file.flatMap { TaskOutput.tail($0, maxBytes: 64 << 10, maxLines: 500) }
-                let subagent = needsTranscript ? source.flatMap { $0.agent.harness.locateSubagent($0.root, $0.transcript, agentID, toolUseID) } : nil
-                return (output, subagent)
-            }.value
+            let output: String? = if let file { await source?.reader.taskOutput(file) } else { nil }
+            let subagent = needsTranscript ? await source?.reader.subagent(agentID: agentID, toolUseID: toolUseID) : nil
             guard !Task.isCancelled else { return }
 
             if fileOutput != output { fileOutput = output }
             if let subagent, let source {
-                let model = ConversationSubagentModel(subagent: subagent, root: source.root, session: source.transcript, harness: source.agent.harness)
+                let model = ConversationSubagentModel(subagent: subagent, reader: source.reader)
                 model.start()
                 agent = model
             }

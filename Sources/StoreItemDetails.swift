@@ -110,15 +110,12 @@ extension Store {
         return tab(forSession: sessionID).flatMap { sideConversationModels[$0.id] }?.tasks.map(SessionBackgroundTask.init) ?? []
     }
 
-    func subagentModel(agentID: String?, toolUseID: String?, inSession sessionID: String) -> ConversationSubagentModel? {
-        guard let tab = tab(forSession: sessionID) else { return nil }
-
-        let index = sessionIndex(for: tab.agent)
-        guard let session = index.url(ofSession: sessionID),
-              let subagent = tab.agent.harness.locateSubagent(index.root, session, agentID, toolUseID)
+    func subagentModel(agentID: String?, toolUseID: String?, inSession sessionID: String) async -> ConversationSubagentModel? {
+        guard let tab = tab(forSession: sessionID), let reader = reader(ofSession: sessionID, agent: tab.agent),
+              let subagent = await reader.subagent(agentID: agentID, toolUseID: toolUseID)
         else { return nil }
 
-        return ConversationSubagentModel(subagent: subagent, root: index.root, session: session, harness: tab.agent.harness)
+        return ConversationSubagentModel(subagent: subagent, reader: reader)
     }
 
     private func showItemDetails(_ document: ReviewDocument) -> Bool {

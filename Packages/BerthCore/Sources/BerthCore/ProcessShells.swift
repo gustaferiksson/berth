@@ -11,7 +11,7 @@ public enum ProcessShells {
         return tasks.filter { recorded.contains($0.id) }
     }
 
-    public struct Foreground: Equatable, Sendable {
+    public struct Foreground: Codable, Equatable, Sendable {
         public let command: String
         public let started: Date
 
