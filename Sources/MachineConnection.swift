@@ -28,6 +28,7 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
+    private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
@@ -57,6 +58,11 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private var hasAskedForLibrary = false
     @ObservationIgnored private var hasLibrary = false
     @ObservationIgnored private var endedTabs: Set<UUID> = []
+    @ObservationIgnored private(set) lazy var simulator = SimulatorModel(connection: self)
+    @ObservationIgnored var onSimulatorBoot: (_ session: String) -> Void = { _ in }
+    @ObservationIgnored private var screens: [UInt32: SimulatorHelperClient] = [:]
+    @ObservationIgnored private var lastScreen: UInt32 = 0
+    @ObservationIgnored private var simulatorRequests: [UUID: CheckedContinuation<RemoteSimulatorResult, Never>] = [:]
 
     var id: Machine.ID { machine.id }
 
@@ -184,11 +190,54 @@ final class MachineConnection: Identifiable {
         throw UploadFailure(message: "\(file.lastPathComponent) could not be read.")
     }
 
+    func watchSimulators() {
+        guard sharesSimulators, UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) else { return }
+
+        send(.simulatorWatch)
+    }
+
+    func openScreen(of udid: String, for client: SimulatorHelperClient) -> UInt32? {
+        guard sharesSimulators else { return nil }
+
+        lastScreen += 1
+        screens[lastScreen] = client
+        send(.simulatorOpen(stream: lastScreen, udid: udid))
+        return lastScreen
+    }
+
+    func closeScreen(_ stream: UInt32) {
+        guard screens.removeValue(forKey: stream) != nil else { return }
+
+        send(.simulatorClose(stream: stream))
+    }
+
+    func simulator(_ action: RemoteSimulatorAction) async -> RemoteSimulatorResult {
+        guard sharesSimulators else { return RemoteSimulatorResult(error: "\(machine.name) is not connected.") }
+
+        let id = UUID()
+        return await withCheckedContinuation { continuation in
+            simulatorRequests[id] = continuation
+            send(.simulatorAction(id: id, action: action))
+        }
+    }
+
+    private func endSimulators() {
+        let open = screens.values
+        let waiting = simulatorRequests.values
+        sharesSimulators = false
+        screens = [:]
+        simulatorRequests = [:]
+        for client in open { client.end("The connection to \(machine.name) was lost") }
+        for request in waiting { request.resume(returning: RemoteSimulatorResult(error: "The connection to \(machine.name) was lost.")) }
+    }
+
     private func run(_ socket: URLSessionWebSocketTask) async {
         do {
             while true {
                 let received = try await socket.receive()
-                if case let .data(data) = received, self.socket === socket, let frame = TunnelFrame(data) { tunnel.receive(frame) }
+                if case let .data(data) = received, self.socket === socket {
+                    if let frame = TunnelFrame(data) { tunnel.receive(frame) } else if let frame = SimulatorVideoFrame(message: data) { screens[frame.stream]?.receive(frame) }
+                }
                 guard case let .string(text) = received else { continue }
 
                 let message = try await Self.decoded(text)
@@ -272,6 +321,8 @@ final class MachineConnection: Identifiable {
             }
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
+            sharesSimulators = features?.contains(RemoteSimulatorState.feature) == true
+            watchSimulators()
             if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
             guard features?.contains(TunnelFrame.feature) == true else { return }
 
@@ -303,6 +354,18 @@ final class MachineConnection: Identifiable {
             self.progress = progress
             onProgress()
 
+        case let .mac(.simulatorState(state)):
+            for session in simulator.mirror(state) { onSimulatorBoot(session) }
+
+        case let .mac(.simulatorResult(id, result)):
+            simulatorRequests.removeValue(forKey: id)?.resume(returning: result)
+
+        case let .mac(.simulatorReady(stream, width, height, scale)):
+            screens[stream]?.receive(points: CGSize(width: width, height: height), scale: scale)
+
+        case let .mac(.simulatorEnded(stream, reason)):
+            screens[stream]?.end(reason)
+
         case let .uploaded(id, error, path):
             let upload = uploads.removeValue(forKey: id)
             if let path { upload?.resume(returning: path) } else { upload?.resume(throwing: UploadFailure(message: error ?? "The file could not be copied.")) }
@@ -333,6 +396,7 @@ final class MachineConnection: Identifiable {
     }
 
     private func dropOpenWork() {
+        endSimulators()
         tunnel.isConnected = false
         onAccessRequests([])
         let waiting = (uploads: uploads.values, calls: calls.values)

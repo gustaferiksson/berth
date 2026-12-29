@@ -119,4 +119,8 @@ A Mac shows and drives the sessions of another Mac over the same server, address
 - `SessionProgress` carries the sidebar's status lines, waits and pull request watches.
 - An unknown message ends the connection in older versions, so a new one needs a feature name in the sessions message (`SessionCall.feature`).
 - A Mac never passes on sessions it got from another Mac.
+- Simulators stay on the Mac that runs the session. `Store.simulator` is the `SimulatorModel` of the shown session's Mac, `Store.localSimulator` this one's. A `MachineConnection` has a model that mirrors the other Mac's `RemoteSimulatorState` and sends each action there (`forward`), where `RemoteSimulators` checks and runs it. The other Mac decides about ownership and the running limit, and its own `simulatorEnabled` only concerns its own pane and agents.
+- The live view is HEVC in binary WebSocket messages (`SimulatorVideo`). At most three frames are unacknowledged, and the bit rate (2 to 20 Mbit/s) follows how late the acknowledgements are. A still screen sends nothing. Simulator surfaces are sRGB with BT.709 primaries.
+- A device takes one helper at a time, so views on both Macs follow the same `SimulatorHelperClient`.
+- A request for simulator access shows on both Macs through the phone's `accessRequests` and `accessDecision`, and the first answer counts.
 - The server's listener delivers pings as messages even with `autoReplyPing`; `receive(on:)` skips them.

@@ -31,7 +31,7 @@ extension Store {
     }
 
     func show(_ requests: [RemoteAccessRequest], of connection: MachineConnection) {
-        for access in [browser.access, simulator.access] {
+        for access in [browser.access, localSimulator.access] {
             let shown = requests.filter { ($0.subject == .browser) == (access.subject == .browser) }.compactMap { request -> BrowserAccess.Request? in
                 guard let id = UUID(uuidString: request.id) else { return nil }
 

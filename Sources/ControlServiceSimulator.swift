@@ -8,7 +8,7 @@ extension ControlService {
         guard let session = browserSession(for: caller) else { return .failure("Only an agent session tab, or a terminal it opened, has a simulator") }
         guard UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) else { return .failure("The Simulator is off in Berth’s Settings") }
 
-        let model = store.simulator
+        let model = store.localSimulator
         let key = BrowserModel.key(of: session)
         let summary = session.sessionID.flatMap { store.sessionsByID[$0] }
         let title = summary?.title ?? URL(filePath: session.cwd).lastPathComponent
@@ -62,7 +62,7 @@ extension ControlService {
     }
 
     private func bootSimulator(_ request: ControlRequest, key: String) async -> ControlResponse {
-        let model = store.simulator
+        let model = store.localSimulator
         let targetUDID: String?
         if let target = request.target {
             let udid: String
@@ -102,7 +102,7 @@ extension ControlService {
         case .simScreenshot:
             guard let path = request.path, path.hasPrefix("/") else { return .failure("Missing absolute screenshot path") }
 
-            switch await SimulatorModel.writeScreenshot(of: udid, to: path) {
+            switch await store.localSimulator.writeScreenshot(of: udid, to: path) {
             case let .success(path): return ControlResponse(text: path)
             case let .failure(error): return .failure(error.message)
             }
@@ -171,7 +171,7 @@ extension ControlService {
     }
 
     private func input(_ request: ControlRequest, to device: SimulatorDevice) async -> ControlResponse {
-        let model = store.simulator
+        let model = store.localSimulator
         let udid = device.udid
         if request.operation == .simSnapshot {
             switch await model.runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]) {

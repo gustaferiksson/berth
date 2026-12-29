@@ -12,7 +12,7 @@ public enum SimulatorHinge: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public struct SimulatorDisplay: Equatable, Sendable {
+public struct SimulatorDisplay: Codable, Equatable, Sendable {
     public let id: Int
     public let isActive: Bool
     public let rotation: Int

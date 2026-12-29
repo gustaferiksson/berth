@@ -103,7 +103,7 @@ public enum SimulatorAppearance: String, Codable, Sendable {
     case light, dark
 }
 
-public struct SimulatorOwnership: Equatable, Sendable {
+public struct SimulatorOwnership: Codable, Equatable, Sendable {
     private var created: Set<String> = []
     private var picked: Set<String> = []
     public private(set) var booted: [String] = []
