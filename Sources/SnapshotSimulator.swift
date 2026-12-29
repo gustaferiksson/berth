@@ -144,7 +144,7 @@ extension Snapshot {
             FileHandle.standardOutput.write(Data("STEP \(step.name)\n".utf8))
             try? await Task.sleep(for: .seconds(5))
         }
-        if only == nil { await probeSimulatorMapping(model: model, device: device) }
+        if only == nil { _ = await probeSimulatorMapping(model: model, device: device) }
         live.cancel()
         exit(0)
     }
@@ -200,7 +200,7 @@ extension Snapshot {
         exit(failures == 0 ? 0 : 1)
     }
 
-    private static func probeSimulatorMapping(model: SimulatorModel, device: SimulatorDevice) async {
+    static func probeSimulatorMapping(model: SimulatorModel, device: SimulatorDevice) async -> Bool {
         let udid = device.udid
         let outline = { () async -> Data in
             guard case let .success(text) = await model.runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]) else { return Data() }
@@ -211,6 +211,7 @@ extension Snapshot {
 
         await model.loadChrome(for: device)
         let display = model.chrome(for: device, aspect: points.width / points.height)?.display
+        var passes = 0
         for scale in SimulatorScale.allCases {
             await model.sendHome(to: udid)
             try? await Task.sleep(for: .seconds(2))
@@ -229,9 +230,11 @@ extension Snapshot {
             _ = model.touch(.ended, at: click, in: viewSize, device: udid)
             try? await Task.sleep(for: .seconds(2.5))
             let opened = await AXeOutline.frame(ofLabel: "Calendar", in: outline()) == nil
+            if opened { passes += 1 }
             print("MAP \(scale.rawValue) \(opened ? "PASS" : "FAIL") view \(Int(viewSize.width))x\(Int(viewSize.height)) click \(Int(click.x)),\(Int(click.y)) element \(target.midX),\(target.midY)")
         }
         await model.sendHome(to: udid)
+        return passes == SimulatorScale.allCases.count
     }
 
     private static func probeSimulatorClick(_ click: String, window: NSWindow, state: String) {

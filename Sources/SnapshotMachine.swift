@@ -14,7 +14,20 @@ extension Snapshot {
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
-            for _ in 0..<120 where !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/stop") { try? await Task.sleep(for: .seconds(1)) }
+            let own = store.localSimulator
+            let udid = UserDefaults.standard.string(forKey: "snapshotSimulatorUDID")
+            if let udid {
+                await own.refresh()
+                Task { await own.showLive(of: udid, scale: .fit) }
+            }
+            var showsOwn = false
+            for _ in 0..<600 where !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/stop") {
+                try? await Task.sleep(for: .seconds(1))
+                guard showsOwn != (own.frames.surface != nil) else { continue }
+
+                showsOwn.toggle()
+                print("machine server \(showsOwn ? "shows" : "lost") the simulator in its own pane")
+            }
             print("machine server ends with \(store.tabs.count) tabs, flagged \(store.flaggedIDs.count), pinned \(store.pinnedIDs.count)")
             await finish(store)
         }
@@ -44,6 +57,10 @@ extension Snapshot {
 
         store.activate(.session(session.id))
         await check("opens the session") { screen().contains("agent-marker") }
+        if let udid = UserDefaults.standard.string(forKey: "snapshotSimulatorUDID") {
+            await probeSimulator(udid, on: connection, session: session.id, store: store, window: window, output: output) { await check($0, within: 30, $1) }
+            await finish(store)
+        }
         store.tabs.first { $0.id == store.selectedTabID }?.terminal.paste(text: "typed-from-afar")
         await check("types into it") { screen().contains("typed-from-afar") }
 
@@ -80,6 +97,93 @@ extension Snapshot {
         connection.connect()
         await check("ends the terminal there") { connection.state == .connected && connection.tabs.count == 2 }
         await finish(store)
+    }
+
+    private static func probeSimulator(_ udid: String, on connection: MachineConnection, session: String, store: Store, window: NSWindow, output: URL, check: (String, () -> Bool) async -> Void) async {
+        let model = connection.simulator
+        await check("lists its simulators") { store.isSimulatorAvailable && store.simulator === model && model.devices.contains { $0.udid == udid && $0.isBooted } }
+        guard let device = model.devices.first(where: { $0.udid == udid }) else { fail("no simulator") }
+
+        let helpers = { await SimctlRunner.run(executable: "/usr/bin/pgrep", arguments: ["-f", "berth-simhelper --udid \(udid)"]).output.split(separator: "\n").count }
+        let waitForHelpers = { (count: Int) async -> Bool in
+            for _ in 0..<50 where await helpers() != count { try? await Task.sleep(for: .milliseconds(100)) }
+            return await helpers() == count
+        }
+        // An offscreen window counts as covered, which hides the live view.
+        let show = { (isVisible: Bool) in (model.frames.view as? SimulatorScreen.ScreenView)?.onVisibilityChange(isVisible) }
+        let own = await helpers()
+        model.pick(udid: udid, for: session)
+        store.showSimulatorPane()
+        await check("shows the Simulator pane") { store.shownPane == .simulator && model.frames.view != nil }
+        await check("shows the simulator’s screen") { show(true); return model.frames.surface != nil && model.hasActiveHelper }
+        // The first frame brings in the device frame and with it a new screen view.
+        try? await Task.sleep(for: .seconds(1))
+        await check("keeps showing it") { show(true); return model.hasActiveHelper }
+        let isSharing = await waitForHelpers(1)
+        await check("runs one helper") { isSharing }
+        await check("shows its device frame") { model.chrome(for: device, aspect: model.frames.aspect)?.bezel != nil }
+
+        let isMapped = await probeSimulatorMapping(model: model, device: device)
+        await check("taps where it is clicked at every scale") { isMapped }
+
+        let shot = URL.temporaryDirectory.appending(path: "machine-screen.png")
+        try? await Task.sleep(for: .seconds(3))
+        let saved = await model.writeScreenshot(of: udid, to: shot.path)
+        let difference = zip(samples(CIImage(contentsOf: shot)), samples(model.frames.surface.map { CIImage(ioSurface: $0) })).map { abs(Double($0) - Double($1)) }
+        let average = difference.reduce(0, +) / Double(max(difference.count, 1))
+        print("colours differ by \(average.formatted(.number.precision(.fractionLength(2)))) of 255")
+        await check("saves a screenshot with the same colours as its screen") { saved == .success(shot.path) && !difference.isEmpty && average < 3 }
+        // Display links don't run for an offscreen window.
+        (model.frames.view as? SimulatorScreen.ScreenView)?.screenLayer.contents = model.frames.surface
+        try? await Task.sleep(for: .milliseconds(500))
+        if let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { try? png.write(to: output) }
+
+        let appearance = { await SimctlRunner.run(arguments: ["simctl", "ui", udid, "appearance"]).output }
+        let before = await appearance()
+        await model.toggleAppearance(of: udid)
+        let isToggled = await appearance() != before
+        await model.toggleAppearance(of: udid)
+        await check("switches its appearance") { isToggled && model.errorMessage == nil }
+
+        show(false)
+        let isStopped = await waitForHelpers(own)
+        await check("stops the video when hidden") { isStopped && !model.hasActiveHelper }
+        await check("shows the screen again") { show(true); return model.hasActiveHelper }
+        connection.disconnect()
+        let isReleased = await waitForHelpers(own)
+        await check("stops the video when the connection is lost") { isReleased && !model.hasActiveHelper }
+        connection.connect()
+        await check("shows the screen after it reconnects") { model.hasActiveHelper && model.selectedDevice(for: session)?.udid == udid }
+
+        let created = await model.createDevice(for: session)
+        await check("creates a simulator") { created != nil && model.selectedDevice(for: session)?.udid == created }
+        guard let created else { return }
+
+        _ = await model.boot(udid: created, for: session)
+        await check("is refused a boot over the other Mac’s limit") { model.capRefusal != nil && model.errorMessage == model.capRefusal?.message }
+        model.clearCapRefusal()
+        await model.delete(udid: created, for: session)
+        await check("deletes it") { !model.devices.contains { $0.udid == created } && model.capRefusal == nil && model.errorMessage == nil }
+
+        model.pick(udid: udid, for: session)
+        await model.shutdown(udid: udid)
+        await check("shuts it down") { model.devices.contains { $0.udid == udid && !$0.isBooted } && !model.hasActiveHelper }
+        store.resetSimulatorPanes()
+        let booted = await model.boot(udid: udid, for: session)
+        await check("boots it and shows the pane") { booted == .success(udid) && store.shownPane == .simulator }
+        await check("shows the screen of the booted simulator") { show(true); return model.hasActiveHelper }
+    }
+
+    /// The middle of the screen in sRGB. A screenshot's corners are masked.
+    private static func samples(_ image: CIImage?) -> [UInt8] {
+        guard let image, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
+
+        let middle = image.extent.insetBy(dx: 0, dy: image.extent.height / 4)
+        let width = Int(middle.width)
+        let height = Int(middle.height)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        CIContext().render(image, toBitmap: &bytes, rowBytes: width * 4, bounds: middle, format: .RGBA8, colorSpace: space)
+        return bytes
     }
 
     private static func finish(_ store: Store) async -> Never {
