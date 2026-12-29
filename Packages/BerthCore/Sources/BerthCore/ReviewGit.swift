@@ -107,7 +107,7 @@ public struct ReviewBranchSummary: Sendable, Equatable {
     public let behind: Int
 }
 
-public enum ReviewText: Sendable, Equatable {
+public enum ReviewText: Codable, Sendable, Equatable {
     case text(String)
     case binary
     case tooLarge(bytes: Int)
@@ -133,12 +133,20 @@ public struct ReviewContents: Sendable, Equatable {
     }
 }
 
-public enum ReviewGitError: Error, Equatable {
+public enum ReviewGitError: LocalizedError, Codable, Equatable {
     case git(arguments: [String], message: String)
     case pathOutsideRoot(String)
     case folderNotFound
     case gitNotFound(message: String)
     case notARepository
+    case changedOnDisk(ReviewText)
+    case elsewhere(message: String)
+
+    public var errorDescription: String? {
+        guard case let .elsewhere(message) = self else { return nil }
+
+        return message
+    }
 }
 
 public enum ReviewGit {
@@ -148,17 +156,16 @@ public enum ReviewGit {
 
     @preconcurrency
     public static func changes(in folder: String, since: String? = nil, preferredBase: @Sendable (_ root: String, _ branch: String) -> (picked: String?, pullRequest: String?) = { _, _ in (nil, nil) }) async throws -> ReviewChanges {
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue else { throw ReviewGitError.folderNotFound }
+        guard try await MachineFiles.kinds(of: [folder]).first?.isFolder == true else { throw ReviewGitError.folderNotFound }
 
         let root: String
         do {
-            root = try await line(["rev-parse", "--show-toplevel"], in: folder)
+            root = try await MachinePath.placed(line(["rev-parse", "--show-toplevel"], in: folder), like: folder)
         } catch {
             guard case let ReviewGitError.git(_, message) = error else { throw error }
 
             if await (try? git(["--version"], in: folder)) == nil { throw ReviewGitError.gitNotFound(message: message) }
-            if RepositoryRoot.enclosingRepository(folder) == nil { throw ReviewGitError.notARepository }
+            if try await !isInRepository(folder) { throw ReviewGitError.notARepository }
             throw error
         }
         let refs = await ReviewRefSnapshot.read(in: root)
@@ -312,7 +319,7 @@ public enum ReviewGit {
     }
 
     public static func branchSummary(in folder: String) async -> ReviewBranchSummary? {
-        guard let root = try? await line(["rev-parse", "--show-toplevel"], in: folder) else { return nil }
+        guard let root = try? await MachinePath.placed(line(["rev-parse", "--show-toplevel"], in: folder), like: folder) else { return nil }
 
         let named = try? await line(["symbolic-ref", "--short", "HEAD"], in: root)
         let detached = try? await line(["rev-parse", "--short", "HEAD"], in: root)
@@ -331,7 +338,13 @@ public enum ReviewGit {
         let lines = try await line(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], in: root).split(separator: "\n").map(String.init)
         guard lines.count == 2 else { throw ReviewGitError.git(arguments: ["rev-parse"], message: "unexpected git directories \(lines)") }
 
-        return (lines[0], lines[1])
+        return (MachinePath.placed(lines[0], like: root), MachinePath.placed(lines[1], like: root))
+    }
+
+    static func isInRepository(_ folder: String) async throws -> Bool {
+        if let (machine, folder) = MachinePath.split(folder) { return try await MachineLink.value(.isInRepository(folder: folder), on: machine) }
+
+        return RepositoryRoot.enclosingRepository(folder) != nil
     }
 
     public static func ignoredDirectories(in root: String) async throws -> [String] {
@@ -344,10 +357,8 @@ public enum ReviewGit {
     public static func ignored(_ paths: [String], in root: String) async -> Set<String> {
         var found: Set<String> = []
         for start in stride(from: 0, to: paths.count, by: 200) {
-            let input = Pipe()
-            input.fileHandleForWriting.write(Data(paths[start..<min(start + 200, paths.count)].joined(separator: "\0").utf8 + [0]))
-            input.fileHandleForWriting.closeFile()
-            let output = await (try? git(["check-ignore", "--stdin", "-z"], in: root, input: input.fileHandleForReading)) ?? Data()
+            let input = Data(paths[start..<min(start + 200, paths.count)].joined(separator: "\0").utf8 + [0])
+            let output = await (try? git(["check-ignore", "--stdin", "-z"], in: root, input: input)) ?? Data()
             found.formUnion(output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
         }
         return found
@@ -466,9 +477,19 @@ public enum ReviewGit {
         if file.status == .deleted { return ReviewImageSides(original: original, modified: nil) }
         if let modified = revisions.modified { return try await ReviewImageSides(original: original, modified: imageBlob(modified, path: file.path, in: root)) }
 
-        let url = try contained(file.path, in: root)
-        let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
-        return try ReviewImageSides(original: original, modified: size <= maxImageBytes ? Data(contentsOf: url) : nil)
+        return try await ReviewImageSides(original: original, modified: imageFile(file.path, in: root))
+    }
+
+    public static func imageFile(_ path: String, in root: String) async throws -> Data? {
+        if let (machine, root) = MachinePath.split(root) {
+            let data = try await MachineLink.data(.image(path: path, root: root), on: machine)
+            return data.isEmpty ? nil : data
+        }
+        return try await onBlockingThread {
+            let url = try contained(path, in: root)
+            let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
+            return size <= maxImageBytes ? try Data(contentsOf: url) : nil
+        }
     }
 
     private static func imageBlob(_ revision: String, path: String, in root: String) async throws -> Data? {
@@ -489,7 +510,19 @@ public enum ReviewGit {
 
         if file.status == .deleted { return ReviewContents(original: original, modified: nil) }
         if let modified = revisions.modified { return try await ReviewContents(original: original, modified: blob(modified, path: file.path, in: root)) }
-        return try ReviewContents(original: original, modified: workingTreeText(file.path, in: root))
+        return try await ReviewContents(original: original, modified: text(of: file.path, in: root))
+    }
+
+    public static func text(of path: String, in root: String) async throws -> ReviewText {
+        if let (machine, root) = MachinePath.split(root) { return try await MachineLink.value(.text(path: path, root: root), on: machine) }
+
+        return try await onBlockingThread { try workingTreeText(path, in: root) }
+    }
+
+    public static func text(at path: String) async throws -> ReviewText {
+        if let (machine, path) = MachinePath.split(path) { return try await MachineLink.value(.text(path: path, root: nil), on: machine) }
+
+        return try await onBlockingThread { try plainText(at: URL(filePath: path)) }
     }
 
     public static func workingTreeText(_ path: String, in root: String) throws -> ReviewText {
@@ -520,6 +553,19 @@ public enum ReviewGit {
         try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
     }
 
+    public static func save(_ text: String, to path: String, in root: String, replacing base: String) async throws {
+        if let (machine, root) = MachinePath.split(root) {
+            _ = try await MachineLink.data(.save(text: text, path: path, root: root, base: base), on: machine)
+            return
+        }
+        try await onBlockingThread {
+            let disk = try workingTreeText(path, in: root)
+            guard [.text(base), .text(text)].contains(disk) else { throw ReviewGitError.changedOnDisk(disk) }
+
+            try save(text, to: path, in: root)
+        }
+    }
+
     public static func blame(_ path: String, at head: String, text: String, in root: String) async -> (entries: [Int: ReviewBlame], lineCount: Int)? {
         guard !text.isEmpty, text.utf8.count <= maxBytes else { return nil }
 
@@ -529,14 +575,8 @@ public enum ReviewGit {
 
         do {
             try validateCommitSHA(head)
-            _ = try contained(path, in: root)
-            let inputURL = FileManager.default.temporaryDirectory.appending(path: "berth-blame-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: inputURL) }
-            guard FileManager.default.createFile(atPath: inputURL.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) else { return nil }
-
-            let input = try FileHandle(forReadingFrom: inputURL)
-            defer { try? input.close() }
-            let data = try await git(["blame", "--porcelain", "--encoding=UTF-8", "--no-textconv", "--contents", "-", head, "--", path], in: root, timeout: 15, input: input)
+            if !MachinePath.isElsewhere(root) { _ = try contained(path, in: root) }
+            let data = try await git(["blame", "--porcelain", "--encoding=UTF-8", "--no-textconv", "--contents", "-", head, "--", path], in: root, timeout: 15, input: Data(text.utf8))
             let entries = ReviewBlame.parse(String(decoding: data, as: UTF8.self))
             guard entries.count == fileLineCount else { return nil }
 
@@ -560,11 +600,14 @@ public enum ReviewGit {
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
     }
 
-    static func git(_ arguments: [String], in root: String, timeout: TimeInterval? = nil, input: FileHandle = .nullDevice, executable: String = "/usr/bin/git", environment: [String: String] = [:]) async throws -> Data {
-        try await onBlockingThread { try runBlocking(arguments, in: root, timeout: timeout, input: input, executable: executable, environment: environment) }
+    static func git(_ arguments: [String], in root: String, timeout: TimeInterval? = nil, input: Data? = nil, executable: String = "/usr/bin/git", environment: [String: String] = [:]) async throws -> Data {
+        if let (machine, folder) = MachinePath.split(root) {
+            return try await MachineLink.data(.git(arguments: arguments.map(MachinePath.unwrapped), folder: folder, input: input, timeout: timeout), on: machine)
+        }
+        return try await onBlockingThread { try runBlocking(arguments, in: root, timeout: timeout, input: input, executable: executable, environment: environment) }
     }
 
-    private static func runBlocking(_ arguments: [String], in root: String, timeout: TimeInterval?, input: FileHandle, executable: String, environment: [String: String]) throws -> Data {
+    private static func runBlocking(_ arguments: [String], in root: String, timeout: TimeInterval?, input: Data?, executable: String, environment: [String: String]) throws -> Data {
         ProcessLaunches.record("git", arguments)
         let process = Process()
         let output = Pipe()
@@ -573,7 +616,8 @@ public enum ReviewGit {
         process.arguments = arguments
         process.currentDirectoryURL = URL(filePath: root, directoryHint: .isDirectory)
         process.environment = ProcessInfo.processInfo.environment.merging(["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"].merging(environment) { $1 }) { $1 }
-        process.standardInput = input
+        let stdin = try input.map(temporaryFile) ?? .nullDevice
+        process.standardInput = stdin
         process.standardOutput = output
         process.standardError = errors
         try process.run()
@@ -605,6 +649,14 @@ public enum ReviewGit {
         return data
     }
 
+    private static func temporaryFile(_ contents: Data) throws -> FileHandle {
+        let url = FileManager.default.temporaryDirectory.appending(path: "berth-git-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard FileManager.default.createFile(atPath: url.path, contents: contents, attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
+
+        return try FileHandle(forReadingFrom: url)
+    }
+
     fileprivate static func line(_ arguments: [String], in root: String) async throws -> String {
         try await String(decoding: git(arguments, in: root), as: UTF8.self).trimmingCharacters(in: .newlines)
     }
@@ -628,13 +680,21 @@ public enum ReviewGit {
 
     private static func untrackedFiles(in root: String) async throws -> [ReviewFile] {
         let untracked = try await git(["ls-files", "--others", "--exclude-standard", "-z"], in: root)
-        return untracked.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { !$0.hasSuffix("/") }.map { path in
-            let data = try? Data(contentsOf: URL(filePath: root).appending(path: path), options: .alwaysMapped)
-            let isCountable = data.map { $0.count <= maxBytes && !$0.prefix(binaryProbeBytes).contains(0) } ?? false
-            guard let data, isCountable else { return ReviewFile(path: path, oldPath: nil, status: .untracked, additions: nil, deletions: nil) }
+        let paths = untracked.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { !$0.hasSuffix("/") }
+        return try await zip(paths, lineCounts(of: paths, in: root)).map { path, lines in
+            ReviewFile(path: path, oldPath: nil, status: .untracked, additions: lines, deletions: lines == nil ? nil : 0)
+        }
+    }
 
-            let lines = data.reduce(0) { $1 == 10 ? $0 + 1 : $0 } + (data.last == nil || data.last == 10 ? 0 : 1)
-            return ReviewFile(path: path, oldPath: nil, status: .untracked, additions: lines, deletions: 0)
+    static func lineCounts(of paths: [String], in root: String) async throws -> [Int?] {
+        guard !paths.isEmpty else { return [] }
+
+        if let (machine, root) = MachinePath.split(root) { return try await MachineLink.value(.lineCounts(paths: paths, root: root), on: machine) }
+
+        return paths.map { path in
+            guard let data = try? Data(contentsOf: URL(filePath: root).appending(path: path), options: .alwaysMapped), data.count <= maxBytes, !data.prefix(binaryProbeBytes).contains(0) else { return nil }
+
+            return data.reduce(0) { $1 == 10 ? $0 + 1 : $0 } + (data.last == nil || data.last == 10 ? 0 : 1)
         }
     }
 
@@ -716,8 +776,7 @@ actor FetchThrottle {
             let head = try await ReviewGit.line(["rev-parse", "FETCH_HEAD"], in: root)
             try ReviewGit.validateCommitSHA(head)
             let path = try await ReviewGit.line(["rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD"], in: root)
-            let entries = try String(contentsOf: URL(filePath: path), encoding: .utf8)
-            guard entries.split(separator: "\n").contains(where: { $0.hasPrefix("\(head)\t\t\(record) of ") }) else {
+            guard case let .text(entries) = try await ReviewGit.text(at: MachinePath.placed(path, like: root)), entries.split(separator: "\n").contains(where: { $0.hasPrefix("\(head)\t\t\(record) of ") }) else {
                 throw ReviewGitError.git(arguments: arguments, message: "Another fetch replaced FETCH_HEAD. Try again.")
             }
 
@@ -744,6 +803,9 @@ actor FetchThrottle {
             outcome = Outcome(attemptedAt: now, fetchedAt: .now, error: nil)
         } catch let ReviewGitError.git(_, message) {
             outcome = Outcome(attemptedAt: now, fetchedAt: previous?.fetchedAt, error: message)
+        } catch let ReviewGitError.elsewhere(message) {
+            outcomes[key] = previous
+            return Outcome(attemptedAt: now, fetchedAt: previous?.fetchedAt, error: message)
         } catch {
             outcome = Outcome(attemptedAt: now, fetchedAt: previous?.fetchedAt, error: error.localizedDescription)
         }

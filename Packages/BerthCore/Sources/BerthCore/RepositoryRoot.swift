@@ -1,6 +1,18 @@
 import Foundation
+import os
 
 public enum RepositoryRoot {
+    private static let elsewhere = OSAllocatedUnfairLock<[String: (root: String, mainCheckout: String?)]>(initialState: [:])
+
+    /// What another Mac said about its folder, which can't be looked up on this disk.
+    public static func remember(_ folders: [String: (root: String, mainCheckout: String?)]) {
+        elsewhere.withLock { $0.merge(folders) { $1 } }
+    }
+
+    public static func forget(machine: String) {
+        elsewhere.withLock { known in known = known.filter { MachinePath.split($0.key)?.machine != machine } }
+    }
+
     public static func resolve(_ folder: String) -> String {
         guard let repository = enclosingRepository(folder) else { return folder }
 
@@ -35,6 +47,9 @@ public enum RepositoryRoot {
     }
 
     static func enclosingRepository(_ folder: String) -> (root: URL, mainCheckout: String?)? {
+        if MachinePath.isElsewhere(folder) {
+            return elsewhere.withLock { $0[folder] }.map { (URL(filePath: $0.root, directoryHint: .isDirectory), $0.mainCheckout) }
+        }
         var directory = URL(filePath: folder, directoryHint: .isDirectory).standardizedFileURL
         while true {
             let dotGit = directory.appending(path: ".git")

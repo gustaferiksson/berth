@@ -16,6 +16,14 @@ public enum MachinePath {
         return end == rest.startIndex ? nil : (String(rest[..<end]), end == rest.endIndex ? "/" : String(rest[end...]))
     }
 
+    public static func placed(_ path: String, like other: String) -> String {
+        split(other).map { wrapped(path, on: $0.machine) } ?? path
+    }
+
+    public static func unwrapped(_ path: String) -> String {
+        split(path)?.path ?? path
+    }
+
     public static func display(_ path: String) -> String {
         guard let (machine, path) = split(path) else { return (path as NSString).abbreviatingWithTildeInPath }
 

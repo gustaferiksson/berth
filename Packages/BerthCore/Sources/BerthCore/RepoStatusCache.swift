@@ -88,7 +88,7 @@ public struct RepoStatusCache<PullRequest: Codable & Equatable & Sendable>: Coda
         let kept = { (lookup: Lookup) in now.timeIntervalSince(lookup.fetchedAt) < Self.retention }
         branches = branches.filter { kept($0.value) }
         numbers = numbers.filter { kept($0.value) }
-        summaries = summaries.filter { FileManager.default.fileExists(atPath: $0.key) }
+        summaries = summaries.filter { MachinePath.isElsewhere($0.key) || FileManager.default.fileExists(atPath: $0.key) }
     }
 
     public static func load(from url: URL) -> Self {
