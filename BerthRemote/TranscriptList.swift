@@ -387,7 +387,8 @@ final class TranscriptController: UIViewController, UIScrollViewDelegate {
         case let .row(id, offset):
             guard let item = indexes[id].map({ items[$0] }) else { return bottom }
 
-            origin = item.top - max(offset, min(item.height, 44) - item.height) - insets.top
+            let hasShrunkOutOfView = offset + item.height < -1
+            origin = item.top - (hasShrunkOutOfView ? min(item.height, 44) - item.height : offset) - insets.top
         }
         return isMoving ? origin : min(max(origin, -insets.top), bottom)
     }
