@@ -21,7 +21,7 @@ enum NeedsYouAlerts {
         for (session, alert) in pushes where isUnattended(session) {
             let summary = store.sessionsByID[session.sessionId]
             let harness = (store.tab(forSession: session.sessionId)?.agent ?? summary?.agent ?? .claude).harness
-            guard harness.supports(.remote) else { continue }
+            guard harness.supports(.remote), !MachinePath.isElsewhere(session.cwd) else { continue }
 
             let title = summary?.title ?? URL(filePath: summary?.checkout ?? session.cwd).lastPathComponent
             store.remote.push.notify(alert, sessionID: session.sessionId, title: title)

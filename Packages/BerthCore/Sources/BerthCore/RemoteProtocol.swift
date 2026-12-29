@@ -614,6 +614,7 @@ public nonisolated enum RemoteTriageFeature {
 public nonisolated enum RemoteUpload {
     public static let feature = "upload"
     public static let maxBytes = 20 << 20
+    public static let maxBytesFromMac = 2 << 30
     public static let chunkBytes = 512 << 10
 }
 
@@ -1167,6 +1168,9 @@ public enum RemoteClientMessage: Codable, Sendable {
     case itemPage(repository: String, number: Int)
     case itemAction(repository: String, number: Int, action: RemoteItemAction)
     case blocked(sessionID: String?, reason: String, date: Date)
+    #if os(macOS)
+    case mac(MacClientMessage)
+    #endif
 }
 
 public enum RemoteServerMessage: Codable, Sendable {
@@ -1176,7 +1180,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case transcript(sessionID: String, entries: [RemoteEntry], isContinuation: Bool, queued: [String]?, dequeued: [String]?, activity: RemoteActivity?, earlierStart: Int?)
     case opened(sessionID: String)
     case notice(message: String)
-    case uploaded(id: String, error: String?)
+    case uploaded(id: String, error: String?, path: String?)
     case pullRequest(sessionID: String, number: Int?, detail: RemotePullRequestDetail?)
     case searchResults(query: String, hits: [RemoteSearchHit], isIndexing: Bool)
     case changes(sessionID: String, changes: RemoteChanges?)
@@ -1204,6 +1208,9 @@ public enum RemoteServerMessage: Codable, Sendable {
     case itemList(scope: String, state: String, text: String, after: String?, page: RemoteItemListPage?)
     case itemPage(repository: String, number: Int, page: RemoteItemPage?)
     case itemActionResult(repository: String, number: Int, error: String?, page: RemoteItemPage?)
+    #if os(macOS)
+    case mac(MacServerMessage)
+    #endif
 
     public var failure: String? {
         switch self {

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct LiveSession: Sendable, Hashable, Decodable {
+public struct LiveSession: Sendable, Hashable, Codable {
     public enum Activity: Sendable, Hashable {
         case working
         case shell

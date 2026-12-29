@@ -57,6 +57,8 @@ final class RemoteServer {
         var wantsCodexUsage = false
         var wantsAntigravityUsage = false
         var wantsAccess = false
+        var library: [String: SessionSummary]?
+        var lastLibrary: RemoteLibrary?
         var browserSession: String?
         var browserTabs: Data?
     }
@@ -73,7 +75,9 @@ final class RemoteServer {
     private(set) var failure: String?
     private var usageFeatures: [String] = []
     private var isPushConfigured = false
+    private var sharesTerminals = false
     @ObservationIgnored let push: RemotePush
+    @ObservationIgnored private let terminals: RemoteTerminals
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var watcher: FileWatcher?
@@ -84,6 +88,7 @@ final class RemoteServer {
     @ObservationIgnored private var lastCodexUsage: CodexUsage?
     @ObservationIgnored private var lastAntigravityUsage: AntigravityUsage?
     @ObservationIgnored private var lastAccess: Data?
+    @ObservationIgnored private var libraryObservation = 0
     @ObservationIgnored private var announcedAccess: Set<String> = []
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var token = ""
@@ -106,6 +111,7 @@ final class RemoteServer {
     init(store: Store) {
         self.store = store
         push = RemotePush(store: store)
+        terminals = RemoteTerminals(store: store)
         imageCache.totalCostLimit = 64 << 20
     }
 
@@ -172,9 +178,11 @@ final class RemoteServer {
         observeAccess()
         observeBrowserTabs()
         observeScreenApprovals()
+        observeLibrary()
     }
 
     private func stop() {
+        terminals.leaveAll()
         listener?.cancel()
         listener = nil
         watcher = nil
@@ -200,6 +208,7 @@ final class RemoteServer {
                 if case .failed = state { connection.cancel() }
                 if case .cancelled = state {
                     self?.clients[id] = nil
+                    self?.terminals.leaveAll(of: id)
                     for (upload, entry) in self?.uploads ?? [:] where entry.owner == id && !entry.isComplete { self?.discardUpload(upload) }
                 }
             }
@@ -214,11 +223,13 @@ final class RemoteServer {
     }
 
     private func receive(on connection: NWConnection) {
-        connection.receiveMessage { [weak self] data, _, _, error in
+        connection.receiveMessage { [weak self] data, context, _, error in
+            // Pings arrive here too, even though autoReplyPing answers them.
+            let opcode = (context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata)?.opcode
             MainActor.assumeIsolated {
                 guard let self, error == nil, let data, !data.isEmpty, self.clients[ObjectIdentifier(connection)] != nil else { return connection.cancel() }
 
-                self.handle(data, from: connection)
+                if opcode != .ping, opcode != .pong { self.handle(data, from: connection) }
                 self.receive(on: connection)
             }
         }
@@ -415,6 +426,15 @@ final class RemoteServer {
 
         case let .blocked(sessionID, reason, date):
             recordBlocked(reason, in: sessionID, at: date)
+
+        case let .mac(message):
+            guard RemoteTerminals.isShared else { return }
+
+            guard case .library = message else { return terminals.handle(message, from: connection) }
+
+            clients[id]?.library = [:]
+            clients[id]?.lastLibrary = nil
+            observeLibrary()
 
         case let .commands(sessionID):
             Task { await sendCommands(of: sessionID, to: connection) }
@@ -813,7 +833,7 @@ final class RemoteServer {
     }
 
     private func receiveUpload(_ uploadID: String, name: String, offset: Int, chunk: Data, isLast: Bool, from connection: NWConnection) {
-        let fail = { (message: String) in self.send(try? JSONEncoder().encode(RemoteServerMessage.uploaded(id: uploadID, error: message)), to: connection) }
+        let fail = { (message: String) in self.send(try? JSONEncoder().encode(RemoteServerMessage.uploaded(id: uploadID, error: message, path: nil)), to: connection) }
         guard let id = UUID(uuidString: uploadID)?.uuidString else { return fail("The upload had an invalid id") }
 
         if offset == 0, uploads[id] == nil {
@@ -830,9 +850,10 @@ final class RemoteServer {
             uploads[id] = Upload(file: file, owner: ObjectIdentifier(connection))
         }
 
-        guard let upload = uploads[id], !upload.isComplete, offset == upload.size, upload.size + chunk.count <= RemoteUpload.maxBytes else {
+        let maxBytes = clients[ObjectIdentifier(connection)]?.library == nil ? RemoteUpload.maxBytes : RemoteUpload.maxBytesFromMac
+        guard let upload = uploads[id], !upload.isComplete, offset == upload.size, upload.size + chunk.count <= maxBytes else {
             discardUpload(id)
-            return fail("The upload failed or is over \(RemoteUpload.maxBytes >> 20) MB")
+            return fail("The upload failed or is over \(maxBytes >> 20) MB")
         }
 
         do {
@@ -849,7 +870,7 @@ final class RemoteServer {
         uploads[id]?.isComplete = isLast
         guard isLast else { return }
 
-        send(try? JSONEncoder().encode(RemoteServerMessage.uploaded(id: uploadID, error: nil)), to: connection)
+        send(try? JSONEncoder().encode(RemoteServerMessage.uploaded(id: uploadID, error: nil, path: upload.file.path)), to: connection)
     }
 
     private func discardUpload(_ id: String) {
@@ -870,6 +891,10 @@ final class RemoteServer {
         }
         if features != usageFeatures { usageFeatures = features }
         if push.isConfigured != isPushConfigured { isPushConfigured = push.isConfigured }
+        guard RemoteTerminals.isShared != sharesTerminals else { return }
+
+        sharesTerminals.toggle()
+        if !sharesTerminals { terminals.leaveAll() }
     }
 
     private func line(of session: SessionSummary, live: LiveSession?, waitingChildren: Int) -> String? {
@@ -886,7 +911,7 @@ final class RemoteServer {
         let tabs = Dictionary(store.tabs.map { ($0.id, $0) }) { first, _ in first }
         func sessions(_ ids: [String]) -> [RemoteSession] {
             ids.compactMap { id in
-                guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote) else { return nil }
+                guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote), !MachinePath.isElsewhere(session.cwd) else { return nil }
 
                 let live = store.liveBySession[id]
                 let waiting = store.waitingChildCount(of: id, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0])
@@ -919,7 +944,7 @@ final class RemoteServer {
         }
         func sections(_ group: SidebarLayout.Group) -> [RemoteGroup] {
             let starting = group.tabIDs.compactMap { tabID -> RemoteSession? in
-                guard let tab = tabs[tabID], tab.kind == .claude, tab.agent.harness.supports(.remote),
+                guard let tab = tabs[tabID], tab.kind == .claude, tab.remote == nil, tab.agent.harness.supports(.remote),
                       let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
 
                 let live = store.liveBySession[id]
@@ -958,7 +983,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.prefix(30).map(\.path), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1046,6 +1071,27 @@ final class RemoteServer {
             push.notify(item.access.subject == .browser ? .browserAccess : .simulatorAccess, sessionID: item.request.session?.id ?? item.request.key, title: item.request.title)
         }
         announcedAccess = Set(pending.map(\.remote.id))
+    }
+
+    private func observeLibrary() {
+        guard listener != nil, sharesTerminals, clients.values.contains(where: { $0.library != nil }) else { return }
+
+        libraryObservation += 1
+        let observation = libraryObservation
+        for (id, client) in clients {
+            guard let known = client.library else { continue }
+
+            let library = withObservationTracking {
+                terminals.library(after: known)
+            } onChange: { [weak self] in
+                Task { @MainActor in if self?.libraryObservation == observation { self?.observeLibrary() } }
+            }
+            guard library != client.lastLibrary else { continue }
+
+            clients[id]?.library = known.filter { Set(library.sessionIDs).contains($0.key) }.merging(library.changed.map { ($0.id, $0) }) { $1 }
+            clients[id]?.lastLibrary = library
+            send(try? JSONEncoder().encode(RemoteServerMessage.mac(.library(library))), to: client.connection)
+        }
     }
 
     private func recordBlocked(_ reason: String, in sessionID: String?, at date: Date) {
@@ -1402,8 +1448,9 @@ final class RemoteServer {
     }
 
     private func startSession(_ start: RemoteSessionStart, from connection: NWConnection) async {
-        let folderExists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: start.folder) } }.value
-        guard store.knownFolders.contains(where: { $0.path == start.folder }), folderExists else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown folder")), to: connection) }
+        let folder = (start.folder as NSString).expandingTildeInPath
+        let folderExists = await Task.detached { assertingOffMain { FileManager.default.fileExists(atPath: folder) } }.value
+        guard RemoteTerminals.isShared || store.knownFolders.contains(where: { $0.path == folder }), folderExists else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown folder")), to: connection) }
 
         let agent = start.agent.map { Agent(rawValue: $0) } ?? defaultRemoteAgent
         guard let agent, Store.isEnabled(agent), agent.harness.supports(.remote) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "Unknown agent")), to: connection) }
@@ -1419,7 +1466,7 @@ final class RemoteServer {
         }
         let launchPrompt = sendsOnLaunch ? start.prompt : nil
         let options = start.model == nil && start.effort == nil ? nil : LaunchOptions(model: start.model, effort: start.effort)
-        guard let tabID = store.openSession(agent, cwd: start.folder, checkout: checkout, pasting: launchPrompt, options: options) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
+        guard let tabID = store.openSession(agent, cwd: folder, checkout: checkout, pasting: launchPrompt, options: options) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
 
         if startsOnFirstMessage, !sendsOnLaunch { await store.deliver(start.prompt, to: tabID) }
         var sessionID = store.tabs.first { $0.id == tabID }?.sessionID

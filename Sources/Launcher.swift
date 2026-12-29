@@ -806,7 +806,7 @@ struct Launcher: View {
             symbol: "folder.fill",
             tint: .secondary,
             title: URL(filePath: folder.path).lastPathComponent,
-            secondary: [(folder.path as NSString).abbreviatingWithTildeInPath],
+            secondary: [MachinePath.display(folder.path)],
             isHighlighted: isHighlighted,
             monospacedSecondary: true
         ) {

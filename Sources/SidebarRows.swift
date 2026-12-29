@@ -149,6 +149,7 @@ struct SessionRow: View {
 
     @ViewBuilder private var flagsAndContext: some View {
         if isFlagged { RowGlyph(symbol: "flag.fill", title: "Flagged", color: theme.closed) }
+        if let machine = MachinePath.split(session.cwd)?.machine { RowGlyph(symbol: "desktopcomputer", title: "On \(machine)") }
         if isLocked {
             RowGlyph(symbol: "lock.fill", title: "Running in another terminal")
                 .accessibilityHidden(true)
@@ -355,6 +356,7 @@ struct TabRow: View {
                 StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id), breathingPhase: breathingPhase(for: "\(tab.id)"))
                 RowTitle(title: tab.title(terminalTitle: tab.label.title, sessionTitle: store.sessionTitle(of: tab)))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let machine = tab.remote?.connection.machine.name { RowGlyph(symbol: "desktopcomputer", title: "On \(machine)") }
                 if let watch, state == nil {
                     Spacer(minLength: 0)
                     RowGlyph(symbol: "eye", title: watch.title)

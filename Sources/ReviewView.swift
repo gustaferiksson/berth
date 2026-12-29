@@ -637,7 +637,7 @@ struct ReviewFileList: View {
 
     @ViewBuilder private var movedFolderNotice: some View {
         if let movedFolder = model.movedFolder {
-            Label("This session moved to \((movedFolder as NSString).abbreviatingWithTildeInPath). Save or undo your edits and send or delete your comments to follow it.", systemImage: "exclamationmark.triangle")
+            Label("This session moved to \(MachinePath.display(movedFolder)). Save or undo your edits and send or delete your comments to follow it.", systemImage: "exclamationmark.triangle")
                 .font(.caption)
                 .foregroundStyle(theme.needsYou)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1339,7 +1339,7 @@ struct ReviewFileList: View {
     }
 
     private func failure(_ error: any Error) -> (title: String, symbol: String, description: String, detail: String?) {
-        let folder = (model.folder as NSString).abbreviatingWithTildeInPath
+        let folder = MachinePath.display(model.folder)
         if case ReviewGitError.notARepository = error { return ("No Git Repository", "folder", "\(folder) isn’t in a git repository, so there are no changes to review.", nil) }
         if case ReviewGitError.folderNotFound = error { return ("Folder Not Found", "questionmark.folder", "\(folder) doesn’t exist anymore.", nil) }
         if case let ReviewGitError.gitNotFound(message) = error { return ("Git Not Found", "exclamationmark.triangle", "Review needs git. Install the Command Line Tools by running xcode-select --install in Terminal.", message) }

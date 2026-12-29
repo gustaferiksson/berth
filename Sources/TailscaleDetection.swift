@@ -24,6 +24,26 @@ enum TailscaleDetection {
         }.value
     }
 
+    /// Returns why Tailscale could not serve the port. It waits for the user when the tailnet has serving turned off, and then prints the page that turns it on.
+    static func serve(port: UInt16) async -> String? {
+        guard let path = TailscaleServe.installPaths.first(where: FileManager.default.isExecutableFile) else { return "Tailscale is not installed." }
+
+        return await Task.detached {
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(filePath: path)
+            process.arguments = ["serve", "--bg", String(port)]
+            process.standardOutput = output
+            process.standardError = output
+            guard (try? process.run()) != nil else { return "Tailscale could not be started." }
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15) { if process.isRunning { process.terminate() } }
+            let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            assertingOffMain { process.waitUntilExit() }
+            return process.terminationStatus == 0 ? nil : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.value
+    }
+
     private nonisolated static func serveStatus(at path: String) -> Data? {
         let process = Process()
         let output = Pipe()

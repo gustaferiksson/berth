@@ -48,7 +48,7 @@ extension AppAction {
 
         case .copyTerminal: terminalView(in: store)?.selectionMenuPoint(at: .zero) != nil
 
-        case .pasteTerminal: terminalView(in: store) != nil && NSPasteboard.general.string(forType: .string) != nil
+        case .pasteTerminal: terminalView(in: store) != nil && NSPasteboard.general.availableType(from: [.string, .fileURL, .png, .tiff]) != nil
 
         case .selectAllInTerminal: terminalView(in: store) != nil
 

@@ -225,12 +225,18 @@ extension SettingsIndex {
         ]),
     ])
 
-    static let remote = SettingsPage(.remote, "Remote", "Control your sessions from Berth Remote on your iPhone, over your own tailnet.", symbol: "iphone.gen3.radiowaves.left.and.right", tint: .pink, place: .category(group: 2), sections: [
-        SettingSection(nil, footer: "Experimental. Regenerating the token disconnects every phone.", [
+    static let remote = SettingsPage(.remote, "Remote", "Use this Mac’s sessions from your iPhone and your other Macs, over your own tailnet.", symbol: "iphone.gen3.radiowaves.left.and.right", tint: .pink, place: .category(group: 2), sections: [
+        SettingSection(nil, footer: "Experimental. Regenerating the token disconnects every phone and Mac.", [
             .row(.remoteEnabled, "Allow remote control", "Control sessions from Berth Remote on your phone", keywords: ["phone", "iphone", "mobile", "ios", "tailscale", "berth remote", "websocket"], key: "remoteEnabled"),
+            .row(.remoteTerminals, "Share sessions with your other Macs", "Lists this Mac’s sessions and terminals in Berth on your other Macs, where they open and run as if they were there. Tabs keep running when Berth quits.", keywords: ["mac", "mini", "machine", "computer", "host", "terminal", "tailscale"], key: "remoteTerminalsEnabled", gate: .remoteEnabled),
             .row(.remoteToken, "Token", "The secret Berth Remote connects with", keywords: ["password", "secret", "auth"], key: "remoteToken", gate: .remoteEnabled),
             .row(.pairIPhone, "Pair iPhone", "Shows a QR code that pairs Berth Remote", keywords: ["qr", "code", "scan", "connect"], gate: .remoteEnabled),
-            .row(.regenerateRemoteToken, "Regenerate Token", "Makes a new token and disconnects every phone", keywords: ["reset", "rotate", "revoke"], gate: .remoteEnabled),
+            .row(.copyMacLink, "Copy Link for Another Mac", "Copies the link that adds this Mac to Berth on another Mac", keywords: ["mac", "mini", "machine", "pair", "connect"], gate: .remoteEnabled),
+            .row(.regenerateRemoteToken, "Regenerate Token", "Makes a new token and disconnects every phone and Mac", keywords: ["reset", "rotate", "revoke"], gate: .remoteEnabled),
+        ]),
+        SettingSection("Other Macs", footer: "Their sessions show in the sidebar next to this Mac’s. Berth needs to be open on them.", [
+            .row(.otherMacs, "Other Macs", "The Macs whose sessions show here", keywords: ["mac", "mini", "machine", "computer", "host"], key: "otherMacs"),
+            .row(.addMac, "Add Mac", "Shows another Mac’s sessions here, using the link copied there", keywords: ["mac", "mini", "machine", "pair", "connect", "link"]),
         ]),
     ])
 

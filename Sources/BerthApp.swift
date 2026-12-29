@@ -412,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.start(restoringTabs: true)
             store.updater.start()
             store.remote.update()
+            store.machines.start()
             return
         }
 

@@ -19,10 +19,11 @@ extension Store {
             let sessions = activeSessions + archivedSessions
             let folders = await Task.detached(priority: .utility) {
                 Self.folders(of: sessions)
-                    .filter { folder in assertingOffMain { FileManager.default.fileExists(atPath: folder.path) } }
+                    .filter { folder in MachinePath.isElsewhere(folder.path) || assertingOffMain { FileManager.default.fileExists(atPath: folder.path) } }
                     .map { Launcher.Folder(path: $0.path, sessions: $0.sessions, lastActivity: $0.lastActivity) }
             }.value
-            launcherFolders = folders
+            let listed = Set(folders.map(\.path))
+            launcherFolders = folders + machines.connections.compactMap(\.home).filter { !listed.contains($0) }.map { Launcher.Folder(path: $0, sessions: 0, lastActivity: nil) }
         }
     }
 

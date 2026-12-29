@@ -1018,6 +1018,7 @@ enum Snapshot {
         if let route = UserDefaults.standard.string(forKey: "snapshotHandoffLive") { await captureHandoffLive(route: route, store: store, window: window, output: output) }
         if let route = UserDefaults.standard.string(forKey: "snapshotDelegateLive") { await captureDelegateLive(route: route, store: store, window: window, output: output) }
         if let folder = UserDefaults.standard.string(forKey: "snapshotRemoteLive") { await captureRemoteLive(folder: folder, store: store, window: window) }
+        if let role = UserDefaults.standard.string(forKey: "snapshotMachine") { await captureMachine(role: role, store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotRemoteAccess") { await captureRemoteAccess(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotRemoteBrowserHandoff") { await captureRemoteBrowserHandoff(store: store) }
         if UserDefaults.standard.bool(forKey: "snapshotControlSimulator") { await captureControlSimulator(store: store) }
