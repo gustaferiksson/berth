@@ -265,8 +265,8 @@ final class MachineConnection: Identifiable {
     }
 
     private func openTunnel() async {
-        await tunnel.start()
         if redirects == nil { redirects = await LoopbackRewrite(machine: machine.id).redirects() }
+        await tunnel.start()
         onTunnel()
     }
 

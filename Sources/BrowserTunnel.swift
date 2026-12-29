@@ -2,7 +2,6 @@ import BerthCore
 import Foundation
 import Network
 
-/// One TCP connection on this Mac, paired with one on the other Mac.
 final class TunnelStream {
     // Six busy page connections at this size add about 20 ms to a terminal key on a 100 Mbit link.
     private static let window = 64 << 10
