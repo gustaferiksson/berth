@@ -13,6 +13,8 @@ extension Snapshot {
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
             store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle") }
+            store.fakeLiveLines = Dictionary(store.fakeLiveSessions.map { ($0.sessionId, .doing("Checking the tides")) }) { first, _ in first }
+            store.liveLines = store.fakeLiveLines
             store.refreshLive()
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
@@ -40,6 +42,7 @@ extension Snapshot {
         guard let session = store.activeSessions.first(where: { MachinePath.isElsewhere($0.cwd) }) else { fail("no session") }
 
         print("session \(session.title), \(MachinePath.display(session.cwd))")
+        await check("says what it is doing") { store.liveLines[session.id] == .doing("Checking the tides") }
         await check("lists its terminals") { store.terminals.contains { $0.remote != nil } }
         store.pin(session.id)
         await check("shares a pin") { connection.marks[session.id]?.isPinned == true }
@@ -56,9 +59,9 @@ extension Snapshot {
         pasteboard.writeObjects([file as NSURL])
         _ = store.tabs.first { $0.id == store.selectedTabID }?.remote?.pasteFiles(from: pasteboard)
         await check("copies a file") { screen().replacing("\n", with: "").contains("machine-note.txt") }
-        if let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { try? png.write(to: output) }
-
         if store.isConversationEnabled { await checkConversation(of: session, on: connection, store: store, screen: screen) { await check($0, within: $1, $2) } }
+        if let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { try? png.write(to: output) }
+        store.setConversation(false)
 
         store.newTerminal()
         await check("starts a terminal there") { store.tabs.first { $0.id == store.selectedTabID }?.kind == .shell && !screen().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -122,7 +125,6 @@ extension Snapshot {
         model.setText(model.draft.text + "sent-from-afar")
         await model.send()
         await check("sends a message with an image", 15) { screen().contains("sent-from-afar") && screen().replacing("\n", with: "").contains("machine-picture.png") && model.notice == nil }
-        store.setConversation(false)
     }
 
     private static func finish(_ store: Store) async -> Never {

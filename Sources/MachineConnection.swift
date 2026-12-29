@@ -33,8 +33,10 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private(set) var repositories: [String: String] = [:]
     @ObservationIgnored private(set) var tabs: [RemoteTab] = []
     @ObservationIgnored var marks: [String: SessionMarks] = [:]
+    @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
+    @ObservationIgnored private let onProgress: () -> Void
     @ObservationIgnored private var unconfirmedMarks: [String: SessionMarks] = [:]
     @ObservationIgnored private var marksSent = 0
     @ObservationIgnored private var surfaces: [String: RemoteSurface] = [:]
@@ -52,10 +54,11 @@ final class MachineConnection: Identifiable {
 
     var id: Machine.ID { machine.id }
 
-    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void) {
+    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void, onProgress: @escaping () -> Void) {
         self.machine = machine
         self.token = token
         self.onLibrary = onLibrary
+        self.onProgress = onProgress
     }
 
     func connect() {
@@ -248,6 +251,7 @@ final class MachineConnection: Identifiable {
             state = .connected
             answersCalls = features?.contains(SessionCall.feature) == true
             send(.library)
+            if answersCalls { send(.watchProgress) }
             if answersCalls, !transcriptWatches.isEmpty {
                 send(.watchTranscripts(true))
                 for onChange in transcriptWatches.values { onChange([]) }
@@ -272,6 +276,10 @@ final class MachineConnection: Identifiable {
 
         case let .mac(.transcriptsChanged(paths)):
             for onChange in transcriptWatches.values { onChange(paths) }
+
+        case let .mac(.progress(progress)):
+            self.progress = progress
+            onProgress()
 
         case let .uploaded(id, error, path):
             let upload = uploads.removeValue(forKey: id)

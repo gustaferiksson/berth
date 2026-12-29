@@ -57,6 +57,19 @@ public struct SessionState: Codable, Sendable {
     public init() {}
 }
 
+/// What the sidebar says about the sessions at work.
+public struct SessionProgress: Codable, Equatable, Sendable {
+    public let lines: [String: LiveLine]
+    public let waits: [String: BackgroundWait]
+    public let watches: [String: PullRequestWatch]
+
+    public init(lines: [String: LiveLine] = [:], waits: [String: BackgroundWait] = [:], watches: [String: PullRequestWatch] = [:]) {
+        self.lines = lines
+        self.waits = waits
+        self.watches = watches
+    }
+}
+
 public struct SessionProcesses: Codable, Sendable {
     public let tasks: [RemoteTask]
     public let foreground: ProcessShells.Foreground?

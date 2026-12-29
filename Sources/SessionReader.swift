@@ -36,10 +36,10 @@ struct SessionReader: Equatable {
     func transcript(after offset: Int?, queue: [String]) async -> TranscriptTail.Chunk? {
         switch source {
         case let .there(connection):
-            return await connection.ask(.transcript(after: offset, queue: queue), of: sessionID)
+            await connection.ask(.transcript(after: offset, queue: queue), of: sessionID)
 
         case let .here(_, transcript):
-            return await Task.detached { [harness] in
+            await Task.detached { [harness] in
                 harness.usesTranscriptActivity
                     ? TranscriptTail.read(transcript, after: offset, queue: queue, includesCompaction: true)
                     : harness.readTranscript?(transcript, offset, queue)

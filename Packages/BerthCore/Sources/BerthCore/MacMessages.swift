@@ -11,6 +11,7 @@ public enum MacClientMessage: Codable, Sendable {
     case terminalClose(id: String, endsTab: Bool)
     case session(id: UUID, sessionID: String, call: SessionCall)
     case watchTranscripts(Bool)
+    case watchProgress
 }
 
 public enum MacServerMessage: Codable, Sendable {
@@ -19,4 +20,5 @@ public enum MacServerMessage: Codable, Sendable {
     case terminalEnded(id: String, reason: String?)
     case answer(id: UUID, value: Data?)
     case transcriptsChanged(paths: [String])
+    case progress(SessionProgress)
 }

@@ -62,6 +62,8 @@ final class RemoteServer {
         var isSendingLibrary = false
         var marksReceived = 0
         var watchesTranscripts = false
+        var watchesProgress = false
+        var lastProgress: SessionProgress?
         var browserSession: String?
         var browserTabs: Data?
     }
@@ -93,6 +95,7 @@ final class RemoteServer {
     @ObservationIgnored private var lastAntigravityUsage: AntigravityUsage?
     @ObservationIgnored private var lastAccess: Data?
     @ObservationIgnored private var libraryObservation = 0
+    @ObservationIgnored private var progressObservation = 0
     @ObservationIgnored private var announcedAccess: Set<String> = []
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var token = ""
@@ -456,6 +459,10 @@ final class RemoteServer {
 
             case let .watchTranscripts(isOn):
                 clients[id]?.watchesTranscripts = isOn
+
+            case .watchProgress:
+                clients[id]?.watchesProgress = true
+                observeProgress()
 
             case .marks:
                 clients[id]?.marksReceived += 1
@@ -1126,6 +1133,22 @@ final class RemoteServer {
                 self?.clients[id]?.isSendingLibrary = false
                 self?.observeLibrary()
             }
+        }
+    }
+
+    private func observeProgress() {
+        guard listener != nil, sharesTerminals, clients.values.contains(where: \.watchesProgress) else { return }
+
+        progressObservation += 1
+        let observation = progressObservation
+        let progress = withObservationTracking {
+            terminals.progress
+        } onChange: { [weak self] in
+            Task { @MainActor in if self?.progressObservation == observation { self?.observeProgress() } }
+        }
+        for (id, client) in clients where client.watchesProgress && client.lastProgress != progress {
+            clients[id]?.lastProgress = progress
+            terminals.send(.progress(progress), to: client.connection)
         }
     }
 
