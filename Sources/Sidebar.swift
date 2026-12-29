@@ -751,9 +751,9 @@ private struct SidebarList: View, Equatable {
         Divider()
         Button("Copy Path") {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(root, forType: .string)
+            NSPasteboard.general.setString(MachinePath.unwrapped(root), forType: .string)
         }
-        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: root)]) }
+        if !MachinePath.isElsewhere(root) { Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: root)]) } }
     }
 
     private func isCollapsed(_ id: String) -> Bool {

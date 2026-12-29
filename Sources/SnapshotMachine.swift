@@ -13,8 +13,12 @@ extension Snapshot {
             launchCommandOverride = "/bin/sh -c 'echo agent-marker; exec cat'"
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
-            do { try SnapshotDevServer.start() } catch { fail("no dev server: \(error)") }
-            Task { await openAgentPage(store: store) }
+            if machineReview != nil {
+                await makeMachineReviewFixture(store)
+            } else {
+                do { try SnapshotDevServer.start() } catch { fail("no dev server: \(error)") }
+                Task { await openAgentPage(store: store) }
+            }
             store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle") }
             store.fakeLiveLines = Dictionary(store.fakeLiveSessions.map { ($0.sessionId, .doing("Checking the tides")) }) { first, _ in first }
             store.liveLines = store.fakeLiveLines
@@ -42,6 +46,10 @@ extension Snapshot {
 
                 showsOwn.toggle()
                 print("machine server \(showsOwn ? "shows" : "lost") the simulator in its own pane")
+            }
+            if machineReview != nil {
+                for socket in store.tabs.compactMap({ store.hostSocket(of: $0.id) }) { SessionHost.hangUp(socketPath: socket) }
+                exit(0)
             }
             print("machine server ends with \(store.tabs.count) tabs, flagged \(store.flaggedIDs.count), pinned \(store.pinnedIDs.count)")
             await finish(store)
@@ -79,6 +87,10 @@ extension Snapshot {
         }
         store.tabs.first { $0.id == store.selectedTabID }?.terminal.paste(text: "typed-from-afar")
         await check("types into it") { screen().contains("typed-from-afar") }
+        if machineReview != nil {
+            await checkMachineReview(store: store, connection: connection, window: window, output: output) { await check($0, $1) }
+            await finish(store)
+        }
 
         let file = URL.temporaryDirectory.appending(path: "machine note.txt")
         try? Data("copied".utf8).write(to: file)

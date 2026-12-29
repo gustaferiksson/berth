@@ -87,6 +87,7 @@ final class RemoteServer {
     @ObservationIgnored private let terminals: RemoteTerminals
     @ObservationIgnored private let simulators: RemoteSimulators
     @ObservationIgnored private let sessions: RemoteSessions
+    @ObservationIgnored private let calls: RemoteCalls
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var watcher: FileWatcher?
@@ -125,6 +126,7 @@ final class RemoteServer {
         terminals = RemoteTerminals(store: store)
         simulators = RemoteSimulators(store: store)
         sessions = RemoteSessions(store: store)
+        calls = RemoteCalls(store: store)
         imageCache.totalCostLimit = 64 << 20
     }
 
@@ -207,6 +209,7 @@ final class RemoteServer {
         terminals.leaveAll()
         simulators.closeAll()
         sessions.forget()
+        calls.leaveAll()
         listener?.cancel()
         listener = nil
         watcher = nil
@@ -233,6 +236,7 @@ final class RemoteServer {
                 if case .cancelled = state {
                     self?.clients[id] = nil
                     self?.terminals.leaveAll(of: id)
+                    self?.calls.leaveAll(of: id)
                     self?.simulators.closeAll(of: id)
                     for (upload, entry) in self?.uploads ?? [:] where entry.owner == id && !entry.isComplete { self?.discardUpload(upload) }
                 }
@@ -474,6 +478,9 @@ final class RemoteServer {
             case .watchProgress:
                 clients[id]?.watchesProgress = true
                 observeProgress()
+
+            case .request, .watch, .unwatch:
+                calls.handle(message, from: connection)
 
             case .simulatorWatch:
                 clients[id]?.wantsSimulators = true
@@ -736,7 +743,7 @@ final class RemoteServer {
 
     private func pullRequestSource(of sessionID: String, number: Int?, reload: Bool = false) async -> PullRequestSource? {
         guard let target = pullRequestTarget(of: sessionID, number: number), let session = store.sessionsByID[sessionID],
-              let root = store.localCheckout(of: target.repository) ?? store.repositoryRoots[session.checkout]
+              let root = store.localCheckout(of: target.repository, near: session.cwd) ?? store.repositoryRoots[session.checkout]
         else { return nil }
 
         let key = "\(sessionID)#\(target.pullRequest.number)"
@@ -956,6 +963,7 @@ final class RemoteServer {
         sharesTerminals.toggle()
         if !sharesTerminals {
             terminals.leaveAll()
+            calls.leaveAll()
             simulators.closeAll()
         }
     }
@@ -1046,7 +1054,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1490,12 +1498,12 @@ final class RemoteServer {
     private var inboxMessage: RemoteInbox {
         let pullRequests = store.inbox.map { inbox in
             PullRequestInbox.rank("", in: inbox, now: .now).pullRequests.map { pullRequest in
-                RemoteInboxItem(kind: .pullRequest, repository: pullRequest.repository, number: pullRequest.number, title: pullRequest.title, group: pullRequest.role.title, isOpenable: store.opening(of: PullRequestLink(repository: pullRequest.repository, number: pullRequest.number)).isOpenable, updatedAt: pullRequest.updatedAt, author: pullRequest.author, branch: pullRequest.branch, isDraft: pullRequest.isDraft, checks: pullRequest.checks?.rawValue)
+                RemoteInboxItem(kind: .pullRequest, repository: pullRequest.repository, number: pullRequest.number, title: pullRequest.title, group: pullRequest.role.title, isOpenable: store.opening(of: PullRequestLink(repository: pullRequest.repository, number: pullRequest.number), near: NSHomeDirectory()).isOpenable, updatedAt: pullRequest.updatedAt, author: pullRequest.author, branch: pullRequest.branch, isDraft: pullRequest.isDraft, checks: pullRequest.checks?.rawValue)
             }
         }
         let issues = store.issueInbox.map { inbox in
             IssueInbox.rank("", in: inbox, now: .now).issues.map { issue in
-                RemoteInboxItem(kind: .issue, repository: issue.repository, number: issue.number, title: issue.title, group: issue.role.title, isOpenable: issue.openPullRequestCount > 0 || store.localCheckout(of: issue.repository) != nil, updatedAt: issue.updatedAt, author: issue.author)
+                RemoteInboxItem(kind: .issue, repository: issue.repository, number: issue.number, title: issue.title, group: issue.role.title, isOpenable: issue.openPullRequestCount > 0 || store.localCheckout(of: issue.repository, near: NSHomeDirectory()) != nil, updatedAt: issue.updatedAt, author: issue.author)
             }
         }
         return RemoteInbox(pullRequests: pullRequests, issues: issues)
@@ -1521,7 +1529,7 @@ final class RemoteServer {
         guard let pullRequest = store.inbox?.first(where: { $0.repository == repository && $0.number == number }) else { return "That pull request is no longer in your list" }
 
         let link = PullRequestLink(repository: pullRequest.repository, number: pullRequest.number)
-        let opening = store.opening(of: link)
+        let opening = store.opening(of: link, near: NSHomeDirectory())
         guard opening.isOpenable else { return "No local checkout of \(repository)" }
 
         return store.openPullRequest(link, url: pullRequest.url, opening: opening) ? nil : "Couldn’t open the pull request"
@@ -1533,17 +1541,17 @@ final class RemoteServer {
         let result = await Task.detached { PullRequestStatus.linkedPullRequests(issue: reference) }.value
         guard case let .success(linked) = result else { return "Couldn’t look up the issue with the GitHub CLI (gh)" }
         guard !linked.isEmpty else {
-            guard store.localCheckout(of: repository) != nil else { return "No local checkout of \(repository)" }
+            guard store.localCheckout(of: repository, near: NSHomeDirectory()) != nil else { return "No local checkout of \(repository)" }
 
             store.startIssueSession(repository: repository, number: number, url: issue.url, title: issue.title)
             return nil
         }
 
-        let openable = linked.filter { store.opening(of: $0.link).isOpenable }
+        let openable = linked.filter { store.opening(of: $0.link, near: NSHomeDirectory()).isOpenable }
         guard !openable.isEmpty else { return "No local checkout of \(repository)" }
 
         var selectsTab = true
-        for pullRequest in openable where store.openPullRequest(pullRequest.link, url: pullRequest.url, opening: store.opening(of: pullRequest.link), selectsTab: selectsTab) {
+        for pullRequest in openable where store.openPullRequest(pullRequest.link, url: pullRequest.url, opening: store.opening(of: pullRequest.link, near: NSHomeDirectory()), selectsTab: selectsTab) {
             selectsTab = false
         }
         return selectsTab ? "Couldn’t open the linked pull requests" : nil

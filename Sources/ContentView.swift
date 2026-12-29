@@ -414,7 +414,9 @@ private struct SelectedSessionWatchers: View {
 
     var body: some View {
         let showsPanel = isReviewEnabled && store.showsReviewPanel && !store.isHarborShown
-        let reviewRoots = showsPanel ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
+        let isReachable = store.sessionTab.map { store.machines.canReach($0.cwd) } ?? true
+        let isCutOff = if case ReviewGitError.elsewhere? = store.primaryReviewModel?.error { true } else { false }
+        let reviewRoots = showsPanel && isReachable ? store.sessionReviewModels.compactMap { $0.changes?.root ?? $0.folder } : []
         let folderWithoutRepository: String? = if showsPanel, let model = store.primaryReviewModel, case ReviewGitError.notARepository? = model.error { model.folder } else { nil }
         let showsTasks = store.shownPane == .tasks || store.selectedConversationIsVisible || store.selectedSubagentTab != nil
         let taskSource = showsTasks ? store.backgroundTaskSource : nil
@@ -422,6 +424,11 @@ private struct SelectedSessionWatchers: View {
         Color.clear
             .task(id: reviewRoots) { await store.watchReview(reviewRoots) }
             .task(id: folderWithoutRepository) { store.watchForRepository(in: folderWithoutRepository) }
+            .onChange(of: [isReachable, isCutOff]) {
+                guard showsPanel, isReachable == isCutOff else { return }
+
+                store.refreshFiles()
+            }
             .onChange(of: showsPanel) {
                 guard showsPanel else { return }
 

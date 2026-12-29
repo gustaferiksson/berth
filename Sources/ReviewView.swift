@@ -117,7 +117,8 @@ struct ReviewFileList: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.changes != nil || !store.shownReviewPullRequests[sessionID, default: [:]].isEmpty {
+        let isCutOff = if case ReviewGitError.elsewhere? = model.error { true } else { false }
+        if !isCutOff, model.changes != nil || !store.shownReviewPullRequests[sessionID, default: [:]].isEmpty {
             panel(model.changes)
         } else if let error = model.error, case ReviewGitError.notARepository = error, !extras.isEmpty || !sessionFiles.isEmpty {
             panel(nil)
@@ -505,7 +506,7 @@ struct ReviewFileList: View {
             Button(worktreeTitle(suggestion)) { addFolder(suggestion.path) }
         }
         if !suggestions.isEmpty { Divider() }
-        Button("Choose Folder…", systemImage: "folder", action: chooseFolder)
+        if !MachinePath.isElsewhere(model.folder) { Button("Choose Folder…", systemImage: "folder", action: chooseFolder) }
     }
 
     @ViewBuilder
@@ -591,7 +592,7 @@ struct ReviewFileList: View {
                         .reviewRow(bottom: 6)
                 }
             } header: { expansion in
-                ReviewRepositoryHeader(title: extra.repository.name, help: extra.repository.folder, branch: extra.model.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) } ?? extra.model.cachedSummary?.base, isExpanded: expansion) {
+                ReviewRepositoryHeader(title: extra.repository.name, help: MachinePath.unwrapped(extra.repository.folder), branch: extra.model.branch, base: extra.model.changes.flatMap { pullRequestBase($0, root: extra.repository.root) } ?? extra.model.cachedSummary?.base, isExpanded: expansion) {
                     ReviewRepositoryAccessory(pullRequests: store.pullRequests(inRoot: extra.repository.root, of: sessionID, branch: extra.model.branch), hiding: expansion.wrappedValue ? extra.model.changes.flatMap { shownPullRequest(root: extra.repository.root, branch: $0.branch) }?.pullRequest?.number : nil, fileCount: extra.model.fileCount, isStale: extra.model.isShowingCachedStatus)
                 }
                 .contextMenu { repositoryMenu(extra.repository.root) }
@@ -1217,7 +1218,7 @@ struct ReviewFileList: View {
                         .foregroundStyle(theme.foreground)
                         .lineLimit(1)
                         .frame(minWidth: 40, alignment: .leading)
-                        .help(shownRepo ?? ownRoot)
+                        .help(MachinePath.unwrapped(shownRepo ?? ownRoot))
                     Image(systemName: "chevron.right")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(theme.secondary)
@@ -1343,6 +1344,7 @@ struct ReviewFileList: View {
         if case ReviewGitError.notARepository = error { return ("No Git Repository", "folder", "\(folder) isn’t in a git repository, so there are no changes to review.", nil) }
         if case ReviewGitError.folderNotFound = error { return ("Folder Not Found", "questionmark.folder", "\(folder) doesn’t exist anymore.", nil) }
         if case let ReviewGitError.gitNotFound(message) = error { return ("Git Not Found", "exclamationmark.triangle", "Review needs git. Install the Command Line Tools by running xcode-select --install in Terminal.", message) }
+        if case let ReviewGitError.elsewhere(message) = error { return ("Can’t Read Changes", "exclamationmark.triangle", message, nil) }
         return ("Can’t Read Changes", "exclamationmark.triangle", "Git couldn’t read the changes in \(folder).", ReviewModel.describe(error))
     }
 }
@@ -1356,7 +1358,7 @@ extension Store {
         guard !sent.isEmpty else { return }
 
         let prompt = owners.filter { !$0.model.comments.isEmpty }.map { owner in
-            ReviewComment.prompt(for: owner.model.comments, branch: owner.model.changes?.branch ?? "HEAD", base: owner.model.changes.flatMap { $0.since?.ref ?? ($0.isDefaultBranch ? nil : $0.base) } ?? "HEAD", repository: owner.repository.map { ($0.name, $0.root) })
+            ReviewComment.prompt(for: owner.model.comments, branch: owner.model.changes?.branch ?? "HEAD", base: owner.model.changes.flatMap { $0.since?.ref ?? ($0.isDefaultBranch ? nil : $0.base) } ?? "HEAD", repository: owner.repository.map { ($0.name, MachinePath.unwrapped($0.root)) })
         }.joined(separator: "\n\n")
         guard await sendReviewPrompt(prompt, sessionID: sessionID, noticeIn: model) else { return }
 
@@ -1447,14 +1449,14 @@ private struct SessionFileRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
-            Text(folder.hasPrefix("~") ? folder : "/" + folder)
+            Text(folder.hasPrefix("~") ? folder : MachinePath.display("/" + folder))
                 .font(.caption2.monospaced())
                 .foregroundStyle(theme.secondary)
                 .lineLimit(1)
                 .truncationMode(.head)
                 .layoutPriority(-1)
         }
-        .help(path.hasPrefix("~") ? path : "/" + path)
+        .help(path.hasPrefix("~") ? path : MachinePath.display("/" + path))
     }
 }
 
@@ -1496,7 +1498,7 @@ private struct SessionFileNode: View {
                 .foregroundStyle(theme.secondary)
         }
         .font(.subheadline)
-        .help(node.path.hasPrefix("~") ? node.path : "/" + node.path)
+        .help(node.path.hasPrefix("~") ? node.path : MachinePath.display("/" + node.path))
     }
 }
 
@@ -1532,8 +1534,7 @@ private struct ReviewChangeRow: View {
                 if file.status != .deleted {
                     Button("Open File", systemImage: "doc") { model.open(ReviewDocument(path: file.path, compare: nil)) }
                 }
-                // swiftlint:disable:next main_thread_file_probe - evaluated lazily when opening a single row's context menu
-                if let root = model.changes?.root, file.status != .deleted, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(file.path)) {
+                if let root = model.changes?.root, file.status != .deleted, model.hasFile(file.path) {
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) { store.trashFile(file.path, root: root, in: model) }
                 }
@@ -1841,7 +1842,7 @@ struct ReviewDiffColumn: View {
                                 onSendThread: { thread in
                                     guard let sessionID else { return }
 
-                                    let repository = root.map { (URL(filePath: $0).lastPathComponent, model.changes?.root ?? $0) }
+                                    let repository = root.map { (URL(filePath: $0).lastPathComponent, MachinePath.unwrapped(model.changes?.root ?? $0)) }
                                     Task { await store.sendReviewPrompt(ReviewThread.prompt(for: thread, repository: repository), sessionID: sessionID, noticeIn: model) }
                                 },
                                 onSendComment: document.compare?.isHistorical != true && detail?.id != nil ? { comment in
@@ -2102,15 +2103,14 @@ private struct ReviewDocumentStrip: View {
             if let absolute {
                 actions.append(DocumentTabAction(title: "Copy Path") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(absolute, forType: .string)
+                    NSPasteboard.general.setString(MachinePath.unwrapped(absolute), forType: .string)
                 })
             }
             actions.append(DocumentTabAction(title: "Copy Relative Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(document.path, forType: .string)
             })
-            // swiftlint:disable:next main_thread_file_probe - evaluated lazily when opening one tab's context menu
-            actions.append(DocumentTabAction(title: "Reveal in Files", isEnabled: document.pullRequestLink == nil && model === store.primaryReviewModel && FileManager.default.fileExists(atPath: absolute ?? "")) {
+            actions.append(DocumentTabAction(title: "Reveal in Files", isEnabled: document.pullRequestLink == nil && model === store.primaryReviewModel && model.hasFile(document.path)) {
                 model.selectedTabID = id
                 model.filesReveal = document.path
             })

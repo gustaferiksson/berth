@@ -95,7 +95,8 @@ extension Store {
         let shown = Set((reviewRepositories[sessionID] ?? []).map(\.root) + [own].compactMap(\.self))
         let roots = [own].compactMap(\.self) + shown.sorted() + (hiddenReviewRepositories[sessionID] ?? [])
         let worktrees = roots.flatMap { reviewWorktrees[$0] ?? [] }
-        let known = knownFolders.prefix(8).filter { repositoryRoots[$0.path] != nil }.map { WorktreeEntry(path: $0.path, branch: nil) }
+        let machine = own.flatMap(MachinePath.split)?.machine
+        let known = knownFolders.prefix(8).filter { repositoryRoots[$0.path] != nil && MachinePath.split($0.path)?.machine == machine }.map { WorktreeEntry(path: $0.path, branch: nil) }
         var seen = shown
         return (worktrees + known).filter { seen.insert($0.path).inserted }
     }
@@ -144,7 +145,7 @@ extension Store {
     }
 
     func reloadReviewWorktrees() {
-        for root in reviewWorktrees.keys {
+        for root in reviewWorktrees.keys where machines.canReach(root) {
             Task {
                 let fresh = await PullRequestCheckout.worktrees(in: root)
                 guard reviewWorktrees[root] != fresh else { return }
@@ -181,25 +182,23 @@ extension Store {
     private func checkedReviewFolder(_ path: String, base: String?, sessionFolder: String) async throws -> ReviewChanges {
         if let base, !ControlReviewMarks.isValidBase(base) { throw ReviewFolderFailure(message: ControlReviewMarks.baseMessage) }
 
-        let exists = await Task.detached {
-            var isDirectory: ObjCBool = false
-            return assertingOffMain { FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) } && isDirectory.boolValue
-        }.value
-        guard exists else { throw ReviewFolderFailure(message: "No folder \(path)") }
+        guard try await MachineFiles.kinds(of: [path]).first?.isFolder == true else { throw ReviewFolderFailure(message: "No folder \(MachinePath.unwrapped(path))") }
 
         let changes: ReviewChanges
         do {
             changes = try await ReviewGit.changes(in: path, preferredBase: { _, _ in (base, nil) })
         } catch ReviewGitError.notARepository {
-            throw ReviewFolderFailure(message: "\(path) is not inside a Git work tree")
+            throw ReviewFolderFailure(message: "\(MachinePath.unwrapped(path)) is not inside a Git work tree")
+        } catch let ReviewGitError.elsewhere(message) {
+            throw ReviewFolderFailure(message: message)
         } catch {
-            throw ReviewFolderFailure(message: "Couldn’t read Git changes in \(path)")
+            throw ReviewFolderFailure(message: "Couldn’t read Git changes in \(MachinePath.unwrapped(path))")
         }
         if let base, changes.base != base { throw ReviewFolderFailure(message: "Couldn’t compare \(changes.branch) with \(base). It needs a common ancestor, and the default branch has nothing to compare with") }
 
         let session = try? await ReviewGit.gitDirectories(in: sessionFolder).directory
         let folder = try? await ReviewGit.gitDirectories(in: changes.root).directory
-        guard session == nil || session != folder else { throw ReviewFolderFailure(message: "\(changes.root) is this session’s own folder, which Review already shows") }
+        guard session == nil || session != folder else { throw ReviewFolderFailure(message: "\(MachinePath.unwrapped(changes.root)) is this session’s own folder, which Review already shows") }
 
         return changes
     }

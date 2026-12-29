@@ -20,14 +20,28 @@ extension Store {
         let known = Dictionary(summaries.filter { MachinePath.split($0.cwd)?.machine == name }.map { ($0.id, $0.branches) }) { first, _ in first }
         repositories.merge(connection.repositories.mapValues { Optional($0) }) { $1 }
         repositoryRoots.merge(connection.roots) { $1 }
+        RepositoryRoot.remember(folders(of: connection))
         summaries = summaries.filter { known[$0.id] == nil } + connection.sessions.values
         followTabs(of: connection)
         applyGroups()
         refreshLive()
         setMarks(connection.marks)
         if let home = connection.home, !launcherFolders.contains(where: { $0.path == home }) { refreshLauncherFolders() }
+        if sessionTab?.remote?.connection === connection { refreshEditedRepositories() }
         // A new session or branch also needs its task, issue and pull request.
         if known != connection.sessions.mapValues(\.branches) { refresh() }
+    }
+
+    private func folders(of connection: MachineConnection) -> [String: (root: String, mainCheckout: String?)] {
+        var folders: [String: (root: String, mainCheckout: String?)] = connection.roots.mapValues { ($0, nil) }
+        for session in connection.sessions.values where session.cwd != session.checkout {
+            guard let main = connection.roots[session.checkout], session.checkout.hasPrefix(main) else { continue }
+
+            let root = String(session.cwd.dropLast(session.checkout.count - main.count))
+            folders[session.cwd] = (root, main)
+            folders[root] = (root, main)
+        }
+        return folders
     }
 
     func show(_ requests: [RemoteAccessRequest], of connection: MachineConnection) {

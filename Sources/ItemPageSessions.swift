@@ -195,7 +195,7 @@ struct ItemFolderRow: View {
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovering)
-        .help("Worktree with no session yet. Start one in \(folder.path).")
+        .help("Worktree with no session yet. Start one in \(MachinePath.unwrapped(folder.path)).")
         .accessibilityLabel("Worktree \(URL(filePath: folder.path).lastPathComponent), no session yet, start a session")
     }
 

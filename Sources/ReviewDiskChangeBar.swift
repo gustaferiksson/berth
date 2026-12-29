@@ -44,8 +44,8 @@ extension ReviewModel {
         buffers[path] = buffer
     }
 
-    func isSafeToSave(_ text: String, to path: String, in root: String) -> Bool {
-        guard case let .text(disk)? = try? ReviewGit.workingTreeText(path, in: root), var buffer = buffers[path] else {
+    func isSafeToSave(_ text: String, to path: String, disk: ReviewText?) -> Bool {
+        guard case let .text(disk)? = disk, var buffer = buffers[path] else {
             notice = "\(path) changed on disk; reload before saving"
             return false
         }

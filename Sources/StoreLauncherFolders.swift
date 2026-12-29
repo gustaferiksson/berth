@@ -31,7 +31,7 @@ extension Store {
         if let checkout = checkoutsByFolder[folder] { return checkout }
 
         let checkout = RepositoryRoot.checkout(folder)
-        checkoutsByFolder[folder] = checkout
+        if !MachinePath.isElsewhere(folder) { checkoutsByFolder[folder] = checkout }
         return checkout
     }
 }

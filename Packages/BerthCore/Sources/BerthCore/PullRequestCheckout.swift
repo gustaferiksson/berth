@@ -84,19 +84,26 @@ public enum PullRequestCheckout {
         let fingerprint = WorktreeListCache.fingerprint(of: root)
         if let fingerprint, let cached = await WorktreeListCache.shared.entries(in: root, fingerprint: fingerprint) { return cached }
 
-        guard let porcelain = try? await line(["worktree", "list", "--porcelain"], in: root) else { return [] }
+        guard let listed = try? await listedWorktrees(in: root), let present = try? await MachineFiles.kinds(of: listed.map(\.path)) else { return [] }
 
-        let entries = worktrees(porcelain: porcelain)
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-            .map { WorktreeEntry(path: $0.path, branch: $0.branch) }
+        let entries = listed.filter { entry in present.contains { $0.path == entry.path } }.map { WorktreeEntry(path: $0.path, branch: $0.branch) }
         if let fingerprint { await WorktreeListCache.shared.store(entries, in: root, fingerprint: fingerprint) }
         return entries
     }
 
-    public static func checkedOutWorktree(branch: String, head: String, in root: String) async -> CheckedOutWorktree? {
-        guard let porcelain = try? await line(["worktree", "list", "--porcelain"], in: root) else { return nil }
+    private static func listedWorktrees(in root: String) async throws -> [(path: String, branch: String?, head: String?)] {
+        let entries = try await worktrees(porcelain: line(["worktree", "list", "--porcelain"], in: root)).map { (path: MachinePath.placed($0.path, like: root), branch: $0.branch, head: $0.head) }
+        // The main checkout comes first. A bare repository has no head.
+        guard MachinePath.isElsewhere(root), let main = entries.first, main.head != nil else { return entries }
 
-        let entries = worktrees(porcelain: porcelain).filter { FileManager.default.fileExists(atPath: $0.path) }
+        RepositoryRoot.remember(Dictionary(entries.map { ($0.path, ($0.path, $0.path == main.path ? nil : main.path)) }) { first, _ in first })
+        return entries
+    }
+
+    public static func checkedOutWorktree(branch: String, head: String, in root: String) async -> CheckedOutWorktree? {
+        guard let listed = try? await listedWorktrees(in: root), let present = try? await MachineFiles.kinds(of: listed.map(\.path)) else { return nil }
+
+        let entries = listed.filter { entry in present.contains { $0.path == entry.path } }
         guard let held = entries.first(where: { $0.branch == branch }) ?? entries.first(where: { $0.head == head }),
               let counts = try? await line(["rev-list", "--left-right", "--count", "\(head)...HEAD"], in: held.path).split(whereSeparator: \.isWhitespace).compactMap({ Int($0) }),
               counts.count == 2
@@ -131,10 +138,10 @@ public enum PullRequestCheckout {
         }
 
         do {
-            let entries = try await worktrees(porcelain: line(["worktree", "list", "--porcelain"], in: root))
+            let entries = try await listedWorktrees(in: root)
             let branch = try await localBranch(for: head, root: root, entries: entries)
             if let held = entries.first(where: { $0.branch == branch }) {
-                guard FileManager.default.fileExists(atPath: held.path) else {
+                guard try await !MachineFiles.kinds(of: [held.path]).isEmpty else {
                     throw Failure(message: "The worktree for \(branch) was removed from disk. Run git worktree prune in the repository, then try again.")
                 }
 
@@ -143,8 +150,8 @@ public enum PullRequestCheckout {
             }
 
             let path = worktreePath(root: root, branch: branch)
-            guard !FileManager.default.fileExists(atPath: path) else {
-                throw Failure(message: "\((path as NSString).abbreviatingWithTildeInPath) already exists and is not a worktree for \(branch).")
+            guard try await MachineFiles.kinds(of: [path]).isEmpty else {
+                throw Failure(message: "\(MachinePath.display(path)) already exists and is not a worktree for \(branch).")
             }
 
             let exists = await (try? line(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], in: root)) != nil
@@ -154,6 +161,7 @@ public enum PullRequestCheckout {
             } else if !head.isCrossRepository, await (try? ReviewGit.git(["fetch", "--no-write-fetch-head", "origin", branch], in: root, timeout: 60)) != nil {
                 _ = try? await ReviewGit.git(["branch", "--set-upstream-to=origin/\(branch)", branch], in: path, timeout: 10)
             }
+            if MachinePath.isElsewhere(path) { RepositoryRoot.remember([path: (path, entries.first?.path)]) }
             return path
         } catch let error as Failure {
             throw error
@@ -179,6 +187,7 @@ public enum PullRequestCheckout {
     }
 
     private static func failure(_ summary: String, _ error: any Error) -> Failure {
+        if case let ReviewGitError.elsewhere(message) = error { return Failure(message: "\(summary). \(message)") }
         guard case let ReviewGitError.git(_, message) = error, let first = message.split(separator: "\n").first else { return Failure(message: "\(summary).") }
 
         return Failure(message: "\(summary). \(first)")

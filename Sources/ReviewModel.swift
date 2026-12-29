@@ -185,6 +185,8 @@ final class ReviewModel {
     @ObservationIgnored private var pullRequestDiffSelection = UUID()
     @ObservationIgnored private(set) var editors: [String: ReviewTextView] = [:]
     @ObservationIgnored private var savedFromCommitted: Set<String> = []
+    @ObservationIgnored private var presentFiles: Set<String> = []
+    @ObservationIgnored private var saving: Task<Void, Never>?
 
     var hasUnsavedEdits: Bool { !drafts.isEmpty }
     var selectedTab: ReviewTab? { tabs.first { $0.id == selectedTabID } }
@@ -261,7 +263,7 @@ final class ReviewModel {
             Store.shared.recordRepoStatus(changes, status, in: folder)
             tree = ReviewFileTree.nodes(files)
             error = nil
-            if language?.root != changes.root {
+            if language?.root != changes.root, !MachinePath.isElsewhere(changes.root) {
                 language?.stop()
                 language = ReviewLanguage(root: changes.root)
                 language?.applyEdit = { [weak self] in self?.apply($0) ?? false }
@@ -271,10 +273,9 @@ final class ReviewModel {
             let root = changes.root
             let knownFiles = Set(files)
             let uncheckedPaths = Set(tabs.flatMap { $0.history.map(\.path) }).subtracting(knownFiles)
-            let existingExtra = uncheckedPaths.isEmpty ? Set<String>() : await Task.detached {
-                assertingOffMain { Set(uncheckedPaths.filter { FileManager.default.fileExists(atPath: URL(filePath: root).appending(path: $0).path) }) }
-            }.value
-            let presentFiles = knownFiles.union(existingExtra)
+            let existingExtra = uncheckedPaths.isEmpty ? [] : try await MachineFiles.kinds(of: uncheckedPaths.map { root + "/" + $0 })
+            let presentFiles = knownFiles.union(existingExtra.map { String($0.path.dropFirst(root.count + 1)) })
+            self.presentFiles = presentFiles
             tabs = tabs.compactMap { tab in
                 guard existing(tab.document, knownFiles: presentFiles) != nil else { return nil }
 
@@ -537,13 +538,21 @@ final class ReviewModel {
     }
 
     func existing(_ document: ReviewDocument, knownFiles: Set<String>? = nil) -> ReviewDocument? {
-        guard let changes else { return nil }
+        guard changes != nil else { return nil }
 
         if document.showsItemDetails || document.pullRequestTab != nil || document.compare?.isHistorical == true || listedFile(for: document) != nil { return document }
         if let knownFiles { return knownFiles.contains(document.path) ? ReviewDocument(path: document.path, compare: nil) : nil }
 
-        // swiftlint:disable:next main_thread_file_probe - single check on Back/Forward navigation to a closed tab
-        return FileManager.default.fileExists(atPath: URL(filePath: changes.root).appending(path: document.path).path) ? ReviewDocument(path: document.path, compare: nil) : nil
+        return hasFile(document.path) ? ReviewDocument(path: document.path, compare: nil) : nil
+    }
+
+    func hasFile(_ path: String) -> Bool {
+        guard let root = changes?.root else { return false }
+
+        if MachinePath.isElsewhere(root) { return presentFiles.contains(path) }
+
+        // swiftlint:disable:next main_thread_file_probe - single check on a click or on Back/Forward navigation to a closed tab
+        return FileManager.default.fileExists(atPath: URL(filePath: root).appending(path: path).path)
     }
 
     func close(_ id: ReviewTab.ID) {
@@ -724,10 +733,10 @@ final class ReviewModel {
 
         if isSessionFiles {
             do {
-                let text = try ReviewGit.plainText(at: URL(filePath: "/" + document.path))
+                let text = try await ReviewGit.text(at: "/" + document.path)
                 contents[document] = ReviewContents(original: text, modified: text)
             } catch {
-                notice = "Couldn’t read /\(document.path): \(Self.describe(error))"
+                notice = "Couldn’t read \(MachinePath.unwrapped("/" + document.path)): \(Self.describe(error))"
             }
             return
         }
@@ -745,7 +754,7 @@ final class ReviewModel {
             } else {
                 guard document.compare?.isHistorical != true else { return }
 
-                let text = try ReviewGit.workingTreeText(document.path, in: changes.root)
+                let text = try await ReviewGit.text(of: document.path, in: changes.root)
                 loaded = ReviewContents(original: text, modified: text)
             }
             contents[document] = loaded
@@ -771,7 +780,16 @@ final class ReviewModel {
             notice = "\(path) is read only here"
             return
         }
-        guard isSafeToSave(text, to: path, in: changes.root) else { return }
+
+        let isCommitted = selectedDocument == ReviewDocument(path: path, compare: .committed)
+        if MachinePath.isElsewhere(changes.root) {
+            saving = Task { [previous = saving, draft = drafts[path]] in
+                await previous?.value
+                await saveElsewhere(text, to: path, in: changes.root, isCommitted: isCommitted, draft: draft)
+            }
+            return
+        }
+        guard isSafeToSave(text, to: path, disk: try? ReviewGit.workingTreeText(path, in: changes.root)) else { return }
 
         do {
             try ReviewGit.save(text, to: path, in: changes.root)
@@ -779,9 +797,34 @@ final class ReviewModel {
             notice = "Couldn’t save \(path): \(Self.describe(error))"
             return
         }
-        buffers[path] = ReviewEditBuffer(base: text)
         drafts[path] = nil
-        if selectedDocument == ReviewDocument(path: path, compare: .committed) { savedFromCommitted.insert(path) }
+        noteSaved(text, to: path, isCommitted: isCommitted)
+    }
+
+    private func saveElsewhere(_ text: String, to path: String, in root: String, isCommitted: Bool, draft: String?) async {
+        guard let base = buffers[path]?.base else {
+            notice = "\(path) changed on disk; reload before saving"
+            return
+        }
+
+        do {
+            try await ReviewGit.save(text, to: path, in: root, replacing: base)
+        } catch let ReviewGitError.changedOnDisk(disk) {
+            guard isSafeToSave(text, to: path, disk: disk) else { return }
+
+            return await saveElsewhere(text, to: path, in: root, isCommitted: isCommitted, draft: draft)
+        } catch {
+            notice = "Couldn’t save \(path): \(Self.describe(error))"
+            return
+        }
+        // What was typed while the save was on its way is not saved yet.
+        if drafts[path] == draft { drafts[path] = nil }
+        noteSaved(text, to: path, isCommitted: isCommitted)
+    }
+
+    private func noteSaved(_ text: String, to path: String, isCommitted: Bool) {
+        buffers[path] = ReviewEditBuffer(base: text)
+        if isCommitted { savedFromCommitted.insert(path) }
         setWorkingTreeText(.text(text), of: path)
     }
 
@@ -792,8 +835,9 @@ final class ReviewModel {
     }
 
     static func describe(_ error: any Error) -> String {
-        guard case let ReviewGitError.git(_, message) = error else { return String(describing: error) }
-
-        return message
+        switch error {
+        case let ReviewGitError.git(_, message), let ReviewGitError.elsewhere(message): message
+        default: String(describing: error)
+        }
     }
 }

@@ -17,9 +17,15 @@ final class MachineConnection: Identifiable {
         let message: String
     }
 
+    private struct Watch {
+        let paths: [String]
+        let latency: TimeInterval
+        let onChange: ([String]) -> Void
+    }
+
     private static let retryDelays = [1, 2, 3, 5, 10, 20, 30]
     // Escaped slashes can double base64, past what the server takes in one message.
-    private static let encoder = {
+    private nonisolated static let encoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         return encoder
@@ -28,6 +34,7 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
+    private(set) var sharesFiles = false
     private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
@@ -50,6 +57,8 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private var uploads: [String: CheckedContinuation<String, any Error>] = [:]
     @ObservationIgnored private(set) var answersCalls = false
     @ObservationIgnored private var calls: [UUID: CheckedContinuation<Data?, Never>] = [:]
+    @ObservationIgnored private var parts: [UUID: Data] = [:]
+    @ObservationIgnored private var watches: [UUID: Watch] = [:]
     @ObservationIgnored private var transcriptWatches: [UUID: ([String]) -> Void] = [:]
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -190,6 +199,51 @@ final class MachineConnection: Identifiable {
         throw UploadFailure(message: "\(file.lastPathComponent) could not be read.")
     }
 
+    func perform(_ call: MachineCall) async throws -> Data {
+        guard let socket, state == .connected else { throw ReviewGitError.elsewhere(message: "\(machine.name) is not connected.") }
+        guard sharesFiles else { throw ReviewGitError.elsewhere(message: "Update Berth on \(machine.name) to see its changes and files here.") }
+
+        let id = UUID()
+        let messages = try await Self.messages(for: call, id: id)
+        for message in messages.dropLast() {
+            guard await (try? socket.send(.string(message))) != nil else { throw connectionLost }
+        }
+        guard self.socket === socket, state == .connected, let last = messages.last else { throw connectionLost }
+
+        let answer = await withCheckedContinuation { continuation in
+            calls[id] = continuation
+            socket.send(.string(last)) { _ in }
+        }
+        var data = parts.removeValue(forKey: id) ?? Data()
+        guard let answer else { throw (try? JSONDecoder().decode(ReviewGitError.self, from: data)) ?? connectionLost }
+
+        data.append(answer)
+        return data
+    }
+
+    private var connectionLost: ReviewGitError { .elsewhere(message: "The connection to \(machine.name) was lost.") }
+
+    @concurrent private nonisolated static func messages(for call: MachineCall, id: UUID) async throws -> [String] {
+        let data = try JSONEncoder().encode(call)
+        guard data.count <= MachineCall.maxBytes else { throw ReviewGitError.elsewhere(message: "That is too much to send at once.") }
+
+        return try stride(from: 0, to: data.count, by: MachineCall.chunkBytes).map { start in
+            let end = min(start + MachineCall.chunkBytes, data.count)
+            return try String(decoding: encoder.encode(RemoteClientMessage.mac(.request(id: id, chunk: data.subdata(in: start..<end), isLast: end == data.count))), as: UTF8.self)
+        }
+    }
+
+    /// Reports changes until `unwatch`, and once after every reconnect because changes were missed.
+    func watch(_ paths: [String], as id: UUID, latency: TimeInterval, onChange: @escaping ([String]) -> Void) {
+        watches[id] = Watch(paths: paths, latency: latency, onChange: onChange)
+        if sharesFiles { send(.watch(id: id, paths: paths.map(MachinePath.unwrapped), latency: latency)) }
+    }
+
+    func unwatch(_ id: UUID) {
+        watches[id] = nil
+        if sharesFiles { send(.unwatch(id: id)) }
+    }
+
     func watchSimulators() {
         guard sharesSimulators, UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) else { return }
 
@@ -311,6 +365,7 @@ final class MachineConnection: Identifiable {
 
             hasAskedForLibrary = true
             failures = 0
+            sharesFiles = features?.contains(MachineCall.feature) == true
             state = .connected
             answersCalls = features?.contains(SessionCall.feature) == true
             send(.library)
@@ -321,6 +376,12 @@ final class MachineConnection: Identifiable {
             }
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
+            if sharesFiles {
+                for (id, watch) in watches {
+                    send(.watch(id: id, paths: watch.paths.map(MachinePath.unwrapped), latency: watch.latency))
+                    watch.onChange(watch.paths)
+                }
+            }
             sharesSimulators = features?.contains(RemoteSimulatorState.feature) == true
             watchSimulators()
             if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
@@ -341,6 +402,11 @@ final class MachineConnection: Identifiable {
         case let .mac(.terminalEnded(id, reason)):
             surfaces[id]?.ended(reason)
 
+        case let .mac(.part(id, data)):
+            guard calls[id] != nil else { return }
+
+            parts[id, default: Data()].append(data)
+
         case let .accessRequests(requests) where state == .connected:
             onAccessRequests(requests)
 
@@ -353,6 +419,9 @@ final class MachineConnection: Identifiable {
         case let .mac(.progress(progress)):
             self.progress = progress
             onProgress()
+
+        case let .mac(.changed(id, paths)):
+            watches[id]?.onChange(paths.map { MachinePath.wrapped($0, on: machine.name) })
 
         case let .mac(.simulatorState(state)):
             for session in simulator.mirror(state) { onSimulatorBoot(session) }
@@ -402,6 +471,7 @@ final class MachineConnection: Identifiable {
         let waiting = (uploads: uploads.values, calls: calls.values)
         uploads = [:]
         calls = [:]
+        sharesFiles = false
         for upload in waiting.uploads { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
         for call in waiting.calls { call.resume(returning: nil) }
     }

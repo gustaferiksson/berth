@@ -534,7 +534,7 @@ struct Launcher: View {
         for (index, other) in otherAgents.enumerated() {
             actions.append(LauncherAction(title: "Start with \(other.name)", symbol: "person", key: index == 0 ? "⌥⇧↩" : nil) { start(other, in: folder.path) })
         }
-        actions.append(LauncherAction(title: "Copy Path", symbol: "document.on.document") { copy(folder.path) })
+        actions.append(LauncherAction(title: "Copy Path", symbol: "document.on.document") { copy(MachinePath.unwrapped(folder.path)) })
         actions.append(browse)
         return actions
     }

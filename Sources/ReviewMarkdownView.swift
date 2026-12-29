@@ -52,9 +52,13 @@ struct ReviewMarkdownView: View {
                 if ["http", "https", "mailto"].contains(url.scheme?.lowercased()) { openURL(url) }
                 return .handled
             }
-            guard let file = markdown.localURL(for: url.absoluteString), (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return .handled }
+            guard let file = markdown.localURL(for: url.absoluteString) else { return .handled }
 
-            context.open(String(file.path.dropFirst(root.path.count + 1)))
+            Task {
+                guard await (try? MachineFiles.kinds(of: [file.path]))?.first?.isFolder == false else { return }
+
+                context.open(String(file.path.dropFirst(root.path.count + 1)))
+            }
             return .handled
         })
     }
@@ -325,7 +329,11 @@ struct MarkdownImageView: View {
     private func load() async {
         guard let url = markdown.localURL(for: image.source) else { return }
 
-        let data = await Task.detached { try? Data(contentsOf: url) }.value
+        let data = if MachinePath.isElsewhere(url.path) {
+            try? await ReviewGit.imageFile(url.lastPathComponent, in: url.deletingLastPathComponent().path)
+        } else {
+            await Task.detached { try? Data(contentsOf: url) }.value
+        }
         loaded = data.flatMap { NSImage(data: $0) }
     }
 }

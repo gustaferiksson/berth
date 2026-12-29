@@ -10,6 +10,11 @@ final class Machines {
 
     init(store: Store) {
         self.store = store
+        MachineLink.connect { [weak self] call, machine in
+            guard let connection = await self?.connections.first(where: { $0.machine.name == machine }) else { throw ReviewGitError.elsewhere(message: "\(machine) is not connected.") }
+
+            return try await connection.perform(call)
+        }
     }
 
     var sessions: [SessionSummary] { connections.flatMap(\.sessions.values) }
@@ -52,6 +57,12 @@ final class Machines {
         MachinePath.split(path).flatMap { split in connections.first { $0.machine.name == split.machine } }
     }
 
+    func canReach(_ path: String) -> Bool {
+        guard MachinePath.isElsewhere(path) else { return true }
+
+        return connection(for: path).map { $0.state == .connected && $0.sharesFiles } ?? false
+    }
+
     /// Returns why the Mac could not be added.
     func add(link: String, name: String) -> String? {
         guard let pairing = RemotePairing.parse(link.trimmingCharacters(in: .whitespacesAndNewlines)) else { return "That is not a Berth link. Copy it from Berth’s Remote settings on the other Mac." }
@@ -73,6 +84,8 @@ final class Machines {
 
         let connection = connections.remove(at: index)
         connection.disconnect()
+        RepositoryRoot.forget(machine: connection.machine.name)
+        store.statusCache.summaries = store.statusCache.summaries.filter { MachinePath.split($0.key)?.machine != connection.machine.name }
         connection.tunnel.stop()
         MachineToken.delete(id)
         save()

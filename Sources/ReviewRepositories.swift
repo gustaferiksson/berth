@@ -105,7 +105,7 @@ extension ReviewModel {
         }
         let copy = await pullRequestCopy(of: entry, head: head)
         let localPath = (root as NSString).appendingPathComponent(file.path)
-        if copy == nil, changes?.root == root, await Task.detached(operation: { assertingOffMain { FileManager.default.fileExists(atPath: localPath) } }).value {
+        if copy == nil, changes?.root == root, await (try? MachineFiles.kinds(of: [localPath]))?.isEmpty == false {
             open(workingDocument(file.path))
             return
         }
@@ -283,7 +283,7 @@ private struct ReviewPullRequestFileRow: View {
                 }
                 Button("Copy Path") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(local ?? file.path, forType: .string)
+                    NSPasteboard.general.setString(MachinePath.unwrapped(local ?? file.path), forType: .string)
                 }
             }
     }
