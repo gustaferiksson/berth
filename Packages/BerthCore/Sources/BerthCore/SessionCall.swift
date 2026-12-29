@@ -34,6 +34,10 @@ public enum SessionCall: Codable, Sendable {
     case excerpt
     /// `String`
     case path
+    /// `Date`, which may differ from the clock here
+    case now
+    /// `Bool`. The keys of a sent /clear don't tell the other Mac that its tab gets a new session.
+    case clear
     /// `Data`, the last 64 KB of the transcript
     case tail
     /// `String`

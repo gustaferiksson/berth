@@ -82,6 +82,7 @@ final class MachineConnection: Identifiable {
         socket = nil
         open?.cancel(with: .goingAway, reason: nil)
         failRequests()
+        state = .unreachable
     }
 
     func reconnectIfNeeded() {
@@ -130,7 +131,7 @@ final class MachineConnection: Identifiable {
         guard let socket, state == .connected, answersCalls else { return nil }
 
         let id = UUID()
-        guard let message = try? Self.encoder.encode(RemoteClientMessage.mac(.session(id: id, sessionID: sessionID, call: call))) else { return nil }
+        guard let message = try? Self.encoder.encode(RemoteClientMessage.mac(.session(id: id, sessionID: sessionID, call: call))), message.count <= RemoteLibrary.maxMessageBytes else { return nil }
 
         let answer = await withCheckedContinuation { continuation in
             calls[id] = continuation
@@ -241,6 +242,7 @@ final class MachineConnection: Identifiable {
         case let .sessions(_, _, features):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
+                failRequests()
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }

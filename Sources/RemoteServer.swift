@@ -139,7 +139,7 @@ final class RemoteServer {
 
         let websocket = NWProtocolWebSocket.Options()
         websocket.autoReplyPing = true
-        websocket.maximumMessageSize = 1 << 20
+        websocket.maximumMessageSize = RemoteLibrary.maxMessageBytes
         websocket.setClientRequestHandler(.main) { _, headers in
             NWProtocolWebSocket.Response(status: headers.contains { $0.name.caseInsensitiveCompare("Origin") == .orderedSame } ? .reject : .accept, subprotocol: nil)
         }
@@ -184,7 +184,7 @@ final class RemoteServer {
             guard let self else { return }
 
             streamTranscripts()
-            for client in clients.values where client.watchesTranscripts { terminals.send(.transcriptsChanged(paths: paths), to: client.connection) }
+            for client in clients.values where sharesTerminals && client.watchesTranscripts { terminals.send(.transcriptsChanged(paths: paths), to: client.connection) }
         }
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: nil) { [weak self] _ in
             Task { @MainActor in self?.updateOptionalFeatures() }

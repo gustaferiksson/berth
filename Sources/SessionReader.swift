@@ -167,6 +167,11 @@ struct SessionReader: Equatable {
         }
     }
 
+    /// The clock that dates the transcript.
+    func now() async -> Date {
+        if case let .there(connection) = source { await connection.ask(.now, of: sessionID) ?? .now } else { .now }
+    }
+
     func path() async -> String? {
         switch source {
         case let .there(connection): await connection.ask(.path, of: sessionID)

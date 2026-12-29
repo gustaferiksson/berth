@@ -30,6 +30,15 @@ final class RemoteSessions {
         case let .files(folder):
             return await encoded(FileCompletion.list(in: folder))
 
+        case .now:
+            return await encoded(Date.now)
+
+        case .clear:
+            guard let tab = store.tab(forSession: sessionID), tab.agent.harness.claimsNewSession else { return nil }
+
+            store.unclaim(tab.id, clearedAt: .now - 2)
+            return await encoded(true)
+
         case .processes:
             guard let tab = store.tab(forSession: sessionID) else { return nil }
 
@@ -109,7 +118,7 @@ final class RemoteSessions {
         case .advisorModel:
             return await encoded(Task.detached { [directory = Store.claudeDirectory] in AdvisorModel.load(claudeDirectory: directory, folder: folder) }.value)
 
-        case .commands, .files, .processes:
+        case .commands, .files, .processes, .now, .clear:
             return nil
         }
     }

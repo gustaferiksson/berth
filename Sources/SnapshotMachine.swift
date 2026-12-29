@@ -73,6 +73,8 @@ extension Snapshot {
         store.tabs.first { $0.id == shell }?.terminal.paste(text: "back-again")
         await check("shows the terminal again") { screen().contains("back-again") }
         connection.disconnect()
+        let lost = await store.submit("lost", files: [], to: session.id)
+        await check("refuses a message while disconnected") { if case .refused = lost { true } else { false } }
         store.flag(session.id)
         store.newTerminal()
         let offline = store.selectedTabID

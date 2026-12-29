@@ -54,6 +54,12 @@ extension Store {
     }
 
     private func typeAndSend(_ text: String, files attached: [URL], in tab: Tab, settlesText: Bool, refusal: () -> InputOutcome?) async -> InputOutcome {
+        func refused() -> InputOutcome? {
+            refusalElsewhere(tab).map(InputOutcome.refused) ?? refusal()
+        }
+
+        if let refused = refused() { return refused }
+
         let terminal = tab.terminal
         let files: [URL]
         do { files = try await copied(attached, to: tab) } catch {
@@ -67,21 +73,27 @@ extension Store {
         let message = (others + [isInline ? parts[0] : text]).filter { !$0.isEmpty }.joined(separator: " ")
         lastKeyInput = .now
         for (index, image) in images.enumerated() {
-            if let refused = refusal() { return refused }
+            if let refused = refused() { return refused }
 
             if isInline { type(index == 0 ? message : parts[index], into: terminal) }
             terminal.paste(text: image.path)
             try? await Task.sleep(for: .milliseconds(500))
         }
-        if let refused = refusal() { return refused }
+        if let refused = refused() { return refused }
 
         type(isInline ? parts[images.count] : images.isEmpty ? message : " \(message)", into: terminal)
         if settlesText || !images.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
-        if let refused = refusal() { return refused }
+        if let refused = refused() { return refused }
 
         lastKeyInput = .now
         terminal.sendKey(.enter)
         return .sent
+    }
+
+    private func refusalElsewhere(_ tab: Tab) -> String? {
+        guard let connection = tab.remote?.connection, connection.state != .connected else { return nil }
+
+        return "\(connection.machine.name) isn’t connected, so nothing was sent"
     }
 
     private func copied(_ files: [URL], to tab: Tab) async throws -> [URL] {
@@ -114,6 +126,7 @@ extension Store {
         else { return outcome }
 
         unclaim(tab.id, clearedAt: sentAt)
+        if let connection = tab.remote?.connection { let _: Bool? = await connection.ask(.clear, of: sessionID) }
         return outcome
     }
 
@@ -222,6 +235,8 @@ extension Store {
         guard harness.supports(.approvals) else { throw Refusal(message: "Answer \(harness.name) in the terminal") }
         guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { throw Refusal(message: "\(harness.name)’s question changed, so the key wasn’t sent") }
         guard let tab else { throw Refusal(message: "\(harness.name) isn’t running in a Berth tab for this session") }
+
+        if let refusal = refusalElsewhere(tab) { throw Refusal(message: refusal) }
 
         if let read = screenApproval(for: live), let shown = tab.terminal.visibleLines.map(ClaudeScreenDialog.approval), shown != read {
             switch (read, shown) {
@@ -371,7 +386,7 @@ extension Store {
             default: return .refused("Unknown setting")
             }
             let command = if case .model = setting { "/model" } else { "/effort" }
-            let started = Date.now - 1
+            let started = await reader.now() - 1
 
             lastKeyInput = .now
             terminal.paste(text: command)
@@ -447,6 +462,8 @@ extension Store {
         if (tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent)?.harness.liveSource == .tabSignals {
             guard let tab = tab(forSession: sessionID) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
 
+            if let refusal = refusalElsewhere(tab) { return .refused(refusal) }
+
             if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
             lastKeyInput = .now
             interruptedAt[sessionID] = lastKeyInput
@@ -457,6 +474,8 @@ extension Store {
 
         refreshLive()
         guard liveBySession[sessionID]?.status == "busy", let tab = tab(forSession: sessionID) else { return .refused("The agent isn’t working in a Berth tab for this session") }
+
+        if let refusal = refusalElsewhere(tab) { return .refused(refusal) }
 
         if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
         lastKeyInput = .now
@@ -552,6 +571,8 @@ extension Store {
     func cycleMode(_ sessionID: String) -> InputOutcome {
         refreshLive()
         guard let tab = tab(forSession: sessionID), tab.agent.harness.supports(.permissionModes) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
+
+        if let refusal = refusalElsewhere(tab) { return .refused(refusal) }
         guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(tab.agent.harness.name) is waiting for an answer, so the key wasn’t sent") }
 
         lastKeyInput = .now
