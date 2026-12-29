@@ -16,24 +16,30 @@ final class SimulatorHelperClient {
     static let executable = (Bundle.main.url(forAuxiliaryExecutable: "berth-simhelper")
         ?? Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "berth-simhelper"))
         .flatMap { FileManager.default.isExecutableFile(atPath: $0.path) ? $0 : nil }
-    private static var running: [UUID: Process] = [:]
+    private static var running: [UUID: SimulatorHelperClient] = [:]
 
     private let writer = DispatchQueue(label: "dev.gustaf.berth.simhelper.input", qos: .userInteractive)
     private var stopped = false
     private var input: FileHandle?
     private var process: Process?
     private var events: AsyncStream<Event>.Continuation?
+    private var ready: Event?
+    private var followers: [UUID: AsyncStream<Event>.Continuation] = [:]
+    private var leader: SimulatorHelperClient?
+    private var remote: (connection: MachineConnection, stream: UInt32, decoder: SimulatorVideoDecoder)?
+    private var remoteScreen: (points: CGSize, scale: Double)?
     private(set) var spawnTime: ContinuousClock.Instant?
     var pid: pid_t? { process?.processIdentifier }
-    var isRunning: Bool { process?.isRunning == true }
+    var isRunning: Bool { remote != nil || leader?.isRunning == true || process?.isRunning == true }
 
-    func run(executable: URL, udid: String, display: SimulatorDisplay? = nil, receive: (Event) -> Void) async -> String? {
+    func run(executable: URL, udid: String, display: SimulatorDisplay? = nil, on connection: MachineConnection? = nil, receive: (Event) -> Void) async -> String? {
+        if let connection { return await watch(udid, on: connection, receive: receive) }
         guard let device = UUID(uuidString: udid) else { return "The simulator identifier is invalid" }
 
-        while Self.running[device]?.isRunning == true {
+        while let other = Self.running[device] {
             guard !stopped, !Task.isCancelled else { return nil }
 
-            try? await Task.sleep(for: .milliseconds(20))
+            await follow(other, receive: receive)
         }
         guard !stopped, !Task.isCancelled else { return nil }
 
@@ -65,7 +71,7 @@ final class SimulatorHelperClient {
 
         self.process = process
         self.input = input
-        Self.running[device] = process
+        Self.running[device] = self
         let (notices, events) = AsyncStream.makeStream(of: Event.self)
         self.events = events
         DispatchQueue.global(qos: .userInteractive).async {
@@ -84,18 +90,93 @@ final class SimulatorHelperClient {
                 reason = message
                 break
             }
-            if case .ready = event { startup.cancel() }
+            if case .ready = event {
+                startup.cancel()
+                ready = event
+            }
+            if case let .surface(surface) = event, case let .ready(points, scale, _, receivedAt) = ready {
+                ready = .ready(points: points, scale: scale, surface: surface, receivedAt: receivedAt)
+            }
             receive(event)
+            for follower in followers.values { follower.yield(event) }
         }
         startup.cancel()
         stop()
         await Task.detached { process.waitUntilExit() }.value
-        if Self.running[device] === process { Self.running[device] = nil }
+        if Self.running[device] === self { Self.running[device] = nil }
 
         return Task.isCancelled ? nil : reason
     }
 
+    // A device takes one helper at a time, so a second view of it shares the first one's until that ends.
+    private func follow(_ leader: SimulatorHelperClient, receive: (Event) -> Void) async {
+        guard !leader.stopped else {
+            try? await Task.sleep(for: .milliseconds(20))
+            return
+        }
+
+        let id = UUID()
+        let (notices, events) = AsyncStream.makeStream(of: Event.self)
+        self.events = events
+        self.leader = leader
+        leader.followers[id] = events
+        if let ready = leader.ready { events.yield(ready) }
+        for await event in notices { receive(event) }
+        leader.followers[id] = nil
+        self.leader = nil
+        self.events = nil
+    }
+
+    private func watch(_ udid: String, on connection: MachineConnection, receive: (Event) -> Void) async -> String? {
+        guard !stopped, !Task.isCancelled else { return nil }
+        guard let stream = connection.openScreen(of: udid, for: self) else { return "\(connection.machine.name) is not connected" }
+
+        let (notices, events) = AsyncStream.makeStream(of: Event.self)
+        self.events = events
+        remote = (connection, stream, SimulatorVideoDecoder())
+        var reason = "The helper stopped"
+        var shown: UInt32 = 0
+        for await event in notices {
+            guard !Task.isCancelled, self.events != nil else { break }
+
+            if case let .ended(message) = event {
+                reason = message
+                break
+            }
+            receive(event)
+            shown += 1
+            connection.send(.simulatorShown(stream: stream, sequence: shown))
+        }
+        stop()
+        return Task.isCancelled ? nil : reason
+    }
+
+    func receive(points: CGSize, scale: Double) {
+        guard points.width > 0, points.height > 0 else { return }
+
+        remoteScreen = (points, scale)
+    }
+
+    func receive(_ frame: SimulatorVideoFrame) {
+        guard let events, let remote, let screen = remoteScreen else { return }
+
+        remote.decoder.decode(frame) { surface in
+            guard let surface else {
+                events.yield(.ended("The screen could not be decoded"))
+                return
+            }
+
+            events.yield(frame.sequence == 1 ? .ready(points: screen.points, scale: screen.scale, surface: surface, receivedAt: .now) : .surface(surface))
+        }
+    }
+
+    func end(_ reason: String) {
+        events?.yield(.ended(reason))
+    }
+
     func send(_ command: SimulatorHelperProtocol.Command) {
+        if let leader { return leader.send(command) }
+        if let remote { return remote.connection.send(.simulatorInput(stream: remote.stream, line: command.line)) }
         guard let input else { return }
 
         let line = Data((command.line + "\n").utf8)
@@ -104,11 +185,17 @@ final class SimulatorHelperClient {
 
     func stop() {
         stopped = true
+        events?.finish()
+        events = nil
+        for follower in followers.values { follower.finish() }
+        if let remote {
+            self.remote = nil
+            remote.decoder.stop()
+            remote.connection.closeScreen(remote.stream)
+        }
         guard let input, let process else { return }
 
         self.input = nil
-        events?.finish()
-        events = nil
         writer.async {
             try? input.close()
             if process.isRunning { kill(process.processIdentifier, SIGTERM) }

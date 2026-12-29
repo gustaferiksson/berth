@@ -470,7 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.saveSeenSessions()
         store.flushDefaultsSaves()
         store.flushRepoStatus()
-        if Snapshot.output == nil { store.simulator.shutDownBootedByBerth() }
+        if Snapshot.output == nil { store.localSimulator.shutDownBootedByBerth() }
         ProcessAncestry.hangUpDescendants()
         store.updater.installOnQuit()
     }

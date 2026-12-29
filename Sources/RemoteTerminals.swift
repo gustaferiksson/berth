@@ -86,7 +86,7 @@ final class RemoteTerminals {
             leave(key(id, client))
             if endsTab, let tab = tab(id) { store.close(tab.id) }
 
-        case .library:
+        default:
             return
         }
     }

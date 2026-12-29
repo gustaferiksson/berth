@@ -57,6 +57,8 @@ final class RemoteServer {
         var wantsCodexUsage = false
         var wantsAntigravityUsage = false
         var wantsAccess = false
+        var wantsSimulators = false
+        var lastSimulators: RemoteSimulatorState?
         var library: [String: SessionSummary]?
         var lastLibrary: RemoteLibrary?
         var isSendingLibrary = false
@@ -80,6 +82,7 @@ final class RemoteServer {
     private var sharesTerminals = false
     @ObservationIgnored let push: RemotePush
     @ObservationIgnored private let terminals: RemoteTerminals
+    @ObservationIgnored private let simulators: RemoteSimulators
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var watcher: FileWatcher?
@@ -91,6 +94,7 @@ final class RemoteServer {
     @ObservationIgnored private var lastAntigravityUsage: AntigravityUsage?
     @ObservationIgnored private var lastAccess: Data?
     @ObservationIgnored private var libraryObservation = 0
+    @ObservationIgnored private var simulatorObservation = 0
     @ObservationIgnored private var announcedAccess: Set<String> = []
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var token = ""
@@ -114,6 +118,7 @@ final class RemoteServer {
         self.store = store
         push = RemotePush(store: store)
         terminals = RemoteTerminals(store: store)
+        simulators = RemoteSimulators(store: store)
         imageCache.totalCostLimit = 64 << 20
     }
 
@@ -189,6 +194,7 @@ final class RemoteServer {
 
     private func stop() {
         terminals.leaveAll()
+        simulators.closeAll()
         listener?.cancel()
         listener = nil
         watcher = nil
@@ -215,6 +221,7 @@ final class RemoteServer {
                 if case .cancelled = state {
                     self?.clients[id] = nil
                     self?.terminals.leaveAll(of: id)
+                    self?.simulators.closeAll(of: id)
                     for (upload, entry) in self?.uploads ?? [:] where entry.owner == id && !entry.isComplete { self?.discardUpload(upload) }
                 }
             }
@@ -433,10 +440,22 @@ final class RemoteServer {
         case let .blocked(sessionID, reason, date):
             recordBlocked(reason, in: sessionID, at: date)
 
+        case .mac(.simulatorWatch):
+            guard RemoteTerminals.isShared else { return }
+
+            clients[id]?.wantsSimulators = true
+            clients[id]?.lastSimulators = nil
+            Task {
+                await store.localSimulator.detect()
+                await store.localSimulator.refresh()
+                observeSimulators()
+            }
+
         case let .mac(message):
             guard RemoteTerminals.isShared else { return }
             guard case .library = message else {
                 if case .marks = message { clients[id]?.marksReceived += 1 }
+                simulators.handle(message, from: connection)
                 return terminals.handle(message, from: connection)
             }
 
@@ -902,7 +921,10 @@ final class RemoteServer {
         guard RemoteTerminals.isShared != sharesTerminals else { return }
 
         sharesTerminals.toggle()
-        if !sharesTerminals { terminals.leaveAll() }
+        if !sharesTerminals {
+            terminals.leaveAll()
+            simulators.closeAll()
+        }
     }
 
     private func line(of session: SessionSummary, live: LiveSession?, waitingChildren: Int) -> String? {
@@ -991,7 +1013,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1055,7 +1077,7 @@ final class RemoteServer {
     }
 
     private var accessRequests: [(access: BrowserAccess, request: BrowserAccess.Request, remote: RemoteAccessRequest)] {
-        [store.browser.access, store.simulator.access].flatMap { access in
+        [store.browser.access, store.localSimulator.access].flatMap { access in
             access.requests.map { request in
                 (access, request, RemoteAccessRequest(id: request.id.uuidString, subject: access.subject == .browser ? .browser : .simulator, title: request.title, folder: request.folder, url: request.url, sessionID: request.session?.id ?? request.key))
             }
@@ -1105,6 +1127,23 @@ final class RemoteServer {
                 self?.clients[id]?.isSendingLibrary = false
                 self?.observeLibrary()
             }
+        }
+    }
+
+    private func observeSimulators() {
+        guard listener != nil, sharesTerminals, clients.values.contains(where: \.wantsSimulators) else { return }
+
+        simulatorObservation += 1
+        let observation = simulatorObservation
+        let state = withObservationTracking {
+            store.localSimulator.remoteState
+        } onChange: { [weak self] in
+            Task { @MainActor in if self?.simulatorObservation == observation { self?.observeSimulators() } }
+        }
+        let data = try? JSONEncoder().encode(RemoteServerMessage.mac(.simulatorState(state)))
+        for (id, client) in clients where client.wantsSimulators && client.lastSimulators != state {
+            clients[id]?.lastSimulators = state
+            send(data, to: client.connection)
         }
     }
 

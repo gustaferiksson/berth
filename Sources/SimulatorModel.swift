@@ -221,6 +221,9 @@ final class SimulatorModel {
     @ObservationIgnored let access = BrowserAccess(subject: .simulator)
     @ObservationIgnored let frames = SimulatorFrameSink()
     @ObservationIgnored let axe = AxeRunner()
+    @ObservationIgnored private weak var connection: MachineConnection?
+    // Outlives the connection, so a removed Mac's model never acts on this one's simulators.
+    @ObservationIgnored private let isRemote: Bool
     @ObservationIgnored private var stream: SimulatorStream?
     @ObservationIgnored private var helper: SimulatorHelperClient?
     @ObservationIgnored private var liveID: UUID?
@@ -242,7 +245,9 @@ final class SimulatorModel {
     @ObservationIgnored var commandRecorder: (([String]) -> Void)?
     #endif
 
-    init() {
+    init(connection: MachineConnection? = nil) {
+        self.connection = connection
+        isRemote = connection != nil
         let axe = AxeInputBackend()
         let router = HelperInputBackend(fallback: axe)
         input = router
@@ -252,13 +257,49 @@ final class SimulatorModel {
 
     var hasAXe: Bool { axePath != nil }
     var helperExecutable: URL? {
-        guard Snapshot.output == nil, !Snapshot.probesSimulatorLatency else { return nil }
+        guard Snapshot.output == nil || UserDefaults.standard.string(forKey: "snapshotMachine") != nil, !Snapshot.probesSimulatorLatency else { return nil }
 
         return SimulatorHelperClient.executable
     }
 
+    var isReachable: Bool { !isRemote || connection?.sharesSimulators == true }
+
+    var remoteState: RemoteSimulatorState {
+        RemoteSimulatorState(hasSimctl: hasSimctl, axePath: axePath, devices: devices, ownership: ownership, transitions: transitions, displays: activeDisplays, capRefusal: capRefusal)
+    }
+
+    /// Returns the sessions whose device has just booted.
+    func mirror(_ state: RemoteSimulatorState) -> [String] {
+        let wasRunning = Set(devices.filter(\.isBooted).map(\.udid))
+        let booted = devices.isEmpty ? [] : state.devices.filter { $0.isBooted && !wasRunning.contains($0.udid) }
+        hasSimctl = state.hasSimctl
+        axePath = state.axePath
+        devices = state.devices
+        ownership = state.ownership
+        transitions = state.transitions
+        activeDisplays = state.displays
+        if let capRefusal, errorMessage == capRefusal.message { errorMessage = state.capRefusal?.message }
+        capRefusal = state.capRefusal
+        for (udid, display) in state.displays { screenSizes[udid] = display.points }
+        return booted.compactMap { ownership.session(owning: $0.udid) }
+    }
+
+    /// Nil when the simulators are on this Mac.
+    private func forward(_ action: RemoteSimulatorAction) async -> RemoteSimulatorResult? {
+        guard isRemote else { return nil }
+        guard let connection else { return RemoteSimulatorResult(error: "That Mac was removed.") }
+
+        let result = await connection.simulator(action)
+        switch action {
+        case .create, .boot, .shutDown, .delete, .toggleAppearance: errorMessage = result.error
+        case .refresh, .pick: if let error = result.error { errorMessage = error }
+        case .hinge, .axe, .screenshot, .chrome, .dismissCapRefusal: break
+        }
+        return result
+    }
+
     func detect() async {
-        guard !hasSimctl else { return }
+        guard !isRemote, !hasSimctl else { return }
 
         let selected = await SimctlRunner.run(executable: "/usr/bin/xcode-select", arguments: ["-p"], timeout: .seconds(5))
         developerDirectory = selected.output.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -281,6 +322,7 @@ final class SimulatorModel {
             return .success("")
         }
         #endif
+        if let result = await forward(.axe(udid: udid, arguments: arguments)) { return result.outcome }
         guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with brew install axe")) }
 
         // AXe 1 reports success on an iPhone Duo without the touch arriving.
@@ -305,8 +347,8 @@ final class SimulatorModel {
         return result.status == 0 ? SimulatorDisplay.integrated(devicectl: Data(result.output.utf8)) : []
     }
 
-    private func loadActiveDisplay(of udid: String) async {
-        guard !singleScreenDevices.contains(udid) else { return }
+    func loadActiveDisplay(of udid: String) async {
+        guard !isRemote, !singleScreenDevices.contains(udid) else { return }
 
         let displays = await Self.displays(of: udid)
         if displays.count == 1 { singleScreenDevices.insert(udid) }
@@ -317,6 +359,8 @@ final class SimulatorModel {
     }
 
     func setHinge(_ hinge: SimulatorHinge, of udid: String) async -> Result<String, SimulatorError> {
+        if let result = await forward(.hinge(udid: udid, hinge: hinge)) { return result.outcome }
+
         await loadActiveDisplay(of: udid)
         guard activeDisplays[udid] != nil else { return .failure(SimulatorError("This simulator has one screen and no hinge")) }
 
@@ -344,14 +388,30 @@ final class SimulatorModel {
 
         defer { loadingChromes.remove(typeID) }
 
+        if let result = await forward(.chrome(deviceTypeID: typeID)) {
+            guard result.error == nil else { return }
+
+            chromes[typeID] = await Task.detached { DeviceChromeLoader.load(files: result.files) }.value
+            return
+        }
+
+        chromes[typeID] = await loadedChrome(typeID) { DeviceChromeLoader.load(profileBundle: $0, developerDirectory: $1) } ?? []
+    }
+
+    func chromeFiles(for typeID: String) async -> [String: Data] {
+        await loadedChrome(typeID) { DeviceChromeLoader.files(profileBundle: $0, developerDirectory: $1) } ?? [:]
+    }
+
+    private func loadedChrome<Loaded: Sendable>(_ typeID: String, load: @escaping @Sendable (_ bundle: String, _ developerDirectory: String) -> Loaded) async -> Loaded? {
         if deviceTypeBundles == nil {
             let types = await SimctlRunner.run(arguments: ["simctl", "list", "devicetypes", "--json"])
             deviceTypeBundles = types.status == 0 ? SimulatorCatalog.deviceTypeBundles(from: Data(types.output.utf8)) : nil
         }
 
-        let bundle = deviceTypeBundles?[typeID]
+        guard let bundle = deviceTypeBundles?[typeID] else { return nil }
+
         let developer = developerDirectory
-        chromes[typeID] = await Task.detached { bundle.map { DeviceChromeLoader.load(profileBundle: $0, developerDirectory: developer) } ?? [] }.value
+        return await Task.detached { load(bundle, developer) }.value
     }
 
     func chrome(for device: SimulatorDevice?, aspect: CGFloat?) -> DeviceChromeArt? {
@@ -370,6 +430,8 @@ final class SimulatorModel {
 
     @discardableResult
     func refresh() async -> SimulatorError? {
+        if let result = await forward(.refresh) { return result.error.map(SimulatorError.init) }
+
         axePath = AxeRunner.locate(in: axeSearchPath)
         let result = await SimctlRunner.run(arguments: ["simctl", "list", "devices", "--json"])
         guard result.status == 0, let listed = try? SimulatorCatalog.allDevices(from: Data(result.output.utf8)) else {
@@ -409,12 +471,15 @@ final class SimulatorModel {
     func clearCapRefusal() {
         guard let capRefusal else { return }
 
+        if isRemote { Task { await forward(.dismissCapRefusal) } }
         if errorMessage == capRefusal.message { errorMessage = nil }
         self.capRefusal = nil
     }
 
     @discardableResult
     func createDevice(for session: String) async -> String? {
+        if let result = await forward(.create(session: session)) { return result.output.isEmpty ? nil : result.output }
+
         errorMessage = nil
         let runtimes = await SimctlRunner.run(arguments: ["simctl", "list", "runtimes", "--json"])
         guard runtimes.status == 0, let pair = SimulatorCatalog.creationPair(runtimes: Data(runtimes.output.utf8)) else {
@@ -430,13 +495,15 @@ final class SimulatorModel {
         }
 
         ownership.claim(udid: udid, session: session, created: true)
-        frames.clear()
+        if liveUDID == nil { frames.clear() }
         await refresh()
         return udid
     }
 
     @discardableResult
     func boot(udid: String?, for session: String) async -> Result<String, SimulatorError> {
+        if let result = await forward(.boot(udid: udid, session: session)) { return result.outcome }
+
         let task = Task { [previous = bootTask] in
             _ = await previous?.value
             return await performBoot(udid: udid, for: session)
@@ -500,6 +567,8 @@ final class SimulatorModel {
     }
 
     func shutdown(udid: String) async {
+        guard await forward(.shutDown(udid: udid)) == nil else { return }
+
         errorMessage = nil
         transitions[udid] = "Shutting Down"
         defer { transitions[udid] = nil }
@@ -517,6 +586,7 @@ final class SimulatorModel {
     }
 
     func delete(udid: String, for session: String) async {
+        guard await forward(.delete(udid: udid, session: session)) == nil else { return }
         guard ownership.canDelete(session: session, udid: udid) else {
             errorMessage = "Berth only deletes simulators it created for this session"
             return
@@ -538,7 +608,8 @@ final class SimulatorModel {
         guard ownership.sessionDevice(for: session) != udid else { return }
 
         ownership.claim(udid: udid, session: session, created: false)
-        frames.clear()
+        if liveUDID == nil { frames.clear() }
+        if isRemote { Task { await forward(.pick(udid: udid, session: session)) } }
     }
 
     func refreshFrame(of udid: String) async {
@@ -548,7 +619,8 @@ final class SimulatorModel {
     }
 
     func showLive(of udid: String, scale: SimulatorScale) async {
-        guard !Task.isCancelled else { return }
+        let connection = connection
+        guard !Task.isCancelled, !isRemote || connection != nil else { return }
 
         stopStream()
         let liveID = UUID()
@@ -569,7 +641,7 @@ final class SimulatorModel {
             for attempt in 1...2 {
                 let client = SimulatorHelperClient()
                 helper = client
-                let reason = await client.run(executable: executable, udid: udid, display: activeDisplay) { event in
+                let reason = await client.run(executable: executable, udid: udid, display: activeDisplay, on: connection) { event in
                     guard self.liveID == liveID else { return }
 
                     switch event {
@@ -597,7 +669,7 @@ final class SimulatorModel {
                 if attempt == 2 {
                     helperFailed = true
                     let reason = reason.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                    streamNote = hasAXe && activeDisplay == nil ? "\(reason), so input and the live view use AXe." : "\(reason)."
+                    streamNote = hasAXe && activeDisplay == nil && !isRemote ? "\(reason), so input and the live view use AXe." : "\(reason)."
                     break
                 }
 
@@ -607,7 +679,7 @@ final class SimulatorModel {
         }
 
         // AXe streams one chosen screen at about one frame a second.
-        if activeDisplay == nil, let axePath {
+        if activeDisplay == nil, !isRemote, let axePath {
             Task { _ = await loadScreenSize(of: udid) }
             for attempt in 1...2 {
                 let live = SimulatorStream()
@@ -748,7 +820,7 @@ final class SimulatorModel {
         savingScreenshots.insert(path)
         defer { savingScreenshots.remove(path) }
 
-        switch await Self.writeScreenshot(of: device.udid, to: path, mask: "black") {
+        switch await writeScreenshot(of: device.udid, to: path, mask: "black") {
         case let .failure(error): errorMessage = error.message
 
         case .success:
@@ -761,10 +833,17 @@ final class SimulatorModel {
         }
     }
 
-    static func writeScreenshot(of udid: String, to path: String, mask: String? = nil) async -> Result<String, SimulatorError> {
+    func writeScreenshot(of udid: String, to path: String, mask: String? = nil) async -> Result<String, SimulatorError> {
+        if let result = await forward(.screenshot(udid: udid)) {
+            guard let image = result.files[RemoteSimulatorResult.screenshotFile] else { return .failure(SimulatorError(result.error ?? "Could not save the screenshot")) }
+
+            let isSaved = await Task.detached { (try? image.write(to: URL(filePath: path))) != nil }.value
+            return isSaved ? .success(path) : .failure(SimulatorError("Could not save the screenshot"))
+        }
+
         let options = ["--type=png"] + (mask.map { ["--mask=\($0)"] } ?? []) + [path]
         var result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot"] + options)
-        if result.status != 0, let display = await SimulatorDisplay.inUse(among: displays(of: udid)) {
+        if result.status != 0, let display = await SimulatorDisplay.inUse(among: Self.displays(of: udid)) {
             result = await SimctlRunner.run(arguments: ["simctl", "io", udid, "screenshot", "--display=\(display.id)"] + options)
         }
         guard result.status == 0 else { return .failure(SimulatorError(result.output.isEmpty ? "Could not save the screenshot" : result.output)) }
@@ -776,7 +855,7 @@ final class SimulatorModel {
     }
 
     func toggleAppearance(of udid: String) async {
-        guard changingAppearances.insert(udid).inserted else { return }
+        guard await forward(.toggleAppearance(udid: udid)) == nil, changingAppearances.insert(udid).inserted else { return }
 
         defer { changingAppearances.remove(udid) }
         errorMessage = nil
@@ -838,7 +917,7 @@ final class SimulatorModel {
         let path = FileManager.default.temporaryDirectory.appending(path: "berth-simulator-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: path) }
 
-        guard case .success = await Self.writeScreenshot(of: udid, to: path.path, mask: "black") else { return }
+        guard case .success = await writeScreenshot(of: udid, to: path.path, mask: "black") else { return }
 
         let image = await Task.detached { CGImageSourceCreateWithURL(path as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }.value
         if self.liveID == liveID, !Task.isCancelled, let image { frames.push(image) }
@@ -846,6 +925,8 @@ final class SimulatorModel {
 }
 
 extension Store {
+    var simulator: SimulatorModel { sessionTab?.remote?.connection.simulator ?? localSimulator }
+
     var isSimulatorAvailable: Bool {
         UserDefaults.standard.bool(forKey: SimulatorSettings.enabledKey) && simulator.hasSimctl
     }

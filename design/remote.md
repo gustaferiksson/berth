@@ -112,4 +112,7 @@ A Mac shows and drives the sessions of another Mac over the same server, address
 - A terminal is the other Mac's session host, joined as a guest (`HostFrame.join`), so both Macs show the same screen. The window has the size of the Mac that typed last. Guests get no terminal queries, so only one side answers them.
 - Files and images dropped on or pasted into a remote terminal are copied to the other Mac's upload folder and pasted as the path there.
 - A Mac never passes on sessions it got from another Mac.
+- Simulators stay on the Mac that runs the session. `Store.simulator` is the `SimulatorModel` of the shown session's Mac, `Store.localSimulator` this one's. A `MachineConnection` has a model that mirrors the other Mac's `RemoteSimulatorState` and sends each action there (`forward`), where `RemoteSimulators` checks and runs it. The other Mac decides about ownership and the running limit, and its own `simulatorEnabled` only concerns its own pane and agents.
+- The live view is HEVC in binary WebSocket messages (`SimulatorVideo`). At most three frames are unacknowledged, and the bit rate (2 to 20 Mbit/s) follows how late the acknowledgements are. A still screen sends nothing. Simulator surfaces are sRGB with BT.709 primaries.
+- A device takes one helper at a time, so views on both Macs follow the same `SimulatorHelperClient`.
 - The server's listener delivers pings as messages even with `autoReplyPing`; `receive(on:)` skips them.

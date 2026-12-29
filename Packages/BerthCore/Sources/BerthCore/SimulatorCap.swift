@@ -1,5 +1,5 @@
 public enum SimulatorCap: Equatable, Sendable {
-    public struct Refusal: Equatable, Sendable {
+    public struct Refusal: Codable, Equatable, Sendable {
         public let message: String
         public let oldestBootedByBerth: SimulatorDevice?
     }

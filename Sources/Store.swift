@@ -137,7 +137,7 @@ final class Store {
         return .handled
     }
 
-    @ObservationIgnored lazy var simulator = SimulatorModel()
+    @ObservationIgnored lazy var localSimulator = SimulatorModel()
 
     var tabs = UniqueList<Tab>() {
         didSet {

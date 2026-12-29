@@ -45,7 +45,11 @@ struct PaneHost: View {
             .opacity(isTerminal ? 1 : 0)
             if store.sessionPane == .browser { BrowserPane(store: store) }
             if store.sessionPane == .tasks, !store.isHarborShown { BackgroundTaskPane(store: store) }
-            if store.sessionPane == .simulator, store.shownPane == .simulator { SimulatorPane(store: store) }
+            if store.sessionPane == .simulator, store.shownPane == .simulator {
+                SimulatorPane(store: store)
+                    // swiftlint:disable:next rekeyed_subtree - changes only between Macs, and the screen view keeps the frame sink it was made with
+                    .id(ObjectIdentifier(store.simulator))
+            }
         }
         .hotReloadable()
         .environment(store)
@@ -121,7 +125,10 @@ struct ModeSwitcher: View {
             .frame(minWidth: minimumWidth, minHeight: 24)
             .fixedSize()
             .task(id: isSimulatorEnabled) {
-                if isSimulatorEnabled { await store.simulator.detect() }
+                guard isSimulatorEnabled else { return }
+
+                for connection in store.machines.connections { connection.watchSimulators() }
+                await store.localSimulator.detect()
             }
     }
 }

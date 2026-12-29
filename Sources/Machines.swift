@@ -30,6 +30,11 @@ final class Machines {
 
     func connect(to machine: Machine, token: @escaping () async -> String?) {
         let connection = MachineConnection(machine: machine, token: token) { [weak self] in self?.store.apply($0, of: $1) }
+        connection.onSimulatorBoot = { [weak self] session in
+            guard let store = self?.store, store.canShowAgentSimulator(in: session) else { return }
+
+            store.showSimulatorPane()
+        }
         connections.append(connection)
         connection.connect()
     }
