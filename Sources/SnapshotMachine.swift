@@ -21,7 +21,7 @@ extension Snapshot {
             fflush(stdout)
             for _ in 0..<120 where !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/stop") { try? await Task.sleep(for: .seconds(1)) }
             if machineReview != nil {
-                ProcessAncestry.hangUpDescendants()
+                for socket in store.tabs.compactMap({ store.hostSocket(of: $0.id) }) { SessionHost.hangUp(socketPath: socket) }
                 exit(0)
             }
             print("machine server ends with \(store.tabs.count) tabs, flagged \(store.flaggedIDs.count), pinned \(store.pinnedIDs.count)")
