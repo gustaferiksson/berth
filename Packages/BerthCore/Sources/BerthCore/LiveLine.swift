@@ -22,7 +22,7 @@ public extension RecentEntries {
     }
 }
 
-public enum LiveLine: Equatable, Sendable {
+public enum LiveLine: Codable, Equatable, Sendable {
     case doing(String)
     case waitsFor(String)
 

@@ -32,6 +32,8 @@ struct BrowserPane: View {
                         Label("New Tab", systemImage: "globe")
                     } description: {
                         Text("Type an address, or words to search with \(BrowserSearch(rawValue: UserDefaults.standard.string(forKey: BrowserModel.searchKey) ?? "")?.title ?? BrowserSearch.duckDuckGo.title)")
+                    } actions: {
+                        VStack { BrowserRemotePages(browser: browser) }
                     }
                 }
             }
@@ -237,10 +239,11 @@ struct BrowserHeader: View {
 
     private func navigationHistory(_ items: some RandomAccessCollection<WKBackForwardListItem>, in tab: BrowserTab) -> some View {
         ForEach(items.prefix(20), id: \.self) { item in
-            Button(item.title.flatMap { $0.isEmpty ? nil : $0 } ?? item.url.host(percentEncoded: false) ?? item.url.absoluteString) {
+            let url = tab.original(item.url)
+            Button(item.title.flatMap { $0.isEmpty ? nil : $0 } ?? url.host(percentEncoded: false) ?? url.absoluteString) {
                 tab.loadedWebView?.go(to: item)
             }
-            .help(item.url.absoluteString)
+            .help(url.absoluteString)
         }
     }
 
@@ -269,9 +272,9 @@ struct BrowserHeader: View {
 
     private var shareMenu: some View {
         Menu {
-            if let url = tab?.url {
+            if let tab, let url = tab.url {
                 ShareLink(item: url).help("Share this page")
-                BrowserLinkActions(browser: browser, url: url)
+                BrowserLinkActions(browser: browser, tab: tab, url: url)
             }
         } label: {
             Self.controlIcon("square.and.arrow.up")
@@ -300,6 +303,7 @@ struct BrowserHeader: View {
                 }
                 .help(tab.displayTitle)
             }
+            BrowserRemotePages(browser: browser)
             if let key = browser.sessionKey {
                 BrowserAgentAccessButton(browser: browser, key: key)
             }
@@ -310,7 +314,7 @@ struct BrowserHeader: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("Tab Overview")
-        .disabled(tabs.isEmpty)
+        .disabled(tabs.isEmpty && browser.remotePages.isEmpty)
         .help("Show all tabs")
     }
 
@@ -623,7 +627,7 @@ private struct BrowserHeaderTab: View {
                 } else {
                     Button("Pin Tab") { browser.pin(tab) }
                 }
-                if let url = tab.url { BrowserLinkActions(browser: browser, url: url) }
+                if let url = tab.url { BrowserLinkActions(browser: browser, tab: tab, url: url) }
                 BrowserAgentAccessButton(browser: browser, key: key)
                 if let reorder {
                     Divider()
@@ -931,7 +935,7 @@ private struct BrowserAddressField: View {
                             if tab?.canGoBack == true || tab?.canGoForward == true { Divider() }
                         }
                         ShareLink(item: url).help("Share this page")
-                        BrowserLinkActions(browser: browser, url: url)
+                        if let tab { BrowserLinkActions(browser: browser, tab: tab, url: url) }
                         Button("History", systemImage: AppAction.showBrowserHistory.symbol) { browser.perform(.showBrowserHistory) }
                         if developerTools, tab?.canShowInspector == true {
                             let action = AppAction.showWebInspector
@@ -1196,11 +1200,13 @@ private struct BrowserFavicon: View {
 
 private struct BrowserLinkActions: View {
     let browser: BrowserModel
+    let tab: BrowserTab
     let url: URL
 
     var body: some View {
         Button("Open in Default Browser") { browser.openOutside(url) }
-            .help("Open in Default Browser")
+            .disabled(tab.isTunnelled)
+            .help(tab.isTunnelled ? "Only Berth can open this page, because its server runs on another Mac" : "Open in Default Browser")
         Button("Copy Link") { copyToPasteboard(url.absoluteString) }
             .help("Copy Link")
     }

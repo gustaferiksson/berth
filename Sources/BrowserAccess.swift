@@ -31,6 +31,8 @@ final class BrowserAccess {
         let session: SessionSummary?
         let folder: String
         let url: String?
+        /// Set for an agent on another Mac, which decides there.
+        var answer: ((Decision) -> Void)?
     }
 
     enum Subject {
@@ -99,7 +101,6 @@ final class BrowserAccess {
     let subject: Subject
     private(set) var decisions: [String: Decision] = [:]
     private(set) var requests: [Request] = []
-    @ObservationIgnored var answerElsewhere: (Request, Decision) -> Void = { _, _ in }
     @ObservationIgnored private var waiters: [String: [CheckedContinuation<Decision?, Never>]] = [:]
 
     var policy: AgentBrowserPolicy {
@@ -140,17 +141,22 @@ final class BrowserAccess {
         guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
 
         requests.remove(at: index)
-        if let decision {
-            decisions[request.key] = decision
-            answerElsewhere(request, decision)
+        if let answer = request.answer {
+            if let decision { answer(decision) }
+            return
         }
+
+        if let decision { decisions[request.key] = decision }
         for waiter in waiters.removeValue(forKey: request.key) ?? [] { waiter.resume(returning: decision) }
     }
 
-    func mirror(_ waiting: [Request]) {
+    func show(_ shown: [Request], from machine: String) {
         let known = Set(requests.map(\.id))
-        requests = waiting
-        for request in waiting where !known.contains(request.id) { notifyIfInactive(request) }
+        let others = requests.filter { MachinePath.split($0.folder)?.machine != machine }
+        guard !shown.isEmpty || others.count != requests.count else { return }
+
+        requests = others + shown
+        for request in shown where !known.contains(request.id) { notifyIfInactive(request) }
     }
 
     func decide(_ decision: Decision, for key: String) {

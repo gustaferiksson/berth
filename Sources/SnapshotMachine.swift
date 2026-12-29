@@ -3,6 +3,7 @@ import AppKit
 import BerthCore
 import Foundation
 import GhosttyTerminal
+import WebKit
 
 extension Snapshot {
     /// `server` shares the sessions of its temporary home, `client` opens them as another Mac would.
@@ -12,6 +13,12 @@ extension Snapshot {
             launchCommandOverride = "/bin/sh -c 'echo agent-marker; exec cat'"
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
+            do { try SnapshotDevServer.start() } catch { fail("no dev server: \(error)") }
+            Task { await openAgentPage(store: store) }
+            store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle") }
+            store.fakeLiveLines = Dictionary(store.fakeLiveSessions.map { ($0.sessionId, .doing("Checking the tides")) }) { first, _ in first }
+            store.liveLines = store.fakeLiveLines
+            store.refreshLive()
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
             let own = store.localSimulator
@@ -41,10 +48,10 @@ extension Snapshot {
         }
 
         func screen() -> String { store.tabs.first { $0.id == store.selectedTabID }?.remote?.session.readViewportText() ?? "" }
-        func check(_ label: String, within seconds: Double = 15, _ condition: () -> Bool) async {
+        func check(_ label: String, within seconds: Double = 15, _ condition: () async -> Bool) async {
             let deadline = Date.now.addingTimeInterval(seconds)
-            while !condition(), Date.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
-            guard condition() else { fail("machine \(label) FAIL, connection \(store.machines.connections.first.map { "\($0.state), \($0.sessions.count) sessions, \($0.tabs.count) tabs" } ?? "none"), problem \(store.tabs.first { $0.id == store.selectedTabID }?.remote?.problem ?? "none"), screen \(screen().debugDescription)") }
+            while await !condition(), Date.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+            guard await condition() else { fail("machine \(label) FAIL, connection \(store.machines.connections.first.map { "\($0.state), \($0.sessions.count) sessions, \($0.tabs.count) tabs" } ?? "none"), problem \(store.tabs.first { $0.id == store.selectedTabID }?.remote?.problem ?? "none"), page \(store.browser.shownTab.map { "\($0.loadedWebView?.url?.absoluteString ?? "none"), loading \($0.isLoading), \($0.loadError?.explanation ?? "no error")" } ?? "none"), screen \(screen().debugDescription)") }
 
             print("machine \(label) PASS")
         }
@@ -59,6 +66,7 @@ extension Snapshot {
         guard let session = store.activeSessions.first(where: { MachinePath.isElsewhere($0.cwd) }) else { fail("no session") }
 
         print("session \(session.title), \(MachinePath.display(session.cwd))")
+        await check("says what it is doing") { store.liveLines[session.id] == .doing("Checking the tides") }
         await check("lists its terminals") { store.terminals.contains { $0.remote != nil } }
         store.pin(session.id)
         await check("shares a pin") { connection.marks[session.id]?.isPinned == true }
@@ -79,7 +87,9 @@ extension Snapshot {
         pasteboard.writeObjects([file as NSURL])
         _ = store.tabs.first { $0.id == store.selectedTabID }?.remote?.pasteFiles(from: pasteboard)
         await check("copies a file") { screen().replacing("\n", with: "").contains("machine-note.txt") }
+        if store.isConversationEnabled { await checkConversation(of: session, on: connection, store: store, screen: screen) { await check($0, within: $1, $2) } }
         if let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { try? png.write(to: output) }
+        store.setConversation(false)
 
         store.newTerminal()
         await check("starts a terminal there") { store.tabs.first { $0.id == store.selectedTabID }?.kind == .shell && !screen().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -91,6 +101,8 @@ extension Snapshot {
         store.tabs.first { $0.id == shell }?.terminal.paste(text: "back-again")
         await check("shows the terminal again") { screen().contains("back-again") }
         connection.disconnect()
+        let lost = await store.submit("lost", files: [], to: session.id)
+        await check("refuses a message while disconnected") { if case .refused = lost { true } else { false } }
         store.flag(session.id)
         store.newTerminal()
         let offline = store.selectedTabID
@@ -104,15 +116,18 @@ extension Snapshot {
         try? await Task.sleep(for: .seconds(2))
         connection.connect()
         await check("ends the terminal there") { connection.state == .connected && connection.tabs.count == 2 }
+        await checkMachineBrowser(store: store, session: session.id, connection: connection) { await check($0, $1) }
+        await checkMachineAgent(store: store, session: session.id, connection: connection) { await check($0, $1) }
         await finish(store)
     }
 
     private static func probeSimulator(_ udid: String, on connection: MachineConnection, session: String, store: Store, window: NSWindow, output: URL, check: (String, () -> Bool) async -> Void) async {
         let model = connection.simulator
-        await check("asks for its agent’s simulator access") { model.access.requests.first.map { MachinePath.isElsewhere($0.folder) && $0.session?.id == session } == true }
+        let access = store.localSimulator.access
+        await check("asks for its agent’s simulator access") { access.requests.first.map { MachinePath.isElsewhere($0.folder) && $0.session?.id == session } == true }
         try? await Task.sleep(for: .milliseconds(500))
         if let image = image(of: window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { try? png.write(to: output.deletingPathExtension().appendingPathExtension("access.png")) }
-        if let request = model.access.requests.first { model.access.resolve(request, with: .allowed) }
+        if let request = access.requests.first { access.resolve(request, with: .allowed) }
         await check("lists its simulators") { store.isSimulatorAvailable && store.simulator === model && model.devices.contains { $0.udid == udid && $0.isBooted } }
         guard let device = model.devices.first(where: { $0.udid == udid }) else { fail("no simulator") }
 
@@ -197,6 +212,44 @@ extension Snapshot {
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         CIContext().render(image, toBitmap: &bytes, rowBytes: width * 4, bounds: middle, format: .RGBA8, colorSpace: space)
         return bytes
+    }
+
+    private static func checkConversation(of session: SessionSummary, on connection: MachineConnection, store: Store, screen: @escaping () -> String, check: (String, Double, () -> Bool) async -> Void) async {
+        store.setConversation(true)
+        guard let tab = store.sessionTab, let home = connection.home.flatMap({ MachinePath.split($0)?.path }), let folder = MachinePath.split(session.cwd)?.path else { fail("no session tab") }
+
+        func text() -> String { store.conversationModels[tab.id]?.turns.flatMap { [$0.prompt?.text ?? ""] + $0.parts.map { if case let .reply(entry) = $0 { entry.text } else { "" } } }.joined(separator: "\n") ?? "" }
+        await check("shows the conversation", 15) { text().contains("The charts are tidy.") }
+        guard let model = store.conversationModels[tab.id] else { fail("no conversation") }
+
+        let transcript = URL(filePath: "\(home)/.claude/projects/\(folder.replacing("/", with: "-"))/\(session.id).jsonl")
+        if let handle = try? FileHandle(forWritingTo: transcript), (try? handle.seekToEnd()) != nil {
+            try? handle.write(contentsOf: Data((#"{"type":"assistant","uuid":"later","timestamp":"\#(Date.now.formatted(.iso8601))","message":{"id":"later","role":"assistant","content":[{"type":"text","text":"Written while watched."}]}}"# + "\n").utf8))
+        }
+        await check("follows the conversation", 15) { text().contains("Written while watched.") }
+
+        let output = await model.toolOutput(of: "tool-1")?.text
+        await check("reads a tool’s whole output", 1) { output?.contains("line 900") == true }
+        let image = await model.promptImage(entryID: "prompt-1", index: 0)
+        await check("reads an image from a prompt", 1) { image != nil }
+        model.openAgent(agentID: "tides", toolUseID: nil)
+        await check("opens a subagent", 15) { model.openSubagent?.turns.isEmpty == false }
+        model.openSubagent = nil
+        let commands: [SlashCommand] = await connection.ask(.commands(folder: folder, agent: .claude), of: "") ?? []
+        await check("lists its slash commands", 1) { commands.contains { $0.name == "/tidy" } }
+        let files: [String] = await connection.ask(.files(folder: folder), of: "") ?? []
+        await check("completes its files", 1) { files.contains("tides.txt") }
+        await check("knows which mentioned files are there", 1) {
+            let mentions = model.turns.first?.prompt.map { PromptMentions.resolve($0.text, folder: session.cwd, reported: $0.mentions).occurrences.map(\.mention.exists) }
+            return mentions == [true, false]
+        }
+
+        let picture = URL.temporaryDirectory.appending(path: "machine-picture.png")
+        try? NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?.representation(using: .png, properties: [:])?.write(to: picture)
+        model.append([picture])
+        model.setText(model.draft.text + "sent-from-afar")
+        await model.send()
+        await check("sends a message with an image", 15) { screen().contains("sent-from-afar") && screen().replacing("\n", with: "").contains("machine-picture.png") && model.notice == nil }
     }
 
     private static func finish(_ store: Store) async -> Never {

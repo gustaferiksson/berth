@@ -63,6 +63,9 @@ final class RemoteServer {
         var lastLibrary: RemoteLibrary?
         var isSendingLibrary = false
         var marksReceived = 0
+        var watchesTranscripts = false
+        var watchesProgress = false
+        var lastProgress: SessionProgress?
         var browserSession: String?
         var browserTabs: Data?
     }
@@ -83,6 +86,7 @@ final class RemoteServer {
     @ObservationIgnored let push: RemotePush
     @ObservationIgnored private let terminals: RemoteTerminals
     @ObservationIgnored private let simulators: RemoteSimulators
+    @ObservationIgnored private let sessions: RemoteSessions
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var watcher: FileWatcher?
@@ -95,6 +99,7 @@ final class RemoteServer {
     @ObservationIgnored private var lastAccess: Data?
     @ObservationIgnored private var libraryObservation = 0
     @ObservationIgnored private var simulatorObservation = 0
+    @ObservationIgnored private var progressObservation = 0
     @ObservationIgnored private var announcedAccess: Set<String> = []
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var token = ""
@@ -119,6 +124,7 @@ final class RemoteServer {
         push = RemotePush(store: store)
         terminals = RemoteTerminals(store: store)
         simulators = RemoteSimulators(store: store)
+        sessions = RemoteSessions(store: store)
         imageCache.totalCostLimit = 64 << 20
     }
 
@@ -138,7 +144,7 @@ final class RemoteServer {
 
         let websocket = NWProtocolWebSocket.Options()
         websocket.autoReplyPing = true
-        websocket.maximumMessageSize = 1 << 20
+        websocket.maximumMessageSize = RemoteLibrary.maxMessageBytes
         websocket.setClientRequestHandler(.main) { _, headers in
             NWProtocolWebSocket.Response(status: headers.contains { $0.name.caseInsensitiveCompare("Origin") == .orderedSame } ? .reject : .accept, subprotocol: nil)
         }
@@ -179,7 +185,12 @@ final class RemoteServer {
             Store.codexDirectory.appending(path: "sessions"),
             Store.antigravityDirectory.appending(path: "brain"),
         ]
-        watcher = FileWatcher(paths: paths.map(\.path), latency: 0.3) { [weak self] _ in self?.streamTranscripts() }
+        watcher = FileWatcher(paths: paths.map(\.path), latency: 0.3) { [weak self] paths in
+            guard let self else { return }
+
+            streamTranscripts()
+            for client in clients.values where sharesTerminals && client.watchesTranscripts { terminals.send(.transcriptsChanged(paths: paths), to: client.connection) }
+        }
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: nil) { [weak self] _ in
             Task { @MainActor in self?.updateOptionalFeatures() }
         }
@@ -195,6 +206,7 @@ final class RemoteServer {
     private func stop() {
         terminals.leaveAll()
         simulators.closeAll()
+        sessions.forget()
         listener?.cancel()
         listener = nil
         watcher = nil
@@ -242,7 +254,11 @@ final class RemoteServer {
             MainActor.assumeIsolated {
                 guard let self, error == nil, let data, !data.isEmpty, self.clients[ObjectIdentifier(connection)] != nil else { return connection.cancel() }
 
-                if opcode != .ping, opcode != .pong { self.handle(data, from: connection) }
+                if opcode == .binary, self.clients[ObjectIdentifier(connection)]?.isAuthenticated == true, let frame = TunnelFrame(data) {
+                    self.terminals.receive(frame, from: connection)
+                } else if opcode != .ping, opcode != .pong {
+                    self.handle(data, from: connection)
+                }
                 self.receive(on: connection)
             }
         }
@@ -440,29 +456,45 @@ final class RemoteServer {
         case let .blocked(sessionID, reason, date):
             recordBlocked(reason, in: sessionID, at: date)
 
-        case .mac(.simulatorWatch):
-            guard RemoteTerminals.isShared else { return }
-
-            clients[id]?.wantsSimulators = true
-            clients[id]?.lastSimulators = nil
-            Task {
-                await store.localSimulator.detect()
-                // Without Xcode, xcrun asks to install the developer tools.
-                if store.localSimulator.hasSimctl { await store.localSimulator.refresh() }
-                observeSimulators()
-            }
-
         case let .mac(message):
             guard RemoteTerminals.isShared else { return }
-            guard case .library = message else {
-                if case .marks = message { clients[id]?.marksReceived += 1 }
-                simulators.handle(message, from: connection)
-                return terminals.handle(message, from: connection)
-            }
 
-            clients[id]?.library = [:]
-            clients[id]?.lastLibrary = nil
-            observeLibrary()
+            switch message {
+            case .library:
+                clients[id]?.library = [:]
+                clients[id]?.lastLibrary = nil
+                observeLibrary()
+
+            case let .session(callID, sessionID, call):
+                Task { await send(sessions.answer(call, id: callID, of: sessionID), to: connection) }
+
+            case let .watchTranscripts(isOn):
+                clients[id]?.watchesTranscripts = isOn
+
+            case .watchProgress:
+                clients[id]?.watchesProgress = true
+                observeProgress()
+
+            case .simulatorWatch:
+                clients[id]?.wantsSimulators = true
+                clients[id]?.lastSimulators = nil
+                Task {
+                    await store.localSimulator.detect()
+                    // Without Xcode, xcrun asks to install the developer tools.
+                    if store.localSimulator.hasSimctl { await store.localSimulator.refresh() }
+                    observeSimulators()
+                }
+
+            case .simulatorAction, .simulatorOpen, .simulatorShown, .simulatorInput, .simulatorClose:
+                simulators.handle(message, from: connection)
+
+            case .marks:
+                clients[id]?.marksReceived += 1
+                terminals.handle(message, from: connection)
+
+            default:
+                terminals.handle(message, from: connection)
+            }
 
         case let .commands(sessionID):
             Task { await sendCommands(of: sessionID, to: connection) }
@@ -1014,7 +1046,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1079,7 +1111,7 @@ final class RemoteServer {
 
     private var accessRequests: [(access: BrowserAccess, request: BrowserAccess.Request, remote: RemoteAccessRequest)] {
         [store.browser.access, store.localSimulator.access].flatMap { access in
-            access.requests.map { request in
+            access.requests.filter { !MachinePath.isElsewhere($0.folder) }.map { request in
                 (access, request, RemoteAccessRequest(id: request.id.uuidString, subject: access.subject == .browser ? .browser : .simulator, title: request.title, folder: request.folder, url: request.url, sessionID: request.session?.id ?? request.key))
             }
         }
@@ -1145,6 +1177,22 @@ final class RemoteServer {
         for (id, client) in clients where client.wantsSimulators && client.lastSimulators != state {
             clients[id]?.lastSimulators = state
             send(data, to: client.connection)
+        }
+    }
+
+    private func observeProgress() {
+        guard listener != nil, sharesTerminals, clients.values.contains(where: \.watchesProgress) else { return }
+
+        progressObservation += 1
+        let observation = progressObservation
+        let progress = withObservationTracking {
+            terminals.progress
+        } onChange: { [weak self] in
+            Task { @MainActor in if self?.progressObservation == observation { self?.observeProgress() } }
+        }
+        for (id, client) in clients where client.watchesProgress && client.lastProgress != progress {
+            clients[id]?.lastProgress = progress
+            terminals.send(.progress(progress), to: client.connection)
         }
     }
 

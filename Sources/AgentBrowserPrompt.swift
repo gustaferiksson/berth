@@ -66,6 +66,12 @@ struct AgentBrowserApproval: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                if let machine = MachinePath.split(request.folder)?.machine {
+                    Label("On \(machine)", systemImage: "desktopcomputer")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 if let url = request.url {
                     Label(url, systemImage: "globe")
                         .font(.caption.monospaced())

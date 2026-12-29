@@ -29,11 +29,20 @@ final class Machines {
     }
 
     func connect(to machine: Machine, token: @escaping () async -> String?) {
-        let connection = MachineConnection(machine: machine, token: token) { [weak self] in self?.store.apply($0, of: $1) }
+        let connection = MachineConnection(machine: machine, token: token) { [weak self] library, connection in
+            self?.store.apply(library, of: connection)
+        } onProgress: { [weak self] in
+            self?.store.refreshBackgroundWaits()
+            self?.store.refreshPullRequestWatches()
+        }
         connection.onSimulatorBoot = { [weak self] session in
             guard let store = self?.store, store.canShowAgentSimulator(in: session) else { return }
 
             store.showSimulatorPane()
+        }
+        connection.onTunnel = { [weak self] in self?.store.browser.reloadFailedPages(on: machine.id) }
+        connection.onAccessRequests = { [weak self, weak connection] requests in
+            if let connection { self?.store.show(requests, of: connection) }
         }
         connections.append(connection)
         connection.connect()
@@ -64,9 +73,11 @@ final class Machines {
 
         let connection = connections.remove(at: index)
         connection.disconnect()
+        connection.tunnel.stop()
         MachineToken.delete(id)
         save()
         for tab in store.tabs where tab.remote?.connection === connection { store.close(tab.id, cause: .terminalExit) }
+        store.browser.leave(id)
         store.refresh()
     }
 

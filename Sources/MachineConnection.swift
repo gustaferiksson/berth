@@ -2,6 +2,7 @@ import BerthCore
 import CryptoKit
 import Foundation
 import os
+import WebKit
 
 private let machineLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth", category: "machines")
 
@@ -28,18 +29,28 @@ final class MachineConnection: Identifiable {
     private(set) var state = State.connecting
     private(set) var home: String?
     private(set) var sharesSimulators = false
+    private(set) var pages: [RemotePage] = []
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
     @ObservationIgnored private(set) var repositories: [String: String] = [:]
     @ObservationIgnored private(set) var tabs: [RemoteTab] = []
     @ObservationIgnored var marks: [String: SessionMarks] = [:]
+    @ObservationIgnored private(set) lazy var tunnel = TunnelEntry(host: LoopbackRewrite(machine: machine.id).host) { [weak self] in self?.socket?.send(.data($0.encoded)) { _ in } }
+    @ObservationIgnored private(set) var redirects: WKContentRuleList?
+    @ObservationIgnored var onTunnel: () -> Void = {}
+    @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
+    @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
+    @ObservationIgnored private let onProgress: () -> Void
     @ObservationIgnored private var unconfirmedMarks: [String: SessionMarks] = [:]
     @ObservationIgnored private var marksSent = 0
     @ObservationIgnored private var surfaces: [String: RemoteSurface] = [:]
     @ObservationIgnored private var uploads: [String: CheckedContinuation<String, any Error>] = [:]
+    @ObservationIgnored private(set) var answersCalls = false
+    @ObservationIgnored private var calls: [UUID: CheckedContinuation<Data?, Never>] = [:]
+    @ObservationIgnored private var transcriptWatches: [UUID: ([String]) -> Void] = [:]
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
@@ -55,17 +66,17 @@ final class MachineConnection: Identifiable {
 
     var id: Machine.ID { machine.id }
 
-    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void) {
+    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void, onProgress: @escaping () -> Void) {
         self.machine = machine
         self.token = token
         self.onLibrary = onLibrary
+        self.onProgress = onProgress
     }
 
     func connect() {
         retry?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
-        failUploads()
-        endSimulators()
+        dropOpenWork()
         state = .connecting
         let socket = URLSession.shared.webSocketTask(with: machine.url)
         socket.maximumMessageSize = 64 << 20
@@ -82,8 +93,8 @@ final class MachineConnection: Identifiable {
         let open = socket
         socket = nil
         open?.cancel(with: .goingAway, reason: nil)
-        failUploads()
-        endSimulators()
+        dropOpenWork()
+        state = .unreachable
     }
 
     func reconnectIfNeeded() {
@@ -122,13 +133,36 @@ final class MachineConnection: Identifiable {
     }
 
     func send(_ message: MacClientMessage) {
-        send(remote: .mac(message))
+        send(RemoteClientMessage.mac(message))
     }
 
-    private func send(remote message: RemoteClientMessage) {
+    func send(_ message: RemoteClientMessage) {
         guard let socket, state == .connected, let data = try? Self.encoder.encode(message) else { return }
 
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
+    }
+
+    /// Nil when there is nothing there, when the connection is lost, and when that Mac's Berth is too old to answer.
+    func ask<Answer: Decodable & Sendable>(_ call: SessionCall, of sessionID: String) async -> Answer? {
+        guard let socket, state == .connected, answersCalls else { return nil }
+
+        let id = UUID()
+        guard let message = try? Self.encoder.encode(RemoteClientMessage.mac(.session(id: id, sessionID: sessionID, call: call))), message.count <= RemoteLibrary.maxMessageBytes else { return nil }
+
+        let answer = await withCheckedContinuation { continuation in
+            calls[id] = continuation
+            socket.send(.string(String(decoding: message, as: UTF8.self))) { _ in }
+        }
+        guard let answer else { return nil }
+
+        return await Self.decoded(answer)
+    }
+
+    /// Calls back with the transcripts that change there, and with none after a reconnect, when any may have.
+    func watchTranscripts(_ id: UUID, onChange: (([String]) -> Void)?) {
+        let wasWatching = !transcriptWatches.isEmpty
+        transcriptWatches[id] = onChange
+        if answersCalls, wasWatching == transcriptWatches.isEmpty { send(.watchTranscripts(!wasWatching)) }
     }
 
     /// Copies a file to the other Mac and returns the path it got there.
@@ -191,7 +225,6 @@ final class MachineConnection: Identifiable {
         let open = screens.values
         let waiting = simulatorRequests.values
         sharesSimulators = false
-        simulator.access.mirror([])
         screens = [:]
         simulatorRequests = [:]
         for client in open { client.end("The connection to \(machine.name) was lost") }
@@ -202,7 +235,9 @@ final class MachineConnection: Identifiable {
         do {
             while true {
                 let received = try await socket.receive()
-                if case let .data(data) = received, let frame = SimulatorVideoFrame(message: data) { screens[frame.stream]?.receive(frame) }
+                if case let .data(data) = received, self.socket === socket {
+                    if let frame = TunnelFrame(data) { tunnel.receive(frame) } else if let frame = SimulatorVideoFrame(message: data) { screens[frame.stream]?.receive(frame) }
+                }
                 guard case let .string(text) = received else { continue }
 
                 let message = try await Self.decoded(text)
@@ -259,12 +294,16 @@ final class MachineConnection: Identifiable {
         try JSONDecoder().decode(RemoteServerMessage.self, from: Data(text.utf8))
     }
 
+    @concurrent private nonisolated static func decoded<Answer: Decodable & Sendable>(_ data: Data) async -> Answer? {
+        try? JSONDecoder().decode(Answer.self, from: data)
+    }
+
     private func apply(_ message: RemoteServerMessage) {
         switch message {
         case let .sessions(_, _, features):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
-                endSimulators()
+                dropOpenWork()
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }
@@ -273,20 +312,22 @@ final class MachineConnection: Identifiable {
             hasAskedForLibrary = true
             failures = 0
             state = .connected
+            answersCalls = features?.contains(SessionCall.feature) == true
             send(.library)
+            if answersCalls { send(.watchProgress) }
+            if answersCalls, !transcriptWatches.isEmpty {
+                send(.watchTranscripts(true))
+                for onChange in transcriptWatches.values { onChange([]) }
+            }
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
             sharesSimulators = features?.contains(RemoteSimulatorState.feature) == true
             watchSimulators()
-            if features?.contains(RemoteAccessFeature.name) == true { send(remote: .accessRequests) }
+            if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
+            guard features?.contains(TunnelFrame.feature) == true else { return }
 
-        case let .accessRequests(requests):
-            simulator.access.answerElsewhere = { [weak self] in self?.send(remote: .accessDecision(id: $0.id.uuidString, isAllowed: $1 == .allowed)) }
-            simulator.access.mirror(requests.filter { $0.subject == .simulator }.compactMap { request in
-                guard let id = UUID(uuidString: request.id), let session = request.sessionID else { return nil }
-
-                return BrowserAccess.Request(id: id, key: session, title: request.title, session: sessions[session], folder: MachinePath.wrapped(request.folder, on: machine.name), url: request.url)
-            })
+            tunnel.isConnected = true
+            Task { await openTunnel() }
 
         case let .mac(.library(library)):
             let isFirst = !hasLibrary
@@ -299,6 +340,19 @@ final class MachineConnection: Identifiable {
 
         case let .mac(.terminalEnded(id, reason)):
             surfaces[id]?.ended(reason)
+
+        case let .accessRequests(requests) where state == .connected:
+            onAccessRequests(requests)
+
+        case let .mac(.answer(id, value)):
+            calls.removeValue(forKey: id)?.resume(returning: value)
+
+        case let .mac(.transcriptsChanged(paths)):
+            for onChange in transcriptWatches.values { onChange(paths) }
+
+        case let .mac(.progress(progress)):
+            self.progress = progress
+            onProgress()
 
         case let .mac(.simulatorState(state)):
             for session in simulator.mirror(state) { onSimulatorBoot(session) }
@@ -331,11 +385,24 @@ final class MachineConnection: Identifiable {
         if library.marksReceived >= marksSent { unconfirmedMarks = [:] }
         marks = library.marks.merging(unconfirmedMarks.filter { listed.contains($0.key) }) { $1 }
         if home != library.home { home = library.home }
+        let pages = (library.pages ?? []).prefix(RemotePage.maxCount).filter { listed.contains($0.sessionID) && $0.link != nil }
+        if self.pages != pages { self.pages = pages }
     }
 
-    private func failUploads() {
-        let waiting = uploads.values
+    private func openTunnel() async {
+        if redirects == nil { redirects = await LoopbackRewrite(machine: machine.id).redirects() }
+        await tunnel.start()
+        onTunnel()
+    }
+
+    private func dropOpenWork() {
+        endSimulators()
+        tunnel.isConnected = false
+        onAccessRequests([])
+        let waiting = (uploads: uploads.values, calls: calls.values)
         uploads = [:]
-        for upload in waiting { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
+        calls = [:]
+        for upload in waiting.uploads { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
+        for call in waiting.calls { call.resume(returning: nil) }
     }
 }

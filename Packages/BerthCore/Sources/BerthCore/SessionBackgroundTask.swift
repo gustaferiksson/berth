@@ -1,11 +1,11 @@
 import Foundation
 
-public struct SessionBackgroundTask: Identifiable, Equatable, Sendable {
-    public enum Kind: Sendable {
+public struct SessionBackgroundTask: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: Codable, Sendable {
         case shell, agent, terminal, monitor
     }
 
-    public enum Status: Equatable, Sendable {
+    public enum Status: Codable, Equatable, Sendable {
         case running, completed, failed, stopped, finished, exit(Int)
     }
 

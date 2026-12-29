@@ -30,6 +30,20 @@ extension Store {
         if known != connection.sessions.mapValues(\.branches) { refresh() }
     }
 
+    func show(_ requests: [RemoteAccessRequest], of connection: MachineConnection) {
+        for access in [browser.access, localSimulator.access] {
+            let shown = requests.filter { ($0.subject == .browser) == (access.subject == .browser) }.compactMap { request -> BrowserAccess.Request? in
+                guard let id = UUID(uuidString: request.id) else { return nil }
+
+                let folder = MachinePath.wrapped(request.folder, on: connection.machine.name)
+                return BrowserAccess.Request(id: id, key: request.sessionID ?? "", title: request.title, session: request.sessionID.flatMap { connection.sessions[$0] }, folder: folder, url: request.url) { [weak connection] decision in
+                    connection?.send(RemoteClientMessage.accessDecision(id: request.id, isAllowed: decision == .allowed))
+                }
+            }
+            access.show(shown, from: connection.machine.name)
+        }
+    }
+
     private func followTabs(of connection: MachineConnection) {
         let listed = Dictionary(connection.tabs.map { ($0.id, $0) }) { first, _ in first }
         for index in tabs.indices {
@@ -40,7 +54,7 @@ extension Store {
 
             if remote.title != tab.title { remote.title = tab.title }
             if tab.isShell, tabs[index].cwd != tab.folder { tabs[index].cwd = tab.folder }
-            guard let sessionID = tab.sessionID, tabs[index].sessionID != sessionID else { continue }
+            guard let sessionID = tab.sessionID, tabs[index].sessionID != sessionID, tabs[index].cleared?.sessionID != sessionID else { continue }
 
             browser.rekey(from: BrowserModel.key(of: tabs[index]), to: sessionID)
             tabs[index].sessionID = sessionID
@@ -79,6 +93,7 @@ extension Store {
         tab.sessionID = sessionID
         tab.agent = agent
         tabs.append(tab)
+        if connection.answersCalls { applyConversationView(to: id, agent: agent, saved: nil) }
         guard selectsTab else { return id }
 
         selectedTabID = id

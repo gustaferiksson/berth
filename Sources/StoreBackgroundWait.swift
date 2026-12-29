@@ -28,18 +28,21 @@ extension Store {
 
             return (live, agent, sessionIndex(for: agent))
         }
-        guard !busy.isEmpty || !waitScanState.activities.isEmpty || !liveLines.isEmpty else { return }
+        guard !busy.isEmpty || !waitScanState.activities.isEmpty || !liveLines.isEmpty || machines.connections.contains(where: { !$0.progress.lines.isEmpty }) else { return }
 
         waitScanState.task = Task { [self] in
             let (activities, waits, lines) = await Task.detached { [cache = waitScanState.activities] in
                 Self.scanBackgroundWaits(of: busy, cache: cache)
             }.value
             waitScanState.activities = activities
-            if backgroundWaits != waits { backgroundWaits = waits }
+            let progress = machines.connections.map(\.progress)
+            let shownWaits = progress.reduce(waits) { $0.merging($1.waits) { here, _ in here } }
+            if backgroundWaits != shownWaits { backgroundWaits = shownWaits }
+            let allLines = progress.reduce(lines) { $0.merging($1.lines) { here, _ in here } }
             #if DEBUG
-            let shownLines = lines.merging(fakeLiveLines) { _, fake in fake }
+            let shownLines = allLines.merging(fakeLiveLines) { _, fake in fake }
             #else
-            let shownLines = lines
+            let shownLines = allLines
             #endif
             if liveLines != shownLines { liveLines = shownLines }
             waitScanState.task = nil

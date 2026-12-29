@@ -5,7 +5,8 @@ import IOSurface
 import VideoToolbox
 
 public struct SimulatorVideoFrame: Equatable, Sendable {
-    private static let kind: UInt8 = 1
+    // TunnelFrame uses 1 to 6 on the same connection.
+    private static let kind: UInt8 = 7
     public let stream: UInt32
     public let sequence: UInt32
     // The HEVC VPS, SPS and PPS, with key frames only.

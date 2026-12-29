@@ -22,7 +22,7 @@ extension Snapshot {
             let isOpen = store.tab(forSession: session.id) != nil || store.liveBySession[session.id] != nil
             let sessionPullRequests = store.pullRequests(of: session)
             let pullRequests = hoverPullRequests.isEmpty ? sessionPullRequests : hoverPullRequests
-            let card = framed(SessionHoverCard(session: session, pullRequests: pullRequests, context: isOpen ? session.context : nil, watch: store.pullRequestWatch(for: session.id), excerpt: HoverExcerpt(prompt: "Reconcile the **ledger entries** against the `settlement` exports and flag every mismatch over one cent.", reply: "## Result\nFound **14 mismatches** across 3 exports:\n- rounding half-cents differently\n- *stale* rows"), projectStatuses: store.projects.statusLabels(for: sessionPullRequests)), store: store)
+            let card = framed(SessionHoverCard(session: session, pullRequests: pullRequests, context: isOpen ? session.context : nil, watch: store.pullRequestWatch(for: session.id), excerpt: SessionExcerpt([RemoteEntry(id: "prompt", kind: .prompt, text: "Reconcile the **ledger entries** against the `settlement` exports and flag every mismatch over one cent."), RemoteEntry(id: "reply", kind: .reply, text: "## Result\nFound **14 mismatches** across 3 exports:\n- rounding half-cents differently\n- *stale* rows")]), projectStatuses: store.projects.statusLabels(for: sessionPullRequests)), store: store)
             // swiftlint:disable:next hosting_without_sizing_options - throwaway view measured for fittingSize, never shown
             let size = NSHostingView(rootView: card).fittingSize
             print("hover card height \(size.height) pt, pull requests \(pullRequests.count)")

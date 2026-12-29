@@ -15,7 +15,7 @@ extension Store {
         guard !live.isEmpty || !transcriptWatches.isEmpty || !watchActivities.isEmpty else { return }
 
         watchScan = Task { [self] in
-            let (activities, watches) = await Task.detached { [index, watchActivities] in
+            let (activities, found) = await Task.detached { [index, watchActivities] in
                 var activities: [String: (url: URL, activity: TranscriptActivity)] = [:]
                 var watches: [String: PullRequestWatch] = [:]
                 for session in live {
@@ -29,6 +29,7 @@ extension Store {
                 return (activities, watches)
             }.value
             watchActivities = activities
+            let watches = machines.connections.reduce(found) { $0.merging($1.progress.watches) { here, _ in here } }
             if transcriptWatches != watches { transcriptWatches = watches }
             watchExpiry?.cancel()
             if let expiry = watches.values.map(\.expiresAt).min() {
