@@ -64,6 +64,19 @@ struct BrowserLoadError {
         }
         return Self(symbol: details.symbol, title: details.title, explanation: details.explanation, url: url)
     }
+
+    static func describe(_ connection: MachineConnection?, url: URL) -> Self {
+        let explanation = if let connection {
+            switch connection.state {
+            case .connected where !connection.tunnel.isConnected: "Update Berth on \(connection.machine.name) to open its pages here."
+            case .connected: "The server on \(connection.machine.name) isn't accepting connections."
+            default: "\(connection.machine.name) isn't connected."
+            }
+        } else {
+            "This page is on a Mac that was removed from Berth."
+        }
+        return Self(symbol: "exclamationmark.circle", title: "Can't Connect to the Server", explanation: explanation, url: url)
+    }
 }
 
 @Observable
@@ -71,6 +84,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     private static let showInspectorSelector = NSSelectorFromString("show")
 
     let id = UUID()
+    /// Set for a tab of a session on another Mac, whose localhost is that Mac.
+    let elsewhere: LoopbackRewrite?
     var url: URL? {
         didSet { if url != oldValue { browser.extensions.change(.URL, for: self) } }
     }
@@ -145,7 +160,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         }
     }
 
-    init(url: URL?, title: String = "", lockedURL: URL? = nil, browser: BrowserModel, fromAgent: Bool = false) {
+    init(url: URL?, title: String = "", lockedURL: URL? = nil, machine: Machine.ID?, browser: BrowserModel, fromAgent: Bool = false) {
+        elsewhere = machine.map(LoopbackRewrite.init)
         self.url = url
         self.title = title
         self.lockedURL = lockedURL
@@ -156,6 +172,12 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     }
 
     var isLocked: Bool { lockedURL != nil }
+
+    var isTunnelled: Bool { elsewhere != nil && url.map(LoopbackURL.allows) == true }
+
+    func original(_ url: URL) -> URL {
+        elsewhere?.original(url) ?? url
+    }
 
     var displayTitle: String {
         if !title.isEmpty { return title }
@@ -180,8 +202,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             view.observe(\.url, options: [.old]) { [weak self] view, change in
                 let previousURL = change.oldValue ?? nil
                 MainActor.assumeIsolated {
-                    guard let self, let url = view.url else { return }
-                    guard let lockedURL = self.lockedURL, !view.isLoading, let previousURL,
+                    guard let self, let url = view.url.map(self.original) else { return }
+                    guard let lockedURL = self.lockedURL, !view.isLoading, let previousURL = previousURL.map(self.original),
                           PageLock.isSamePage(previousURL, lockedURL), !PageLock.isSamePage(url, lockedURL)
                     else {
                         self.url = url
@@ -189,10 +211,10 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
                     }
 
                     self.browser.openFromPage(url, opener: self, selects: true)
-                    if let previousItem = view.backForwardList.backItem, PageLock.isSamePage(previousItem.url, lockedURL) {
+                    if let previousItem = view.backForwardList.backItem, PageLock.isSamePage(self.original(previousItem.url), lockedURL) {
                         view.goBack()
                     } else {
-                        self.pendingNavigation = view.load(URLRequest(url: lockedURL))
+                        self.pendingNavigation = self.start(lockedURL, in: view)
                     }
                 }
             },
@@ -203,7 +225,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         ]
         loadedWebView = view
         if let url, browser.mayLoad {
-            pendingNavigation = Self.start(url, in: view)
+            pendingNavigation = start(url, in: view)
             if opensFromAgent, let pendingNavigation { agentNavigations.add(pendingNavigation) }
             opensFromAgent = false
         }
@@ -235,6 +257,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     private func installUserScripts(in controller: WKUserContentController) {
         controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(source: Self.consoleScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if let elsewhere { controller.addUserScript(WKUserScript(source: elsewhere.webSocketScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)) }
         let source = Self.scrollerScript + "(\(browser.scrollerStyle.isLegacy));"
         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.scrollerWorld))
     }
@@ -250,14 +273,19 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         view.evaluateJavaScript(source, in: nil, in: Self.scrollerWorld, completionHandler: nil)
     }
 
-    private static func start(_ url: URL, in view: WKWebView) -> WKNavigation? {
-        guard url.isFileURL else { return view.load(URLRequest(url: url)) }
+    private func start(_ url: URL, in view: WKWebView) -> WKNavigation? {
+        if url.isFileURL { return view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) }
+        guard let elsewhere, let target = elsewhere.tunnelled(url) else { return view.load(URLRequest(url: url)) }
+        guard browser.openTunnel(to: elsewhere.machine, for: view) else {
+            loadError = .describe(browser.connection(to: elsewhere.machine), url: url)
+            return nil
+        }
 
-        return view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        return view.load(URLRequest(url: target))
     }
 
     func load(_ url: URL) {
-        if let lockedURL, let currentURL = loadedWebView?.url,
+        if let lockedURL, let currentURL = loadedWebView?.url.map(original),
            PageLock.isSamePage(currentURL, lockedURL), !PageLock.isSamePage(url, lockedURL) {
             browser.openFromPage(url, opener: self, selects: true)
             return
@@ -268,7 +296,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         guard browser.mayLoad else { return }
 
         if let loadedWebView {
-            pendingNavigation = Self.start(url, in: loadedWebView)
+            pendingNavigation = start(url, in: loadedWebView)
         } else {
             _ = webView
         }
@@ -281,7 +309,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         }
 
         if let loadError {
-            pendingNavigation = Self.start(loadError.url, in: loadedWebView)
+            pendingNavigation = start(loadError.url, in: loadedWebView)
         } else {
             pendingNavigation = loadedWebView.reload()
         }
@@ -299,6 +327,11 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         progress = 0
         historyVisit = nil
         finishNavigation()
+    }
+
+    func leaveMachine() {
+        unload()
+        if let url { loadError = .describe(nil, url: url) }
     }
 
     var isNavigating: Bool {
@@ -327,8 +360,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         if action.shouldPerformDownload { return (.download, preferences) }
-        guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return (.allow, preferences) }
+        guard let requested = action.request.url, let scheme = requested.scheme?.lowercased() else { return (.allow, preferences) }
 
+        let url = original(requested)
         let isPage = ["http", "https", "file"].contains(scheme)
         if browser.isSnapshot, !["file", "about", "data", "blob"].contains(scheme),
            !browser.allowsSnapshotNetwork, !browser.isExtensionPage(url),
@@ -341,15 +375,28 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             browser.openFromPage(url, opener: self, selects: action.modifierFlags.contains(.shift))
             return (.cancel, preferences)
         }
-        if isPage, action.targetFrame?.isMainFrame == true, let lockedURL, let currentURL = webView.url,
+        if isPage, action.targetFrame?.isMainFrame == true, let lockedURL, let currentURL = webView.url.map(original),
            PageLock.isSamePage(currentURL, lockedURL), !PageLock.isSamePage(url, lockedURL) {
             if action.navigationType != .backForward { browser.openFromPage(url, opener: self, selects: true) }
             return (.cancel, preferences)
+        }
+        if let elsewhere, action.targetFrame?.isMainFrame == true {
+            guard elsewhere.tunnelled(requested) == nil else {
+                pendingNavigation = start(url, in: webView)
+                return (.cancel, preferences)
+            }
+
+            elsewhere.allowRedirects(in: preferences)
         }
         if isPage || ["about", "data", "blob", "javascript"].contains(scheme) || browser.isExtensionPage(url) { return (.allow, preferences) }
 
         if action.navigationType == .linkActivated, !isHandlingAgentInteraction { browser.openOutside(url) }
         return (.cancel, preferences)
+    }
+
+    // macOS asks the user for the password of a proxy that no one here answers for.
+    func webView(_: WKWebView, respondTo challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        (elsewhere != nil && challenge.protectionSpace.isProxy() ? .cancelAuthenticationChallenge : .performDefaultHandling, nil)
     }
 
     func webView(_: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -378,7 +425,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         loadError = nil
         historyVisit = nil
         guard !isDrivenByAgent, agentInteractions.isEmpty, !agentNavigations.allObjects.contains(where: { $0 === navigation }),
-              let url = webView.url, WebAddress.allows(url)
+              let url = webView.url.map(original), WebAddress.allows(url)
         else { return }
 
         browser.recordVisit(url: url, title: webView.title ?? "")
@@ -398,7 +445,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             }
         }
         browser.save()
-        Task { favicon = await browser.favicon(of: webView) ?? favicon }
+        Task { favicon = await browser.favicon(of: webView, elsewhere: elsewhere) ?? favicon }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation?, withError error: any Error) {
@@ -410,11 +457,17 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
         recordConsole(level: "error", text: "Navigation failed: \(failure.localizedDescription)")
         guard failure.domain != "WebKitErrorDomain" || failure.code != 102,
-              let failingURL = failure.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? url
+              let failingURL = (failure.userInfo[NSURLErrorFailingURLErrorKey] as? URL).map(original) ?? url
         else { return }
 
         url = failingURL
-        loadError = BrowserLoadError.describe(failure, url: failingURL)
+        // WebKit reports a connection that the SOCKS proxy refused as a bad URL.
+        guard let elsewhere, isTunnelled, [NSURLErrorBadURL, NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost].contains(failure.code) else {
+            loadError = BrowserLoadError.describe(failure, url: failingURL)
+            return
+        }
+
+        loadError = .describe(browser.connection(to: elsewhere.machine), url: failingURL)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation?, withError error: any Error) {
@@ -590,6 +643,7 @@ private struct ClosedTab {
     let title: String
     let index: Int
     let isPinned: Bool
+    let machine: Machine.ID?
 }
 
 @Observable
@@ -611,6 +665,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         let url: URL?
         let title: String
         let lockedURL: URL?
+        let machine: Machine.ID?
     }
 
     var pinned: [BrowserTab] = []
@@ -624,7 +679,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     @ObservationIgnored private var closedTabs: [String: [ClosedTab]] = [:]
     let access = BrowserAccess(subject: .browser)
     let scrollerStyle = SystemScrollerStyle()
-    @ObservationIgnored private unowned let store: Store
+    @ObservationIgnored unowned let store: Store
     @ObservationIgnored private var appearanceObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var snapshotRules: WKContentRuleList?
     @ObservationIgnored lazy var extensions = BrowserExtensions(browser: self, websiteDataStore: websiteDataStore, rules: snapshotRules)
@@ -744,8 +799,9 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     }
 
     @discardableResult
-    func open(_ url: URL?, in key: String, title: String = "", selects: Bool = true, fromAgent: Bool = false, pinned isPinned: Bool = false, at index: Int? = nil) -> BrowserTab {
-        let tab = BrowserTab(url: url, title: title, browser: self, fromAgent: fromAgent)
+    func open(_ url: URL?, in key: String, title: String = "", opener: BrowserTab? = nil, selects: Bool = true, fromAgent: Bool = false, pinned isPinned: Bool = false, at index: Int? = nil) -> BrowserTab {
+        let machine = opener == nil ? store.tabs.first { Self.key(of: $0) == key }?.remote?.connection.id : opener?.elsewhere?.machine
+        let tab = BrowserTab(url: url, title: title, machine: machine, browser: self, fromAgent: fromAgent)
         tab.focusesBlankAddress = !fromAgent
         if !selects, fromAgent, selectedIDs[key] == nil { selectedIDs[key] = selectedTab(in: key)?.id }
         if isPinned {
@@ -774,7 +830,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
 
         let isAgentInteraction = opener.isHandlingAgentInteraction
         let canSelect = !isAgentInteraction || sessionKey != key || store.canShowAgentBrowser(in: key)
-        open(url, in: key, selects: selects && canSelect, fromAgent: isAgentInteraction)
+        open(opener.original(url), in: key, opener: opener, selects: selects && canSelect, fromAgent: isAgentInteraction)
     }
 
     func select(_ tab: BrowserTab, in key: String) {
@@ -807,7 +863,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         let siblings = isPinned ? pinned : tabs(in: key)
         let index = siblings.firstIndex { $0 === tab } ?? 0
         if tab.url != nil {
-            closedTabs[key, default: []].append(ClosedTab(url: tab.url, title: tab.title, index: index, isPinned: isPinned))
+            closedTabs[key, default: []].append(ClosedTab(url: tab.url, title: tab.title, index: index, isPinned: isPinned, machine: tab.elsewhere?.machine))
             if closedTabs[key, default: []].count > Self.closedTabLimit { closedTabs[key]?.removeFirst() }
         }
         pinned.removeAll { $0 === tab }
@@ -828,7 +884,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     func reopenClosedTab(in key: String) {
         guard let closed = closedTabs[key]?.popLast() else { return }
 
-        let tab = BrowserTab(url: closed.url, title: closed.title, browser: self)
+        let tab = BrowserTab(url: closed.url, title: closed.title, machine: closed.machine, browser: self)
         if closed.isPinned { pin(tab, at: closed.index) } else { unpin(tab, into: key, at: closed.index) }
         tab.needsPageFocus = true
         select(tab, in: key)
@@ -955,8 +1011,8 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     func save() {
         guard store.persistsTabs else { return }
 
-        let encode = { (tabs: [BrowserTab]) in tabs.compactMap { tab in tab.url.map { Saved(url: $0, title: tab.title, lockedURL: nil) } } }
-        let savedPinned = pinned.compactMap { tab in tab.url.map { Saved(url: $0, title: tab.title, lockedURL: tab.lockedURL) } }
+        let encode = { (tabs: [BrowserTab]) in tabs.compactMap { tab in tab.url.map { Saved(url: $0, title: tab.title, lockedURL: nil, machine: tab.elsewhere?.machine) } } }
+        let savedPinned = pinned.compactMap { tab in tab.url.map { Saved(url: $0, title: tab.title, lockedURL: tab.lockedURL, machine: tab.elsewhere?.machine) } }
         UserDefaults.standard.set(try? JSONEncoder().encode(savedPinned), forKey: Self.pinnedKey)
         UserDefaults.standard.set(try? JSONEncoder().encode(sessionTabs.filter { !$0.value.isEmpty }.mapValues(encode)), forKey: Self.sessionTabsKey)
     }
@@ -964,10 +1020,10 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     func restore() {
         let decoder = JSONDecoder()
         if let data = UserDefaults.standard.data(forKey: Self.pinnedKey), let saved = try? decoder.decode([Saved].self, from: data) {
-            pinned = saved.map { BrowserTab(url: $0.url, title: $0.title, lockedURL: $0.lockedURL, browser: self) }
+            pinned = saved.map { BrowserTab(url: $0.url, title: $0.title, lockedURL: $0.lockedURL, machine: $0.machine, browser: self) }
         }
         if let data = UserDefaults.standard.data(forKey: Self.sessionTabsKey), let saved = try? decoder.decode([String: [Saved]].self, from: data) {
-            sessionTabs = saved.mapValues { tabs in tabs.map { BrowserTab(url: $0.url, title: $0.title, browser: self) } }
+            sessionTabs = saved.mapValues { tabs in tabs.map { BrowserTab(url: $0.url, title: $0.title, machine: $0.machine, browser: self) } }
         }
         guard persistsHistory else { return }
 
@@ -1027,9 +1083,13 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
         }
     }
 
-    func favicon(of webView: WKWebView) async -> NSImage? {
+    func favicon(of webView: WKWebView, elsewhere: LoopbackRewrite?) async -> NSImage? {
         let script = "(() => { const links = [...document.querySelectorAll('link[rel~=\"icon\"]')]; const link = links.find((l) => l.sizes && /32|16/.test(l.sizes.value)) || links[0]; return link ? link.href : (location.protocol.startsWith('http') ? location.origin + '/favicon.ico' : null); })()"
-        guard let href = try? await webView.evaluateJavaScript(script) as? String, let url = URL(string: href), let scheme = url.scheme?.lowercased() else { return nil }
+        guard let href = try? await webView.evaluateJavaScript(script) as? String, let link = URL(string: href) else { return nil }
+
+        // Only the page itself can load an icon through the tunnel.
+        let isTunnelled = elsewhere.map { $0.host == link.host(percentEncoded: false) } == true
+        guard let url = isTunnelled ? await dataURL(of: link, in: webView) : link, let scheme = url.scheme?.lowercased() else { return nil }
 
         if scheme == "data" || scheme == "file" { return await Task.detached { try? Data(contentsOf: url) }.value.flatMap(NSImage.init(data:)) }
         guard !isSnapshot, scheme == "http" || scheme == "https" else { return nil }

@@ -24,6 +24,7 @@ final class RemoteTerminals {
     private var windows: [Key: (cols: UInt16, rows: UInt16)] = [:]
     private var hosts: [Key: NWConnection] = [:]
     private var viewed: [Key: Tab.ID] = [:]
+    private var tunnels: [ObjectIdentifier: TunnelExit] = [:]
 
     init(store: Store) {
         self.store = store
@@ -91,8 +92,21 @@ final class RemoteTerminals {
         }
     }
 
+    func receive(_ frame: TunnelFrame, from client: NWConnection) {
+        guard Self.isShared else { return }
+
+        let id = ObjectIdentifier(client)
+        let tunnel = tunnels[id] ?? TunnelExit { frame in
+            let context = NWConnection.ContentContext(identifier: "tunnel", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
+            client.send(content: frame.encoded, contentContext: context, isComplete: true, completion: .idempotent)
+        }
+        tunnels[id] = tunnel
+        tunnel.receive(frame)
+    }
+
     func leaveAll(of client: ObjectIdentifier? = nil) {
         for key in windows.keys where client == nil || key.client == client { leave(key) }
+        for id in tunnels.keys where client == nil || id == client { tunnels.removeValue(forKey: id)?.stop() }
     }
 
     private func tab(_ id: String) -> Tab? {

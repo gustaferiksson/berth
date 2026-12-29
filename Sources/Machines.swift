@@ -30,6 +30,7 @@ final class Machines {
 
     func connect(to machine: Machine, token: @escaping () async -> String?) {
         let connection = MachineConnection(machine: machine, token: token) { [weak self] in self?.store.apply($0, of: $1) }
+        connection.onTunnel = { [weak self] in self?.store.browser.reloadFailedPages(on: machine.id) }
         connections.append(connection)
         connection.connect()
     }
@@ -59,9 +60,11 @@ final class Machines {
 
         let connection = connections.remove(at: index)
         connection.disconnect()
+        connection.tunnel.stop()
         MachineToken.delete(id)
         save()
         for tab in store.tabs where tab.remote?.connection === connection { store.close(tab.id, cause: .terminalExit) }
+        store.browser.leave(id)
         store.refresh()
     }
 

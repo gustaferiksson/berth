@@ -2,6 +2,7 @@ import BerthCore
 import CryptoKit
 import Foundation
 import os
+import WebKit
 
 private let machineLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth", category: "machines")
 
@@ -33,6 +34,9 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private(set) var repositories: [String: String] = [:]
     @ObservationIgnored private(set) var tabs: [RemoteTab] = []
     @ObservationIgnored var marks: [String: SessionMarks] = [:]
+    @ObservationIgnored private(set) lazy var tunnel = TunnelEntry(host: LoopbackRewrite(machine: machine.id).host) { [weak self] in self?.socket?.send(.data($0.encoded)) { _ in } }
+    @ObservationIgnored private(set) var redirects: WKContentRuleList?
+    @ObservationIgnored var onTunnel: () -> Void = {}
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
     @ObservationIgnored private var unconfirmedMarks: [String: SessionMarks] = [:]
@@ -58,7 +62,7 @@ final class MachineConnection: Identifiable {
     func connect() {
         retry?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
-        failUploads()
+        dropOpenWork()
         state = .connecting
         let socket = URLSession.shared.webSocketTask(with: machine.url)
         socket.maximumMessageSize = 64 << 20
@@ -75,7 +79,7 @@ final class MachineConnection: Identifiable {
         let open = socket
         socket = nil
         open?.cancel(with: .goingAway, reason: nil)
-        failUploads()
+        dropOpenWork()
     }
 
     func reconnectIfNeeded() {
@@ -147,7 +151,9 @@ final class MachineConnection: Identifiable {
     private func run(_ socket: URLSessionWebSocketTask) async {
         do {
             while true {
-                guard case let .string(text) = try await socket.receive() else { continue }
+                let received = try await socket.receive()
+                if case let .data(data) = received, self.socket === socket, let frame = TunnelFrame(data) { tunnel.receive(frame) }
+                guard case let .string(text) = received else { continue }
 
                 let message = try await Self.decoded(text)
                 guard self.socket === socket else { return }
@@ -208,6 +214,7 @@ final class MachineConnection: Identifiable {
         case let .sessions(_, _, features):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
+                dropOpenWork()
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }
@@ -219,6 +226,10 @@ final class MachineConnection: Identifiable {
             send(.library)
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
+            guard features?.contains(TunnelFrame.feature) == true else { return }
+
+            tunnel.isConnected = true
+            Task { await openTunnel() }
 
         case let .mac(.library(library)):
             let isFirst = !hasLibrary
@@ -253,7 +264,14 @@ final class MachineConnection: Identifiable {
         if home != library.home { home = library.home }
     }
 
-    private func failUploads() {
+    private func openTunnel() async {
+        await tunnel.start()
+        if redirects == nil { redirects = await LoopbackRewrite(machine: machine.id).redirects() }
+        onTunnel()
+    }
+
+    private func dropOpenWork() {
+        tunnel.isConnected = false
         let waiting = uploads.values
         uploads = [:]
         for upload in waiting { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
