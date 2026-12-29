@@ -47,13 +47,43 @@ nonisolated enum DeviceChromeLoader {
         }
     }
 
-    private static func bezel(identifier: String, display: DeviceDisplayProfile, developerDirectory: String) -> DeviceChromeArt.Bezel? {
+    static func files(profileBundle: String, developerDirectory: String) -> [String: Data] {
+        let resources = URL(filePath: profileBundle).appending(path: "Contents/Resources")
+        guard let profile = assertingOffMain({ try? Data(contentsOf: resources.appending(path: "profile.plist")) }) else { return [:] }
+
+        let displays = DeviceProfile.displays(profile: profile, capabilities: assertingOffMain { try? Data(contentsOf: resources.appending(path: "capabilities.plist")) })
+        let own = ["profile.plist", "capabilities.plist"] + displays.compactMap { $0.maskName.map { $0 + ".pdf" } }
+        let chromes = Set(displays.compactMap(\.chromeIdentifier)).compactMap { chromeResources($0, developerDirectory: developerDirectory) }
+        let sources = own.map { (path: "Contents/Resources/" + $0, file: resources.appending(path: $0)) } + chromes.flatMap { chrome in
+            let names = assertingOffMain { (try? FileManager.default.contentsOfDirectory(atPath: chrome.path)) ?? [] }
+            let folder = chrome.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
+            return names.map { (path: "Platforms/Remote/Library/Developer/DeviceKit/Chrome/\(folder)/Contents/Resources/\($0)", file: chrome.appending(path: $0)) }
+        }
+        return Dictionary(sources.compactMap { source in assertingOffMain { try? Data(contentsOf: source.file) }.map { (source.path, $0) } }) { first, _ in first }
+    }
+
+    static func load(files: [String: Data]) -> [DeviceChromeArt] {
+        let folder = URL.temporaryDirectory.appending(path: "berth-chrome-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        for (path, data) in files where !path.split(separator: "/").contains("..") {
+            let file = folder.appending(path: path)
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file)
+        }
+        return load(profileBundle: folder.path, developerDirectory: folder.path)
+    }
+
+    private static func chromeResources(_ identifier: String, developerDirectory: String) -> URL? {
         guard let name = identifier.split(separator: ".").last.map({ $0 + ".devicechrome" }) else { return nil }
 
         let platforms = assertingOffMain { (try? FileManager.default.contentsOfDirectory(atPath: developerDirectory + "/Platforms")) ?? [] }
         let roots = platforms.map { "\(developerDirectory)/Platforms/\($0)/Library/Developer/DeviceKit/Chrome" } + ["/Library/Developer/DeviceKit/Chrome"]
-        let resources = roots.map { URL(filePath: $0).appending(path: "\(name)/Contents/Resources") }.first { url in assertingOffMain { FileManager.default.fileExists(atPath: url.path) } }
-        guard let resources,
+        return roots.map { URL(filePath: $0).appending(path: "\(name)/Contents/Resources") }.first { url in assertingOffMain { FileManager.default.fileExists(atPath: url.path) } }
+    }
+
+    private static func bezel(identifier: String, display: DeviceDisplayProfile, developerDirectory: String) -> DeviceChromeArt.Bezel? {
+        guard let resources = chromeResources(identifier, developerDirectory: developerDirectory),
               let json = assertingOffMain({ try? Data(contentsOf: resources.appending(path: "chrome.json")) }),
               let spec = DeviceChromeSpec.parse(json)
         else { return nil }

@@ -105,7 +105,7 @@ final class RemoteTerminals {
             leave(key(id, client))
             if endsTab, let tab = tab(id) { store.close(tab.id) }
 
-        case .library, .session, .watchTranscripts, .watchProgress, .request, .watch, .unwatch:
+        default:
             return
         }
     }

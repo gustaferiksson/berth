@@ -40,6 +40,11 @@ final class Machines {
             self?.store.refreshBackgroundWaits()
             self?.store.refreshPullRequestWatches()
         }
+        connection.onSimulatorBoot = { [weak self] session in
+            guard let store = self?.store, store.canShowAgentSimulator(in: session) else { return }
+
+            store.showSimulatorPane()
+        }
         connection.onTunnel = { [weak self] in self?.store.browser.reloadFailedPages(on: machine.id) }
         connection.onAccessRequests = { [weak self, weak connection] requests in
             if let connection { self?.store.show(requests, of: connection) }

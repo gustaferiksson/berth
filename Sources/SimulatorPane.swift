@@ -97,7 +97,7 @@ struct SimulatorPane: View {
                         .controlSize(.small)
                     }
                     if needsAXe {
-                        Text("Live view and input need AXe. Install it with \(Text("brew install axe").monospaced())")
+                        Text("Live view and input need AXe\(store.sessionTab?.remote.map { " on \($0.connection.machine.name)" } ?? ""). Install it with \(Text("brew install axe").monospaced())")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
@@ -124,8 +124,8 @@ struct SimulatorPane: View {
 
             await model.loadChrome(for: device)
         }
-        .task(id: LiveView(session: session, udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible, hasAXe: model.hasAXe, scale: store.simulatorScale, display: device.flatMap { model.activeDisplays[$0.udid]?.id })) {
-            guard isScreenVisible, state == "Booted", let udid = device?.udid else { return }
+        .task(id: LiveView(session: session, udid: state == "Booted" ? device?.udid : nil, isVisible: isScreenVisible && model.isReachable, hasAXe: model.hasAXe, scale: store.simulatorScale, display: device.flatMap { model.activeDisplays[$0.udid]?.id })) {
+            guard isScreenVisible, model.isReachable, state == "Booted", let udid = device?.udid else { return }
 
             await model.showLive(of: udid, scale: store.simulatorScale)
         }
@@ -193,7 +193,7 @@ struct SimulatorPane: View {
             if let device, let state, let session {
                 switch state {
                 case "Booted":
-                    if !hasFrame { ProgressView() }
+                    if !hasFrame || !model.isReachable { ProgressView() }
 
                 case "Shutdown":
                     ContentUnavailableView {

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SimulatorDevice: Equatable, Sendable {
+public struct SimulatorDevice: Codable, Equatable, Sendable {
     public let udid: String
     public let name: String
     public let runtimeID: String
