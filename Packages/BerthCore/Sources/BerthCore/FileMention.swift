@@ -66,6 +66,20 @@ public enum FileMentions {
         return (String(text), occurrences)
     }
 
+    /// The mentions the Mac that has the files found in `text`.
+    public static func occurrences(of mentions: [RemoteMention], in text: String, folder: String) -> [Occurrence] {
+        var occurrences: [Occurrence] = []
+        var rest = text[...]
+        for mention in mentions {
+            guard let range = rest.range(of: mention.token) else { continue }
+
+            let path = absolutePath(String(mention.token.dropFirst()), folder: folder)
+            occurrences.append(Occurrence(token: rest[range], mention: FileMention(path: path, exists: mention.exists)))
+            rest = rest[range.upperBound...]
+        }
+        return occurrences
+    }
+
     private static func resolve(_ line: Substring, folder: String, exists: (String) -> Bool) -> (FileMention, String.Index)? {
         let ends = line.indices.filter { line[$0].isWhitespace }.prefix(maxWords - 1) + [line.endIndex]
         for end in ends.reversed() {

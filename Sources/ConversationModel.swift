@@ -111,19 +111,18 @@ final class ConversationModel {
     @ObservationIgnored private var tailTurns: [Turn] = []
     @ObservationIgnored private var earlierTurns: [Turn] = []
     @ObservationIgnored private var earlierDetails: [String: ToolCallDetails] = [:]
-    @ObservationIgnored private var url: URL?
-    @ObservationIgnored private var readEarlier: Harness.ReadEarlier?
+    @ObservationIgnored private var reader: SessionReader?
     @ObservationIgnored private var imageLines: [String: Range<Int>] = [:]
     @ObservationIgnored private var end: Int?
     @ObservationIgnored private var queue: [String] = []
-    @ObservationIgnored private var activity = TranscriptActivity(scope: .sinceLastCompaction)
+    @ObservationIgnored private var log = ActivityLog()
+    @ObservationIgnored private var permissionModeRecords = 0
     @ObservationIgnored private var modeClicks = 0
     @ObservationIgnored private var modeBeforeClicks: String?
     @ObservationIgnored private var modeRecordsBeforeClicks = 0
-    @ObservationIgnored private var agentLogs: [String: AgentLog] = [:]
     @ObservationIgnored private var isReading = false
     @ObservationIgnored private var needsRead = false
-    @ObservationIgnored private var watcher: FileWatcher?
+    @ObservationIgnored private var watcher: AnyObject?
     @ObservationIgnored private(set) lazy var openAgentAction = OpenAgentConversation { [weak self] in self?.openAgent(agentID: $0, toolUseID: $1) }
     @ObservationIgnored private(set) lazy var toolOutputAction = ConversationToolOutput { [weak self] in await self?.toolOutput(of: $0) }
     @ObservationIgnored private(set) lazy var promptImageAction = PromptImageLoader { [weak self] in await self?.promptImage(entryID: $0, index: $1) }
@@ -132,10 +131,15 @@ final class ConversationModel {
     init(tabID: Tab.ID, store: Store) {
         self.tabID = tabID
         self.store = store
-        let folder = store.tabs.first { $0.id == tabID }?.cwd
+        let tab = store.tabs.first { $0.id == tabID }
+        let connection = tab.flatMap { store.machines.connection(for: $0.cwd) }
         let claudeDirectory = Store.claudeDirectory
         Task {
-            advisorModel = await Task.detached { AdvisorModel.load(claudeDirectory: claudeDirectory, folder: folder) }.value
+            advisorModel = if let connection {
+                await connection.ask(.advisorModel, of: tab?.sessionID ?? "")
+            } else {
+                await Task.detached { [folder = tab?.cwd] in AdvisorModel.load(claudeDirectory: claudeDirectory, folder: folder) }.value
+            }
         }
     }
 
@@ -171,10 +175,10 @@ final class ConversationModel {
     }
 
     func stopProcessShell(_ id: String) {
-        guard let sessionID, let pid = store.liveBySession[sessionID]?.pid else { return }
+        guard let reader, let live = store.liveBySession[reader.sessionID] else { return }
 
         Task {
-            _ = await Task.detached { await ProcessShells.stop(id: id, under: pid, session: sessionID) }.value
+            _ = await reader.stopShell(id, live: live)
             refresh()
         }
     }
@@ -210,7 +214,7 @@ final class ConversationModel {
     var entryCount: Int { entries.count }
 
     #if DEBUG
-    var isWatchingTranscript: Bool { watcher?.isRunning == true }
+    var isWatchingTranscript: Bool { (watcher as? FileWatcher)?.isRunning == true }
     #endif
 
     private var sessionID: String? { store.tabs.first { $0.id == tabID }?.sessionID }
@@ -554,7 +558,7 @@ final class ConversationModel {
         let previous = pickedMode
         if modeClicks == 0 {
             modeBeforeClicks = shown
-            modeRecordsBeforeClicks = activity.permissionModeRecords
+            modeRecordsBeforeClicks = permissionModeRecords
         }
         modeClicks += 1
         pickedMode = store.permissionModeCycle.next(after: shown) ?? pickedMode
@@ -608,33 +612,29 @@ final class ConversationModel {
     }
 
     func toolOutput(of toolID: String) async -> RemoteToolOutput? {
-        guard let url, let tab = store.tabs.first(where: { $0.id == tabID }) else { return nil }
-
-        let read = tab.agent.harness.readToolOutput
-        return await Task.detached { read(toolID, url) }.value
+        await reader?.toolOutput(toolID)
     }
 
     func promptImage(entryID: String, index: Int) async -> Data? {
-        guard let url, let line = imageLines[TranscriptImages.promptImageID(entryID: entryID, index: index)] else { return nil }
+        guard let line = imageLines[TranscriptImages.promptImageID(entryID: entryID, index: index)] else { return nil }
 
-        return await Task.detached { TranscriptImages.promptImage(entryID: entryID, index: index, in: url, line: line) }.value
+        return await reader?.promptImage(entryID: entryID, index: index, line: line)
     }
 
     func toolImage(id: String, variant: RemoteImageVariant) async -> Data? {
-        guard let url, let harness else { return nil }
-
-        let line = imageLines[id]
-        return await Task.detached { harness.readImage(id, variant, url, line) }.value
+        await reader?.toolImage(id, variant: variant, line: imageLines[id])
     }
 
     func openAgent(agentID: String?, toolUseID: String?) {
-        guard let sessionID = store.tabs.first(where: { $0.id == tabID })?.sessionID,
-              let subagent = store.subagentModel(agentID: agentID, toolUseID: toolUseID, inSession: sessionID)
-        else { return }
+        guard let sessionID else { return }
 
-        if store.showSubagentTab(subagent.subagent, ofSession: sessionID) { return }
+        Task {
+            guard let subagent = await store.subagentModel(agentID: agentID, toolUseID: toolUseID, inSession: sessionID), self.sessionID == sessionID,
+                  !store.showSubagentTab(subagent.subagent, ofSession: sessionID)
+            else { return }
 
-        openSubagent = subagent
+            openSubagent = subagent
+        }
     }
 
     func start() {
@@ -642,10 +642,10 @@ final class ConversationModel {
 
         lastChange = .now
         let harness = tab.agent.harness
-        watcher = FileWatcher(paths: [store.sessionIndex(for: tab.agent).root.path], latency: 0.3) { [weak self] paths in
+        watcher = store.watchTranscripts(of: tab) { [weak self] paths in
             guard let self else { return }
 
-            if harness.readTasks == nil, let sessionID, !paths.contains(where: { $0.contains(sessionID) }) { return }
+            if harness.readTasks == nil, !paths.isEmpty, let sessionID, !paths.contains(where: { $0.contains(sessionID) }) { return }
 
             refresh()
         }
@@ -660,8 +660,7 @@ final class ConversationModel {
 
         // swiftlint:disable:next polling_loop - process trees have no change event; the conversation view runs this only while it is shown
         while !Task.isCancelled {
-            if pollsShells { await refreshShellTasks() }
-            if harness.usesTranscriptActivity { await refreshForeground() }
+            await refreshProcesses()
             try? await Task.sleep(for: .seconds(2))
         }
     }
@@ -683,50 +682,25 @@ final class ConversationModel {
         rolloutApproval = nil
     }
 
-    private func refreshForeground() async {
-        guard let sessionID, let live = store.liveBySession[sessionID], live.status == "busy" else {
+    private func refreshProcesses() async {
+        guard let tab = store.tabs.first(where: { $0.id == tabID }), let sessionID = tab.sessionID else {
+            if !shellTasks.isEmpty { shellTasks = [] }
             if foreground != nil { foreground = nil }
             return
         }
 
-        let pid = live.pid
-        let found = await Task.detached { ProcessShells.foreground(under: pid, session: sessionID) }.value
-        if found != foreground { foreground = found }
-    }
-
-    private func refreshShellTasks() async {
-        guard let tab = store.tabs.first(where: { $0.id == tabID }), let sessionID = tab.sessionID,
-              let process = tab.agent.harness.readyTerminalProcess?(tab.terminal.title),
-              let rollout = store.sessionIndex(for: tab.agent).url(ofSession: sessionID)
-        else {
-            if !shellTasks.isEmpty { shellTasks = [] }
-            return
+        let connection = store.machines.connection(for: tab.cwd)
+        let found: SessionProcesses? = if let connection {
+            await connection.ask(.processes, of: sessionID)
+        } else {
+            await SessionProcesses(tasks: store.terminalTasks(of: tab), foreground: store.foreground(ofSession: sessionID))
         }
-
-        #if DEBUG
-        if let tasks = store.fakeTerminalTasks[sessionID] {
-            if tasks != shellTasks { shellTasks = tasks }
-            return
-        }
-        #endif
-
-        let socket = store.hostSocket(of: tabID)
-        let isHosted = tab.isHosted
-        let found = await Task.detached {
-            let root: Int32
-            if isHosted {
-                guard let socket, let host = SessionHost.probe(socketPath: socket) else { return [RemoteTask]() }
-
-                root = host.child
-            } else {
-                root = ProcessInfo.processInfo.processIdentifier
-            }
-            return ProcessAncestry.terminalTasks(for: rollout, under: root, named: process.name, excluding: process.excludedChildren)
-        }.value
         guard !Task.isCancelled, let current = store.tab(forSession: sessionID), current.id == tabID else { return }
 
-        let tasks = current.agent.harness.readyTerminalProcess?(current.terminal.title) == nil ? [] : found
+        let isReady = connection != nil || current.agent.harness.readyTerminalProcess?(current.terminal.title) != nil
+        let tasks = isReady ? found?.tasks ?? [] : []
         if tasks != shellTasks { shellTasks = tasks }
+        if found?.foreground != foreground { foreground = found?.foreground }
     }
 
     private func retryMissingTranscript(sessionID: String) {
@@ -758,102 +732,74 @@ final class ConversationModel {
 
         let harness = tab.agent.harness
         let live = store.liveBySession[sessionID]
-        let index = store.sessionIndex(for: tab.agent)
-        guard let harnessRead = harness.readTranscript else {
+        guard harness.readTranscript != nil else {
             hasLoaded = true
             return
         }
-        guard let url = index.url(ofSession: sessionID) else {
+        guard let reader = store.reader(ofSession: sessionID, agent: tab.agent) else {
             if harness.readApproval != nil, let live, live.status == "waiting" { rolloutApproval = (live, .loading) }
             retryMissingTranscript(sessionID: sessionID)
             return
         }
 
         missingTranscriptRetries = 0
-        readEarlier = harness.readEarlier
-
-        let readTranscript: Harness.ReadTranscript = if harness.usesTranscriptActivity {
-            { url, offset, queue in TranscriptTail.read(url, after: offset, queue: queue, includesCompaction: true) }
-        } else {
-            harnessRead
-        }
-
         isReading = true
         needsRead = false
-        let isSameFile = url == self.url
-        let after = isSameFile ? end : nil
+        let isSameSource = reader == self.reader
+        let after = isSameSource ? end : nil
         let queue = queue
-        let previous = isSameFile ? activity : TranscriptActivity(scope: .sinceLastCompaction)
-        let previousLogs = isSameFile ? agentLogs : [:]
-        let root = index.root
-        let claudePID = live?.pid
+        let previous = isSameSource ? log : ActivityLog()
         let recordedTasks = Set(transcriptTasks.map(\.id))
-        let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         Task {
             let began = ContinuousClock.now
-            let chunk = await Task.detached { readTranscript(url, after, queue) }.value
-            conversationLog.info("read \(url.lastPathComponent, privacy: .public) after \(after ?? -1, privacy: .public) in \(ContinuousClock.now - began, privacy: .public), chunk \(chunk == nil ? "nil" : "ok", privacy: .public), entries \(chunk?.entries.count ?? 0, privacy: .public), prompts \(chunk?.entries.count { $0.kind == .prompt } ?? 0, privacy: .public), start \(chunk?.start ?? 0, privacy: .public), end \(chunk?.end ?? 0, privacy: .public), same session \(self.sessionID == sessionID, privacy: .public)")
-            if self.sessionID == sessionID { ConversationPerfCounters.time("apply") { apply(chunk, url: url) } }
+            let chunk = await reader.transcript(after: after, queue: queue)
+            conversationLog.info("read \(sessionID, privacy: .public) after \(after ?? -1, privacy: .public) in \(ContinuousClock.now - began, privacy: .public), chunk \(chunk == nil ? "nil" : "ok", privacy: .public), entries \(chunk?.entries.count ?? 0, privacy: .public), prompts \(chunk?.entries.count { $0.kind == .prompt } ?? 0, privacy: .public), start \(chunk?.start ?? 0, privacy: .public), end \(chunk?.end ?? 0, privacy: .public), same session \(self.sessionID == sessionID, privacy: .public)")
+            if self.sessionID == sessionID { ConversationPerfCounters.time("apply") { apply(chunk, from: reader) } }
 
-            let (result, tasks, approval, shells) = await Task.detached {
-                let result = harness.usesTranscriptActivity ? TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, isProcessGone: { output in claudePID.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false }) : nil
-                let tasks = harness.supports(.backgroundTasks) ? harness.readTasks?(root, url) : nil
-                let approval = live?.status == "waiting" ? harness.readApproval?(url) : nil
-                let hasRunningAgent = (result?.report.tasks ?? []).contains { $0.kind == RemoteTask.agent }
-                let shells: [RemoteTask]? = if !harness.usesTranscriptActivity {
-                    nil
-                } else if live == nil {
-                    []
-                } else if let claudePID {
-                    ProcessShells.running(under: claudePID, session: sessionID, transcript: hasRunningAgent || live?.status == "busy" || live?.status == "waiting" ? url : nil, recorded: recordedTasks)
-                } else {
-                    nil
-                }
-                return (result, tasks, approval, shells)
-            }.value
+            let read = await reader.state(live: live, recorded: recordedTasks, after: previous)
             isReading = false
-            if self.sessionID == sessionID {
+            if self.sessionID == sessionID, let read {
                 if harness.readApproval != nil, live == store.liveBySession[sessionID] {
-                    let updated: PendingApproval = approval ?? .loading
+                    let updated: PendingApproval = read.state.approval ?? .loading
                     if let live, live.status == "waiting" {
                         if rolloutApproval?.live != live || rolloutApproval?.approval != updated { rolloutApproval = (live, updated) }
                     } else if rolloutApproval != nil {
                         rolloutApproval = nil
                     }
                 }
-                if let tasks, transcriptTasks != tasks { transcriptTasks = tasks }
-                if let shells, processShells != shells { processShells = shells }
-                if let result { apply(result) }
+                log = read.log
+                if let tasks = read.state.tasks, transcriptTasks != tasks { transcriptTasks = tasks }
+                if let shells = read.state.shells, processShells != shells { processShells = shells }
+                if let mode = read.state.trackedMode { store.seedMode(mode, of: tabID) }
+                if let report = read.state.report { apply(report, of: read.state) }
             }
             if needsRead { refresh() }
         }
     }
 
-    private func apply(_ result: (activity: TranscriptActivity, logs: [String: AgentLog], report: RemoteActivity)) {
-        activity = result.activity
-        if permissionMode != result.activity.permissionMode { permissionMode = result.activity.permissionMode }
-        if modeClicks > 0, result.activity.permissionModeRecords != modeRecordsBeforeClicks {
-            if modeClicks == 1, let from = modeBeforeClicks, let to = result.activity.permissionMode, from != to { store.permissionModeCycle.learn(from: from, to: to) }
-            composerLog.info("mode chip reported \(result.activity.permissionMode ?? "none", privacy: .public) after \(self.modeClicks, privacy: .public) clicks, shown \(self.pickedMode ?? "none", privacy: .public)")
+    private func apply(_ report: RemoteActivity, of state: SessionState) {
+        if permissionMode != state.permissionMode { permissionMode = state.permissionMode }
+        if modeClicks > 0, state.permissionModeRecords != modeRecordsBeforeClicks {
+            if modeClicks == 1, let from = modeBeforeClicks, let to = state.permissionMode, from != to { store.permissionModeCycle.learn(from: from, to: to) }
+            composerLog.info("mode chip reported \(state.permissionMode ?? "none", privacy: .public) after \(self.modeClicks, privacy: .public) clicks, shown \(self.pickedMode ?? "none", privacy: .public)")
             pickedMode = nil
             modeClicks = 0
         }
-        agentLogs = result.logs
-        if transcriptTasks != result.report.tasks { transcriptTasks = result.report.tasks }
-        let scripts = result.activity.runningScripts
-        if runningScripts != scripts { runningScripts = scripts }
-        if reportedContext != result.report.context {
-            if reportedContext?.model != result.report.context?.model || reportedContext?.date != result.report.context?.date { pickedModel = nil }
-            if reportedContext?.effort != result.report.context?.effort { pickedEffort = nil }
-            reportedContext = result.report.context
+        permissionModeRecords = state.permissionModeRecords
+        if transcriptTasks != report.tasks { transcriptTasks = report.tasks }
+        if runningScripts != state.runningScripts { runningScripts = state.runningScripts }
+        if reportedContext != report.context {
+            if reportedContext?.model != report.context?.model || reportedContext?.date != report.context?.date { pickedModel = nil }
+            if reportedContext?.effort != report.context?.effort { pickedEffort = nil }
+            reportedContext = report.context
         }
     }
 
-    private func apply(_ chunk: TranscriptTail.Chunk?, url: URL) {
-        hasLoaded = true
+    private func apply(_ chunk: TranscriptTail.Chunk?, from reader: SessionReader) {
+        if chunk != nil || reader.isReachable { hasLoaded = true }
         guard let chunk else { return }
 
-        self.url = url
+        self.reader = reader
         imageLines = (chunk.isContinuation ? imageLines : [:]).merging(chunk.imageLines) { $1 }
         end = chunk.end
         queue = chunk.queue
@@ -895,24 +841,24 @@ final class ConversationModel {
     }
 
     func showEarlier() async {
-        guard let url, let readEarlier, let before = earlierStart, !isLoadingEarlier else { return }
+        guard let reader, let before = earlierStart, !isLoadingEarlier else { return }
 
         isLoadingEarlier = true
         defer { isLoadingEarlier = false }
 
-        let loaded = await Task.detached { () -> (start: Int, imageLines: [String: Range<Int>], turns: [Turn], details: [String: ToolCallDetails])? in
-            guard let chunk = readEarlier(url, before, TranscriptTail.earlierBytes) else { return nil }
+        guard let chunk = await reader.earlier(before: before) else { return }
 
+        let loaded = await Task.detached {
             let turns = Turn.turns(from: chunk.entries)
-            return (chunk.start, chunk.imageLines, turns, Dictionary(Self.calls(in: turns).map { ($0.id, $0.details) }) { $1 })
+            return (turns: turns, details: Dictionary(Self.calls(in: turns).map { ($0.id, $0.details) }) { $1 })
         }.value
-        guard let loaded, self.url == url, earlierStart == before else { return }
+        guard self.reader == reader, earlierStart == before else { return }
 
-        imageLines.merge(loaded.imageLines) { $1 }
+        imageLines.merge(chunk.imageLines) { $1 }
         earlierDetails.merge(loaded.details) { $1 }
         details.merge(loaded.details) { $1 }
         earlierTurns = loaded.turns + earlierTurns
-        earlierStart = loaded.start > 0 ? loaded.start : nil
+        earlierStart = chunk.start > 0 ? chunk.start : nil
         turns = earlierTurns + tailTurns
     }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Subagent: Identifiable, Sendable {
+public struct Subagent: Codable, Identifiable, Sendable {
     public let id: String
     public let description: String
     public let agentType: String

@@ -21,9 +21,11 @@ struct SubagentTabView: View {
                     .environment(\.conversationBackgroundTasks, store.tasks(ofOpenSession: subagent.sessionID))
                     .environment(\.openURL, store.linkOpeningAction)
                     .environment(\.openAgentConversation, OpenAgentConversation { agentID, toolUseID in
-                        guard let nested = store.subagentModel(agentID: agentID, toolUseID: toolUseID, inSession: subagent.sessionID) else { return }
+                        Task {
+                            guard let nested = await store.subagentModel(agentID: agentID, toolUseID: toolUseID, inSession: subagent.sessionID) else { return }
 
-                        store.showSubagentTab(nested.subagent, ofSession: subagent.sessionID)
+                            store.showSubagentTab(nested.subagent, ofSession: subagent.sessionID)
+                        }
                     })
             } else if tab == nil || didLoad {
                 ContentUnavailableView(subagent.title, systemImage: "moon.zzz", description: Text(tab == nil ? "This agent’s session isn’t open in a tab." : "This agent’s transcript isn’t available."))
@@ -33,7 +35,7 @@ struct SubagentTabView: View {
             }
         }
         .task(id: tab?.id) {
-            model = store.subagentModel(agentID: subagent.id, toolUseID: nil, inSession: subagent.sessionID)
+            model = await store.subagentModel(agentID: subagent.id, toolUseID: nil, inSession: subagent.sessionID)
             didLoad = true
         }
     }

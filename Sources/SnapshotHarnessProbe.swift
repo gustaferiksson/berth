@@ -21,7 +21,7 @@ extension Snapshot {
             let entries = url.flatMap { agent.harness.readTranscript?($0, nil, [])?.entries } ?? []
             let refs = entries.flatMap { $0.imageRefs ?? [] }
             let image = url.flatMap { url in refs.first.flatMap { agent.harness.readImage($0.id, .thumbnail, url, nil) } }
-            let excerpt = await HoverExcerpt.load(sessionID: session.id, agent: agent, index: store.sessionIndex(for: agent))
+            let excerpt = await store.reader(ofSession: session.id, agent: agent)?.excerpt()
             let activity = activities[session.id]
             print("probe \(agent.rawValue): search hits \(store.searchIndex.search("walrus", in: [session]).count), prompts \(activity?.prompts.count ?? 0), replies \(activity?.replies.count ?? 0), tokens \(activity?.replies.map { $0.tokens.input + $0.tokens.output + $0.tokens.cacheRead } ?? []), edited \(edits.files.map { URL(filePath: $0).lastPathComponent }), hover \(excerpt.map { "\($0.prompt.prefix(20)) / \($0.reply?.prefix(20) ?? "-")" } ?? "none"), compaction \(entries.count { $0.name == "compaction" }), notices \(entries.filter { $0.name == "notice" }.map(\.text)), image refs \(refs.count), image bytes \(image?.count ?? 0)")
         }

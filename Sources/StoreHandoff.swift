@@ -26,11 +26,9 @@ extension Store {
         if let status = liveBySession[sessionID]?.status, status == "waiting" || status == "busy" {
             return "\(name) is \(status == "waiting" ? "waiting for an answer" : "working"), so the handoff wasn’t started. Wait for it to finish."
         }
-        guard let url = sessionIndex(for: tab.agent).url(ofSession: sessionID), let read = tab.agent.harness.readTranscript,
-              let chunk = await Task.detached(operation: { read(url, nil, []) }).value
-        else { return "\(name)’s transcript couldn’t be read, so the handoff wasn’t started" }
+        guard let reader = reader(ofSession: sessionID, agent: tab.agent), let chunk = await reader.transcript(after: nil, queue: []), let path = await reader.path() else { return "\(name)’s transcript couldn’t be read, so the handoff wasn’t started" }
 
-        let prompt = Handoff.prompt(for: message, turns: Turn.turns(from: chunk.entries), source: tab.agent, sessionID: sessionID, transcript: url, hasEarlier: chunk.start > 0)
+        let prompt = Handoff.prompt(for: message, turns: Turn.turns(from: chunk.entries), source: tab.agent, sessionID: sessionID, transcript: URL(filePath: path), hasEarlier: chunk.start > 0)
         let startsWithPrompt = target.harness.launchPromptVariable != nil
         guard let newID = openSession(target, cwd: tab.cwd, checkout: .main, pasting: startsWithPrompt ? prompt : nil, options: handoffLaunch[id]?.options) else { return "The folder is missing" }
 

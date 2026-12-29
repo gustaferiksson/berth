@@ -79,6 +79,7 @@ extension Store {
         tab.sessionID = sessionID
         tab.agent = agent
         tabs.append(tab)
+        if connection.answersCalls { applyConversationView(to: id, agent: agent, saved: nil) }
         guard selectsTab else { return id }
 
         selectedTabID = id

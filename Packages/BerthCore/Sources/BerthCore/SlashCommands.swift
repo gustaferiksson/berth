@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SlashCommand: Equatable, Sendable {
+public struct SlashCommand: Codable, Equatable, Sendable {
     public let name: String
     public let summary: String
     public let source: String
@@ -8,7 +8,7 @@ public struct SlashCommand: Equatable, Sendable {
     public let argumentHint: String?
     public let dialog: Dialog?
 
-    public enum Dialog: String, Sendable {
+    public enum Dialog: String, Codable, Sendable {
         case always, withoutArguments
     }
 

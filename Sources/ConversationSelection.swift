@@ -233,7 +233,7 @@ final class ConversationSelection {
 
                 let id = "prompt:\(turn.id)"
                 return Item(id: id, turn: turn.id) {
-                    let mentions = PromptMentions.resolve(entry.text, folder: folder)
+                    let mentions = PromptMentions.resolve(entry.text, folder: folder, reported: entry.mentions)
                     return ConversationPrompt.attributed(mentions, theme: theme, itemID: id, expanded: expanded)
                 }
             }

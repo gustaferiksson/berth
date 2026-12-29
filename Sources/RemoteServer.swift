@@ -61,6 +61,7 @@ final class RemoteServer {
         var lastLibrary: RemoteLibrary?
         var isSendingLibrary = false
         var marksReceived = 0
+        var watchesTranscripts = false
         var browserSession: String?
         var browserTabs: Data?
     }
@@ -80,6 +81,7 @@ final class RemoteServer {
     private var sharesTerminals = false
     @ObservationIgnored let push: RemotePush
     @ObservationIgnored private let terminals: RemoteTerminals
+    @ObservationIgnored private let sessions: RemoteSessions
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var watcher: FileWatcher?
@@ -114,6 +116,7 @@ final class RemoteServer {
         self.store = store
         push = RemotePush(store: store)
         terminals = RemoteTerminals(store: store)
+        sessions = RemoteSessions(store: store)
         imageCache.totalCostLimit = 64 << 20
     }
 
@@ -174,7 +177,12 @@ final class RemoteServer {
             Store.codexDirectory.appending(path: "sessions"),
             Store.antigravityDirectory.appending(path: "brain"),
         ]
-        watcher = FileWatcher(paths: paths.map(\.path), latency: 0.3) { [weak self] _ in self?.streamTranscripts() }
+        watcher = FileWatcher(paths: paths.map(\.path), latency: 0.3) { [weak self] paths in
+            guard let self else { return }
+
+            streamTranscripts()
+            for client in clients.values where client.watchesTranscripts { terminals.send(.transcriptsChanged(paths: paths), to: client.connection) }
+        }
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: nil) { [weak self] _ in
             Task { @MainActor in self?.updateOptionalFeatures() }
         }
@@ -189,6 +197,7 @@ final class RemoteServer {
 
     private func stop() {
         terminals.leaveAll()
+        sessions.forget()
         listener?.cancel()
         listener = nil
         watcher = nil
@@ -435,14 +444,26 @@ final class RemoteServer {
 
         case let .mac(message):
             guard RemoteTerminals.isShared else { return }
-            guard case .library = message else {
-                if case .marks = message { clients[id]?.marksReceived += 1 }
-                return terminals.handle(message, from: connection)
-            }
 
-            clients[id]?.library = [:]
-            clients[id]?.lastLibrary = nil
-            observeLibrary()
+            switch message {
+            case .library:
+                clients[id]?.library = [:]
+                clients[id]?.lastLibrary = nil
+                observeLibrary()
+
+            case let .session(callID, sessionID, call):
+                Task { await send(sessions.answer(call, id: callID, of: sessionID), to: connection) }
+
+            case let .watchTranscripts(isOn):
+                clients[id]?.watchesTranscripts = isOn
+
+            case .marks:
+                clients[id]?.marksReceived += 1
+                terminals.handle(message, from: connection)
+
+            default:
+                terminals.handle(message, from: connection)
+            }
 
         case let .commands(sessionID):
             Task { await sendCommands(of: sessionID, to: connection) }
@@ -991,7 +1012,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG

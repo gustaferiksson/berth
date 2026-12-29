@@ -162,7 +162,11 @@ struct ConversationComposer: View {
             slashPicker.commands = store.conversationSlashCommands[slashScope] ?? SlashCommand.builtIns(for: harness)
             let home = FileManager.default.homeDirectoryForCurrentUser
             let folder = URL(filePath: slashScope.folder, directoryHint: .isDirectory)
-            let commands = await Task.detached { [harness] in SlashCommand.load(home: home, folder: folder, harness: harness) }.value
+            let commands: [SlashCommand] = if let connection = store.machines.connection(for: slashScope.folder) {
+                await connection.ask(.commands(folder: MachinePath.split(slashScope.folder)?.path ?? "", agent: harness.agent), of: "") ?? slashPicker.commands
+            } else {
+                await Task.detached { [harness] in SlashCommand.load(home: home, folder: folder, harness: harness) }.value
+            }
             guard !Task.isCancelled else { return }
 
             store.conversationSlashCommands[slashScope] = commands
@@ -172,7 +176,11 @@ struct ConversationComposer: View {
             guard let fileScope else { return }
 
             if let cached = store.conversationFiles[fileScope] { filePicker.setFiles(cached) }
-            let files = await FileCompletion.list(in: fileScope)
+            let files: [String] = if let connection = store.machines.connection(for: fileScope) {
+                await connection.ask(.files(folder: MachinePath.split(fileScope)?.path ?? ""), of: "") ?? []
+            } else {
+                await FileCompletion.list(in: fileScope)
+            }
             guard !Task.isCancelled else { return }
 
             store.conversationFiles[fileScope] = files
