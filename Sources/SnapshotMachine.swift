@@ -12,9 +12,14 @@ extension Snapshot {
             launchCommandOverride = "/bin/sh -c 'echo agent-marker; exec cat'"
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
+            if machineReview != nil { await makeMachineReviewFixture(store) }
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
             for _ in 0..<120 where !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/stop") { try? await Task.sleep(for: .seconds(1)) }
+            if machineReview != nil {
+                ProcessAncestry.hangUpDescendants()
+                exit(0)
+            }
             print("machine server ends with \(store.tabs.count) tabs, flagged \(store.flaggedIDs.count), pinned \(store.pinnedIDs.count)")
             await finish(store)
         }
@@ -46,6 +51,10 @@ extension Snapshot {
         await check("opens the session") { screen().contains("agent-marker") }
         store.tabs.first { $0.id == store.selectedTabID }?.terminal.paste(text: "typed-from-afar")
         await check("types into it") { screen().contains("typed-from-afar") }
+        if machineReview != nil {
+            await checkMachineReview(store: store, connection: connection, window: window, output: output) { await check($0, $1) }
+            await finish(store)
+        }
 
         let file = URL.temporaryDirectory.appending(path: "machine note.txt")
         try? Data("copied".utf8).write(to: file)
