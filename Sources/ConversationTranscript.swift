@@ -258,6 +258,8 @@ final class ConversationTranscriptScrollView: NSScrollView {
     private var isMountingAhead = false
     private var isAtTop = false
     private var isResizingRow = false
+    private var isScrollingSideways = false
+    private var scrollMonitor: Any?
 
     private var columnWidth: CGFloat { min(theme.messageWidth, contentView.bounds.width - Self.sideMargin * 2) }
     private var visibleHeight: CGFloat { contentView.bounds.height - contentInsets.top - contentInsets.bottom }
@@ -391,6 +393,31 @@ final class ConversationTranscriptScrollView: NSScrollView {
             contentView.animator().setBoundsOrigin(contentView.bounds.origin)
         }
         captureAnchor()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        scrollMonitor.map(NSEvent.removeMonitor)
+        scrollMonitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, event.window === window else { return event }
+
+            if event.phase == .began || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
+                isScrollingSideways = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+            }
+            guard !isScrollingSideways, isOverShortScrollView(event) else { return event }
+
+            scrollWheel(with: event)
+            return nil
+        }
+    }
+
+    // SwiftUI scroll views in a row pass vertical scrolling on only to SwiftUI ancestors.
+    private func isOverShortScrollView(_ event: NSEvent) -> Bool {
+        guard let nested = window?.contentView?.superview?.hitTest(event.locationInWindow)?.enclosingScrollView,
+              nested.isDescendant(of: document), let content = nested.documentView
+        else { return false }
+
+        return content.frame.height <= nested.contentView.bounds.height + 1
     }
 
     override func setFrameSize(_ newSize: NSSize) {
