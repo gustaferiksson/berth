@@ -28,6 +28,7 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
+    private(set) var pages: [RemotePage] = []
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
@@ -37,6 +38,7 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private(set) lazy var tunnel = TunnelEntry(host: LoopbackRewrite(machine: machine.id).host) { [weak self] in self?.socket?.send(.data($0.encoded)) { _ in } }
     @ObservationIgnored private(set) var redirects: WKContentRuleList?
     @ObservationIgnored var onTunnel: () -> Void = {}
+    @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
     @ObservationIgnored private var unconfirmedMarks: [String: SessionMarks] = [:]
@@ -118,7 +120,11 @@ final class MachineConnection: Identifiable {
     }
 
     func send(_ message: MacClientMessage) {
-        guard let socket, state == .connected, let data = try? Self.encoder.encode(RemoteClientMessage.mac(message)) else { return }
+        send(RemoteClientMessage.mac(message))
+    }
+
+    func send(_ message: RemoteClientMessage) {
+        guard let socket, state == .connected, let data = try? Self.encoder.encode(message) else { return }
 
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
@@ -226,6 +232,7 @@ final class MachineConnection: Identifiable {
             send(.library)
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
+            if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
             guard features?.contains(TunnelFrame.feature) == true else { return }
 
             tunnel.isConnected = true
@@ -242,6 +249,9 @@ final class MachineConnection: Identifiable {
 
         case let .mac(.terminalEnded(id, reason)):
             surfaces[id]?.ended(reason)
+
+        case let .accessRequests(requests) where state == .connected:
+            onAccessRequests(requests)
 
         case let .uploaded(id, error, path):
             let upload = uploads.removeValue(forKey: id)
@@ -262,6 +272,8 @@ final class MachineConnection: Identifiable {
         if library.marksReceived >= marksSent { unconfirmedMarks = [:] }
         marks = library.marks.merging(unconfirmedMarks.filter { listed.contains($0.key) }) { $1 }
         if home != library.home { home = library.home }
+        let pages = (library.pages ?? []).prefix(RemotePage.maxCount).filter { listed.contains($0.sessionID) && $0.link != nil }
+        if self.pages != pages { self.pages = pages }
     }
 
     private func openTunnel() async {
@@ -272,6 +284,7 @@ final class MachineConnection: Identifiable {
 
     private func dropOpenWork() {
         tunnel.isConnected = false
+        onAccessRequests([])
         let waiting = uploads.values
         uploads = [:]
         for upload in waiting { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }

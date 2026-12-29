@@ -14,6 +14,7 @@ extension Snapshot {
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
             do { try SnapshotDevServer.start() } catch { fail("no dev server: \(error)") }
+            Task { await openAgentPage(store: store) }
             print("machine server listening on \(RemoteServer.port), failure \(store.remote.failure ?? "none")")
             fflush(stdout)
             for _ in 0..<120 where !FileManager.default.fileExists(atPath: NSHomeDirectory() + "/stop") { try? await Task.sleep(for: .seconds(1)) }
@@ -82,6 +83,7 @@ extension Snapshot {
         connection.connect()
         await check("ends the terminal there") { connection.state == .connected && connection.tabs.count == 2 }
         await checkMachineBrowser(store: store, session: session.id, connection: connection) { await check($0, $1) }
+        await checkMachineAgent(store: store, session: session.id, connection: connection) { await check($0, $1) }
         await finish(store)
     }
 

@@ -36,6 +36,28 @@ public struct RemoteTab: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+public struct RemotePage: Codable, Sendable, Hashable, Identifiable {
+    public static let maxCount = 200
+
+    public let id: UUID
+    public let sessionID: String
+    public let url: String
+    public let title: String
+    public let isDrivenByAgent: Bool
+
+    public init(id: UUID, sessionID: String, url: String, title: String, isDrivenByAgent: Bool) {
+        self.id = id
+        self.sessionID = sessionID
+        self.url = url
+        self.title = title
+        self.isDrivenByAgent = isDrivenByAgent
+    }
+
+    public var link: URL? {
+        URL(string: url).flatMap { WebAddress.allows($0) ? $0 : nil }
+    }
+}
+
 public struct RemoteTerminalStart: Codable, Sendable, Equatable {
     public let id: UUID
     public let folder: String
@@ -82,8 +104,10 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
     public let repositories: [String: String]
     /// How many `marks` messages of this client are in `marks`.
     public let marksReceived: Int
+    /// Nil from a Berth that doesn't send them yet.
+    public let pages: [RemotePage]?
 
-    public init(home: String, sessionIDs: [String], changed: [SessionSummary], live: [LiveSession], compacting: [String], tabs: [RemoteTab], marks: [String: SessionMarks], roots: [String: String], repositories: [String: String], marksReceived: Int = 0) {
+    public init(home: String, sessionIDs: [String], changed: [SessionSummary], live: [LiveSession], compacting: [String], tabs: [RemoteTab], marks: [String: SessionMarks], roots: [String: String], repositories: [String: String], marksReceived: Int = 0, pages: [RemotePage]? = nil) {
         self.home = home
         self.sessionIDs = sessionIDs
         self.changed = changed
@@ -94,6 +118,7 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
         self.roots = roots
         self.repositories = repositories
         self.marksReceived = marksReceived
+        self.pages = pages
     }
 
     public func located(on machine: String) -> Self {
@@ -119,7 +144,8 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
             marks: marks,
             roots: Dictionary(roots.map { (place($0.key), place($0.value)) }) { first, _ in first },
             repositories: Dictionary(repositories.map { (place($0.key), $0.value) }) { first, _ in first },
-            marksReceived: marksReceived
+            marksReceived: marksReceived,
+            pages: pages
         )
     }
 }

@@ -31,6 +31,9 @@ final class Machines {
     func connect(to machine: Machine, token: @escaping () async -> String?) {
         let connection = MachineConnection(machine: machine, token: token) { [weak self] in self?.store.apply($0, of: $1) }
         connection.onTunnel = { [weak self] in self?.store.browser.reloadFailedPages(on: machine.id) }
+        connection.onAccessRequests = { [weak self, weak connection] requests in
+            if let connection { self?.store.show(requests, of: connection) }
+        }
         connections.append(connection)
         connection.connect()
     }

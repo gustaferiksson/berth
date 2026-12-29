@@ -1060,7 +1060,7 @@ final class RemoteServer {
 
     private var accessRequests: [(access: BrowserAccess, request: BrowserAccess.Request, remote: RemoteAccessRequest)] {
         [store.browser.access, store.simulator.access].flatMap { access in
-            access.requests.map { request in
+            access.requests.filter { !MachinePath.isElsewhere($0.folder) }.map { request in
                 (access, request, RemoteAccessRequest(id: request.id.uuidString, subject: access.subject == .browser ? .browser : .simulator, title: request.title, folder: request.folder, url: request.url, sessionID: request.session?.id ?? request.key))
             }
         }

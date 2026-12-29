@@ -32,6 +32,8 @@ struct BrowserPane: View {
                         Label("New Tab", systemImage: "globe")
                     } description: {
                         Text("Type an address, or words to search with \(BrowserSearch(rawValue: UserDefaults.standard.string(forKey: BrowserModel.searchKey) ?? "")?.title ?? BrowserSearch.duckDuckGo.title)")
+                    } actions: {
+                        VStack { BrowserRemotePages(browser: browser) }
                     }
                 }
             }
@@ -301,6 +303,7 @@ struct BrowserHeader: View {
                 }
                 .help(tab.displayTitle)
             }
+            BrowserRemotePages(browser: browser)
             if let key = browser.sessionKey {
                 BrowserAgentAccessButton(browser: browser, key: key)
             }
@@ -311,7 +314,7 @@ struct BrowserHeader: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("Tab Overview")
-        .disabled(tabs.isEmpty)
+        .disabled(tabs.isEmpty && browser.remotePages.isEmpty)
         .help("Show all tabs")
     }
 

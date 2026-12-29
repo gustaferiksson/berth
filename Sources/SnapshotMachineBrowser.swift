@@ -111,5 +111,38 @@ extension Snapshot {
         await check("loads a pinned tab again") { await read("return document.querySelector('h1').textContent", in: tab) == "Dev server" && tab.loadError == nil }
         browser.unpin(tab, into: session)
     }
+
+    /// The agent asks once the client has flagged its session, and opens a page when the user there allows it.
+    static func openAgentPage(store: Store) async {
+        while store.flaggedIDs.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+        guard let session = store.flaggedIDs.first.flatMap({ store.sessionsByID[$0] }) else { return print("no flagged session") }
+
+        let refusal = await store.browser.access.authorize(key: session.id, title: session.title, session: session, folder: session.cwd, url: SnapshotDevServer.page.absoluteString)
+        print("machine agent \(refusal ?? "may use the browser")")
+        guard refusal == nil else { return }
+
+        store.browser.open(SnapshotDevServer.page, in: session.id, title: "Agent page", selects: false, fromAgent: true)
+    }
+
+    static func checkMachineAgent(store: Store, session: String, connection: MachineConnection, check: (String, () async -> Bool) async -> Void) async {
+        let browser = store.browser
+        await check("shows what the agent there asks for") { browser.access.requests.map(\.key) == [session] && browser.access.requests.first.map { MachinePath.isElsewhere($0.folder) } == true }
+        connection.disconnect()
+        await check("drops the question while disconnected") { browser.access.requests.isEmpty }
+        connection.connect()
+        await check("shows the question again") { browser.access.requests.map(\.key) == [session] }
+        await check("lists no page before the answer") { connection.pages.isEmpty }
+        if let request = browser.access.requests.first { browser.access.resolve(request, with: .allowed) }
+        await check("lists the page the agent opened there") { browser.remotePages.map(\.isDrivenByAgent) == [true] && browser.access.requests.isEmpty && browser.access.decisions.isEmpty }
+
+        browser.open(nil, in: session)
+        if let page = browser.remotePages.first { browser.open(page) }
+        await check("opens the agent's page here") {
+            guard let tab = browser.shownTab, tab.url == SnapshotDevServer.page, !tab.isDrivenByAgent else { return false }
+
+            _ = tab.webView
+            return await (try? tab.loadedWebView?.evaluateJavaScript("document.querySelector('h1').textContent")) as? String == "Dev server"
+        }
+    }
 }
 #endif

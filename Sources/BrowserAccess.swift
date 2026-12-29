@@ -25,12 +25,14 @@ final class BrowserAccess {
     }
 
     struct Request: Identifiable {
-        let id = UUID()
+        var id = UUID()
         let key: String
         let title: String
         let session: SessionSummary?
         let folder: String
         let url: String?
+        /// Set for an agent on another Mac, which decides there.
+        var answer: ((Decision) -> Void)?
     }
 
     enum Subject {
@@ -139,8 +141,22 @@ final class BrowserAccess {
         guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
 
         requests.remove(at: index)
+        if let answer = request.answer {
+            if let decision { answer(decision) }
+            return
+        }
+
         if let decision { decisions[request.key] = decision }
         for waiter in waiters.removeValue(forKey: request.key) ?? [] { waiter.resume(returning: decision) }
+    }
+
+    func show(_ shown: [Request], from machine: String) {
+        let known = Set(requests.map(\.id))
+        let others = requests.filter { MachinePath.split($0.folder)?.machine != machine }
+        guard !shown.isEmpty || others.count != requests.count else { return }
+
+        requests = others + shown
+        for request in shown where !known.contains(request.id) { notifyIfInactive(request) }
     }
 
     func decide(_ decision: Decision, for key: String) {
