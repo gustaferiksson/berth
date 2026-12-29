@@ -1117,6 +1117,36 @@ extension Snapshot {
         await store.conversationModels[tab.id]?.answer(steps, waitingFor: shown?.waitingFor, since: shown?.since)
     }
 
+    private static func wheel(over boxes: [NSScrollView], in scroll: NSScrollView, document: NSView) async -> Bool {
+        guard let window = scroll.window, !boxes.isEmpty, let windowNumber = CGEventField(rawValue: 51),
+              let setWindowLocation = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGEventSetWindowLocation").map({ unsafeBitCast($0, to: (@convention(c) (CGEvent, CGPoint) -> Void).self) })
+        else { return false }
+
+        var passed = true
+        for box in boxes {
+            let centred = scroll.contentView.bounds.offsetBy(dx: 0, dy: document.convert(box.bounds, from: box).midY - scroll.contentView.bounds.midY)
+            scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(centred).origin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try? await Task.sleep(for: .milliseconds(400))
+            let start = box.convert(NSPoint(x: box.bounds.midX, y: box.bounds.midY), to: nil)
+            for _ in 0..<10 {
+                guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 2, wheel2: 0, wheel3: 0) else { return false }
+
+                wheel.setIntegerValueField(windowNumber, value: Int64(window.windowNumber))
+                setWindowLocation(wheel, CGPoint(x: start.x, y: window.frame.height - start.y))
+                if let event = NSEvent(cgEvent: wheel) { NSApp.postEvent(event, atStart: false) }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            let moved = start.y - box.convert(NSPoint(x: box.bounds.midX, y: box.bounds.midY), to: nil).y
+            let scrollsItself = (box.documentView?.frame.height ?? 0) > box.contentView.bounds.height + 1
+            let isRight = scrollsItself || abs(moved - 20) <= 1
+            print("wheel over \(Int(box.frame.width))x\(Int(box.frame.height)) \(scrollsItself ? "scrolls itself" : isRight ? "PASS" : "FAIL"), row moved \(moved)")
+            passed = passed && isRight
+        }
+        return passed
+    }
+
     private static func previewFirstPromptImage(store: Store, tab: Tab) async {
         guard let model = store.conversationModels[tab.id], let prompt = model.turns.lazy.compactMap(\.prompt).first(where: { $0.images != nil }) else { return }
 
@@ -1407,6 +1437,12 @@ extension Snapshot {
                 }
                 print("slowscroll \(jumps.isEmpty ? "PASS" : "FAIL jumped at \(jumps.joined(separator: " "))")")
                 if !jumps.isEmpty { passed = false }
+
+            case "wheel":
+                let views = conversationComposer?.window?.contentView.map(descendants) ?? []
+                guard let scroll = views.lazy.compactMap({ $0 as? ConversationTranscriptScrollView }).first, let document = scroll.documentView else { break }
+
+                if await !wheel(over: descendants(document).compactMap { $0 as? NSScrollView }, in: scroll, document: document) { passed = false }
 
             case "axtree":
                 func labels(_ element: Any) -> [String] {
