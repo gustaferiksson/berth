@@ -39,12 +39,17 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private(set) var redirects: WKContentRuleList?
     @ObservationIgnored var onTunnel: () -> Void = {}
     @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
+    @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
+    @ObservationIgnored private let onProgress: () -> Void
     @ObservationIgnored private var unconfirmedMarks: [String: SessionMarks] = [:]
     @ObservationIgnored private var marksSent = 0
     @ObservationIgnored private var surfaces: [String: RemoteSurface] = [:]
     @ObservationIgnored private var uploads: [String: CheckedContinuation<String, any Error>] = [:]
+    @ObservationIgnored private(set) var answersCalls = false
+    @ObservationIgnored private var calls: [UUID: CheckedContinuation<Data?, Never>] = [:]
+    @ObservationIgnored private var transcriptWatches: [UUID: ([String]) -> Void] = [:]
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
@@ -55,10 +60,11 @@ final class MachineConnection: Identifiable {
 
     var id: Machine.ID { machine.id }
 
-    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void) {
+    init(machine: Machine, token: @escaping () async -> String?, onLibrary: @escaping (RemoteLibrary, MachineConnection) -> Void, onProgress: @escaping () -> Void) {
         self.machine = machine
         self.token = token
         self.onLibrary = onLibrary
+        self.onProgress = onProgress
     }
 
     func connect() {
@@ -82,6 +88,7 @@ final class MachineConnection: Identifiable {
         socket = nil
         open?.cancel(with: .goingAway, reason: nil)
         dropOpenWork()
+        state = .unreachable
     }
 
     func reconnectIfNeeded() {
@@ -127,6 +134,29 @@ final class MachineConnection: Identifiable {
         guard let socket, state == .connected, let data = try? Self.encoder.encode(message) else { return }
 
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
+    }
+
+    /// Nil when there is nothing there, when the connection is lost, and when that Mac's Berth is too old to answer.
+    func ask<Answer: Decodable & Sendable>(_ call: SessionCall, of sessionID: String) async -> Answer? {
+        guard let socket, state == .connected, answersCalls else { return nil }
+
+        let id = UUID()
+        guard let message = try? Self.encoder.encode(RemoteClientMessage.mac(.session(id: id, sessionID: sessionID, call: call))), message.count <= RemoteLibrary.maxMessageBytes else { return nil }
+
+        let answer = await withCheckedContinuation { continuation in
+            calls[id] = continuation
+            socket.send(.string(String(decoding: message, as: UTF8.self))) { _ in }
+        }
+        guard let answer else { return nil }
+
+        return await Self.decoded(answer)
+    }
+
+    /// Calls back with the transcripts that change there, and with none after a reconnect, when any may have.
+    func watchTranscripts(_ id: UUID, onChange: (([String]) -> Void)?) {
+        let wasWatching = !transcriptWatches.isEmpty
+        transcriptWatches[id] = onChange
+        if answersCalls, wasWatching == transcriptWatches.isEmpty { send(.watchTranscripts(!wasWatching)) }
     }
 
     /// Copies a file to the other Mac and returns the path it got there.
@@ -215,6 +245,10 @@ final class MachineConnection: Identifiable {
         try JSONDecoder().decode(RemoteServerMessage.self, from: Data(text.utf8))
     }
 
+    @concurrent private nonisolated static func decoded<Answer: Decodable & Sendable>(_ data: Data) async -> Answer? {
+        try? JSONDecoder().decode(Answer.self, from: data)
+    }
+
     private func apply(_ message: RemoteServerMessage) {
         switch message {
         case let .sessions(_, _, features):
@@ -229,7 +263,13 @@ final class MachineConnection: Identifiable {
             hasAskedForLibrary = true
             failures = 0
             state = .connected
+            answersCalls = features?.contains(SessionCall.feature) == true
             send(.library)
+            if answersCalls { send(.watchProgress) }
+            if answersCalls, !transcriptWatches.isEmpty {
+                send(.watchTranscripts(true))
+                for onChange in transcriptWatches.values { onChange([]) }
+            }
             marksSent = 0
             for (id, marks) in unconfirmedMarks { share(marks, of: id) }
             if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
@@ -252,6 +292,16 @@ final class MachineConnection: Identifiable {
 
         case let .accessRequests(requests) where state == .connected:
             onAccessRequests(requests)
+
+        case let .mac(.answer(id, value)):
+            calls.removeValue(forKey: id)?.resume(returning: value)
+
+        case let .mac(.transcriptsChanged(paths)):
+            for onChange in transcriptWatches.values { onChange(paths) }
+
+        case let .mac(.progress(progress)):
+            self.progress = progress
+            onProgress()
 
         case let .uploaded(id, error, path):
             let upload = uploads.removeValue(forKey: id)
@@ -285,8 +335,10 @@ final class MachineConnection: Identifiable {
     private func dropOpenWork() {
         tunnel.isConnected = false
         onAccessRequests([])
-        let waiting = uploads.values
+        let waiting = (uploads: uploads.values, calls: calls.values)
         uploads = [:]
-        for upload in waiting { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
+        calls = [:]
+        for upload in waiting.uploads { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
+        for call in waiting.calls { call.resume(returning: nil) }
     }
 }

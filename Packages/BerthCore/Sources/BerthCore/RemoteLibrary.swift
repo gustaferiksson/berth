@@ -91,6 +91,8 @@ public struct RemoteTerminalStart: Codable, Sendable, Equatable {
 public struct RemoteLibrary: Codable, Sendable, Equatable {
     public static let feature = "library"
     public static let maxInputBytes = 256 << 10
+    /// A longer message ends the connection.
+    public static let maxMessageBytes = 1 << 20
 
     public let home: String
     public let sessionIDs: [String]

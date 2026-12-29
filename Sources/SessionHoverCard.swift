@@ -126,7 +126,7 @@ struct SessionHoverTrigger: ViewModifier {
                     if !HoverCardPanel.shared.isShowing { try? await Task.sleep(for: .milliseconds(600)) }
                     guard !Task.isCancelled, !HoverCardPanel.shared.keepsShowing(owner: session.id) else { return }
 
-                    let excerpt = await HoverExcerpt.load(sessionID: session.id, agent: session.agent, index: store.sessionIndex(for: session.agent))
+                    let excerpt = await store.reader(ofSession: session.id, agent: session.agent)?.excerpt()
                     guard !Task.isCancelled, let anchor, let window = anchor.window, !ItemPreviewPanel.shared.claimsHover else { return }
 
                     HoverCardPanel.shared.show(
@@ -156,23 +156,6 @@ struct ViewAnchor: NSViewRepresentable {
     func updateNSView(_: NSView, context _: Context) {}
 }
 
-struct HoverExcerpt: Sendable {
-    let prompt: String
-    let reply: String?
-
-    static func load(sessionID: String, agent: Agent, index: any SessionIndex) async -> Self? {
-        guard let url = index.url(ofSession: sessionID), let read = agent.harness.readTranscript else { return nil }
-
-        return await Task.detached {
-            let entries = read(url, nil, [])?.entries ?? []
-            guard let prompt = entries.last(where: { $0.kind == .prompt }) else { return nil }
-
-            let reply = entries.last { $0.kind == .reply }
-            return Self(prompt: String(prompt.text.prefix(400)), reply: reply.map { String($0.text.prefix(400)) })
-        }.value
-    }
-}
-
 struct SessionHoverCard: View {
     static let contentPadding = 12.0
     static let visiblePullRequests = 5
@@ -181,7 +164,7 @@ struct SessionHoverCard: View {
     let pullRequests: [SessionPullRequest]
     let context: SessionContext?
     let watch: PullRequestWatch?
-    let excerpt: HoverExcerpt?
+    let excerpt: SessionExcerpt?
     var projectStatuses: [String: String] = [:]
     @Environment(\.ghosttyTheme) private var theme
 
@@ -284,7 +267,7 @@ struct SessionHoverCard: View {
             .truncationMode(.head)
     }
 
-    private func excerptRow(_ excerpt: HoverExcerpt) -> some View {
+    private func excerptRow(_ excerpt: SessionExcerpt) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(MarkdownBlock.compact(excerpt.prompt))
                 .font(.callout)

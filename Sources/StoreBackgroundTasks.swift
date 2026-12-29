@@ -13,12 +13,9 @@ extension SubagentStopMode {
     }
 }
 
-struct BackgroundTaskSource: Hashable, Sendable {
+struct BackgroundTaskSource: Equatable {
     let tabID: Tab.ID
-    let sessionID: String
-    let root: URL
-    let transcript: URL
-    let agent: Agent
+    let reader: SessionReader
 }
 
 @Observable
@@ -39,19 +36,13 @@ final class BackgroundTaskModel {
         defer { isObserving = false }
         // swiftlint:disable:next polling_loop - a background shell exiting writes nothing to watch; this runs only while tasks are on screen
         while !Task.isCancelled {
-            let previous = activity
-            let live = store.liveBySession[source.sessionID]
-            let url = source.transcript
-            let claudePID = live.map(\.pid).flatMap { $0 > 1 ? $0 : nil }
-            let (updated, tasks) = await Task.detached {
-                var activity = previous
-                activity.read(url)
-                return (activity, activity.backgroundTasks(of: live, in: url, isProcessGone: { output in claudePID.map { ProcessAncestry.isOutputGone(output, under: $0) } ?? false }))
-            }.value
+            let read = await source.reader.tasks(live: store.liveBySession[source.reader.sessionID], after: activity)
             guard !Task.isCancelled else { return }
 
-            activity = updated
-            if self.tasks != tasks { self.tasks = tasks }
+            if let read {
+                activity = read.activity
+                if tasks != read.tasks { tasks = read.tasks }
+            }
             try? await Task.sleep(for: .seconds(1))
         }
     }
@@ -65,10 +56,7 @@ extension Store {
         if let fixture = backgroundTaskFixture, fixture.tabID == tab.id { return fixture }
         #endif
 
-        let index = sessionIndex(for: tab.agent)
-        guard let transcript = index.url(ofSession: sessionID) else { return nil }
-
-        return BackgroundTaskSource(tabID: tab.id, sessionID: sessionID, root: index.root, transcript: transcript, agent: tab.agent)
+        return reader(ofSession: sessionID, agent: tab.agent).map { BackgroundTaskSource(tabID: tab.id, reader: $0) }
     }
 
     var backgroundTasks: [SessionBackgroundTask] {
@@ -132,9 +120,11 @@ extension Store {
 
     @discardableResult
     func stopShell(_ task: SessionBackgroundTask, in sessionID: String) async -> Bool {
-        guard canStop(task, in: sessionID), let output = task.outputFile, let pid = liveBySession[sessionID]?.pid else { return false }
+        guard canStop(task, in: sessionID), let output = task.outputFile, let live = liveBySession[sessionID],
+              let reader = reader(ofSession: sessionID, agent: sessionsByID[sessionID]?.agent ?? .claude)
+        else { return false }
 
-        let stopped = await Task.detached { await ProcessAncestry.stopShell(writing: output, under: pid) }.value
+        let stopped = await reader.stopTask(writing: output, live: live)
         if stopped { backgroundTaskModel.stoppedIDs.insert(task.id) }
         return stopped
     }

@@ -52,6 +52,15 @@ struct FileMentionTests {
         #expect(result.text == text)
     }
 
+    @Test func placesMentionsFromAnotherMacInProseOnly() {
+        let text = "```\ncat @notes.md\n```\ncheck @notes.md and @/etc/hosts"
+        let mentions = ["@notes.md", "@/etc/hosts"].map { RemoteMention(token: $0, name: "", exists: true, isDirectory: false) }
+        let occurrences = FileMentions.occurrences(of: mentions, in: text, folder: "/@Mini/work/app")
+
+        #expect(occurrences.map(\.mention.path) == ["/@Mini/work/app/notes.md", "/@Mini/etc/hosts"])
+        #expect(occurrences.first.map { text[..<$0.token.startIndex].hasSuffix("check ") } == true)
+    }
+
     @Test func ignoresHandlesAndEmail() {
         let result = extract("ping @claude or me@notes.md")
 

@@ -45,7 +45,7 @@ extension Store {
         let remaining = 5 - Date.now.timeIntervalSince(opened.opened)
         if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
 
-        return await typeAndSend(text, files: files, in: opened.terminal, settlesText: true) {
+        return await typeAndSend(text, files: files, in: opened, settlesText: true) {
             guard !Task.isCancelled else { return .refused("Message cancelled") }
             guard tabs.contains(where: { $0.id == opened.id }) else { return .refused(Self.openFirst) }
 
@@ -53,7 +53,19 @@ extension Store {
         }
     }
 
-    private func typeAndSend(_ text: String, files: [URL], in terminal: TerminalViewState, settlesText: Bool, refusal: () -> InputOutcome?) async -> InputOutcome {
+    private func typeAndSend(_ text: String, files attached: [URL], in tab: Tab, settlesText: Bool, refusal: () -> InputOutcome?) async -> InputOutcome {
+        func refused() -> InputOutcome? {
+            refusalElsewhere(tab).map(InputOutcome.refused) ?? refusal()
+        }
+
+        if let refused = refused() { return refused }
+
+        let terminal = tab.terminal
+        let files: [URL]
+        do { files = try await copied(attached, to: tab) } catch {
+            return .refused("\((error as? MachineConnection.UploadFailure)?.message ?? error.localizedDescription) The message wasn’t sent.")
+        }
+
         let images = files.filter(ConversationDraft.isImage)
         let others = files.filter { !images.contains($0) }.map { "@\($0.path)" }
         let parts = text.split(separator: /\[Image #\d+\]/, omittingEmptySubsequences: false).map(String.init)
@@ -61,21 +73,38 @@ extension Store {
         let message = (others + [isInline ? parts[0] : text]).filter { !$0.isEmpty }.joined(separator: " ")
         lastKeyInput = .now
         for (index, image) in images.enumerated() {
-            if let refused = refusal() { return refused }
+            if let refused = refused() { return refused }
 
             if isInline { type(index == 0 ? message : parts[index], into: terminal) }
             terminal.paste(text: image.path)
             try? await Task.sleep(for: .milliseconds(500))
         }
-        if let refused = refusal() { return refused }
+        if let refused = refused() { return refused }
 
         type(isInline ? parts[images.count] : images.isEmpty ? message : " \(message)", into: terminal)
         if settlesText || !images.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
-        if let refused = refusal() { return refused }
+        if let refused = refused() { return refused }
 
         lastKeyInput = .now
         terminal.sendKey(.enter)
         return .sent
+    }
+
+    private func refusalElsewhere(_ tab: Tab) -> String? {
+        guard let connection = tab.remote?.connection, connection.state != .connected else { return nil }
+
+        return "\(connection.machine.name) isn’t connected, so nothing was sent"
+    }
+
+    private func copied(_ files: [URL], to tab: Tab) async throws -> [URL] {
+        guard let connection = tab.remote?.connection else { return files }
+
+        var copies: [URL] = []
+        for file in files {
+            let path = if let place = MachinePath.split(file.path) { place.path } else { try await connection.upload(file) }
+            copies.append(URL(filePath: path))
+        }
+        return copies
     }
 
     private func type(_ text: String, into terminal: TerminalViewState) {
@@ -97,6 +126,7 @@ extension Store {
         else { return outcome }
 
         unclaim(tab.id, clearedAt: sentAt)
+        if let connection = tab.remote?.connection { let _: Bool? = await connection.ask(.clear, of: sessionID) }
         return outcome
     }
 
@@ -147,9 +177,9 @@ extension Store {
 
         refreshLive()
         guard !Task.isCancelled else { return .refused("Message cancelled") }
-        guard let terminal = tab(forSession: sessionID)?.terminal, liveBySession[sessionID] != nil else { return .refused("\(harness.name) didn’t start for this session") }
+        guard let tab = tab(forSession: sessionID), liveBySession[sessionID] != nil else { return .refused("\(harness.name) didn’t start for this session") }
 
-        return await typeAndSend(text, files: files, in: terminal, settlesText: false) { refusalWhileWaiting(sessionID) }
+        return await typeAndSend(text, files: files, in: tab, settlesText: false) { refusalWhileWaiting(sessionID) }
     }
 
     func setConversation(_ isShown: Bool) {
@@ -205,6 +235,8 @@ extension Store {
         guard harness.supports(.approvals) else { throw Refusal(message: "Answer \(harness.name) in the terminal") }
         guard let live = liveBySession[sessionID], live.status == "waiting", live.waitingFor == waitingFor, live.statusUpdatedAt == waitingSince else { throw Refusal(message: "\(harness.name)’s question changed, so the key wasn’t sent") }
         guard let tab else { throw Refusal(message: "\(harness.name) isn’t running in a Berth tab for this session") }
+
+        if let refusal = refusalElsewhere(tab) { throw Refusal(message: refusal) }
 
         if let read = screenApproval(for: live), let shown = tab.terminal.visibleLines.map(ClaudeScreenDialog.approval), shown != read {
             switch (read, shown) {
@@ -266,7 +298,10 @@ extension Store {
         let harness = tab.agent.harness
         let mappedKey = key == .escape ? harness.approvalKeys.deny : key
         if key == .escape, mappedKey != .escape, let readApproval = harness.readApproval {
-            guard let url = sessionIndex(for: tab.agent).url(ofSession: sessionID), case .permission? = readApproval(url) else {
+            let approval = tab.remote == nil
+                ? sessionIndex(for: tab.agent).url(ofSession: sessionID).flatMap(readApproval)
+                : conversationModels[tab.id]?.approval(for: liveBySession[sessionID], harness: harness)
+            guard case .permission? = approval else {
                 return .refused("Answer \(harness.name) in the terminal")
             }
         }
@@ -342,7 +377,7 @@ extension Store {
         for _ in 0..<2 {
             refreshLive()
             guard liveBySession[sessionID]?.status == "idle" else { return .refused("Claude is busy or waiting, so the change wasn’t made") }
-            guard let terminal = tab(forSession: sessionID)?.terminal, let url = index.url(ofSession: sessionID) else { return .refused("The agent isn’t running in a Berth tab for this session") }
+            guard let terminal = tab(forSession: sessionID)?.terminal, let reader = reader(ofSession: sessionID, agent: .claude) else { return .refused("The agent isn’t running in a Berth tab for this session") }
 
             let keys: [PickerKey]
             switch (position, setting) {
@@ -351,7 +386,7 @@ extension Store {
             default: return .refused("Unknown setting")
             }
             let command = if case .model = setting { "/model" } else { "/effort" }
-            let started = Date.now - 1
+            let started = await reader.now() - 1
 
             lastKeyInput = .now
             terminal.paste(text: command)
@@ -373,7 +408,7 @@ extension Store {
                 try? await Task.sleep(for: .milliseconds(150))
             }
 
-            let outcome = await pickerOutcome(in: url, since: started)
+            let outcome = await pickerOutcome(in: reader, since: started)
             guard let outcome else {
                 terminal.sendKey(TerminalKeyPress(.escape))
                 return .refused("Claude didn’t confirm the change, so nothing was changed")
@@ -407,17 +442,10 @@ extension Store {
         }
     }
 
-    private func pickerOutcome(in url: URL, since date: Date) async -> SessionPicker.Outcome? {
+    private func pickerOutcome(in reader: SessionReader, since date: Date) async -> SessionPicker.Outcome? {
         for _ in 0..<25 {
             try? await Task.sleep(for: .milliseconds(200))
-            let tail = await Task.detached { () -> Data? in
-                guard let handle = try? FileHandle(forReadingFrom: url), let size = try? handle.seekToEnd() else { return nil }
-
-                defer { try? handle.close() }
-                try? handle.seek(toOffset: size > 65_536 ? size - 65_536 : 0)
-                return try? handle.readToEnd()
-            }.value
-            if let outcome = tail.flatMap({ SessionPicker.outcomes(in: $0, after: date) }).flatMap(\.last) { return outcome }
+            if let outcome = await reader.tail().flatMap({ SessionPicker.outcomes(in: $0, after: date) }).flatMap(\.last) { return outcome }
         }
         return nil
     }
@@ -434,6 +462,8 @@ extension Store {
         if (tab(forSession: sessionID)?.agent ?? sessionsByID[sessionID]?.agent)?.harness.liveSource == .tabSignals {
             guard let tab = tab(forSession: sessionID) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
 
+            if let refusal = refusalElsewhere(tab) { return .refused(refusal) }
+
             if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
             lastKeyInput = .now
             interruptedAt[sessionID] = lastKeyInput
@@ -444,6 +474,8 @@ extension Store {
 
         refreshLive()
         guard liveBySession[sessionID]?.status == "busy", let tab = tab(forSession: sessionID) else { return .refused("The agent isn’t working in a Berth tab for this session") }
+
+        if let refusal = refusalElsewhere(tab) { return .refused(refusal) }
 
         if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
         lastKeyInput = .now
@@ -539,12 +571,19 @@ extension Store {
     func cycleMode(_ sessionID: String) -> InputOutcome {
         refreshLive()
         guard let tab = tab(forSession: sessionID), tab.agent.harness.supports(.permissionModes) else { return .refused("Open the session in a tab first, so the key wasn’t sent") }
+
+        if let refusal = refusalElsewhere(tab) { return .refused(refusal) }
         guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(tab.agent.harness.name) is waiting for an answer, so the key wasn’t sent") }
 
         lastKeyInput = .now
         tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
         if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedMode(of: tab.id) ?? tracking.start) { trackedModes[tab.id] = next }
         return .sent
+    }
+
+    /// The mode a session on another Mac was in there, until it is changed here.
+    func seedMode(_ mode: String, of id: Tab.ID) {
+        if tabs.first(where: { $0.id == id })?.remote != nil { seededModes[id] = mode }
     }
 
     func trackedMode(of id: Tab.ID) -> String? {
