@@ -385,6 +385,7 @@ final class MachineConnection: Identifiable {
             sharesSimulators = features?.contains(RemoteSimulatorState.feature) == true
             watchSimulators()
             if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
+            if features?.contains(RemoteSessionUpdate.feature) == true { send(RemoteClientMessage.sessionUpdates) }
             guard features?.contains(TunnelFrame.feature) == true else { return }
 
             tunnel.isConnected = true

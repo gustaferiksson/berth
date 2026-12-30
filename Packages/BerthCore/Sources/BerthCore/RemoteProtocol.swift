@@ -255,6 +255,39 @@ public struct RemoteGroup: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+public struct RemoteSessionUpdate: Codable, Sendable, Hashable {
+    public static let feature = "sessionUpdates"
+
+    private struct Group: Codable, Hashable {
+        let id: String
+        let title: String
+        let sessionIDs: [String]?
+        let isCollapsed: Bool?
+        let visibleCount: Int?
+    }
+
+    private let groups: [Group]
+    private let changed: [RemoteSession]
+
+    public init(from old: [RemoteGroup], to new: [RemoteGroup]) {
+        let known = Dictionary(old.flatMap(\.sessions).map { ($0.id, $0) }) { first, _ in first }
+        let order = Dictionary(old.map { ($0.id, $0.sessions.map(\.id)) }) { first, _ in first }
+        changed = new.flatMap(\.sessions).filter { known[$0.id] != $0 }
+        groups = new.map { group in
+            let ids = group.sessions.map(\.id)
+            return Group(id: group.id, title: group.title, sessionIDs: order[group.id] == ids ? nil : ids, isCollapsed: group.isCollapsed, visibleCount: group.visibleCount)
+        }
+    }
+
+    public func applied(to old: [RemoteGroup]) -> [RemoteGroup] {
+        let sessions = Dictionary((changed + old.flatMap(\.sessions)).map { ($0.id, $0) }) { first, _ in first }
+        let order = Dictionary(old.map { ($0.id, $0.sessions.map(\.id)) }) { first, _ in first }
+        return groups.map { group in
+            RemoteGroup(id: group.id, title: group.title, sessions: (group.sessionIDs ?? order[group.id] ?? []).compactMap { sessions[$0] }, isCollapsed: group.isCollapsed, visibleCount: group.visibleCount)
+        }
+    }
+}
+
 public struct RemoteMention: Codable, Sendable, Hashable {
     public let token: String
     public let name: String
@@ -1172,6 +1205,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case itemPage(repository: String, number: Int)
     case itemAction(repository: String, number: Int, action: RemoteItemAction)
     case blocked(sessionID: String?, reason: String, date: Date)
+    case sessionUpdates
     #if os(macOS)
     case mac(MacClientMessage)
     #endif
@@ -1212,6 +1246,7 @@ public enum RemoteServerMessage: Codable, Sendable {
     case itemList(scope: String, state: String, text: String, after: String?, page: RemoteItemListPage?)
     case itemPage(repository: String, number: Int, page: RemoteItemPage?)
     case itemActionResult(repository: String, number: Int, error: String?, page: RemoteItemPage?)
+    case sessionUpdate(RemoteSessionUpdate, folders: [String]?)
     #if os(macOS)
     case mac(MacServerMessage)
     #endif
