@@ -1355,12 +1355,16 @@ final class RemoteClient {
             loadUsage()
             loadAccessRequests()
             sendBlocked()
+            if self.features.contains(RemoteSessionUpdate.feature) { send(.sessionUpdates) }
             if self.features.contains(RemotePushFeature.name) { enablePush() }
             loadingEarlier = []
             if let subscribedSessionID {
                 log.notice("open \(subscribedSessionID, privacy: .public) request sent after connecting, \(self.openTiming.map { Int((ContinuousClock.now - $0.tappedAt) / .milliseconds(1)) } ?? 0) ms after tap")
                 send(.subscribe(sessionID: subscribedSessionID))
             }
+
+        case let .sessionUpdate(update, folders):
+            apply(.sessions(groups: update.applied(to: groups), folders: folders ?? self.folders, features: features))
 
         case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity, tailOffset):
             if let timing = openTiming, timing.sessionID == sessionID, !timing.hasResponse {

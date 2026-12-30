@@ -68,6 +68,8 @@ final class RemoteServer {
         var lastProgress: SessionProgress?
         var browserSession: String?
         var browserTabs: Data?
+        var wantsSessionUpdates = false
+        var sentSessions: (groups: [RemoteGroup], folders: [String], features: [String]?)?
     }
 
     private struct Upload {
@@ -92,7 +94,6 @@ final class RemoteServer {
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var clients: [ObjectIdentifier: Client] = [:]
-    @ObservationIgnored private var lastSessions: Data?
     @ObservationIgnored private var isObservingSessions = false
     @ObservationIgnored private var lastPlanUsage: PlanUsage?
     @ObservationIgnored private var lastCodexUsage: CodexUsage?
@@ -215,7 +216,6 @@ final class RemoteServer {
         watcher = nil
         if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
         defaultsObserver = nil
-        lastSessions = nil
         lastPlanUsage = nil
         lastCodexUsage = nil
         lastAntigravityUsage = nil
@@ -284,14 +284,10 @@ final class RemoteServer {
 
             clients[id]?.isAuthenticated = true
             let began = ContinuousClock.now
-            let data = try? JSONEncoder().encode(sessionsMessage)
-            remoteLog.info("sessions list for new client built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms, \(data?.count ?? 0) bytes")
-            send(data, to: connection, as: "sessions list")
-            if !isObservingSessions {
-                lastSessions = data
-                observeSessions()
-            }
-            Task { await loadModelCatalogs(thenSessionsTo: connection) }
+            sendSessions(sessionsMessage, to: id)
+            remoteLog.info("sessions list for new client built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms")
+            if !isObservingSessions { observeSessions() }
+            Task { await loadModelCatalogs(thenSessionsTo: id) }
             return
         }
         guard let message = try? JSONDecoder().decode(RemoteClientMessage.self, from: data) else { return connection.cancel() }
@@ -359,7 +355,8 @@ final class RemoteServer {
         case .refresh:
             store.refresh()
             store.refreshPullRequests()
-            send(try? JSONEncoder().encode(sessionsMessage), to: connection, as: "sessions list")
+            clients[id]?.sentSessions = nil
+            sendSessions(sessionsMessage, to: id)
 
         case let .upload(uploadID, name, offset, chunk, isLast):
             receiveUpload(uploadID, name: name, offset: offset, chunk: chunk, isLast: isLast, from: connection)
@@ -459,6 +456,9 @@ final class RemoteServer {
 
         case let .blocked(sessionID, reason, date):
             recordBlocked(reason, in: sessionID, at: date)
+
+        case .sessionUpdates:
+            clients[id]?.wantsSessionUpdates = true
 
         case let .mac(message):
             guard RemoteTerminals.isShared else { return }
@@ -1054,7 +1054,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
     }
 
     #if DEBUG
@@ -1071,18 +1071,26 @@ final class RemoteServer {
 
         isObservingSessions = true
         let began = ContinuousClock.now
-        let data = withObservationTracking {
-            try? JSONEncoder().encode(sessionsMessage)
+        let message = withObservationTracking {
+            sessionsMessage
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeSessions() }
         }
-        guard let data, data != lastSessions else { return }
-
-        lastSessions = data
-        let recipients = clients.values.filter(\.isAuthenticated)
-        remoteLog.info("sessions list changed, built in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms on the main actor, \(data.count) bytes, \(recipients.count) clients")
-        for client in recipients { send(data, to: client.connection, as: "sessions list") }
+        for (id, client) in clients where client.isAuthenticated { sendSessions(message, to: id) }
+        remoteLog.info("sessions list checked in \(Int((ContinuousClock.now - began) / .milliseconds(1))) ms on the main actor, \(self.clients.count) clients")
         streamTranscripts()
+    }
+
+    private func sendSessions(_ message: RemoteServerMessage, to id: ObjectIdentifier) {
+        guard let client = clients[id], case let .sessions(groups, folders, features) = message else { return }
+
+        if let sent = client.sentSessions, sent == (groups, folders, features) { return }
+
+        clients[id]?.sentSessions = (groups, folders, features)
+        guard client.wantsSessionUpdates, let sent = client.sentSessions, sent.features == features else { return send(try? JSONEncoder().encode(message), to: client.connection, as: "sessions list") }
+
+        let update = RemoteServerMessage.sessionUpdate(RemoteSessionUpdate(from: sent.groups, to: groups), folders: folders == sent.folders ? nil : folders)
+        send(try? JSONEncoder().encode(update), to: client.connection, as: "sessions update")
     }
 
     private func observeUsage() {
@@ -1370,12 +1378,12 @@ final class RemoteServer {
         send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
     }
 
-    private func loadModelCatalogs(thenSessionsTo connection: NWConnection) async {
+    private func loadModelCatalogs(thenSessionsTo id: ObjectIdentifier) async {
         let missing = Harness.all.filter { $0.modelSwitching != nil && store.modelCatalogs[$0.agent] == nil }
         for harness in missing { await store.loadModelCatalog(for: harness.agent) }
         guard missing.contains(where: { store.modelCatalogs[$0.agent] != nil }) else { return }
 
-        send(try? JSONEncoder().encode(sessionsMessage), to: connection, as: "sessions list")
+        sendSessions(sessionsMessage, to: id)
     }
 
     private func change(_ setting: RemoteSessionSetting, from current: RemoteSessionSetting, in sessionID: String, from connection: NWConnection) async {
