@@ -31,4 +31,15 @@ struct MarkdownQuoteTests {
     @Test func quotedCodeFenceMarkersStayInsideTheFenceUntouched() {
         #expect(kinds("```\n> not a quote\n```") == [.code("")])
     }
+
+    @Test func aLongerFenceKeepsTheShorterFencesInsideIt() {
+        let blocks = MarkdownBlock.blocks(in: "````\nRun this:\n```sh\nswift test\n```\nDone\n````\nafter")
+
+        #expect(blocks.map(\.kind) == [.code(""), .paragraph])
+        #expect(blocks[0].lines == ["Run this:", "```sh", "swift test", "```", "Done"])
+    }
+
+    @Test func aFenceWithWindowsLineEndingsCloses() {
+        #expect(kinds("```sh\r\nls\r\n```\r\nafter") == [.code("sh"), .paragraph])
+    }
 }

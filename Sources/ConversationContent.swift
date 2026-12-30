@@ -138,9 +138,9 @@ struct ConversationPrompt: View {
         var start = text.startIndex
         for (index, match) in text.matches(of: PromptTextPart.fence).enumerated() {
             if start < match.range.lowerBound { segments.append(prose(text[start..<match.range.lowerBound])) }
-            let language = match.output.1.trimmingCharacters(in: .whitespaces)
-            let body = match.output.2
-            let code = String(match.output.3 != nil && body.last?.isNewline == true ? body.dropLast() : body)
+            let language = match.output.language.trimmingCharacters(in: .whitespaces)
+            let body = match.output.body
+            let code = String(match.output.close != nil && body.last?.isNewline == true ? body.dropLast() : body)
             let key = itemID.map { "\($0)#code\(index)" }
             let units = MarkdownAttributedString.codeUnits(code, language: language, theme: theme, key: key, expanded: expanded)
             let lines = code.count(where: \.isNewline) + 1
@@ -472,6 +472,7 @@ private struct ConversationProse: View {
     var body: some View {
         ConversationTextView(text: run.rendered, selectionID: selectionID)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .alignmentGuide(.top) { $0[.top] + run.rendered.leadingSpace }
             .task(id: ObjectIdentifier(run)) {
                 let pending = run.codeBlocks.filter { !$0.language.isEmpty && run.highlighted[MarkdownAttributedString.highlightKey(language: $0.language, code: $0.code)] == nil }
                 guard !pending.isEmpty else { return }

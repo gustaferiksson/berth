@@ -30,21 +30,23 @@ public struct MarkdownBlock: Sendable {
 
     public static func blocks(in text: String) -> [Self] {
         var blocks: [Self] = []
-        var isInFence = false
+        var openFence: Int?
         var continues = false
         var isQuoting = false
         for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             let wasQuoting = isQuoting
             isQuoting = false
-            if trimmed.hasPrefix("```") {
-                isInFence.toggle()
-                if isInFence { blocks.append(Self(kind: .code(String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)), lines: [])) }
-                continues = false
+            let ticks = trimmed.prefix { $0 == "`" }.count
+            let info = trimmed.dropFirst(ticks).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let fence = openFence {
+                if ticks >= fence, info.isEmpty { openFence = nil } else { blocks[blocks.count - 1].lines.append(line) }
                 continue
             }
-            if isInFence {
-                blocks[blocks.count - 1].lines.append(line)
+            if ticks >= 3, !info.contains("`") {
+                openFence = ticks
+                blocks.append(Self(kind: .code(info), lines: []))
+                continues = false
                 continue
             }
 

@@ -11,6 +11,14 @@ extension NSAttributedString.Key {
     static let markdownInlineCode = NSAttributedString.Key("berth.markdownInlineCode")
 }
 
+extension NSAttributedString {
+    var leadingSpace: CGFloat {
+        guard length > 0, let style = attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle else { return 0 }
+
+        return style.paragraphSpacingBefore
+    }
+}
+
 enum MarkdownAttributedString {
     static let blockPadding = 12.0
     static let quoteIndent = 14.0
