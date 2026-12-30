@@ -256,6 +256,11 @@ final class ConversationNSTextView: NSTextView, NSTextViewDelegate {
             textStorage?.setAttributedString(layout?.text ?? source)
             needsDisplay = true
         }
+        // TextKit 2 ignores paragraphSpacingBefore on the first paragraph, so a leading code block or table would draw above the view.
+        let lead = NSRect(x: 0, y: 0, width: width, height: source.leadingSpace)
+        if lead.height > 0 || !textContainer.exclusionPaths.isEmpty {
+            textContainer.exclusionPaths = lead.height > 0 ? [NSBezierPath(rect: lead)] : []
+        }
         cachedBlocks = known?.blocks
         // A view that changes width needs the layout even when its height is known, or TextKit draws at estimated positions.
         if known == nil || fitted != nil {

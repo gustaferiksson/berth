@@ -61,6 +61,10 @@ struct FileMentionTests {
         #expect(occurrences.first.map { text[..<$0.token.startIndex].hasSuffix("check ") } == true)
     }
 
+    @Test func aLongerFenceInAPromptKeepsTheShorterFencesInsideIt() {
+        #expect(PromptTextPart.prose(in: "````\n```\n@a.md\n```\n@b.md\n````\ncheck @c.md") == ["check @c.md"])
+    }
+
     @Test func ignoresHandlesAndEmail() {
         let result = extract("ping @claude or me@notes.md")
 

@@ -7,8 +7,8 @@ public enum PromptTextPart: Sendable {
 
     public static var imageToken: Regex<(Substring, Substring)> { /\[Image #(\d+)\]/ }
     public static var pastedBlock: Regex<(Substring, Substring)> { /<pasted_content(?: id="[^"]*")?>(?s:(.*?))<\/pasted_content(?: id="[^"]*")?>/ }
-    public static var fence: Regex<(Substring, Substring, Substring, Substring?)> {
-        /(?m)^[\t ]*```([^\r\n]*)(?:\R|\z)((?s:.*?))(?:(^[\t ]*```[\t ]*(?:\R|\z))|\z)/
+    public static var fence: Regex<(Substring, ticks: Substring, language: Substring, body: Substring, close: Substring?)> {
+        /(?m)^[\t ]*(?<ticks>`{3,})(?<language>[^`\r\n]*)(?:\R|\z)(?<body>(?s:.*?))(?:(?<close>^[\t ]*\k<ticks>`*[\t ]*(?:\R|\z))|\z)/
     }
 
     public static func prose(in text: String) -> [Substring] {
