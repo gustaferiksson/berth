@@ -60,14 +60,14 @@ final class TranscriptProbe {
         let id = "probe-\(round)"
         var entries = transcript(turns: Int.random(in: 4...40, using: &random))
         show(id, status: Bool.random(using: &random) ? "busy" : "idle")
-        client.openedSessionID = id
+        RemoteMacs.shared.openedSessionID = id
         try? await Task.sleep(for: .milliseconds(Int.random(in: 50...600, using: &random)))
         send(entries, isContinuation: false, to: id)
         await observe("open", round: round)
 
-        client.openedSessionID = "demo"
+        RemoteMacs.shared.openedSessionID = "demo"
         try? await Task.sleep(for: .milliseconds(900))
-        client.openedSessionID = id
+        RemoteMacs.shared.openedSessionID = id
         try? await Task.sleep(for: .milliseconds(200))
         send(entries, isContinuation: false, to: id)
         await observe("reopen", round: round)

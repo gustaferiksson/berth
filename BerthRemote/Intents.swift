@@ -1,18 +1,16 @@
 import AppIntents
 import SwiftUI
 
-extension RemoteClient {
-    static let shared = RemoteClient()
-
+extension RemoteMacs {
+    /// Waits up to 5 s for a Mac, and 1 s more for the others.
     func connected() async -> Bool {
         resume()
-        for _ in 0..<50 {
-            if state == .connected { return true }
-            if case .disconnected = state { return false }
-
+        var waits = 50
+        while waits > 0, clients.contains(where: { $0.state == .connecting || $0.state == .reconnecting }) {
             try? await Task.sleep(for: .milliseconds(100))
+            waits = min(waits - 1, clients.contains { $0.state == .connected } ? 10 : 50)
         }
-        return state == .connected
+        return clients.contains { $0.state == .connected }
     }
 
     func allSessions() async -> [RemoteSession] {
@@ -72,26 +70,27 @@ struct SessionEntity: AppEntity {
 
 struct SessionQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async -> [SessionEntity] {
-        await RemoteClient.shared.allSessions().filter { identifiers.contains($0.id) }.map(SessionEntity.init)
+        await RemoteMacs.shared.allSessions().filter { identifiers.contains($0.id) }.map(SessionEntity.init)
     }
 
     func entities(matching string: String) async -> [SessionEntity] {
-        await RemoteClient.shared.allSessions()
+        await RemoteMacs.shared.allSessions()
             .filter { [$0.title, $0.folder, $0.branch ?? ""].contains { $0.localizedStandardContains(string) } }
             .map(SessionEntity.init)
     }
 
     func suggestedEntities() async -> [SessionEntity] {
-        await RemoteClient.shared.allSessions().sorted { $0.lastActivity > $1.lastActivity }.prefix(20).map(SessionEntity.init)
+        await RemoteMacs.shared.allSessions().sorted { $0.lastActivity > $1.lastActivity }.prefix(20).map(SessionEntity.init)
     }
 }
 
 struct FolderOptions: DynamicOptionsProvider {
     func results() async -> [String] {
-        let client = RemoteClient.shared
-        if client.folders.isEmpty { _ = await client.connected() }
+        let macs = RemoteMacs.shared
+        if macs.clients.allSatisfy(\.folders.isEmpty) { _ = await macs.connected() }
 
-        return client.folders
+        var seen = Set<String>()
+        return macs.clients.flatMap(\.folders).filter { seen.insert($0).inserted }
     }
 }
 
@@ -108,7 +107,7 @@ struct OpenSessionIntent: AppIntent {
 
     @MainActor
     func perform() async -> some IntentResult {
-        RemoteClient.shared.openedSessionID = session.id
+        RemoteMacs.shared.openedSessionID = session.id
         return .result()
     }
 }
@@ -130,8 +129,8 @@ struct SendPromptIntent: AppIntent {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw IntentFailure.emptyPrompt }
 
-        let client = RemoteClient.shared
-        guard await client.connected() else { throw IntentFailure.notConnected }
+        let macs = RemoteMacs.shared
+        guard await macs.connected(), let client = macs.client(for: session.id), client.state == .connected else { throw IntentFailure.notConnected }
         guard let current = client.groups.flatMap(\.sessions).first(where: { $0.id == session.id }) else { throw IntentFailure.unknownSession }
         guard !current.isLocked else { throw IntentFailure.locked(current.title) }
         guard current.status != "waiting" else { throw IntentFailure.waiting(current.title) }
@@ -148,10 +147,10 @@ struct SessionsThatNeedMeIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[SessionEntity]> & ProvidesDialog {
-        let client = RemoteClient.shared
-        guard await client.connected() else { throw IntentFailure.notConnected }
+        let macs = RemoteMacs.shared
+        guard await macs.connected() else { throw IntentFailure.notConnected }
 
-        let waiting = await client.allSessions().filter { $0.status == "waiting" || $0.turnError != nil }
+        let waiting = await macs.allSessions().filter { $0.status == "waiting" || $0.turnError != nil }
         guard !waiting.isEmpty else { return .result(value: [], dialog: "No sessions need you.") }
 
         let names = waiting.map(\.title).formatted(.list(type: .and))
@@ -175,9 +174,9 @@ struct NewSessionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let client = RemoteClient.shared
-        guard await client.connected() else { throw IntentFailure.notConnected }
-        guard client.folders.contains(folder) else { throw IntentFailure.unknownFolder }
+        let macs = RemoteMacs.shared
+        guard await macs.connected() else { throw IntentFailure.notConnected }
+        guard let client = macs.clients.first(where: { $0.state == .connected && $0.folders.contains(folder) }) else { throw IntentFailure.unknownFolder }
 
         client.send(.newSession(folder: folder, prompt: prompt))
         return .result(dialog: "Starting a session in \(URL(filePath: folder).lastPathComponent).")
@@ -197,13 +196,13 @@ struct BerthRemoteShortcuts: AppShortcutsProvider {
 func runSnapshotIntent() async {
     setvbuf(stdout, nil, _IOLBF, 0)
     let defaults = UserDefaults.standard
-    let client = RemoteClient.shared
+    let macs = RemoteMacs.shared
     if let connect = defaults.string(forKey: "snapshotIntentConnect")?.split(separator: "|").map(String.init), connect.count == 2, let url = RemoteClient.url(from: connect[0]) {
-        client.connect(to: url, token: connect[1])
+        if let failure = await macs.add(url, token: connect[1]) { print("snapshotIntent connect: \(failure)") }
     }
     guard let spec = defaults.string(forKey: "snapshotIntent")?.split(separator: "|", omittingEmptySubsequences: false).map(String.init) else { return }
 
-    let sessions = await client.allSessions()
+    let sessions = await macs.allSessions()
     print("snapshotIntent sessions: \(sessions.map { "\($0.title) [\($0.status ?? "-")\($0.isLocked ? " locked" : "")]" })")
     let match = sessions.first { spec.count > 1 && $0.title.localizedStandardContains(spec[1]) }.map(SessionEntity.init)
     do {

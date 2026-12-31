@@ -63,7 +63,7 @@ You also need the `claude` CLI.
 
 ## Berth Remote
 
-Berth Remote is an iOS app for watching sessions and sending prompts from your phone. Turn on Remote in Settings, then reach the Mac over Tailscale. Berth listens on 127.0.0.1 only, and the token never leaves your devices.
+Berth Remote is an iOS app for watching sessions and sending prompts from your phone. Turn on Remote in Settings, then reach the Mac over Tailscale. Berth listens on 127.0.0.1 only, and the token never leaves your devices. Pair more Macs in the app's Settings to see all their sessions in one list.
 
 The app is an Ad Hoc build for registered devices. Open <https://gustaferiksson.github.io/berth/> in Safari on the device and tap Install.
 

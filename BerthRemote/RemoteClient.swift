@@ -5,7 +5,6 @@ import os
 import Security
 import UIKit
 import UserNotifications
-import WidgetKit
 
 private let log = Logger(subsystem: "dev.gustaf.berth.remote", category: "remote")
 
@@ -123,8 +122,6 @@ final class RemoteClient {
         case reconnecting
     }
 
-    private static let tokenQuery: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.gustaf.berth.remote", kSecAttrAccount as String: "token"]
-
     private enum TokenLookup: Equatable {
         case found(String)
         case missing
@@ -134,24 +131,30 @@ final class RemoteClient {
     private static let launchedAt = ProcessInfo.processInfo.systemUptime
     private static let signInSent = "Sent your sign-in to the Mac."
 
+    private static func tokenQuery(of mac: RemoteMac) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.gustaf.berth.remote", kSecAttrAccount as String: mac.id]
+    }
+
     // A push can launch the app while the phone is locked, when the Keychain refuses reads: that is not an unpaired phone.
-    private static func lookUpToken() -> TokenLookup {
+    private static func lookUpToken(of mac: RemoteMac) -> TokenLookup {
         #if DEBUG
         if ProcessInfo.processInfo.systemUptime - launchedAt < UserDefaults.standard.double(forKey: "snapshotKeychainLockedFor") { return .unreadable }
         #endif
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(tokenQuery.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result)
+        let status = SecItemCopyMatching(tokenQuery(of: mac).merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result)
         if status == errSecItemNotFound { return .missing }
         guard status == errSecSuccess, let data = result as? Data else { return .unreadable }
 
         return .found(String(decoding: data, as: UTF8.self))
     }
 
-    static var savedToken: String? {
-        guard case let .found(token) = lookUpToken() else { return nil }
+    var savedToken: String? {
+        guard case let .found(token) = Self.lookUpToken(of: mac) else { return nil }
 
         return token
     }
+
+    var mac: RemoteMac
 
     private(set) var state = State.disconnected(nil) {
         didSet {
@@ -181,16 +184,7 @@ final class RemoteClient {
         }
     }
 
-    private(set) var groups: [RemoteGroup] = [] {
-        didSet {
-            let snapshot = WidgetSnapshot(groups: groups)
-            guard snapshot != WidgetSnapshot.load() else { return }
-
-            snapshot.save()
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
-        }
-    }
-
+    private(set) var groups: [RemoteGroup] = []
     private(set) var folders: [String] = []
     private(set) var launchOptions: RemoteLaunchOptions?
     private(set) var inbox: RemoteInbox?
@@ -235,12 +229,12 @@ final class RemoteClient {
         }
     }
 
-    var draftTexts: [String: String] = UserDefaults.standard.dictionary(forKey: "drafts") as? [String: String] ?? [:] {
+    var draftTexts: [String: String] {
         didSet {
             #if DEBUG
             if Self.isDemo { return }
             #endif
-            UserDefaults.standard.set(draftTexts.filter { !$0.value.isEmpty }, forKey: "drafts")
+            UserDefaults.standard.set(draftTexts.filter { !$0.value.isEmpty }, forKey: mac.draftsKey)
         }
     }
 
@@ -248,13 +242,6 @@ final class RemoteClient {
     var notice: String? {
         didSet { if let notice, notice != Self.signInSent { reportBlocked(notice) } }
     }
-
-    var openedSessionID: String?
-    @ObservationIgnored var pushToken: String? {
-        didSet { sendPushToken() }
-    }
-
-    @ObservationIgnored private(set) lazy var liveActivities = OverviewLiveActivity { [weak self] message in self?.send(message) }
 
     @ObservationIgnored private var task: URLSessionWebSocketTask?
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -269,13 +256,14 @@ final class RemoteClient {
     @ObservationIgnored private var lastBlocked: (sessionID: String?, reason: String, date: Date)?
     @ObservationIgnored private var unsentBlocked: [(sessionID: String?, reason: String, date: Date)] = []
 
-    init() {
-        if let legacy = UserDefaults.standard.string(forKey: "remoteToken"), legacy.isEmpty || Self.save(token: legacy) {
-            UserDefaults.standard.removeObject(forKey: "remoteToken")
-        }
-        SecItemUpdate(Self.tokenQuery as CFDictionary, [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary)
-        if UserDefaults.standard.string(forKey: "remoteURL").flatMap(Self.url(from:)) != nil, Self.lookUpToken() != .missing { state = .reconnecting }
+    init(mac: RemoteMac) {
+        self.mac = mac
+        draftTexts = UserDefaults.standard.dictionary(forKey: mac.draftsKey) as? [String: String] ?? [:]
+        SecItemUpdate(Self.tokenQuery(of: mac) as CFDictionary, [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary)
+        if Self.lookUpToken(of: mac) != .missing { state = .reconnecting }
     }
+
+    var canStartSession: Bool { state == .connected && !folders.isEmpty }
 
     static func url(from address: String) -> URL? {
         guard let url = URL(string: address), url.host()?.isEmpty == false else { return nil }
@@ -286,29 +274,32 @@ final class RemoteClient {
         return url.scheme == "wss" ? url : nil
     }
 
-    func connect(to url: URL, token: String) {
-        guard Self.save(token: token) else {
-            state = .disconnected("Couldn’t save the token in the Keychain.")
-            return
-        }
-
-        UserDefaults.standard.set(url.absoluteString, forKey: "remoteURL")
+    /// Returns why it could not connect.
+    func connect(token: String) async -> String? {
         usage = nil
         codexUsage = nil
         antigravityUsage = nil
         state = .connecting
-        open(url, token: token)
+        open(token: token)
+        while state == .connecting { try? await Task.sleep(for: .milliseconds(100)) }
+        if case let .disconnected(reason) = state { return reason ?? "Couldn’t connect." }
+        guard save(token: token) else {
+            disconnect()
+            return "Couldn’t save the token in the Keychain."
+        }
+
+        return nil
     }
 
     func resume() {
-        guard state == .reconnecting, task == nil, let url = UserDefaults.standard.string(forKey: "remoteURL").flatMap(Self.url(from:)) else {
+        guard state == .reconnecting, task == nil else {
             log.info("resume skipped, state \(String(describing: self.state)), task \(self.task == nil ? "none" : "open")")
             return
         }
 
-        switch Self.lookUpToken() {
+        switch Self.lookUpToken(of: mac) {
         case let .found(token):
-            open(url, token: token)
+            open(token: token)
 
         case .missing:
             state = .disconnected(nil)
@@ -330,7 +321,37 @@ final class RemoteClient {
     static let showsDemoNewSession = UserDefaults.standard.bool(forKey: "snapshotDemoNewSession")
     static let showsDemoList = UserDefaults.standard.bool(forKey: "snapshotDemoList") || demoSectionsFile != nil
 
+    static let demoMacs: [RemoteMac] = {
+        let names = UserDefaults.standard.string(forKey: "snapshotDemoMacs") == nil ? ["MacBook"] : ["MacBook", "Mac mini"]
+        return names.compactMap { name in
+            URL(string: "wss://\(name.lowercased().replacing(" ", with: "-")).example.ts.net").map { url in
+                var mac = RemoteMac(id: name, url: url)
+                mac.name = name
+                return mac
+            }
+        }
+    }()
+
+    private func seedSecondDemoMac() {
+        let now = Date.now
+        features = [RemoteTriageFeature.name, RemoteLaunchOptions.feature]
+        folders = ["/Projects/harbor-log", "/Projects/lighthouse"]
+        launchOptions = RemoteLaunchOptions(agents: [RemoteLaunchAgent(id: "claude", name: "Claude", asset: "HarnessClaude", worktreeFolders: [])], defaultAgent: "claude", startsInWorktree: false)
+        groups = [
+            RemoteGroup(id: "working", title: "Working", sessions: [
+                RemoteSession(id: "mini-busy", title: "Run the nightly import", folder: "/Projects/lighthouse", branch: "feature/nightly-import", lastActivity: now.addingTimeInterval(-60), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-60)),
+            ]),
+            RemoteGroup(id: "recent:today", title: "Today", sessions: [
+                RemoteSession(id: "mini-idle", title: "Move the backups to the new disk", folder: "/Projects/lighthouse", branch: "main", lastActivity: now.addingTimeInterval(-10 * 60), status: "idle", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false),
+            ]),
+        ]
+        state = UserDefaults.standard.string(forKey: "snapshotDemoMacs") == "away" ? .reconnecting : .connected
+    }
+
     func seedDemo() {
+        defer { RemoteMacs.shared.sessionsChanged(of: self, isNew: false) }
+        guard mac == Self.demoMacs.first else { return seedSecondDemoMac() }
+
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
         features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
@@ -518,11 +539,11 @@ final class RemoteClient {
             searchJump = (session.id, RemoteSnippet(text: "…The feed rebuilds every row when a new entry arrives…", highlights: []))
         }
         seedDemoChanges(for: session.id)
-        if !Self.showsDemoList { openedSessionID = session.id }
+        if !Self.showsDemoList { RemoteMacs.shared.openedSessionID = session.id }
         if let id = UserDefaults.standard.string(forKey: "snapshotContinueSession") {
             let activity = NSUserActivity(activityType: SessionHandoff.activityType)
             activity.userInfo = [SessionHandoff.sessionIDKey: id]
-            continueHandoff(activity)
+            RemoteMacs.shared.continueHandoff(activity)
         }
     }
 
@@ -770,7 +791,6 @@ final class RemoteClient {
         task = nil
         accessRequests = []
         browserTabs = [:]
-        liveActivities.pause()
         state = .reconnecting
     }
 
@@ -782,15 +802,15 @@ final class RemoteClient {
         }
     }
 
-    private func sendPushToken() {
-        guard features.contains(RemotePushFeature.name), let pushToken else { return }
+    func sendPushToken() {
+        guard features.contains(RemotePushFeature.name), let pushToken = RemoteMacs.shared.pushToken else { return }
 
         send(.pushToken(token: pushToken, isSandbox: Self.isSandboxBuild))
         sendPushPreferences()
     }
 
     func sendPushPreferences() {
-        guard features.contains(RemotePushPreferencesFeature.name), let pushToken else { return }
+        guard features.contains(RemotePushPreferencesFeature.name), let pushToken = RemoteMacs.shared.pushToken else { return }
 
         let muted = RemotePushPreferencesFeature.kinds.filter { UserDefaults.standard.object(forKey: "notify.\($0)") as? Bool == false }
         send(.pushPreferences(token: pushToken, muted: muted))
@@ -823,7 +843,6 @@ final class RemoteClient {
         usage = nil
         codexUsage = nil
         antigravityUsage = nil
-        liveActivities.sync(groups: [], hasPush: false)
         state = .disconnected(nil)
     }
 
@@ -843,18 +862,6 @@ final class RemoteClient {
 
         openTiming = nil
         log.notice("open \(sessionID, privacy: .public) first rows rendered, \(turns) turns, \(Int((ContinuousClock.now - timing.tappedAt) / .milliseconds(1))) ms after tap")
-    }
-
-    func openSession(from url: URL) {
-        guard let id = RemoteSessionLink.sessionID(in: url), groups.isEmpty || groups.contains(where: { $0.sessions.contains { $0.id == id } }) else { return }
-
-        openedSessionID = id
-    }
-
-    func continueHandoff(_ activity: NSUserActivity) {
-        guard let id = SessionHandoff.sessionID(in: activity) else { return }
-
-        openedSessionID = id
     }
 
     func requestTaskDetail(_ taskID: String, in sessionID: String) {
@@ -1227,18 +1234,22 @@ final class RemoteClient {
         }
     }
 
-    private static func save(token: String) -> Bool {
-        SecItemDelete(tokenQuery as CFDictionary)
-        let item = tokenQuery.merging([kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
+    func deleteToken() {
+        SecItemDelete(Self.tokenQuery(of: mac) as CFDictionary)
+    }
+
+    private func save(token: String) -> Bool {
+        deleteToken()
+        let item = Self.tokenQuery(of: mac).merging([kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 
-    private func open(_ url: URL, token: String) {
+    private func open(token: String) {
         connectStartedAt = .now
         log.notice("connect started, \(self.failures) earlier failures, state \(String(describing: self.state), privacy: .public)")
         retry?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
-        let task = URLSession.shared.webSocketTask(with: url)
+        let task = URLSession.shared.webSocketTask(with: mac.url)
         task.maximumMessageSize = 16 << 20
         self.task = task
         task.resume()
@@ -1277,8 +1288,8 @@ final class RemoteClient {
             }
 
             reportBlocked("Connection lost, \(error.localizedDescription)")
-            liveActivities.pause()
             state = .reconnecting
+            RemoteMacs.shared.connectionLost()
             let delay = [1, 2, 3][min(failures, 2)]
             failures += 1
             log.notice("retrying in \(delay) s")
@@ -1344,10 +1355,7 @@ final class RemoteClient {
             self.groups = groups
             self.folders = folders
             self.features = features ?? []
-            if self.features.contains(RemoteLiveActivityFeature.name) {
-                liveActivities.sync(groups: groups, hasPush: self.features.contains(RemotePushFeature.name))
-                if !previousFeatures.contains(RemoteLiveActivityFeature.name) { liveActivities.resendTokens() }
-            }
+            RemoteMacs.shared.sessionsChanged(of: self, isNew: !previousFeatures.contains(RemoteLiveActivityFeature.name))
             if !self.features.contains(RemoteUsageFeature.name) { usage = nil }
             if !self.features.contains(RemoteCodexUsageFeature.name) { codexUsage = nil }
             if !self.features.contains(RemoteAntigravityUsageFeature.name) { antigravityUsage = nil }
@@ -1398,7 +1406,7 @@ final class RemoteClient {
             }
 
         case let .opened(sessionID):
-            openedSessionID = sessionID
+            RemoteMacs.shared.opened(sessionID, on: self)
 
         case let .accessRequests(requests):
             accessRequests = requests
