@@ -199,9 +199,9 @@ final class ControlService {
         if target.kind == .claude, request.enter != false { return await submit(request.text ?? "", to: target) }
 
         store.lastKeyInput = .now
-        guard target.terminal.paste(text: request.text ?? "") else { return .failure("The tab didn’t accept the text") }
+        guard target.input.paste(text: request.text ?? "") else { return .failure("The tab didn’t accept the text") }
 
-        if request.enter != false { target.terminal.sendKey(.enter) }
+        if request.enter != false { target.input.sendKey(TerminalKeyPress(.enter)) }
 
         return ControlResponse()
     }
@@ -212,7 +212,7 @@ final class ControlService {
             ControlTab(
                 id: Self.shortID(tab.id),
                 kind: tab.kind.rawValue,
-                title: tab.title(terminalTitle: tab.terminal.title, sessionTitle: store.sessionTitle(of: tab)),
+                title: tab.title(terminalTitle: tab.label.title, sessionTitle: store.sessionTitle(of: tab)),
                 cwd: tab.folder,
                 session: tab.sessionID,
                 status: sessionState(of: tab),

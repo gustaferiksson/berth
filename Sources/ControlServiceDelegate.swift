@@ -568,7 +568,7 @@ extension ControlService {
         var idleSince: Date?
         while let tab = store.tabs.first(where: { $0.id == parent }), let queued = wakeQueues[parent], !queued.isEmpty, !Task.isCancelled, !store.isTerminating {
             store.refreshLive()
-            guard let session = tab.sessionID, tab.terminal.surface != nil, let state = store.liveBySession[session]?.controlState else {
+            guard let session = tab.sessionID, tab.input.isReady, let state = store.liveBySession[session]?.controlState else {
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }

@@ -41,12 +41,11 @@ struct RemoteSettings: View {
             guard case let .success(url) = result else { return }
 
             pushKeyPath = url.path
-            let name = url.deletingPathExtension().lastPathComponent
-            if url.pathExtension == "p8", name.hasPrefix("AuthKey_"), name.count == 18 { pushKeyID = String(name.dropFirst(8)) }
+            if let id = RemotePush.keyID(of: url) { pushKeyID = id }
             if pushTeamID.isEmpty, let team = CodeSigningTeam.current { pushTeamID = team }
         }
         .onChange(of: isRemoteEnabled) {
-            if remoteToken.isEmpty { remoteToken = Data((0..<24).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString() }
+            if remoteToken.isEmpty { remoteToken = RemoteServer.makeToken() }
             store.remote.update()
         }
         .onChange(of: remoteToken) {
@@ -111,7 +110,7 @@ struct RemoteSettings: View {
             Button(SettingsIndex.entry(id).title, systemImage: "qrcode") { isPairing = true }
                 .settingRow(id)
         } else if id == .regenerateRemoteToken {
-            Button(SettingsIndex.entry(id).title) { remoteToken = Data((0..<24).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString() }
+            Button(SettingsIndex.entry(id).title) { remoteToken = RemoteServer.makeToken() }
                 .settingRow(id)
         } else if id == .remotePushKeyFile {
             LabeledContent {

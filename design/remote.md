@@ -14,6 +14,16 @@ Several Macs in Berth Remote (`RemoteMacs`): the phone connects to each paired M
 
 The sessions message carries the Mac sidebar’s sections in order (attention, active, working, unread, pinned, groups, snoozed, done) with optional `isCollapsed`, `visibleCount` and per-session `isPinned`. Older phones ignore these fields. Newer phones connected to older Macs infer pin state from the pinned group.
 
+## Berth Server
+
+`berth-server` is the Berth executable started as `Berth server <run|setup|status>` (`BerthServer`, chosen in `Launch.main` before `BerthApp`). It never creates `NSApplication`, so `NSApp` is nil: shared code uses `NSApp?`. A second target would compile nearly every file again, because `Store` and the views depend on each other. It is a separate Homebrew formula with its own copy of the app.
+
+It uses the app's defaults domain and session hosts, so one lock (`running.lock` in Application Support, shared by open apps and exclusive to the server) keeps the two from saving the same tabs. The server waits for the app to quit; the app says the server is running and quits.
+
+Every tab runs in a session host, and `HostTerminal` stands in for the surface: it starts the host with `berth-host start`, connects with `watch` and gets the title and the screen's text (at most every 50 ms). Keys and pastes go to the host as `key` and `paste` frames, encoded there by ghostty-vt for the modes the program turned on. ghostty-vt lives only in `berth-host`: linking it next to libghostty gives duplicate symbols. While no terminal is attached, the host also answers the program's terminal queries. Code that types or reads the screen uses `Tab.input`, which is the `HostTerminal` or the `TerminalViewState`.
+
+Homebrew runs it as a LaunchAgent. It quits when its executable is deleted, which `brew upgrade` does, and launchd starts the new version. Without a desktop login the login keychain stays locked and Claude says "Not logged in", so `setup` and `status` warn when the console belongs to nobody. It refuses to run inside a Berth session.
+
 ## Supported sessions
 
 Remote supports Claude, Codex and Antigravity. `RemoteSession` carries an optional agent descriptor with the harness name, symbol, and per-session settings and attachment flags. The phone assumes Claude when an older Mac omits the descriptor. Codex transcripts come from the rollout index and the read-only context chip uses the session summary. Antigravity transcripts come from the Antigravity index.

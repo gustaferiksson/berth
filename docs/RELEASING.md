@@ -20,6 +20,8 @@ git tag v0.2.0  →  push  →  [release.yml]
                               └─ bump Casks/berth.rb in gustaferiksson/homebrew-tap
 ```
 
+`Formula/berth-server.rb` in the tap installs the same zip and reads its version and checksum from `Casks/berth.rb`, so one bump releases both.
+
 The IPA and install page job runs even when the shared workflow's cask bump fails (the run stays red); `gustaferiksson/macos-release` retries the cask push up to 5 times.
 
 The Mac build and the IPA job restore main CI's `.build` cache (`mac-Release-*`, `ios-Release-*`) and never save one, so a release compiles only what changed since the last green main commit.

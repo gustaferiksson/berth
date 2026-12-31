@@ -114,11 +114,11 @@ extension Store {
                 if case .refused = await submit(prompt, files: [], to: sessionID), !Task.isCancelled { draftPrompt(prompt, in: id) }
                 return
             }
-            if tab.agent == .codex, CodexRunState(title: tab.terminal.title) == .ready {
-                tab.terminal.paste(text: prompt)
+            if tab.agent == .codex, CodexRunState(title: tab.label.title) == .ready {
+                tab.input.paste(text: prompt)
                 guard await (try? Task.sleep(for: .milliseconds(300))) != nil else { return }
 
-                tab.terminal.sendKey(.enter)
+                tab.input.sendKey(TerminalKeyPress(.enter))
                 return
             }
             guard Date.now < deadline, await (try? Task.sleep(for: .milliseconds(250))) != nil else { break }
@@ -130,8 +130,8 @@ extension Store {
     func confirmDevelopmentChannels(in id: Tab.ID) async {
         let deadline = Date.now + 300
         while Date.now < deadline, let tab = tabs.first(where: { $0.id == id }), tab.sessionID.flatMap({ liveBySession[$0] }) == nil {
-            if let lines = tab.terminal.visibleLines, ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
-                tab.terminal.sendKey(.enter)
+            if let lines = tab.input.visibleLines, ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
+                tab.input.sendKey(TerminalKeyPress(.enter))
                 return
             }
             guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }

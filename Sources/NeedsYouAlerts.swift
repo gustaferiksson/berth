@@ -10,13 +10,13 @@ enum NeedsYouAlerts {
 
     static func update(entered: [LiveSession], live: [LiveSession], needsYouCount: Int, store: Store) {
         let badge = needsYouCount == 0 ? nil : "\(needsYouCount)"
-        if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
+        if let tile = NSApp?.dockTile, tile.badgeLabel != badge { tile.badgeLabel = badge }
         if logsInsteadOfPosting { print("badge: \(NSApp.dockTile.badgeLabel ?? "nil")") }
         store.remote.push.syncActivities()
         let turns = NeedsYou.finished(previousBusy: busy, live: live, inBerth: Set(store.tabs.compactMap(\.sessionID)))
         busy = turns.busy
         let shownSessions = Set(store.tabs.filter { $0.id == store.selectedTabID || store.separateWindows[$0.id] != nil }.compactMap(\.sessionID))
-        let isUnattended = { (session: LiveSession) in !(NSApp.isActive && shownSessions.contains(session.sessionId)) }
+        let isUnattended = { (session: LiveSession) in !(NSApp?.isActive == true && shownSessions.contains(session.sessionId)) }
         let pushes = entered.map { ($0, PushAlert.needsYou) } + turns.finished.map { ($0, PushAlert.finished) }
         for (session, alert) in pushes where isUnattended(session) {
             let summary = store.sessionsByID[session.sessionId]
@@ -26,7 +26,7 @@ enum NeedsYouAlerts {
             let title = summary?.title ?? URL(filePath: summary?.checkout ?? session.cwd).lastPathComponent
             store.remote.push.notify(alert, sessionID: session.sessionId, title: title)
         }
-        guard UserDefaults.standard.object(forKey: notifiesKey) == nil || UserDefaults.standard.bool(forKey: notifiesKey) else { return }
+        guard !BerthServer.isThisProcess, UserDefaults.standard.object(forKey: notifiesKey) == nil || UserDefaults.standard.bool(forKey: notifiesKey) else { return }
 
         for session in entered where isUnattended(session) {
             let summary = store.sessionsByID[session.sessionId]

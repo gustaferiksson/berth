@@ -239,7 +239,7 @@ extension Store {
 
     /// The tasks a harness without transcript records runs in its terminal.
     func terminalTasks(of tab: Tab) async -> [RemoteTask] {
-        guard let sessionID = tab.sessionID, let process = tab.agent.harness.readyTerminalProcess?(tab.terminal.title),
+        guard let sessionID = tab.sessionID, let process = tab.agent.harness.readyTerminalProcess?(tab.label.title),
               let rollout = sessionIndex(for: tab.agent).url(ofSession: sessionID)
         else { return [] }
 

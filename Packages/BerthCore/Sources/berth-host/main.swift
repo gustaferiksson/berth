@@ -13,7 +13,7 @@ else {
 switch (arguments[1], arguments.count) {
 case ("new", 5), ("new", 6), ("start", 5), ("start", 6):
     do {
-        try SessionHost.start(directory: arguments[2], id: arguments[3], command: arguments[4], build: arguments.count == 6 ? arguments[5] : nil)
+        try SessionHost.start(directory: arguments[2], id: arguments[3], command: arguments[4], build: arguments.count == 6 ? arguments[5] : nil) { VTScreen(cols: $0, rows: $1) }
     } catch {
         fputs("berth-host: could not start a session host: \(error)\n", stderr)
         exit(1)

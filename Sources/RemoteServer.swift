@@ -131,6 +131,10 @@ final class RemoteServer {
         imageCache.totalCostLimit = 64 << 20
     }
 
+    static func makeToken() -> String {
+        Data((0..<24).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
+    }
+
     func isViewed(_ tab: Tab.ID) -> Bool {
         terminals.isViewed(tab)
     }
@@ -1438,7 +1442,7 @@ final class RemoteServer {
         switch action {
         case .show:
             store.activate(.session(sessionID))
-            NSApp.activate()
+            NSApp?.activate()
 
         case .pin:
             store.pin(sessionID)
@@ -1453,7 +1457,9 @@ final class RemoteServer {
             store.markUnread(sessionID)
 
         case .archive:
-            guard store.liveBySession[sessionID] == nil else {
+            let live = store.liveBySession[sessionID]
+            let canClose = BerthServer.isThisProcess && live?.status == "idle" && store.tab(forSession: sessionID) != nil
+            guard live == nil || canClose else {
                 let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
                 return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) is still running in this session, so it can’t be marked as done from here")), to: connection)
             }
