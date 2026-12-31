@@ -21,6 +21,7 @@ struct Tab: Identifiable {
     enum CloseCause {
         case user
         case terminalExit
+        case hostTooOld
     }
 
     let id: UUID
@@ -30,6 +31,7 @@ struct Tab: Identifiable {
     var agent = Agent.claude
     var parentTabID: Self.ID?
     let terminal: TerminalViewState
+    let host: HostTerminal?
     let opened = Date.now
     var cleared: (sessionID: String, date: Date)?
     var isHosted = false
@@ -37,7 +39,7 @@ struct Tab: Identifiable {
     var remote: RemoteSurface?
     let label: TerminalLabel
 
-    init(id: UUID, kind: Kind, cwd: String, sessionID: String?, agent: Agent = .claude, parentTabID: Self.ID? = nil, terminal: TerminalViewState, isHosted: Bool = false, taskTitle: String? = nil) {
+    init(id: UUID, kind: Kind, cwd: String, sessionID: String?, agent: Agent = .claude, parentTabID: Self.ID? = nil, terminal: TerminalViewState, host: HostTerminal? = nil, isHosted: Bool = false, taskTitle: String? = nil) {
         self.id = id
         self.kind = kind
         self.cwd = cwd
@@ -45,13 +47,16 @@ struct Tab: Identifiable {
         self.agent = agent
         self.parentTabID = parentTabID
         self.terminal = terminal
+        self.host = host
         self.isHosted = isHosted
         self.taskTitle = taskTitle
-        label = TerminalLabel(terminal)
+        label = TerminalLabel(terminal, host: host)
     }
 }
 
 extension Tab {
+    var input: any TerminalInput { host ?? terminal }
+
     func title(terminalTitle: String, sessionTitle: String?) -> String {
         if let sessionTitle { return sessionTitle }
         let terminalTitle = agent.harness.isStatusTitle(terminalTitle) ? "" : terminalTitle.isEmpty ? remote?.title ?? "" : terminalTitle
@@ -64,8 +69,8 @@ extension Tab {
         kind == .shell && !isHosted && remote == nil ? label.workingDirectory ?? cwd : cwd
     }
 
-    func relaunched(in terminal: TerminalViewState, isHosted: Bool, sessionID: String?) -> Self {
-        var tab = Self(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parentTabID, terminal: terminal, isHosted: isHosted, taskTitle: taskTitle)
+    func relaunched(in terminal: TerminalViewState, host: HostTerminal?, isHosted: Bool, sessionID: String?) -> Self {
+        var tab = Self(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parentTabID, terminal: terminal, host: host, isHosted: isHosted, taskTitle: taskTitle)
         tab.cleared = cleared
         return tab
     }
@@ -1266,7 +1271,7 @@ final class Store {
                 guard tab.agent == harness.agent, let sessionID = tab.sessionID else { return nil }
 
                 let transcript = sessionIndex(for: tab.agent).url(ofSession: sessionID)
-                return LiveProbe.Tab(sessionID: sessionID, cwd: tab.cwd, terminalTitle: tab.terminal.title, opened: tab.opened, transcript: transcript, interruptedAt: interruptedAt[sessionID])
+                return LiveProbe.Tab(sessionID: sessionID, cwd: tab.cwd, terminalTitle: tab.label.title, opened: tab.opened, transcript: transcript, interruptedAt: interruptedAt[sessionID])
             } : []
             return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs))
         }
@@ -1454,6 +1459,8 @@ final class Store {
             defer { resumingOrphans.remove(session.id) }
 
             if live.activity != .idle {
+                guard !BerthServer.isThisProcess else { return }
+
                 let panel = NSAlert()
                 panel.messageText = "“\(session.title)” is still running without a terminal. End it and resume here?"
                 panel.addButton(withTitle: "End and Resume")
@@ -1570,11 +1577,11 @@ final class Store {
         let launch = hostLaunch(command, id: id)
         let surface = terminal(id: id, cwd: cwd, command: launch.command, environment: launch.isHosted && command == nil ? Self.zshIntegrationEnvironment : [:]) { [weak self] in self?.close(id) }
         if let index = tabs.firstIndex(where: { $0.id == id }) {
-            tabs[index] = tabs[index].relaunched(in: surface, isHosted: launch.isHosted, sessionID: nil)
+            tabs[index] = tabs[index].relaunched(in: surface.view, host: surface.host, isHosted: launch.isHosted, sessionID: nil)
             return
         }
 
-        tabs.append(Tab(id: id, kind: .shell, cwd: cwd, sessionID: nil, parentTabID: parent, terminal: surface, isHosted: launch.isHosted, taskTitle: taskTitle))
+        tabs.append(Tab(id: id, kind: .shell, cwd: cwd, sessionID: nil, parentTabID: parent, terminal: surface.view, host: surface.host, isHosted: launch.isHosted, taskTitle: taskTitle))
         selectedTabID = id
     }
 
@@ -2103,9 +2110,9 @@ final class Store {
         let launch = hostLaunch(command, id: id)
         let surface = terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }
         if let index = tabs.firstIndex(where: { $0.id == existing }) {
-            tabs[index] = tabs[index].relaunched(in: surface, isHosted: launch.isHosted, sessionID: session)
+            tabs[index] = tabs[index].relaunched(in: surface.view, host: surface.host, isHosted: launch.isHosted, sessionID: session)
         } else {
-            tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: surface, isHosted: launch.isHosted))
+            tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: surface.view, host: surface.host, isHosted: launch.isHosted))
         }
         applyConversationView(to: id, agent: agent, saved: existing.map { conversationTabIDs.contains($0) })
         if harness.supports(.channelEvents), options.berthChannels, start != .attach { Task { await confirmDevelopmentChannels(in: id) } }
@@ -2172,7 +2179,7 @@ final class Store {
             return
         }
 
-        let terminal = tab.terminal
+        let terminal = tab.input
         if let clear = TerminalKeyPress(typing: "u", modifiers: .ctrl) {
             terminal.sendKey(clear)
             try? await Task.sleep(for: .milliseconds(200))
@@ -2182,27 +2189,33 @@ final class Store {
               liveBySession[sessionID].map({ $0.status != "waiting" }) == true, terminal.paste(text: prompt)
         else { return }
 
-        if selectedTabID == id, launcherMode == nil { terminal.requestFocus() }
+        if selectedTabID == id, launcherMode == nil { tab.terminal.requestFocus() }
     }
 
-    private func terminal(id: UUID, cwd: String, command: String?, environment: [String: String] = [:], onClose: @escaping () -> Void) -> TerminalViewState {
+    private func terminal(id: UUID, cwd: String, command: String?, environment: [String: String] = [:], onClose: @escaping () -> Void) -> (view: TerminalViewState, host: HostTerminal?) {
+        let environment = environment.merging(control.environment(for: id)) { current, _ in current }
         let terminal = TerminalViewState(controller: GhosttyConfig.controller)
         // A tab moving between windows must get its existing view back: a new view starts a new shell.
         terminal.makePlatformView = { [weak terminal] in terminal?.attachedPlatformView ?? VisibleDropTerminalView(frame: .zero) }
         terminal.configuration = TerminalSurfaceOptions(
             backend: .exec,
             workingDirectory: cwd,
-            envVars: environment.merging(control.environment(for: id)) { current, _ in current },
+            envVars: environment,
             command: command,
             waitAfterCommand: false,
             resizeThrottleMilliseconds: 100
         )
         terminal.onClose = { _ in onClose() }
+        let host = BerthServer.isThisProcess ? hostSocket(of: id).map { socket in
+            HostTerminal(socketPath: socket, command: command ?? "false", folder: cwd, environment: environment) { [weak self] cause in
+                cause == .hostTooOld ? self?.close(id, cause: cause) : onClose()
+            }
+        } : nil
         signalWatches[id] = [
-            terminal.$title.map { [weak self] title in self?.tabs.first { $0.id == id }?.agent.harness.liveTitleState(title) }.removeDuplicates().dropFirst().sink { [weak self] _ in self?.refreshLive() },
+            (host?.titles ?? terminal.$title.eraseToAnyPublisher()).map { [weak self] title in self?.tabs.first { $0.id == id }?.agent.harness.liveTitleState(title) }.removeDuplicates().dropFirst().sink { [weak self] _ in Task { self?.refreshLive() } },
             terminal.$workingDirectory.removeDuplicates().dropFirst().sink { [weak self] _ in Task { await self?.refreshHostedDirectories() } },
         ]
-        return terminal
+        return (terminal, host)
     }
 
     func save(_ group: CustomGroup) {
@@ -2259,7 +2272,7 @@ final class Store {
         }
         let processes = ProcessAncestry.descendants()
         let sessionID = closingTab?.sessionID
-        if !isTerminating, tabs.first(where: { $0.id == id })?.isHosted == true { hangUpHost(of: id) }
+        if !isTerminating, cause != .hostTooOld, closingTab?.isHosted == true { hangUpHost(of: id) }
         closingTab?.remote?.close(endsTab: cause == .user && !isTerminating)
         hostChildren[id] = nil
         staleTabIDs.remove(id)
@@ -2321,7 +2334,8 @@ final class Store {
         guard !tabs.contains(where: { $0.id == id }), let command = attachCommand(of: id) else { return }
 
         let environment = sessionID.map { [ClaudeLaunch.sessionVariable: $0] } ?? [:]
-        tabs.append(Tab(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parent, terminal: terminal(id: id, cwd: cwd, command: command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }, isHosted: true, taskTitle: taskTitle))
+        let surface = terminal(id: id, cwd: cwd, command: command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }
+        tabs.append(Tab(id: id, kind: kind, cwd: cwd, sessionID: sessionID, agent: agent, parentTabID: parent, terminal: surface.view, host: surface.host, isHosted: true, taskTitle: taskTitle))
         selectedTabID = id
         recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
         guard kind == .claude else { return }

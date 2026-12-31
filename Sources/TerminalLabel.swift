@@ -8,9 +8,9 @@ final class TerminalLabel {
     private(set) var workingDirectory: String?
     @ObservationIgnored private var subscriptions: [AnyCancellable] = []
 
-    init(_ terminal: TerminalViewState) {
+    init(_ terminal: TerminalViewState, host: HostTerminal?) {
         subscriptions = [
-            terminal.$title.removeDuplicates().sink { [weak self] in self?.title = $0 },
+            (host?.titles ?? terminal.$title.eraseToAnyPublisher()).removeDuplicates().sink { [weak self] in self?.title = $0 },
             terminal.$workingDirectory.removeDuplicates().sink { [weak self] in self?.workingDirectory = $0 },
         ]
     }

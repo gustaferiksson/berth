@@ -164,7 +164,7 @@ final class BrowserAccess {
     }
 
     private func notifyIfInactive(_ request: Request) {
-        guard !NSApp.isActive else { return }
+        guard NSApp?.isActive == false else { return }
 
         let content = UNMutableNotificationContent()
         content.title = subject.notificationTitle

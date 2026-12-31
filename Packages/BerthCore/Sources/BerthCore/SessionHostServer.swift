@@ -6,13 +6,27 @@ private func rawForkpty(_ master: UnsafeMutablePointer<Int32>, _ name: UnsafeMut
 
 private nonisolated(unsafe) var terminationRequested: sig_atomic_t = 0
 
+public protocol HostScreen: AnyObject {
+    var contents: HostFrame { get }
+
+    func write(_ bytes: [UInt8])
+    func resize(cols: UInt16, rows: UInt16)
+    func takeAnswers() -> [UInt8]
+    func encoded(_ key: HostKey) -> [UInt8]
+    func encoded(pasting text: String) -> [UInt8]
+}
+
 public enum SessionHostServer {
+    public typealias MakeScreen = (_ cols: UInt16, _ rows: UInt16) -> (any HostScreen)?
+
     private final class Client {
         let descriptor: Int32
         var decoder = HostFrameDecoder()
         var outbox: [UInt8] = []
         var isAttached = false
         var isGuest = false
+        var isWatching = false
+        var shown: HostFrame?
         var window: (cols: UInt16, rows: UInt16) = (80, 24)
         var closesWhenFlushed = false
 
@@ -22,9 +36,10 @@ public enum SessionHostServer {
     }
 
     private static let guestBacklogLimit = 4 << 20
+    private static let screenInterval = Duration.milliseconds(50)
 
     /// Owns one pty and its child until the child exits. Single-threaded poll loop; returns the child's status.
-    public static func run(socketPath: String, command: String) -> Int32 {
+    public static func run(socketPath: String, command: String, makeScreen: MakeScreen? = nil) -> Int32 {
         signal(SIGHUP, SIG_IGN)
         signal(SIGPIPE, SIG_IGN)
         signal(SIGTERM) { _ in terminationRequested = 1 }
@@ -50,6 +65,10 @@ public enum SessionHostServer {
         var clients: [Client] = []
         var pendingInput: [UInt8] = []
         var unfinishedQuery: [UInt8] = []
+        var screen: (any HostScreen)?
+        var hasNewScreen = false
+        var lastShown = ContinuousClock.now
+        var hasHadOwnTerminal = false
         var hangUpStart: Date?
         var status: Int32?
         var buffer = [UInt8](repeating: 0, count: 65_536)
@@ -61,6 +80,8 @@ public enum SessionHostServer {
             let bytes = Array(buffer.prefix(count))
             ring.append(bytes)
             modes.read(bytes)
+            screen?.write(bytes)
+            hasNewScreen = screen != nil
             clients.first { $0.isAttached && !$0.isGuest }?.outbox += HostFrame.output(bytes).encoded()
             // The tab's own terminal answers the program's queries; a second answer would reach it as typed text.
             let guestFrame = clients.contains(where: \.isGuest) ? HostFrame.output(ReplayQueries.removed(from: bytes, carrying: &unfinishedQuery)).encoded() : []
@@ -78,13 +99,30 @@ public enum SessionHostServer {
         func setWindow(cols: UInt16, rows: UInt16) {
             var size = winsize(ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0)
             _ = ioctl(master, TIOCSWINSZ, &size)
+            screen?.resize(cols: cols, rows: rows)
+        }
+
+        func showScreen() {
+            guard hasNewScreen, clients.contains(where: \.isWatching), let screen, .now - lastShown >= Self.screenInterval else { return }
+
+            let contents = screen.contents
+            (hasNewScreen, lastShown) = (false, .now)
+            for client in clients where client.isWatching && client.shown != contents {
+                guard client.outbox.isEmpty else {
+                    hasNewScreen = true
+                    continue
+                }
+
+                client.shown = contents
+                client.outbox += contents.encoded()
+            }
         }
 
         var viewer: Client?
 
         // The Mac typed on last decides the size. Escape sequences don't count: a terminal sends those itself, for focus and query replies.
         func fitWindow(redrawing: Bool = false) {
-            if viewer?.isAttached != true { viewer = clients.last(where: \.isAttached) }
+            if viewer?.isAttached != true { viewer = clients.last(where: \.isAttached) ?? clients.last(where: \.isWatching) }
             guard let viewer else { return }
 
             if redrawing {
@@ -97,7 +135,7 @@ public enum SessionHostServer {
         func handle(_ frame: HostFrame, from client: Client) {
             switch frame {
             case let .attach(cols, rows), let .join(cols, rows):
-                if case .join = frame { client.isGuest = true }
+                if case .join = frame { client.isGuest = true } else { hasHadOwnTerminal = true }
                 for other in clients where other.isAttached && !other.isGuest && !client.isGuest && other !== client {
                     other.outbox += HostFrame.replaced.encoded()
                     other.isAttached = false
@@ -123,6 +161,24 @@ public enum SessionHostServer {
             case let .resize(cols, rows) where client.isAttached:
                 client.window = (cols, min(rows, .max - 1))
                 fitWindow()
+
+            case let .watch(cols, rows):
+                client.isWatching = true
+                client.window = (cols, rows)
+                client.outbox += HostFrame.hello(host: getpid(), child: child).encoded()
+                if screen == nil, let made = makeScreen?(cols, rows) {
+                    // Without a terminal so far, the program still waits for answers to what it asked at launch.
+                    made.write((ring.isTruncated ? modes.restoring : []) + (hasHadOwnTerminal ? ReplayQueries.removed(from: ring.contents) : ring.contents))
+                    screen = made
+                }
+                hasNewScreen = screen != nil
+                fitWindow()
+
+            case let .key(key) where client.isWatching:
+                pendingInput += screen?.encoded(key) ?? []
+
+            case let .paste(text) where client.isWatching:
+                pendingInput += screen?.encoded(pasting: text) ?? []
 
             case .hangUp:
                 if hangUpStart == nil { hangUpStart = .now }
@@ -162,6 +218,10 @@ public enum SessionHostServer {
                 killpg(child, signalNumber)
             }
 
+            // The tab's own terminal answers while it is attached, and both would answer the same query.
+            if let answers = screen?.takeAnswers(), !clients.contains(where: { $0.isAttached && !$0.isGuest }) { pendingInput += answers }
+            showScreen()
+
             clients.removeAll { client in
                 guard client.closesWhenFlushed, client.outbox.isEmpty else { return false }
 
@@ -174,7 +234,7 @@ public enum SessionHostServer {
             }
             var descriptors = [pollfd(fd: listener, events: Int16(POLLIN), revents: 0), pollfd(fd: master, events: Int16(POLLIN) | (pendingInput.isEmpty ? 0 : Int16(POLLOUT)), revents: 0)]
             descriptors += clients.map { pollfd(fd: $0.descriptor, events: Int16(POLLIN) | ($0.outbox.isEmpty ? 0 : Int16(POLLOUT)), revents: 0) }
-            guard poll(&descriptors, nfds_t(descriptors.count), 100) >= 0 || errno == EINTR else { continue }
+            guard poll(&descriptors, nfds_t(descriptors.count), hasNewScreen ? 50 : 100) >= 0 || errno == EINTR else { continue }
 
             if descriptors[0].revents & Int16(POLLIN) != 0 {
                 let accepted = accept(listener, nil, nil)
@@ -208,6 +268,7 @@ public enum SessionHostServer {
                 let frames = count > 0 ? try? client.decoder.decode(Array(buffer.prefix(count))) : nil
                 guard let frames else {
                     client.isAttached = false
+                    client.isWatching = false
                     client.outbox = []
                     client.closesWhenFlushed = true
                     continue
@@ -235,7 +296,7 @@ public enum SessionHostServer {
     private static func finish(status: Int32, clients: [Client], socketPath: String) {
         unlink(socketPath)
         unlink(socketPath + ".build")
-        for client in clients where client.isAttached {
+        for client in clients where client.isAttached || client.isWatching {
             let frame = HostFrame.exit(status).encoded()
             client.outbox += frame
             for _ in 0..<20 where !client.outbox.isEmpty {

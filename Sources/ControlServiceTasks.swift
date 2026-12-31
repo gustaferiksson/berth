@@ -51,7 +51,7 @@ extension ControlService {
 
     private func listTasks() -> ControlResponse {
         let member = { (id: String, tab: Tab?) in
-            let title = self.store.sessionsByID[id]?.title ?? tab.map { $0.title(terminalTitle: $0.terminal.title, sessionTitle: nil) } ?? id
+            let title = self.store.sessionsByID[id]?.title ?? tab.map { $0.title(terminalTitle: $0.label.title, sessionTitle: nil) } ?? id
             return ControlTaskSession(id: id, tab: tab.map { Self.shortID($0.id) }, title: title)
         }
         let tasks = store.shownTasks.map { task in

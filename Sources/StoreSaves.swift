@@ -34,6 +34,16 @@ extension Store {
         control.saveDelegates()
     }
 
+    func prepareToQuit() {
+        isTerminating = true
+        saveOpenTabs()
+        saveSeenSessions()
+        flushDefaultsSaves()
+        flushRepoStatus()
+        if Snapshot.output == nil { localSimulator.shutDownBootedByBerth() }
+        ProcessAncestry.hangUpDescendants()
+    }
+
     func scheduleDefaultsSave(for key: String, _ value: @escaping () -> Any?) {
         guard persistsTabs else { return }
 

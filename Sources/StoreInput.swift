@@ -60,7 +60,9 @@ extension Store {
 
         if let refused = refused() { return refused }
 
-        let terminal = tab.terminal
+        let terminal = tab.input
+        guard terminal.isReady else { return .refused("The session’s terminal isn’t ready, so the message wasn’t sent") }
+
         let files: [URL]
         do { files = try await copied(attached, to: tab) } catch {
             return .refused("\((error as? MachineConnection.UploadFailure)?.message ?? error.localizedDescription) The message wasn’t sent.")
@@ -86,7 +88,7 @@ extension Store {
         if let refused = refused() { return refused }
 
         lastKeyInput = .now
-        terminal.sendKey(.enter)
+        terminal.sendKey(TerminalKeyPress(.enter))
         return .sent
     }
 
@@ -107,7 +109,7 @@ extension Store {
         return copies
     }
 
-    private func type(_ text: String, into terminal: TerminalViewState) {
+    private func type(_ text: String, into terminal: any TerminalInput) {
         for (index, line) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
             if index > 0 { terminal.sendKey(TerminalKeyPress(.enter, modifiers: .alt)) }
             if !line.isEmpty { terminal.paste(text: String(line)) }
@@ -177,7 +179,7 @@ extension Store {
 
         refreshLive()
         guard !Task.isCancelled else { return .refused("Message cancelled") }
-        guard let tab = tab(forSession: sessionID), liveBySession[sessionID] != nil else { return .refused("\(harness.name) didn’t start for this session") }
+        guard let tab = tab(forSession: sessionID), liveBySession[sessionID] != nil else { return .refused("\(harness.name) hasn’t started. It may be waiting for an answer in its terminal, such as whether to trust the folder.") }
 
         return await typeAndSend(text, files: files, in: tab, settlesText: false) { refusalWhileWaiting(sessionID) }
     }
@@ -211,7 +213,7 @@ extension Store {
 
     // A Code Mode script's inner question or permission has no transcript record until the script ends, so its dialog is read off the hidden terminal
     func readScreenApproval(for live: LiveSession) {
-        guard live.status == "waiting", screenApproval(for: live) == nil, let terminal = tab(forSession: live.sessionId)?.terminal else { return }
+        guard live.status == "waiting", screenApproval(for: live) == nil, let terminal = tab(forSession: live.sessionId)?.input else { return }
 
         screenApprovals[live.sessionId] = (live.statusUpdatedAt, .loading)
         Task {
@@ -238,7 +240,7 @@ extension Store {
 
         if let refusal = refusalElsewhere(tab) { throw Refusal(message: refusal) }
 
-        if let read = screenApproval(for: live), let shown = tab.terminal.visibleLines.map(ClaudeScreenDialog.approval), shown != read {
+        if let read = screenApproval(for: live), let shown = tab.input.visibleLines.map(ClaudeScreenDialog.approval), shown != read {
             switch (read, shown) {
             case (.question, .unrepresentable), (.loading, .unrepresentable), (.unrepresentable, .unrepresentable): break // a half-typed answer reads as unrepresentable
 
@@ -260,12 +262,12 @@ extension Store {
 
         lastKeyInput = .now
         let line = text.unicodeScalars.prefix(RemoteQuestionTextFeature.maxLength).map { $0.properties.generalCategory == .control ? " " : Character($0) }
-        tab.terminal.paste(text: String(line))
+        tab.input.paste(text: String(line))
         return .sent
     }
 
     // Claude ignores number keys in some of these dialogs, so the cursor is moved and checked before Enter
-    private func choose(_ number: Int, in terminal: TerminalViewState, of sessionID: String, since waitingSince: Double?) async {
+    private func choose(_ number: Int, in terminal: any TerminalInput, of sessionID: String, since waitingSince: Double?) async {
         guard let current = terminal.visibleLines.flatMap(ClaudeScreenDialog.selectedOption) else { return }
 
         for _ in 0..<abs(number - current) {
@@ -278,7 +280,7 @@ extension Store {
               terminal.visibleLines.flatMap(ClaudeScreenDialog.selectedOption) == number
         else { return }
 
-        terminal.sendKey(.enter)
+        terminal.sendKey(TerminalKeyPress(.enter))
     }
 
     func press(_ key: RemoteKey, in sessionID: String, answering waitingFor: String?, since waitingSince: Double?) -> InputOutcome {
@@ -291,7 +293,7 @@ extension Store {
             guard let number = Int(key.rawValue.trimmingPrefix("digit")) else { return .refused("This question only takes one of its options") }
 
             lastKeyInput = .now
-            Task { await choose(number, in: tab.terminal, of: sessionID, since: waitingSince) }
+            Task { await choose(number, in: tab.input, of: sessionID, since: waitingSince) }
             return .sent
         }
 
@@ -321,7 +323,7 @@ extension Store {
         case .digit8: TerminalKeyPress(.digit8)
         case .digit9: TerminalKeyPress(.digit9)
         }
-        tab.terminal.sendKey(press)
+        tab.input.sendKey(press)
         return .sent
     }
 
@@ -353,14 +355,14 @@ extension Store {
             defer { submittingSessions.remove(sessionID) }
 
             lastKeyInput = .now
-            tab.terminal.paste(text: command)
+            tab.input.paste(text: command)
             try? await Task.sleep(for: .milliseconds(300))
-            tab.terminal.sendKey(.enter)
+            tab.input.sendKey(TerminalKeyPress(.enter))
             try? await Task.sleep(for: .milliseconds(1200))
             for key in keys {
                 guard liveBySession[sessionID]?.status != "waiting" || liveBySession[sessionID]?.waitingFor == "dialog open" else { return .refused("\(name) started waiting for an answer, so the model change wasn’t finished") }
 
-                tab.terminal.sendKey(Self.press(key))
+                tab.input.sendKey(Self.press(key))
                 try? await Task.sleep(for: .milliseconds(150))
             }
             return .sent
@@ -377,7 +379,7 @@ extension Store {
         for _ in 0..<2 {
             refreshLive()
             guard liveBySession[sessionID]?.status == "idle" else { return .refused("Claude is busy or waiting, so the change wasn’t made") }
-            guard let terminal = tab(forSession: sessionID)?.terminal, let reader = reader(ofSession: sessionID, agent: .claude) else { return .refused("The agent isn’t running in a Berth tab for this session") }
+            guard let terminal = tab(forSession: sessionID)?.input, let reader = reader(ofSession: sessionID, agent: .claude) else { return .refused("The agent isn’t running in a Berth tab for this session") }
 
             let keys: [PickerKey]
             switch (position, setting) {
@@ -391,7 +393,7 @@ extension Store {
             lastKeyInput = .now
             terminal.paste(text: command)
             try? await Task.sleep(for: .milliseconds(300))
-            terminal.sendKey(.enter)
+            terminal.sendKey(TerminalKeyPress(.enter))
             for _ in 0..<50 where liveBySession[sessionID]?.waitingFor != "dialog open" {
                 try? await Task.sleep(for: .milliseconds(100))
                 refreshLive()
@@ -467,7 +469,7 @@ extension Store {
             if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
             lastKeyInput = .now
             interruptedAt[sessionID] = lastKeyInput
-            tab.terminal.sendKey(TerminalKeyPress(.escape))
+            tab.input.sendKey(TerminalKeyPress(.escape))
             refreshLive()
             return .sent
         }
@@ -479,7 +481,7 @@ extension Store {
 
         if delegateStates[tab.id] != nil { control.interruptDelegate(tab) }
         lastKeyInput = .now
-        tab.terminal.sendKey(TerminalKeyPress(.escape))
+        tab.input.sendKey(TerminalKeyPress(.escape))
         return .sent
     }
 
@@ -492,7 +494,7 @@ extension Store {
         defer { submittingSessions.remove(sessionID) }
 
         refreshLive()
-        guard let terminal = tab(forSession: sessionID)?.terminal, let live = liveBySession[sessionID] else { return .refused("The agent isn’t running in a Berth tab for this session") }
+        guard let terminal = tab(forSession: sessionID)?.input, let live = liveBySession[sessionID] else { return .refused("The agent isn’t running in a Berth tab for this session") }
         guard live.status == "idle" else { return .refused("The agent is busy or waiting, so the \(noun) wasn’t stopped") }
         guard SubagentStop.isSupported(version: live.version), let keys = SubagentStop.keys(stopping: task, among: tasks) else { return .refused("This version of Claude isn’t known to show the task list the same way, so the \(noun) wasn’t stopped") }
 
@@ -507,7 +509,7 @@ extension Store {
                 try? await Task.sleep(for: .milliseconds(300))
 
             case .enter:
-                terminal.sendKey(.enter)
+                terminal.sendKey(TerminalKeyPress(.enter))
                 try? await Task.sleep(for: .milliseconds(1200))
 
             case .down:
@@ -535,7 +537,7 @@ extension Store {
 
     func recallQueued(_ text: String, in sessionID: String) async -> InputOutcome {
         refreshLive()
-        guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.terminal,
+        guard liveBySession[sessionID]?.status == "busy", let terminal = tab(forSession: sessionID)?.input,
               let clear = TerminalKeyPress(typing: "u", modifiers: .ctrl)
         else { return .refused("The agent isn’t working in a Berth tab for this session, so the queue wasn’t pulled back") }
 
@@ -576,7 +578,7 @@ extension Store {
         guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(tab.agent.harness.name) is waiting for an answer, so the key wasn’t sent") }
 
         lastKeyInput = .now
-        tab.terminal.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
+        tab.input.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
         if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedMode(of: tab.id) ?? tracking.start) { trackedModes[tab.id] = next }
         return .sent
     }

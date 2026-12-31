@@ -40,9 +40,9 @@ extension Store {
     }
 
     func hostLaunch(_ command: String?, id: UUID) -> (command: String?, isHosted: Bool) {
-        guard UserDefaults.standard.bool(forKey: GeneralSettings.keepsSessionsRunningKey) || RemoteTerminals.isShared, let tool = Self.hostTool, hostSocket(of: id) != nil else { return (command, false) }
+        guard BerthServer.isThisProcess || UserDefaults.standard.bool(forKey: GeneralSettings.keepsSessionsRunningKey) || RemoteTerminals.isShared, let tool = Self.hostTool, hostSocket(of: id) != nil else { return (command, false) }
 
-        return (SessionHost.newCommand(tool: tool, directory: Self.hostsDirectory, id: id.uuidString, command: command ?? "/bin/zsh -il", build: Self.build), true)
+        return (SessionHost.newCommand(tool: tool, directory: Self.hostsDirectory, id: id.uuidString, command: command ?? "/bin/zsh -il", build: Self.build, attaches: !BerthServer.isThisProcess), true)
     }
 
     func hostSocket(of id: UUID) -> String? {
@@ -54,7 +54,7 @@ extension Store {
     func attachCommand(of id: UUID) -> String? {
         guard hostSocket(of: id) != nil else { return nil }
 
-        return Self.hostTool.map { SessionHost.attachCommand(tool: $0, directory: Self.hostsDirectory, id: id.uuidString) }
+        return Self.hostTool.map { SessionHost.attachCommand(tool: $0, directory: Self.hostsDirectory, id: id.uuidString, attaches: !BerthServer.isThisProcess) }
     }
 
     func refreshHostedDirectories() async {

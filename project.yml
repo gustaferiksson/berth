@@ -151,10 +151,13 @@ targets:
       - path: Packages/BerthCore/Sources/berth-host
     dependencies:
       - package: BerthCore
+      - package: BerthCore
+        product: GhosttyVt
     settings:
       base:
         PRODUCT_NAME: berth-host
         ENABLE_HARDENED_RUNTIME: YES
+        OTHER_LDFLAGS: "$(inherited) -lc++"
 
   BerthCLI:
     type: tool

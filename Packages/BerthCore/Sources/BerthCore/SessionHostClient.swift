@@ -75,12 +75,12 @@ public enum SessionHost {
         return address
     }
 
-    public static func newCommand(tool: String, directory: String, id: String, command: String, build: String?) -> String {
-        ([quoted(tool), "new", quoted(directory), id, quoted(command)] + (build.map { [quoted($0)] } ?? [])).joined(separator: " ")
+    public static func newCommand(tool: String, directory: String, id: String, command: String, build: String?, attaches: Bool = true) -> String {
+        ([quoted(tool), attaches ? "new" : "start", quoted(directory), id, quoted(command)] + (build.map { [quoted($0)] } ?? [])).joined(separator: " ")
     }
 
-    public static func attachCommand(tool: String, directory: String, id: String) -> String {
-        [quoted(tool), "attach", quoted(directory), id].joined(separator: " ")
+    public static func attachCommand(tool: String, directory: String, id: String, attaches: Bool = true) -> String {
+        [quoted(tool), attaches ? "attach" : "probe", quoted(directory), id].joined(separator: " ")
     }
 
     private static func quoted(_ text: String) -> String {
@@ -138,7 +138,7 @@ public enum SessionHost {
     }
 
     /// Detaches a host that outlives this process. Must run in a single-threaded process (the berth-host tool): it forks.
-    public static func start(directory: String, id: String, command: String, build: String?) throws {
+    public static func start(directory: String, id: String, command: String, build: String?, makeScreen: SessionHostServer.MakeScreen? = nil) throws {
         let path = try socketPath(directory: directory, id: id)
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if probe(socketPath: path) != nil { return }
@@ -153,7 +153,7 @@ public enum SessionHost {
 
             let null = open("/dev/null", O_RDWR)
             for descriptor: Int32 in 0...2 { dup2(null, descriptor) }
-            _ = SessionHostServer.run(socketPath: path, command: command)
+            _ = SessionHostServer.run(socketPath: path, command: command, makeScreen: makeScreen)
             _exit(0)
         }
         var status: Int32 = 0

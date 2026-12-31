@@ -36,6 +36,11 @@ final class RemotePush {
         mutes = UserDefaults.standard.data(forKey: Self.mutesKey).flatMap { try? JSONDecoder().decode(PushMutes.self, from: $0) } ?? PushMutes()
     }
 
+    static func keyID(of file: URL) -> String? {
+        let name = file.deletingPathExtension().lastPathComponent
+        return file.pathExtension == "p8" && name.hasPrefix("AuthKey_") && name.count == 18 ? String(name.dropFirst(8)) : nil
+    }
+
     func setMuted(_ muted: [String], for token: String) {
         guard APNs.isValidDeviceToken(token) else { return }
 

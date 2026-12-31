@@ -6,6 +6,21 @@ public enum SessionHostError: Error, Equatable {
     case startTimedOut
 }
 
+/// `code` and `modifiers` are Ghostty's numbers, which its app and terminal libraries share.
+public struct HostKey: Equatable, Sendable {
+    public let code: UInt16
+    public let modifiers: UInt16
+    public let unshifted: UInt32
+    public let text: String
+
+    public init(code: UInt16, modifiers: UInt16, unshifted: UInt32, text: String) {
+        self.code = code
+        self.modifiers = modifiers
+        self.unshifted = unshifted
+        self.text = text
+    }
+}
+
 public enum HostFrame: Equatable, Sendable {
     case attach(cols: UInt16, rows: UInt16)
     /// Attaches next to the tab's own client instead of replacing it. The client typed in last decides the size.
@@ -15,23 +30,31 @@ public enum HostFrame: Equatable, Sendable {
     case hangUp
     case probe
     case dump
+    /// Receives the screen as text instead of the output, and may send keys and pastes. The size counts while nobody is attached.
+    case watch(cols: UInt16, rows: UInt16)
+    case key(HostKey)
+    case paste(String)
     case output([UInt8])
     case exit(Int32)
     case replaced
     case hello(host: Int32, child: Int32)
+    case screen(title: String, lines: [String])
 
     public static let version: UInt8 = 1
     public static let maxPayload = 1 << 20
 
     private enum Kind: UInt8 {
-        case attach = 0x01, input, resize, hangUp, probe, dump, join
-        case output = 0x81, exit, replaced, hello
+        case attach = 0x01, input, resize, hangUp, probe, dump, join, watch, key, paste
+        case output = 0x81, exit, replaced, hello, screen
     }
 
     public func encoded() -> [UInt8] {
         let (kind, payload): (Kind, [UInt8]) = switch self {
         case let .attach(cols, rows): (.attach, [Self.version] + Self.bytes(cols) + Self.bytes(rows))
         case let .join(cols, rows): (.join, [Self.version] + Self.bytes(cols) + Self.bytes(rows))
+        case let .watch(cols, rows): (.watch, [Self.version] + Self.bytes(cols) + Self.bytes(rows))
+        case let .key(key): (.key, Self.bytes(key.code) + Self.bytes(key.modifiers) + Self.bytes(key.unshifted) + Array(key.text.utf8))
+        case let .paste(text): (.paste, Array(text.utf8))
         case let .input(bytes): (.input, bytes)
         case let .resize(cols, rows): (.resize, Self.bytes(cols) + Self.bytes(rows))
         case .hangUp: (.hangUp, [])
@@ -41,6 +64,7 @@ public enum HostFrame: Equatable, Sendable {
         case let .exit(status): (.exit, Self.bytes(UInt32(bitPattern: status)))
         case .replaced: (.replaced, [])
         case let .hello(host, child): (.hello, Self.bytes(UInt32(bitPattern: host)) + Self.bytes(UInt32(bitPattern: child)))
+        case let .screen(title, lines): (.screen, Array(([title.replacing("\n", with: " ")] + lines).joined(separator: "\n").utf8))
         }
         return [kind.rawValue] + Self.bytes(UInt32(payload.count)) + payload
     }
@@ -49,13 +73,33 @@ public enum HostFrame: Equatable, Sendable {
         guard let kind = Kind(rawValue: kind) else { throw SessionHostError.malformedFrame }
 
         switch kind {
-        case .attach, .join:
+        case .attach, .join, .watch:
             guard payload.count == 5 else { throw SessionHostError.malformedFrame }
             guard payload[0] == version else { throw SessionHostError.unsupportedVersion(payload[0]) }
 
             let cols = UInt16(truncatingIfNeeded: integer(payload[1..<3]))
             let rows = UInt16(truncatingIfNeeded: integer(payload[3..<5]))
-            return kind == .attach ? .attach(cols: cols, rows: rows) : .join(cols: cols, rows: rows)
+            return switch kind {
+            case .attach: .attach(cols: cols, rows: rows)
+            case .join: .join(cols: cols, rows: rows)
+            default: .watch(cols: cols, rows: rows)
+            }
+
+        case .key:
+            guard payload.count >= 8 else { throw SessionHostError.malformedFrame }
+
+            return .key(HostKey(
+                code: UInt16(truncatingIfNeeded: integer(payload[0..<2])),
+                modifiers: UInt16(truncatingIfNeeded: integer(payload[2..<4])),
+                unshifted: UInt32(truncatingIfNeeded: integer(payload[4..<8])),
+                text: String(decoding: payload[8...], as: UTF8.self)
+            ))
+
+        case .paste: return .paste(String(decoding: payload, as: UTF8.self))
+
+        case .screen:
+            let lines = String(decoding: payload, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            return .screen(title: lines[0], lines: Array(lines.dropFirst()))
 
         case .input: return .input(payload)
 

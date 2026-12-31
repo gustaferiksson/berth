@@ -5,7 +5,7 @@ import Testing
 
 struct SessionHostTests {
     @Test func framesSurviveSplitReads() throws {
-        let frames: [HostFrame] = [.attach(cols: 120, rows: 40), .join(cols: 90, rows: 20), .input([1, 2, 3]), .resize(cols: 80, rows: 24), .hangUp, .probe, .output(Array(repeating: 7, count: 70_000)), .exit(-9), .replaced, .hello(host: 1234, child: 5678)]
+        let frames: [HostFrame] = [.attach(cols: 120, rows: 40), .join(cols: 90, rows: 20), .input([1, 2, 3]), .resize(cols: 80, rows: 24), .hangUp, .probe, .output(Array(repeating: 7, count: 70_000)), .exit(-9), .replaced, .hello(host: 1234, child: 5678), .watch(cols: 120, rows: 40), .key(HostKey(code: 40, modifiers: 2, unshifted: 117, text: "u")), .paste("two\nlines"), .screen(title: "", lines: ["first", "", "third"])]
         let stream = frames.flatMap { $0.encoded() }
         var decoder = HostFrameDecoder()
         var decoded: [HostFrame] = []
@@ -163,6 +163,29 @@ struct SessionHostTests {
         SessionHost.hangUp(socketPath: path)
     }
 
+    @Test func aWatcherReadsTheScreenAndTypesTheWayTheProgramAskedFor() async throws {
+        let directory = try Self.shortDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+
+        let id = UUID().uuidString
+        // Asks for the cursor position before anyone watches, then shows what it receives.
+        try await Self.start(directory: directory, id: id, command: #"stty raw -echo; printf '\033]0;a title\007first\033[31m red\033[0m\r\n\033[6n\033[>1u\033[?2004h'; exec cat -v"#)
+        let watcher = try HostConnection(socketPath: SessionHost.socketPath(directory: directory, id: id))
+        watcher.send(.watch(cols: 100, rows: 30))
+        let started = try Self.screen(watcher) { $0.contains("^[[2;1R") }
+        #expect(started?.title == "a title")
+        #expect(started?.lines.first == "first red")
+
+        watcher.send(.key(HostKey(code: 58, modifiers: 0, unshifted: 0, text: "")))
+        watcher.send(.key(HostKey(code: 40, modifiers: 2, unshifted: 117, text: "u")))
+        watcher.send(.paste("two\nlines"))
+        let typed = try Self.screen(watcher) { $0.contains("[201~") }
+        #expect(typed?.lines.joined().contains("^M^[[117;5u^[[200~two") == true)
+
+        try SessionHost.hangUp(socketPath: SessionHost.socketPath(directory: directory, id: id))
+        #expect(try Self.eventually { try Self.frames(watcher).contains { if case .exit = $0 { true } else { false } } })
+    }
+
     @Test func modesOutliveTheirSequencesInTheScrollback() {
         var modes = TerminalModes()
         for chunk in ["\u{1B}[?2004h\u{1B}[?25l text \u{1B}[?10", "49h\u{1B}[>1u\u{1B}[?2026h", "\u{1B}[31mred\u{1B}", "[?1004;1006h"] { modes.read(Array(chunk.utf8)) }
@@ -234,9 +257,20 @@ struct SessionHostTests {
         return text
     }
 
-    private static func eventually(_ condition: () -> Bool) -> Bool {
+    private static func screen(_ connection: HostConnection, until isShown: (String) -> Bool) throws -> (title: String, lines: [String])? {
+        var latest: (title: String, lines: [String])?
+        let deadline = Date.now.addingTimeInterval(10)
+        while latest.map({ isShown($0.lines.joined(separator: "\n")) }) != true, Date.now < deadline {
+            guard let frames = try connection.receive(timeout: 0.2) else { break }
+
+            for case let .screen(title, lines) in frames { latest = (title, lines) }
+        }
+        return latest
+    }
+
+    private static func eventually(_ condition: () throws -> Bool) rethrows -> Bool {
         for _ in 0..<100 {
-            if condition() { return true }
+            if try condition() { return true }
 
             poll(nil, 0, 50)
         }

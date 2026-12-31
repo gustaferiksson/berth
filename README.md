@@ -69,7 +69,20 @@ The app is an Ad Hoc build for registered devices. Open <https://gustaferiksson.
 
 ## Other Macs
 
-On the Mac that runs the sessions, turn on **Allow remote control** in Settings > Remote and choose **Copy Link for Another Mac**. On the Mac you work at, paste it under **Add Mac**. Its sessions then show in the sidebar next to the local ones, and files and images you drop or paste are copied over. Both Macs need Tailscale, and Berth has to be open on both. On a Mac without a display, turn on **Open at login** in Settings > General.
+On the Mac that runs the sessions, turn on **Allow remote control** in Settings > Remote and choose **Copy Link for Another Mac**. On the Mac you work at, paste it under **Add Mac**. Its sessions then show in the sidebar next to the local ones, and files and images you drop or paste are copied over. Both Macs need Tailscale, and Berth has to be open on both. For a Mac without a display, use Berth Server.
+
+## Berth Server
+
+Berth Server runs your sessions on a Mac without a display, such as a Mac mini, with no app or window. You use them from Berth Remote and from Berth on your other Macs.
+
+```sh
+brew install gustaferiksson/tap/berth-server
+berth-server setup
+```
+
+`setup` starts it in the background and prints a QR code for Berth Remote and a link for Berth. The Mac needs Tailscale, the `claude` CLI and automatic login (System Settings > Users & Groups), because it starts at login and Claude's own login is in the keychain. Open a new folder once with `claude` over SSH, or start it from another Mac, to answer Claude's question about trusting it.
+
+`berth-server status` shows whether it is running and reachable. For alerts on the phone, run `berth-server setup --push-key AuthKey_XXXXXXXXXX.p8`. `brew upgrade` restarts it with the new version, and sessions keep running.
 
 <details>
 <summary><b>Building from source</b></summary>

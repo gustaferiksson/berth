@@ -3,7 +3,7 @@ import BerthCore
 import Foundation
 
 extension Store {
-    var windowUndoManager: UndoManager? { (NSApp.keyWindow ?? NSApp.windows.first)?.undoManager }
+    var windowUndoManager: UndoManager? { (NSApp?.keyWindow ?? NSApp?.windows.first)?.undoManager }
 
     func trashFile(_ path: String, root: String, in model: ReviewModel) {
         let trashing = Task { try await MachineFiles.trash(root + "/" + path) }

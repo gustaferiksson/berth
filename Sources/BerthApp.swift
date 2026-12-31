@@ -14,6 +14,25 @@ private let simulatorHardwareProbe: String? = nil
 #endif
 
 @main
+enum Launch {
+    static func main() {
+        if BerthServer.isThisProcess { BerthServer.main() }
+
+        guard Snapshot.output != nil || settingsSnapshot != nil || BerthServer.lock(LOCK_SH | LOCK_NB) else {
+            let alert = NSAlert()
+            alert.messageText = "Berth Server is running on this Mac"
+            alert.informativeText = "Only one of them can manage your sessions. To use Berth here, run “brew services stop berth-server” in Terminal, then open Berth again."
+            alert.addButton(withTitle: "Quit")
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApplication.shared.activate()
+            alert.runModal()
+            return
+        }
+
+        BerthApp.main()
+    }
+}
+
 struct BerthApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(GeneralSettings.reviewKey) private var isReviewEnabled = false
@@ -465,13 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_: Notification) {
-        store.isTerminating = true
-        store.saveOpenTabs()
-        store.saveSeenSessions()
-        store.flushDefaultsSaves()
-        store.flushRepoStatus()
-        if Snapshot.output == nil { store.localSimulator.shutDownBootedByBerth() }
-        ProcessAncestry.hangUpDescendants()
+        store.prepareToQuit()
         store.updater.installOnQuit()
     }
 
