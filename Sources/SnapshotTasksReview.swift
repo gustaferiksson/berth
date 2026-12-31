@@ -343,10 +343,16 @@ extension Snapshot {
 
             case "add": await print("add \(parts[1]): \(store.addReviewFolder(tasksReviewFolder + "/" + parts[1], to: own) ?? "ok")")
 
+            case "unlink":
+                if let link = PullRequestLink.parse("https://github.com/" + parts[1]), let model = store.reviewModels[own] { store.unlinkPullRequest(link, inReviewOf: model) }
+
+            case "undo": store.windowUndoManager?.undo()
+
             default: break
             }
             try? await Task.sleep(for: .seconds(2))
             repositoryRows(step.description)
+            print("session pull requests \(store.sessionsByID[own].map(store.pullRequests(of:))?.map { "\($0.repository)#\($0.number)" } ?? [])")
             save(".repo-\(number + 1).png")
         }
         if UserDefaults.standard.bool(forKey: "snapshotTasksReviewTransition"), let task = store.task(containing: own) {

@@ -39,13 +39,17 @@ enum PullRequestRoute: Hashable {
 
 struct PullRequestScreen: View {
     let key: RemoteClient.PullRequestKey
+    var url: URL?
 
     @Environment(RemoteClient.self) private var client
+    @Environment(\.dismiss) private var dismiss
+    @State private var isConfirmingUnlink = false
 
     var body: some View {
         let session = client.groups.lazy.flatMap(\.sessions).first { $0.id == key.sessionID }
         let number = key.number ?? session?.pullRequest?.number
-        let loadedNumber: Int? = if case let .loaded(detail) = client.pullRequests[key] { detail.number } else { nil }
+        let loaded: RemotePullRequestDetail? = if case let .loaded(detail) = client.pullRequests[key] { detail } else { nil }
+        let url = url ?? loaded?.url ?? session?.pullRequest?.url
 
         List {
             switch client.pullRequests[key] {
@@ -75,8 +79,22 @@ struct PullRequestScreen: View {
                         .padding(.vertical, 24)
                 }
             }
+            if let url, client.features.contains(RemotePullRequestUnlinkFeature.name) {
+                Section {
+                    Button("Unlink Pull Request", role: .destructive) { isConfirmingUnlink = true }
+                        .disabled(client.state != .connected)
+                        .confirmationDialog("Unlink this pull request from the session?", isPresented: $isConfirmingUnlink, titleVisibility: .visible) {
+                            Button("Unlink", role: .destructive) {
+                                client.unlinkPullRequest(url, from: key.sessionID)
+                                dismiss()
+                            }
+                        } message: {
+                            Text("The pull request on GitHub doesn’t change.")
+                        }
+                }
+            }
         }
-        .navigationTitle((number ?? loadedNumber).map { "Pull Request #\(String($0))" } ?? "Pull Request")
+        .navigationTitle((number ?? loaded?.number).map { "Pull Request #\(String($0))" } ?? "Pull Request")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: PullRequestRoute.self) { route in
             switch route {

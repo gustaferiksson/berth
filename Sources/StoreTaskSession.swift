@@ -14,7 +14,7 @@ extension Store {
     private func computeTaskSession(_ session: SessionSummary) -> TaskSession {
         let root = repositoryRoots[session.checkout]
         let repository = root.flatMap { repositories[$0] ?? nil }?.lowercased() ?? root
-        let looked = pullRequestBranches(of: session).lazy.compactMap { branch in (self.pullRequests[branch] ?? nil).map { (repository: branch.repository, pullRequest: $0) } }.first { $0.pullRequest.state != .closed }
+        let looked = pullRequestBranches(of: session).lazy.compactMap { branch in (self.pullRequest(on: branch, of: session.id) ?? nil).map { (repository: branch.repository, pullRequest: $0) } }.first { $0.pullRequest.state != .closed }
         let link = looked.map { PullRequestLink(repository: $0.repository, number: $0.pullRequest.number) }
         let links = session.pullRequests + (link.flatMap { session.pullRequests.contains($0) ? nil : [$0] } ?? [])
         return TaskSession(

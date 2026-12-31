@@ -38,7 +38,7 @@ extension Store {
     func issuePullRequestLinks(of session: SessionSummary) -> [PullRequestLink] {
         let own = Set(session.pullRequests.map { $0.repository.lowercased() + "#\($0.number)" })
         var seen = own
-        return namedIssues(of: session).prefix(Self.issuesPerSession).flatMap { issueLinks.links(of: $0) ?? [] }.filter { seen.insert($0.repository.lowercased() + "#\($0.number)").inserted }
+        return namedIssues(of: session).prefix(Self.issuesPerSession).flatMap { issueLinks.links(of: $0) ?? [] }.filter { seen.insert($0.repository.lowercased() + "#\($0.number)").inserted && !pullRequestMemory.isUnlinked($0, of: session.id) }
     }
 
     func issuePullRequestOrigins(of session: SessionSummary) -> [PullRequestLink: IssueRef] {
@@ -52,7 +52,7 @@ extension Store {
 
         let issueLinked = Set(issuePullRequestLinks(of: session).map { $0.repository.lowercased() + "#\($0.number)" })
         let own = Set(session.pullRequests.map { $0.repository.lowercased() + "#\($0.number)" })
-        return session.referencedPullRequests.filter { !own.contains($0.repository.lowercased() + "#\($0.number)") && !issueLinked.contains($0.repository.lowercased() + "#\($0.number)") }
+        return session.referencedPullRequests.filter { !own.contains($0.repository.lowercased() + "#\($0.number)") && !issueLinked.contains($0.repository.lowercased() + "#\($0.number)") && !pullRequestMemory.isUnlinked($0, of: session.id) }
     }
 
     func relatedPullRequests(of session: SessionSummary) -> [PullRequestLink] {

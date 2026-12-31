@@ -130,7 +130,7 @@ struct ChangesSheet: View {
         }
         .navigationTitle(isCommitted ? changes.base.map { "Against \($0)" } ?? changes.branch : changes.branch)
         .navigationSubtitle(selected == .changes ? "+\(additions.formatted()) −\(deletions.formatted())" : "")
-        .navigationDestination(for: RemoteSessionPullRequest.self) { PullRequestScreen(key: RemoteClient.PullRequestKey(sessionID: sessionID, number: $0.number)) }
+        .navigationDestination(for: RemoteSessionPullRequest.self) { PullRequestScreen(key: RemoteClient.PullRequestKey(sessionID: sessionID, number: $0.number), url: $0.url) }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 DiffOptionsMenu(wraps: $wraps, expanded: $expanded, keys: keys)

@@ -5,6 +5,7 @@ public struct PullRequestMemory: Equatable, Sendable {
         public let repository: String
         public let number: Int
         public let root: String?
+        public var isUnlinked: Bool?
 
         public var link: PullRequestLink { PullRequestLink(repository: repository, number: number) }
     }
@@ -22,11 +23,15 @@ public struct PullRequestMemory: Equatable, Sendable {
     }
 
     public func isFull(_ session: String) -> Bool {
-        (entries[session]?.count ?? 0) >= Self.limit
+        (entries[session] ?? []).count { $0.isUnlinked != true } >= Self.limit
+    }
+
+    public func isUnlinked(_ link: PullRequestLink, of session: String) -> Bool {
+        entries[session]?.contains { $0.isUnlinked == true && Self.same($0.link, link) } ?? false
     }
 
     public func rooted(of session: String) -> [Entry] {
-        (entries[session] ?? []).filter { $0.root != nil }
+        (entries[session] ?? []).filter { $0.root != nil && $0.isUnlinked != true }
     }
 
     public var roots: Set<String> {
@@ -35,15 +40,28 @@ public struct PullRequestMemory: Equatable, Sendable {
 
     public mutating func merged(_ links: [PullRequestLink], of session: String) -> [PullRequestLink] {
         let known = entries[session] ?? []
+        let unlinked = known.filter { $0.isUnlinked == true }
+        let links = links.filter { link in !unlinked.contains { Self.same($0.link, link) } }
         let fresh = links.map { link in Entry(repository: link.repository, number: link.number, root: known.first { Self.same($0.link, link) }?.root) }
-        let kept = Array((fresh + known.filter { old in !links.contains { Self.same(old.link, $0) } }).prefix(Self.limit))
-        if !kept.isEmpty, kept != known { entries[session] = kept }
+        let kept = Array((fresh + known.filter { old in old.isUnlinked != true && !links.contains { Self.same(old.link, $0) } }).prefix(Self.limit))
+        let stored = kept + unlinked
+        if !stored.isEmpty, stored != known { entries[session] = stored }
         return kept.map(\.link)
     }
 
     public mutating func add(_ link: PullRequestLink, root: String, to session: String) {
         let others = (entries[session] ?? []).filter { !Self.same($0.link, link) }
         entries[session] = Array(([Entry(repository: link.repository, number: link.number, root: root)] + others).prefix(Self.limit))
+    }
+
+    public mutating func setUnlinked(_ isUnlinked: Bool, _ link: PullRequestLink, of session: String) {
+        var stored = entries[session] ?? []
+        if let index = stored.firstIndex(where: { Self.same($0.link, link) }) {
+            stored[index].isUnlinked = isUnlinked ? true : nil
+        } else {
+            stored.append(Entry(repository: link.repository, number: link.number, root: nil, isUnlinked: isUnlinked ? true : nil))
+        }
+        entries[session] = stored
     }
 
     public mutating func move(_ old: String, to new: String) {

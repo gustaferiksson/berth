@@ -1100,7 +1100,7 @@ enum Snapshot {
                 event(.leftMouseDown).map(window.sendEvent)
             }
             if let point = UserDefaults.standard.string(forKey: "snapshotReviewRefresh")?.split(separator: ",").compactMap({ Double($0) }), let branch = model.changes?.branch {
-                let lookup = { store.pullRequest(in: model.folder, branch: branch).map { "\($0.repository) \($0.pullRequest.map { "#\($0.number) \($0.state.rawValue)" } ?? "no PR")" } ?? "unknown" }
+                let lookup = { store.pullRequest(in: model.folder, branch: branch, of: store.selectedSessionID ?? "").map { "\($0.repository) \($0.pullRequest.map { "#\($0.number) \($0.state.rawValue)" } ?? "no PR")" } ?? "unknown" }
                 print("before refresh: \(branch) \(lookup())")
                 click(point)
                 try? await Task.sleep(for: .seconds(8))

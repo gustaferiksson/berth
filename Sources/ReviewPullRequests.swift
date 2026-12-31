@@ -360,6 +360,7 @@ struct ReviewCompactPullRequestRow: View {
         let checksLabel = checks.map { "Checks \($0.rawValue)" } ?? "No checks"
         let idleFill = isThisBranch ? 0.025 : 0
         let rowHeight = toggleExpansion == nil ? 25.0 : 28.0
+        let isLinked = isThisBranch || toggleExpansion != nil
         let tint = if checks == .failed || decision == .changesRequested {
             theme.closed
         } else if checks == .running || decision == .reviewRequired {
@@ -426,7 +427,7 @@ struct ReviewCompactPullRequestRow: View {
             .accessibilityValue(isThisBranch ? "This branch" : "")
             .overlay(alignment: .trailing) {
                 EllipsisMenu(label: "Pull Request Actions") {
-                    ReviewPullRequestActions(entry: entry, model: model)
+                    ReviewPullRequestActions(entry: entry, model: model, isLinked: isLinked)
                 }
             }
         }
@@ -436,7 +437,7 @@ struct ReviewCompactPullRequestRow: View {
         .onHover { isHovering = $0 }
         .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .review, store: store))
         .listRowBackground(RowFill(opacity: selected ? 0.1 : isHovering ? 0.05 : idleFill, color: theme.foreground, cornerRadius: 4))
-        .contextMenu { ReviewPullRequestActions(entry: entry, model: model) }
+        .contextMenu { ReviewPullRequestActions(entry: entry, model: model, isLinked: isLinked) }
     }
 }
 
@@ -489,6 +490,7 @@ struct ReviewPullRequestStackRows: View {
 struct ReviewPullRequestActions: View {
     let entry: ReviewPullRequest
     let model: ReviewModel
+    var isLinked = true
     @AppStorage(ProjectsModel.enabledKey) private var projectsEnabled = false
     @Environment(Store.self) private var store
 
@@ -500,6 +502,7 @@ struct ReviewPullRequestActions: View {
                    .flatMap(\.items).first(where: { $0.linkKey == "\(entry.id.repository)#\(entry.id.number)" }) {
                 ProjectMoveToStatusMenu(item: item)
             }
+            if isLinked { Button("Unlink Pull Request") { store.unlinkPullRequest(entry.id, inReviewOf: model) } }
         }
     }
 }

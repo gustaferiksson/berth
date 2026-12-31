@@ -433,7 +433,7 @@ final class Store {
         }
     }
 
-    @ObservationIgnored var pullRequestMemory = PullRequestMemory(storage: UserDefaults.standard.string(forKey: "sessionPullRequests")) {
+    var pullRequestMemory = PullRequestMemory(storage: UserDefaults.standard.string(forKey: "sessionPullRequests")) {
         didSet { if pullRequestMemory != oldValue { scheduleDefaultsSave(for: "sessionPullRequests") { self.pullRequestMemory.storage } } }
     }
 
@@ -1116,7 +1116,7 @@ final class Store {
         }
     }
 
-    private func refreshSharedSidebarPullRequests() {
+    func refreshSharedSidebarPullRequests() {
         let shared = Dictionary(sessionTasksByID.values.compactMap { task -> (String, PullRequest)? in
             guard let first = task.sessions.first.flatMap({ pullRequests(of: $0).first?.pullRequest }),
                   task.sessions.dropFirst().allSatisfy({ pullRequests(of: $0).first?.pullRequest.url == first.url })
@@ -1131,7 +1131,7 @@ final class Store {
         guard let repository = repositoryRoots[session.checkout].flatMap({ repositories[$0] ?? nil }) else { return [] }
 
         let branches = session.branches.map { PullRequestBranch(repository: repository, branch: $0) }
-        guard let found = branches.firstIndex(where: { (pullRequests[$0] ?? nil) != nil }) else { return branches }
+        guard let found = branches.firstIndex(where: { (pullRequest(on: $0, of: session.id) ?? nil) != nil }) else { return branches }
 
         return Array(branches[...found])
     }
@@ -1901,7 +1901,7 @@ final class Store {
         let task = task(containing: sessionID)
         let sessions = (task?.sessionIDs ?? [sessionID]).compactMap { sessionsByID[$0] }.filter { $0.id == sessionID || repositoryRoots[$0.checkout] == own }
         let fromSessions = sessions.flatMap { currentPullRequests(of: $0, in: task) }.filter { $0.repository.lowercased() == repository?.lowercased() }.map(\.pullRequest)
-        let fromBranch = repository.flatMap { repository in branch.flatMap { pullRequests[PullRequestBranch(repository: repository, branch: $0)] ?? nil } }
+        let fromBranch = repository.flatMap { repository in branch.flatMap { pullRequest(on: PullRequestBranch(repository: repository, branch: $0), of: sessionID) ?? nil } }
         var seen: Set<Int> = []
         return (fromSessions + [fromBranch].compactMap(\.self)).filter { seen.insert($0.number).inserted }.sorted { $0.number < $1.number }
     }

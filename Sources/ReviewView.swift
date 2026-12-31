@@ -9,9 +9,9 @@ extension Store {
 
         let branch = changes.branch
         let looked: (repository: String, pullRequest: PullRequest?)? = if let root {
-            pullRequestBranch(inRoot: root, branch: branch).flatMap { key in pullRequests[key].map { (key.repository, $0) } }
+            pullRequestBranch(inRoot: root, branch: branch).flatMap { key in pullRequest(on: key, of: sessionID).map { (key.repository, $0) } }
         } else {
-            pullRequest(in: sessionsByID[sessionID]?.checkout ?? model.folder, branch: branch)
+            pullRequest(in: sessionsByID[sessionID]?.checkout ?? model.folder, branch: branch, of: sessionID)
         }
         guard looked?.pullRequest == nil else { return looked }
 
@@ -371,7 +371,7 @@ struct ReviewFileList: View {
     private func branchCard(_ changes: ReviewChanges, _ status: ReviewBranchStatus) -> some View {
         let shown = shownPullRequest(root: nil, branch: changes.branch)
         let detail = shown?.pullRequest.flatMap { model.pullRequestDetails[$0.number] }
-        return ReviewBranchCard(changes: changes, status: status, pullRequest: shown.map(\.pullRequest), repository: shown?.repository, detail: detail, isAgentLive: store.liveBySession[sessionID] != nil, createPullRequest: { store.createPullRequest(sessionID: sessionID, model: model) }, showThreads: { showThreadSection(ownRoot) })
+        return ReviewBranchCard(changes: changes, status: status, pullRequest: shown.map(\.pullRequest), repository: shown?.repository, detail: detail, isAgentLive: store.liveBySession[sessionID] != nil, createPullRequest: { store.createPullRequest(sessionID: sessionID, model: model) }, unlink: { store.unlinkPullRequest($0, inReviewOf: model) }, showThreads: { showThreadSection(ownRoot) })
     }
 
     private var allExtras: [(repository: ReviewRepository, model: ReviewModel)] {
@@ -471,7 +471,7 @@ struct ReviewFileList: View {
     private func extraCard(_ extra: (repository: ReviewRepository, model: ReviewModel), _ changes: ReviewChanges) -> some View {
         let found = shownPullRequest(root: extra.repository.root, branch: changes.branch)
         let detail = found?.pullRequest.flatMap { extra.model.pullRequestDetails[$0.number] }
-        return ReviewBranchCard(changes: changes, status: extra.model.status ?? .unknown, pullRequest: found.map(\.pullRequest), repository: found?.repository, detail: detail, isAgentLive: store.liveBySession[sessionID] != nil, createPullRequest: nil, showThreads: { showThreadSection(extra.repository.root) })
+        return ReviewBranchCard(changes: changes, status: extra.model.status ?? .unknown, pullRequest: found.map(\.pullRequest), repository: found?.repository, detail: detail, isAgentLive: store.liveBySession[sessionID] != nil, createPullRequest: nil, unlink: { store.unlinkPullRequest($0, inReviewOf: extra.model) }, showThreads: { showThreadSection(extra.repository.root) })
     }
 
     var ownRoot: String { store.repositoryRoot(ofSession: sessionID) ?? model.folder }
@@ -1152,7 +1152,7 @@ struct ReviewFileList: View {
 
         if !isStacked { return shownPullRequest(root: nil, branch: changes.branch) }
 
-        return store.pullRequest(in: store.sessionsByID[sessionID]?.checkout ?? model.folder, branch: changes.branch)
+        return store.pullRequest(in: store.sessionsByID[sessionID]?.checkout ?? model.folder, branch: changes.branch, of: sessionID)
     }
 
     private var branchStackKey: ReviewPullRequestStackKey? {
