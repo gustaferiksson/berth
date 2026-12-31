@@ -23,6 +23,7 @@ struct SessionView: View {
     private static let keyboardInset: CGFloat = 8
 
     @Environment(RemoteClient.self) private var client
+    @Environment(RemoteMacs.self) private var macs
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -93,7 +94,7 @@ struct SessionView: View {
                 if let tasks = activity?.tasks, !tasks.isEmpty, verticalSizeClass != .compact || session?.status != "waiting" {
                     RunningStrip(tasks: tasks) { isShowingRunning = true }
                 }
-                ConnectionStatus()
+                ConnectionStatus(clients: [client])
                 SessionControls(
                     session: session,
                     sessionID: sessionID,
@@ -232,7 +233,7 @@ struct SessionView: View {
                         }
                     }
                     Section {
-                        Button("Open on Mac", systemImage: "macbook", action: openOnMac)
+                        Button("Open on \(macs.clients.count > 1 ? client.mac.name : "Mac")", systemImage: "macbook", action: openOnMac)
                         Button("Mark as Unread", systemImage: "circle.fill", action: markUnread)
                     }
                 }

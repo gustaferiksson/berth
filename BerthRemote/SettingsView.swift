@@ -17,8 +17,58 @@ struct ConversationStyle: ViewModifier {
     }
 }
 
+private struct MacSettingsView: View {
+    let client: RemoteClient
+
+    @Environment(RemoteMacs.self) private var macs
+    @Environment(\.dismiss) private var dismiss
+    @State private var isConfirmingRemoval = false
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Name") {
+                    TextField("Name", text: Binding { client.mac.name } set: { macs.rename(client, to: $0) })
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Address") {
+                    Text(client.mac.url.absoluteString)
+                        .monospaced()
+                }
+                LabeledContent("Status", value: client.status)
+            } footer: {
+                Text("To revoke this device’s access, use Regenerate Token in Berth’s Remote settings on the Mac.")
+            }
+            Section {
+                Button("Remove Mac", role: .destructive) { isConfirmingRemoval = true }
+                    .confirmationDialog("Remove \(client.mac.name)?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+                        Button("Remove", role: .destructive) {
+                            dismiss()
+                            macs.remove(client)
+                        }
+                    } message: {
+                        Text("Its sessions no longer show on this device. Nothing changes on the Mac.")
+                    }
+            }
+        }
+        .navigationTitle(client.mac.name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private extension RemoteClient {
+    var status: String {
+        switch state {
+        case .connected: "Connected"
+        case .connecting: "Connecting…"
+        case .reconnecting: "Reconnecting…"
+        case let .disconnected(reason): reason ?? "Not connected"
+        }
+    }
+}
+
 struct SettingsView: View {
-    @Environment(RemoteClient.self) private var client
+    @Environment(RemoteMacs.self) private var macs
     @Environment(\.dismiss) private var dismiss
     @AppStorage("conversationFont") private var font = "system"
     @AppStorage("conversationTextSize") private var textSize = 0.0
@@ -27,7 +77,7 @@ struct SettingsView: View {
     @AppStorage("colorScheme") private var colorScheme = "system"
     @AppStorage(UsageMeterStyle.key) private var usageMeterStyle = UsageMeterStyle.rings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsUsagePercentages = true
-    @AppStorage("remoteURL") private var address = ""
+    @State private var isAddingMac = false
     @AppStorage("notify.needsYou") private var notifiesNeedsYou = true
     @AppStorage("notify.finished") private var notifiesFinished = true
     @AppStorage("notify.browserAccess") private var notifiesBrowserAccess = true
@@ -42,19 +92,17 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    LabeledContent("Address") {
-                        Text(address)
-                            .monospaced()
+                Section("Macs") {
+                    ForEach(macs.clients, id: \.mac.id) { client in
+                        NavigationLink {
+                            MacSettingsView(client: client)
+                        } label: {
+                            LabeledContent(client.mac.name, value: client.status)
+                        }
                     }
-                    LabeledContent("Status", value: client.state == .connected ? "Connected" : client.state == .reconnecting ? "Reconnecting…" : "Not connected")
-                    Button("Disconnect", role: .destructive, action: disconnect)
-                } header: {
-                    Text("Connection")
-                } footer: {
-                    Text("To revoke this device’s access, use Regenerate Token in Berth’s Remote settings on your Mac, then connect again with the new token.")
+                    Button("Add Mac", systemImage: "plus") { isAddingMac = true }
                 }
-                if client.features.contains(RemotePushPreferencesFeature.name) {
+                if macs.clients.contains(where: { $0.features.contains(RemotePushPreferencesFeature.name) }) {
                     Section {
                         Toggle("Needs your input", isOn: $notifiesNeedsYou)
                         Toggle("Finished", isOn: $notifiesFinished)
@@ -63,13 +111,14 @@ struct SettingsView: View {
                     } header: {
                         Text("Notifications")
                     } footer: {
-                        Text("Choose what your Mac notifies this device about. The Lock Screen activity keeps updating.")
+                        Text("Choose what your \(macs.clients.count > 1 ? "Macs notify" : "Mac notifies") this device about. The Lock Screen activity keeps updating.")
                     }
-                    .onChange(of: [notifiesNeedsYou, notifiesFinished, notifiesBrowserAccess, notifiesSimulatorAccess]) { client.sendPushPreferences() }
+                    .onChange(of: [notifiesNeedsYou, notifiesFinished, notifiesBrowserAccess, notifiesSimulatorAccess]) { for client in macs.clients { client.sendPushPreferences() } }
                 }
                 Section("Preview") {
                     TurnView(sessionID: "preview", turn: Self.preview, isFinished: true, isWorking: false, turnStartedAt: nil, liveCall: nil, openChanges: nil)
                         .modifier(ConversationStyle())
+                        .environment(macs.primary)
                         .allowsHitTesting(false)
                         .padding(.vertical, 8)
                 }
@@ -138,11 +187,7 @@ struct SettingsView: View {
                         .keyboardShortcut(.cancelAction)
                 }
             }
+            .sheet(isPresented: $isAddingMac) { ConnectView(isSheet: true) }
         }
-    }
-
-    private func disconnect() {
-        dismiss()
-        client.disconnect()
     }
 }

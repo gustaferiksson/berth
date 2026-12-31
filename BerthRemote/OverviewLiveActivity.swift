@@ -22,7 +22,7 @@ final class OverviewLiveActivity {
         self.send = send
         observers = [
             Task { [weak self] in
-                for await token in Activity<OverviewActivityAttributes>.pushToStartTokenUpdates { self?.register(startToken: token.hex) }
+                await Self.observeStartTokens { self?.register(startToken: $0) }
             },
             Task { [weak self] in
                 for await activity in Activity<OverviewActivityAttributes>.activityUpdates {
@@ -170,13 +170,18 @@ final class OverviewLiveActivity {
         send(.liveActivityEnded)
     }
 
-    private nonisolated static func observeTokens(of id: String, _ handle: @escaping @MainActor (String) -> Void) async {
+    // ActivityKit can deadlock when a subscription starts while a token arrives, which must not freeze the main thread.
+    @concurrent private nonisolated static func observeStartTokens(_ handle: @escaping @MainActor (String) -> Void) async {
+        for await token in Activity<OverviewActivityAttributes>.pushToStartTokenUpdates { await handle(token.hex) }
+    }
+
+    @concurrent private nonisolated static func observeTokens(of id: String, _ handle: @escaping @MainActor (String) -> Void) async {
         guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
 
         for await token in activity.pushTokenUpdates { await handle(token.hex) }
     }
 
-    private nonisolated static func observeEnd(of id: String, _ handle: @escaping @MainActor (Bool) -> Void) async {
+    @concurrent private nonisolated static func observeEnd(of id: String, _ handle: @escaping @MainActor (Bool) -> Void) async {
         guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
 
         for await state in activity.activityStateUpdates where state == .ended || state == .dismissed { await handle(state == .dismissed) }
@@ -214,7 +219,7 @@ func runSnapshotLiveActivity() async {
 
     let state = LiveActivityState.fixture(preset)
     for activity in Activity<OverviewActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
-    RemoteClient.shared.liveActivities.start(state)
+    RemoteMacs.shared.liveActivities.start(state)
     print("snapshotLiveActivity \(preset) started, activities \(Activity<OverviewActivityAttributes>.activities.count)")
 }
 

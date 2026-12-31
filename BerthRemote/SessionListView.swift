@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SessionListView: View {
-    @Environment(RemoteClient.self) private var client
+    @Environment(RemoteMacs.self) private var macs
     @Environment(UpdateCheck.self) private var updates
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection = restoredSelection
@@ -21,12 +21,17 @@ struct SessionListView: View {
     @State private var isShowingSettings = UserDefaults.standard.bool(forKey: "snapshotSettings")
     @State private var isShowingUsage = UserDefaults.standard.bool(forKey: "snapshotUsageSheet")
     @State private var feedback = ActionFeedback(count: 0, action: nil)
+    @State private var awayMacs: Set<RemoteMac.ID> = []
     @State private var keyboard = KeyboardTarget<SessionListCommand>()
 
     var body: some View {
-        let offersItems = client.features.contains(RemoteItemFeature.name)
+        let offersItems = macs.primary?.features.contains(RemoteItemFeature.name) == true
         let hasDetail = selection != nil || item != nil
         let shownSessionID = item == nil ? selection : nil
+        let canStartSession = macs.clients.contains(where: \.canStartSession)
+        let sessionClient = selection.flatMap(macs.client)
+        let notifying = isStartingSession ? nil : macs.clients.first { $0.notice != nil && !(hasDetail && $0 === (item == nil ? sessionClient : macs.primary)) }
+        let unreachable = macs.clients.filter { $0.state != .connected }.map(\.mac.id)
 
         NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
             VStack(spacing: 0) {
@@ -43,7 +48,8 @@ struct SessionListView: View {
                         item = chosen
                         showDetail()
                     }
-                    .id(kind)
+                    .id([kind.rawValue, macs.primary?.mac.id])
+                    .environment(macs.primary)
                 } else {
                     sessionList
                 }
@@ -52,32 +58,36 @@ struct SessionListView: View {
             .background(sizeClass == .compact ? Color(.systemGroupedBackground) : .clear)
             .navigationBarTitleDisplayMode(.inline)
             .contentMargins(.top, 8, for: .scrollContent)
-            .safeAreaInset(edge: .bottom) { ConnectionStatus() }
+            .safeAreaInset(edge: .bottom) { ConnectionStatus(clients: macs.clients) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Settings", systemImage: "gearshape") { isShowingSettings = true }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("New Session", systemImage: "plus") { isStartingSession = true }
-                        .disabled(client.folders.isEmpty || client.state != .connected)
+                        .disabled(!canStartSession)
                 }
             }
             .sheet(isPresented: $isStartingSession) {
-                NewSessionView()
+                NewSessionSheet()
             }
             .sheet(isPresented: $isShowingUsage) {
                 UsageSheet()
+                    .environment(macs.primary)
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
             }
-            .alert("Berth", isPresented: Binding { client.notice != nil && !hasDetail && !isStartingSession } set: { if !$0 { client.notice = nil } }) {
+            .alert("Berth", isPresented: Binding { notifying != nil } set: { if !$0 { notifying?.notice = nil } }) {
                 Button("OK") {}
             } message: {
-                Text(client.notice ?? "")
+                Text(notifying?.notice ?? "")
             }
             .onChange(of: shownSessionID) {
                 UserDefaults.standard.set(shownSessionID, forKey: "remoteSession")
+            }
+            .onChange(of: sessionClient?.mac.id) {
+                UserDefaults.standard.set(sessionClient?.mac.id, forKey: "remoteSessionMac")
             }
             .onChange(of: compactColumn) {
                 guard compactColumn == .sidebar, sizeClass == .compact else { return }
@@ -93,10 +103,10 @@ struct SessionListView: View {
                 isStartingSession = RemoteClient.showsDemoNewSession
                 #endif
             }
-            .onChange(of: client.openedSessionID, initial: true) {
-                guard let id = client.openedSessionID else { return }
+            .onChange(of: macs.openedSessionID, initial: true) {
+                guard let id = macs.openedSessionID else { return }
 
-                client.openedSessionID = nil
+                macs.openedSessionID = nil
                 open(id)
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
@@ -108,10 +118,18 @@ struct SessionListView: View {
                     columnVisibility = .all
                     if selection == nil { compactColumn = .sidebar }
                 }
-                .id(item.id)
+                .id([item.id, macs.primary?.mac.id])
+                .environment(macs.primary)
             } else if let selection {
-                SessionView(sessionID: selection)
-                    .id(selection)
+                if let sessionClient {
+                    SessionView(sessionID: selection)
+                        .id([selection, sessionClient.mac.id])
+                        .environment(sessionClient)
+                } else if unreachable.isEmpty {
+                    ContentUnavailableView("Session Not Found", systemImage: "text.bubble", description: Text("None of your Macs list this session."))
+                } else {
+                    ProgressView()
+                }
             } else if segment == .sessions {
                 ContentUnavailableView("No Session Selected", systemImage: "text.bubble", description: Text("Choose a session from the sidebar."))
             } else {
@@ -121,18 +139,22 @@ struct SessionListView: View {
         .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing < 780 } action: { isListOverlaid = $0 }
         .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && hasDetail ? .detailOnly : .all }
-        .onChange(of: selection, initial: true) {
-            guard let selection else { return }
+        .onChange(of: [selection, sessionClient?.mac.id], initial: true) {
+            guard let selection, let sessionClient else { return }
 
-            client.subscribe(to: selection)
-            client.send(.session(sessionID: selection, action: .markRead))
-            client.loadBrowserTabs(sessionID: selection)
+            sessionClient.subscribe(to: selection)
+            sessionClient.send(.session(sessionID: selection, action: .markRead))
+            sessionClient.loadBrowserTabs(sessionID: selection)
         }
-        .onChange(of: client.features) {
-            if let selection { client.loadBrowserTabs(sessionID: selection) }
+        .onChange(of: sessionClient?.features) {
+            if let selection { sessionClient?.loadBrowserTabs(sessionID: selection) }
+        }
+        .task(id: unreachable) {
+            if !unreachable.isEmpty { try? await Task.sleep(for: ConnectionStatus.delay) }
+            if !Task.isCancelled { awayMacs = macs.clients.count > 1 ? Set(unreachable) : [] }
         }
         .focusedSceneValue(keyboard)
-        .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
+        .onChange(of: canStartSession, initial: true) { _, canStartSession in
             keyboard.available = canStartSession ? [.newSession] : []
         }
         .onChange(of: keyboard.pressed) { _, command in
@@ -147,7 +169,7 @@ struct SessionListView: View {
                 columnVisibility = .all
                 Task { isSearching = true }
 
-            case .refresh: Task { await client.refresh() }
+            case .refresh: Task { await macs.refresh() }
 
             case .selectPrevious: moveSelection(by: -1)
 
@@ -157,10 +179,10 @@ struct SessionListView: View {
     }
 
     private var sessionList: some View {
-        let pinned = Set(client.groups.first { $0.id == "pinned" }?.sessions.map(\.id) ?? [])
+        let pinned = Set(macs.groups.first { $0.id == "pinned" }?.sessions.map(\.id) ?? [])
         let groups = visibleGroups
         let searchedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let searchesTranscripts = client.features.contains(RemoteSearchFeature.name) && searchedQuery.count >= RemoteSearchFeature.minimumQueryLength
+        let searched = searchedQuery.count >= RemoteSearchFeature.minimumQueryLength ? macs.clients.filter { $0.state == .connected && $0.features.contains(RemoteSearchFeature.name) } : []
 
         return List {
             if let version = updates.available, !isFiltering {
@@ -170,9 +192,10 @@ struct SessionListView: View {
                     }
                 }
             }
-            if !isFiltering, !client.usageGroups(at: .now).isEmpty {
+            if !isFiltering, let primary = macs.primary, !primary.usageGroups(at: .now).isEmpty {
                 Section {
                     UsageCard { isShowingUsage = true }
+                        .environment(primary)
                 }
             }
             ForEach(groups) { group in
@@ -189,11 +212,13 @@ struct SessionListView: View {
                 Section {
                     if expansion.wrappedValue {
                         ForEach(listedSessions(in: group)) { session in
-                            SessionRow(session: session, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: item == nil && selection == session.id, cardFill: Color(sizeClass == .compact ? .secondarySystemGroupedBackground : .tertiarySystemFill)) {
+                            let client = macs.client(for: session.id)
+                            SessionRow(session: session, macName: macs.clients.count > 1 ? client?.mac.name : nil, isAway: client.map { awayMacs.contains($0.mac.id) } ?? false, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: item == nil && selection == session.id, cardFill: Color(sizeClass == .compact ? .secondarySystemGroupedBackground : .tertiarySystemFill)) {
                                 open(session.id)
                             } didAct: { action in
                                 feedback = ActionFeedback(count: feedback.count + 1, action: action)
                             }
+                            .environment(client)
                         }
                         if hiddenCount > 0 {
                             Button {
@@ -233,11 +258,12 @@ struct SessionListView: View {
                 }
                 .listSectionMargins(.horizontal, 0)
             }
-            if searchesTranscripts {
-                TranscriptSearchSection(query: searchedQuery) { hit in
-                    client.searchJump = hit.snippets.first.map { (hit.id, $0) }
+            ForEach(searched, id: \.mac.id) { client in
+                TranscriptSearchSection(query: searchedQuery, macName: macs.clients.count > 1 ? client.mac.name : nil) { hit in
+                    (macs.client(for: hit.id) ?? client).searchJump = hit.snippets.first.map { (hit.id, $0) }
                     open(hit.id)
                 }
+                .environment(client)
             }
         }
         .listStyle(.sidebar)
@@ -246,24 +272,24 @@ struct SessionListView: View {
             new.action == .archive ? .warning : .impact(weight: .light)
         }
         .overlay {
-            if client.groups.isEmpty, client.state != .connected {
+            if macs.groups.isEmpty, !macs.clients.contains(where: { $0.state == .connected }) {
                 ContentUnavailableView("Reconnecting", systemImage: "wifi.slash", description: Text("Berth Remote reconnects when your Mac is reachable."))
-            } else if client.groups.isEmpty {
+            } else if macs.groups.isEmpty {
                 ContentUnavailableView("No Sessions", systemImage: "text.bubble", description: Text("Start a session with the + button."))
-            } else if groups.isEmpty, !searchesTranscripts {
+            } else if groups.isEmpty, searched.isEmpty {
                 ContentUnavailableView.search
             }
         }
         .searchable(text: $query, prompt: "Search Sessions")
         .searchFocused($isSearching)
-        .refreshable { await client.refresh() }
+        .refreshable { await macs.refresh() }
         .navigationTitle("Sessions")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("Filter", systemImage: status == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
                     Picker("Filter", selection: $status) {
                         ForEach(SessionStatusFilter.allCases) { filter in
-                            if filter != .flagged || client.features.contains(RemoteTriageFeature.name) {
+                            if filter != .flagged || macs.clients.contains(where: { $0.features.contains(RemoteTriageFeature.name) }) {
                                 Label(filter.title, systemImage: filter.symbol).tag(filter)
                             }
                         }
@@ -322,13 +348,13 @@ struct SessionListView: View {
     private var isFiltering: Bool { !query.isEmpty || status != .all }
 
     private var visibleGroups: [RemoteGroup] {
-        guard isFiltering else { return client.groups.filter { !$0.sessions.isEmpty } }
+        guard isFiltering else { return macs.groups.filter { !$0.sessions.isEmpty } }
 
         let hiddenGroupIDs = status == .all ? [] : [RemoteTriageFeature.snoozedGroupID, RemoteTriageFeature.doneGroupID]
         let matches = { (session: RemoteSession) in
             status.matches(session) && (query.isEmpty || [session.title, session.folder, session.branch ?? ""].contains { $0.localizedStandardContains(query) })
         }
-        return client.groups.compactMap { group in
+        return macs.groups.compactMap { group in
             guard !hiddenGroupIDs.contains(group.id) else { return nil }
 
             let sessions = group.sessions.filter(matches)
@@ -434,19 +460,22 @@ private struct ActionFeedback: Equatable {
 }
 
 struct ConnectionStatus: View {
-    private static let delay = Duration.seconds(2)
+    static let delay = Duration.seconds(2)
 
-    @Environment(RemoteClient.self) private var client
+    let clients: [RemoteClient]
+
     @State private var isDown = false
 
     var body: some View {
+        let isReconnecting = clients.allSatisfy { $0.state != .connected }
+
         ZStack {
             if isDown {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
                     Text("Reconnecting")
-                    Button("Retry") { client.retryNow() }
+                    Button("Retry") { for client in clients { client.retryNow() } }
                         .fontWeight(.semibold)
                 }
                 .font(.footnote)
@@ -459,8 +488,8 @@ struct ConnectionStatus: View {
             }
         }
         .animation(.smooth(duration: 0.2), value: isDown)
-        .task(id: client.state == .reconnecting) {
-            guard client.state == .reconnecting else {
+        .task(id: isReconnecting) {
+            guard isReconnecting else {
                 isDown = false
                 return
             }
@@ -479,6 +508,8 @@ private struct SessionRow: View {
     static let inset = margin + 14
 
     let session: RemoteSession
+    let macName: String?
+    let isAway: Bool
     let groupID: String
     let isChild: Bool
     let isPinned: Bool
@@ -501,7 +532,7 @@ private struct SessionRow: View {
         let isCard = ["attention", "active", "recent:active"].contains(groupID)
 
         Button(action: open) {
-            SessionRowLabel(session: session, isChild: isChild)
+            SessionRowLabel(session: session, macName: macName, isAway: isAway, isChild: isChild)
                 .contentShape(.rect)
                 .hoverEffect()
         }
@@ -514,7 +545,7 @@ private struct SessionRow: View {
                 .padding(.vertical, isCard ? 2 : 0)
                 .padding(.horizontal, Self.margin)
         )
-        .accessibilityValue(session.isOpen ? Text("\(agent), Open on Mac") : Text(agent))
+        .accessibilityValue("\(agent)\(session.isOpen ? ", Open on Mac" : "")\(isAway ? ", Mac not reachable" : "")")
         .accessibilityHint("Opens the session")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .swipeActions(edge: .leading) {
@@ -540,7 +571,7 @@ private struct SessionRow: View {
             PullRequestSheet(sessionID: session.id)
         }
         .contextMenu {
-            Button("Open on Mac", systemImage: "macbook") { perform(.show) }
+            Button("Open on \(macName ?? "Mac")", systemImage: "macbook") { perform(.show) }
             Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
             Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
             if hasTriage {
@@ -575,7 +606,7 @@ private struct SessionRow: View {
                 Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
             }
         } preview: {
-            SessionPreview(session: session)
+            SessionPreview(session: session, macName: macName)
         }
     }
 
@@ -587,6 +618,7 @@ private struct SessionRow: View {
 
 private struct SessionPreview: View {
     let session: RemoteSession
+    let macName: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -597,6 +629,11 @@ private struct SessionPreview: View {
                 .foregroundStyle(.secondary)
             if let branch = session.branch {
                 Label(branch, systemImage: "arrow.triangle.branch")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let macName {
+                Label(macName, systemImage: "desktopcomputer")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -617,6 +654,8 @@ private struct SessionPreview: View {
 
 private struct SessionRowLabel: View {
     let session: RemoteSession
+    let macName: String?
+    let isAway: Bool
     let isChild: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -641,16 +680,27 @@ private struct SessionRowLabel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !isAccessibility { SessionGlyphs(session: session) }
                 }
-                Text(detail.map { "\(repo)  \($0)" } ?? "\(repo)")
-                    .font(.subheadline)
-                    .lineLimit(isAccessibility ? 3 : 1)
-                    .truncationMode(session.line == nil ? .middle : .tail)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(detail.map { "\(repo)  \($0)" } ?? "\(repo)")
+                        .font(.subheadline)
+                        .lineLimit(isAccessibility ? 3 : 1)
+                        .truncationMode(session.line == nil ? .middle : .tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let macName {
+                        Text(macName)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .accessibilityLabel("On \(macName)")
+                    }
+                }
                 if isAccessibility { SessionGlyphs(session: session) }
             }
         }
         .padding(.vertical, 9)
         .padding(.leading, isChild ? childIndent : 0)
-        .opacity(session.isLocked ? 0.55 : 1)
+        .opacity(session.isLocked || isAway ? 0.55 : 1)
         .accessibilityElement(children: .combine)
     }
 }
@@ -780,7 +830,23 @@ struct AgeText: View {
     }
 }
 
+private struct NewSessionSheet: View {
+    @Environment(RemoteMacs.self) private var macs
+    @AppStorage("newSessionMac") private var macID = ""
+
+    var body: some View {
+        let clients = macs.clients.filter(\.canStartSession)
+        if let client = clients.first(where: { $0.mac.id == macID }) ?? clients.first ?? macs.primary {
+            NewSessionView(macs: clients.map(\.mac), macID: Binding { client.mac.id } set: { macID = $0 })
+                .environment(client)
+        }
+    }
+}
+
 private struct NewSessionView: View {
+    let macs: [RemoteMac]
+    @Binding var macID: RemoteMac.ID
+
     @Environment(RemoteClient.self) private var client
     @Environment(\.dismiss) private var dismiss
     @State private var folder = ""
@@ -833,9 +899,9 @@ private struct NewSessionView: View {
                             .disabled(folder.isEmpty || agent?.needsPrompt == true && prompt.allSatisfy(\.isWhitespace))
                     }
                 }
-                .onAppear {
-                    if folder.isEmpty { folder = client.folders.first ?? "" }
-                    client.loadLaunchOptions()
+                .onChange(of: macID, initial: true) { client.loadLaunchOptions() }
+                .onChange(of: client.folders, initial: true) {
+                    if !client.folders.contains(folder) { folder = client.folders.first ?? "" }
                 }
                 .onChange(of: client.launchOptions, initial: true) {
                     usesWorktree = client.launchOptions?.startsInWorktree ?? false
@@ -845,6 +911,13 @@ private struct NewSessionView: View {
 
     private var sessionForm: some View {
         Form {
+            if macs.count > 1 {
+                Section {
+                    Picker("Mac", selection: $macID) {
+                        ForEach(macs) { Text($0.name).tag($0.id) }
+                    }
+                }
+            }
             if let options = client.launchOptions, options.agents.count > 1 {
                 Section {
                     Picker("Agent", selection: Binding(get: { agent?.id ?? "" }, set: { agentID = $0 })) {

@@ -1,12 +1,16 @@
 import SwiftUI
 
 struct ConnectView: View {
-    @Environment(RemoteClient.self) private var client
+    var isSheet = false
+
+    @Environment(RemoteMacs.self) private var macs
     @Environment(UpdateCheck.self) private var updates
-    @AppStorage("remoteURL") private var address = ""
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
     @State private var token = ""
     @State private var isScanning = false
-    @State private var pairingError: String?
+    @State private var isConnecting = false
+    @State private var failure: String?
 
     var body: some View {
         NavigationStack {
@@ -24,22 +28,16 @@ struct ConnectView: View {
                     Text("Turn on Remote in Berth’s Remote settings, expose it with tailscale serve and enter its wss:// address.")
                 }
                 Section {
-                    Button(client.state == .connecting ? "Connecting…" : "Connect", action: connect)
-                        .disabled(RemoteClient.url(from: address) == nil || token.isEmpty || client.state == .connecting)
+                    Button(isConnecting ? "Connecting…" : "Connect", action: connect)
+                        .disabled(RemoteClient.url(from: address) == nil || token.isEmpty || isConnecting)
                 }
-                if let pairingError {
+                if let failure {
                     Section {
-                        Text(pairingError)
+                        Text(failure)
                             .foregroundStyle(.red)
                     }
                 }
-                if case let .disconnected(error?) = client.state {
-                    Section {
-                        Text(error)
-                            .foregroundStyle(.red)
-                    }
-                }
-                if let version = updates.available {
+                if !isSheet, let version = updates.available {
                     Section {
                         Link(destination: UpdateCheck.installURL) {
                             Label("Install Berth Remote \(version)", systemImage: "arrow.down.circle")
@@ -47,8 +45,23 @@ struct ConnectView: View {
                     }
                 }
             }
-            .navigationTitle("Berth Remote")
-            .onAppear { token = RemoteClient.savedToken ?? "" }
+            .navigationTitle(isSheet ? "Add Mac" : "Berth Remote")
+            .navigationBarTitleDisplayMode(isSheet ? .inline : .automatic)
+            .toolbar {
+                if isSheet {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                }
+            }
+            .onAppear {
+                guard !isSheet, let client = macs.clients.first else { return }
+
+                address = client.mac.url.absoluteString
+                token = client.savedToken ?? ""
+                if case let .disconnected(reason) = client.state { failure = reason }
+            }
             .sheet(isPresented: $isScanning) { PairingScanner(onScan: { pair(payload: $0) }) }
             #if DEBUG
             .task {
@@ -62,19 +75,24 @@ struct ConnectView: View {
 
     private func pair(payload: String) {
         guard let pairing = RemotePairing.parse(payload), let url = RemoteClient.url(from: pairing.url.absoluteString) else {
-            pairingError = "That isn’t a Berth Remote pairing code."
+            failure = "That isn’t a Berth Remote pairing code."
             return
         }
 
-        pairingError = nil
         address = url.absoluteString
         token = pairing.token
-        client.connect(to: url, token: pairing.token)
+        connect()
     }
 
     private func connect() {
-        guard let url = RemoteClient.url(from: address) else { return }
+        guard let url = RemoteClient.url(from: address), !isConnecting else { return }
 
-        client.connect(to: url, token: token)
+        isConnecting = true
+        failure = nil
+        Task {
+            failure = await macs.add(url, token: token)
+            isConnecting = false
+            if isSheet, failure == nil { dismiss() }
+        }
     }
 }

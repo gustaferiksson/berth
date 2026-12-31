@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TranscriptSearchSection: View {
     let query: String
+    let macName: String?
     let open: (RemoteSearchHit) -> Void
 
     @Environment(RemoteClient.self) private var client
@@ -9,7 +10,7 @@ struct TranscriptSearchSection: View {
     var body: some View {
         let search = client.transcriptSearch.flatMap { $0.query == query ? $0 : nil }
 
-        Section("Transcripts") {
+        Section(macName.map { "Transcripts on \($0)" } ?? "Transcripts") {
             ForEach(search?.hits ?? []) { hit in
                 Button { open(hit) } label: {
                     TranscriptHitView(hit: hit)

@@ -9,7 +9,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     }
 
     func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        RemoteClient.shared.pushToken = deviceToken.map { String(format: "%02x", $0) }.joined()
+        RemoteMacs.shared.pushToken = deviceToken.map { String(format: "%02x", $0) }.joined()
     }
 
     func application(_: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
@@ -45,7 +45,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     static func open(sessionID: String?, status: String?) {
         guard let sessionID, status != "test" else { return }
 
-        RemoteClient.shared.openedSessionID = sessionID
+        RemoteMacs.shared.openedSessionID = sessionID
     }
 }
 

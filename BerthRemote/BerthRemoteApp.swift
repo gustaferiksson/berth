@@ -13,46 +13,55 @@ private struct RegularWidthSnapshot: ViewModifier {
 @main
 struct BerthRemoteApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) var pushDelegate
-    @State private var client = RemoteClient.shared
+    @State private var macs = RemoteMacs.shared
     @State private var updates = UpdateCheck()
     @AppStorage("colorScheme") private var colorScheme = "system"
     @Environment(\.scenePhase) private var scenePhase
 
+    private var asking: RemoteClient? { macs.clients.first { !$0.accessRequests.isEmpty } }
+
     private var accessTitle: LocalizedStringKey {
-        client.accessRequests.first?.subject == .simulator ? "Allow Simulator Access?" : "Allow Browser Access?"
+        asking?.accessRequests.first?.subject == .simulator ? "Allow Simulator Access?" : "Allow Browser Access?"
     }
 
     private func accessMessage(for request: RemoteAccessRequest) -> String {
         let repo = URL(filePath: request.folder).lastPathComponent
+        let place = macs.clients.count > 1 ? asking.map { "\(repo) on \($0.mac.name)" } ?? repo : repo
         let wants = request.subject == .simulator ? "boot and control an iOS Simulator" : "open and control pages in Berth’s browser"
-        return ["\(request.title) in \(repo) wants to \(wants).", request.url].compactMap(\.self).joined(separator: "\n")
+        return ["\(request.title) in \(place) wants to \(wants).", request.url].compactMap(\.self).joined(separator: "\n")
     }
 
     var body: some Scene {
         WindowGroup {
+            let asking = asking
+            let signingIn = macs.clients.first { $0.signIn != nil }
+
             ZStack {
-                if client.state == .connected || client.state == .reconnecting {
+                if macs.clients.contains(where: { $0.state == .connected || $0.state == .reconnecting }) {
                     SessionListView()
                 } else {
                     ConnectView()
                 }
             }
-            .sheet(item: $client.signIn) { BrowserSignInSheet(signIn: $0) }
-            .alert(accessTitle, isPresented: Binding { client.accessRequests.first != nil } set: { _ in }, presenting: client.accessRequests.first) { request in
-                Button("Allow for This Session") { client.answer(request, isAllowed: true) }
-                if request.subject == .browser, request.url != nil, request.sessionID != nil, client.features.contains(RemoteBrowserHandoffFeature.name) {
+            .sheet(item: Binding { signingIn?.signIn } set: { signingIn?.signIn = $0 }) { signIn in
+                BrowserSignInSheet(signIn: signIn)
+                    .environment(signingIn)
+            }
+            .alert(accessTitle, isPresented: Binding { asking != nil } set: { _ in }, presenting: asking?.accessRequests.first) { request in
+                Button("Allow for This Session") { asking?.answer(request, isAllowed: true) }
+                if request.subject == .browser, request.url != nil, request.sessionID != nil, asking?.features.contains(RemoteBrowserHandoffFeature.name) == true {
                     Button("Allow and Sign In on \(UIDevice.current.model)") {
-                        client.answer(request, isAllowed: true)
-                        client.signInOnPhone(request)
+                        asking?.answer(request, isAllowed: true)
+                        asking?.signInOnPhone(request)
                     }
                 }
-                Button("Deny", role: .cancel) { client.answer(request, isAllowed: false) }
+                Button("Deny", role: .cancel) { asking?.answer(request, isAllowed: false) }
             } message: { request in
                 Text(accessMessage(for: request))
             }
-            .onContinueUserActivity(SessionHandoff.activityType) { client.continueHandoff($0) }
-            .onOpenURL { client.openSession(from: $0) }
-            .environment(client)
+            .onContinueUserActivity(SessionHandoff.activityType) { macs.continueHandoff($0) }
+            .onOpenURL { macs.openSession(from: $0) }
+            .environment(macs)
             .environment(updates)
             #if DEBUG
             .modifier(RegularWidthSnapshot())
@@ -62,19 +71,19 @@ struct BerthRemoteApp: App {
             .task(id: scenePhase) {
                 #if DEBUG
                 if RemoteClient.isDemo {
-                    if scenePhase == .active, client.state != .connected { client.seedDemo() }
+                    if scenePhase == .active { for client in macs.clients where client.state != .connected { client.seedDemo() } }
                     if scenePhase == .active {
                         await runSnapshotPushTap()
                         await runSnapshotLiveActivity()
-                        await TranscriptProbe.runIfRequested(client: client)
+                        if let client = macs.clients.first { await TranscriptProbe.runIfRequested(client: client) }
                     }
                     return
                 }
                 #endif
-                if scenePhase == .background { return client.suspend() }
+                if scenePhase == .background { return macs.suspend() }
                 guard scenePhase == .active else { return }
 
-                client.resume()
+                macs.resume()
                 #if DEBUG
                 await runSnapshotIntent()
                 #endif
