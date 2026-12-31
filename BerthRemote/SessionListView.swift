@@ -121,6 +121,16 @@ struct SessionListView: View {
         .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing < 780 } action: { isListOverlaid = $0 }
         .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && hasDetail ? .detailOnly : .all }
+        .onChange(of: selection, initial: true) {
+            guard let selection else { return }
+
+            client.subscribe(to: selection)
+            client.send(.session(sessionID: selection, action: .markRead))
+            client.loadBrowserTabs(sessionID: selection)
+        }
+        .onChange(of: client.features) {
+            if let selection { client.loadBrowserTabs(sessionID: selection) }
+        }
         .focusedSceneValue(keyboard)
         .onChange(of: !client.folders.isEmpty && client.state == .connected, initial: true) { _, canStartSession in
             keyboard.available = canStartSession ? [.newSession] : []
