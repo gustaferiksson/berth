@@ -239,7 +239,6 @@ struct SessionView: View {
             }
         }
         .environment(\.agentTint, Color(SyntaxPalette.agent(agent.asset)))
-        .task(id: client.features) { client.loadBrowserTabs(sessionID: sessionID) }
         .task(id: turns.isEmpty) {
             if !turns.isEmpty { client.rendered(sessionID, turns: turns.count) }
             guard let jump = client.searchJump, jump.sessionID == sessionID, !turns.isEmpty else { return }
@@ -248,10 +247,6 @@ struct SessionView: View {
             guard let id = Turn.id(matching: jump.snippet, in: turns) else { return }
 
             scroller.scroll(toTopOf: id)
-        }
-        .task {
-            client.subscribe(to: sessionID)
-            client.send(.session(sessionID: sessionID, action: .markRead))
         }
         .alert("Berth", isPresented: Binding { client.notice != nil } set: { if !$0 { client.notice = nil } }) {
             Button("OK") {}
