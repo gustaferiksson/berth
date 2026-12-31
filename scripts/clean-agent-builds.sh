@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Deletes build output of agent worktrees, never source or the worktree itself.
+# Deletes build output of agent worktrees and removes worktrees whose branch is integrated into main.
 #   subagent  SubagentStop hook: cleans the stopping agent's worktree (reads the hook JSON on stdin)
-#   sweep     SessionStart hook: cleans agent worktrees idle for 6+ hours, stray top-level files, LaunchServices entries of deleted builds, and an oversized CAS
+#   sweep     SessionStart hook: runs wt step prune from the main checkout (clean worktrees 1+ day old merged into main, with their branches), cleans agent worktrees idle for 6+ hours, stray top-level files, LaunchServices entries of deleted builds, and an oversized CAS
 set -u
 
 repo="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -26,6 +26,8 @@ clean_tree() {
 
 sweep() {
   local tree name
+  wt -C "$(dirname "$common")" step prune --yes --foreground
+
   for tree in "$trees"/agent-*; do
     name="$(basename "$tree")"
     [[ -z "$(find "$tree" "$common/worktrees/$name" -mmin -$idle_minutes -print -quit 2>/dev/null)" ]] && clean_tree "$tree"
