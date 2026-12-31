@@ -29,7 +29,7 @@ public enum SettingsTint: String, Sendable {
 public enum SettingID: String, CaseIterable, Sendable {
     case startsInWorktree, pullRequestPrompt, issuePrompt, issueCheckout
     case newSessionAgent, claudeEnabled, claudeModel, claudeEffort, codexEnabled, codexModel, codexEffort, antigravityEnabled, antigravityModel
-    case keepsSessionsRunning, controlEnabled, installBerthCommand, installAgentSkill, claudeChannels, unloadIdleSessions, notifiesWhenNeeded
+    case opensAtLogin, keepsSessionsRunning, controlEnabled, installBerthCommand, installAgentSkill, claudeChannels, unloadIdleSessions, notifiesWhenNeeded
     case appearanceMode, windowBackground, matchesSidebarBackground, windowTransparency
     case sidebarPosition, groupingMode, finishedMembers, secondLineProject, secondLineBranch, secondLineActivity, showsPlanUsage, sessionUsageDivisions, weeklyUsageDivisions, usageMeterStyle, showsUsagePercentages, showsHeadlessSessions, richPreviews
     case ghosttyConfig, ghosttyTheme, terminalOverrides

@@ -69,7 +69,7 @@ The app is an Ad Hoc build for registered devices. Open <https://gustaferiksson.
 
 ## Other Macs
 
-On the Mac that runs the sessions, turn on **Allow remote control** in Settings > Remote and choose **Copy Link for Another Mac**. On the Mac you work at, paste it under **Add Mac**. Its sessions then show in the sidebar next to the local ones, and files and images you drop or paste are copied over. Both Macs need Tailscale, and Berth has to be open on both.
+On the Mac that runs the sessions, turn on **Allow remote control** in Settings > Remote and choose **Copy Link for Another Mac**. On the Mac you work at, paste it under **Add Mac**. Its sessions then show in the sidebar next to the local ones, and files and images you drop or paste are copied over. Both Macs need Tailscale, and Berth has to be open on both. On a Mac without a display, turn on **Open at login** in Settings > General.
 
 <details>
 <summary><b>Building from source</b></summary>

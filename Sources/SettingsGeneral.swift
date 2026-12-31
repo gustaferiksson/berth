@@ -1,4 +1,5 @@
 import BerthCore
+import ServiceManagement
 import SwiftUI
 
 struct GeneralSettings: View {
@@ -57,6 +58,9 @@ struct GeneralSettings: View {
                     SettingLabel(id)
                 }
                 .settingRow(id, key: Self.issueCheckoutKey)
+            } else if id == .opensAtLogin {
+                OpenAtLoginToggle(id: id)
+                    .settingRow(id)
             } else if id == .keepsSessionsRunning {
                 Toggle(isOn: $keepsSessionsRunning) { SettingLabel(id) }
                     .settingRow(id, key: Self.keepsSessionsRunningKey)
@@ -75,6 +79,45 @@ struct GeneralSettings: View {
                     .settingRow(id, key: NeedsYouAlerts.notifiesKey)
             }
         }
+    }
+}
+
+private struct OpenAtLoginToggle: View {
+    let id: SettingID
+
+    @State private var status = SMAppService.mainApp.status
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding { status == .enabled } set: { set($0) }) { SettingLabel(id) }
+            if status == .requiresApproval {
+                HStack {
+                    Text("Berth is turned off in Login Items.")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                }
+            } else if let failure {
+                Text(failure)
+                    .foregroundStyle(.red)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in status = SMAppService.mainApp.status }
+    }
+
+    private func set(_ isOn: Bool) {
+        do {
+            if isOn {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
+        status = SMAppService.mainApp.status
     }
 }
 
