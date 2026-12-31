@@ -21,7 +21,7 @@ extension Store {
             return await model.setSince(base) ? nil : "Couldn’t find \(base) in the session repository"
         }
 
-        let shown = model.changes.flatMap { pullRequest(in: sessionsByID[sessionID]?.checkout ?? model.folder, branch: $0.branch) }
+        let shown = model.changes.flatMap { pullRequest(in: sessionsByID[sessionID]?.checkout ?? model.folder, branch: $0.branch, of: sessionID) }
         guard let number = shown?.pullRequest?.number ?? (Snapshot.output == nil ? nil : 1), let repository = shown?.repository ?? (Snapshot.output == nil ? nil : "acme/billing") else {
             return "This session has no pull request, so there is no last review of yours to compare with"
         }

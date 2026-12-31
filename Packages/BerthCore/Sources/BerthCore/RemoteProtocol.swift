@@ -666,6 +666,10 @@ public nonisolated enum RemotePullRequestDiffFeature {
     public static let maxBodyCharacters = 6000
 }
 
+public nonisolated enum RemotePullRequestUnlinkFeature {
+    public static let name = "pullRequestUnlink"
+}
+
 public nonisolated enum RemoteSessionScopesFeature {
     public static let name = "sessionScopes"
 }
@@ -1173,6 +1177,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case pullRequestFiles(sessionID: String, number: Int?, offset: Int)
     case pullRequestDiff(sessionID: String, number: Int?, path: String)
     case pullRequestCommits(sessionID: String, number: Int?)
+    case unlinkPullRequest(sessionID: String, url: URL)
     case editedFile(sessionID: String, path: String)
     case toolOutput(sessionID: String, toolID: String)
     case usage

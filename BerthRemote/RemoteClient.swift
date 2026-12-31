@@ -332,7 +332,7 @@ final class RemoteClient {
 
     func seedDemo() {
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
-        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
+        features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
             features.append(RemoteBrowserHandoffFeature.name)
             browserTabs["demo"] = [RemoteBrowserTab(id: "tab1", title: "Sign in to Acme", url: "https://example.com/login")]
@@ -876,6 +876,12 @@ final class RemoteClient {
     }
 
     func loadPullRequest(_ key: PullRequestKey) {
+        let current = groups.lazy.flatMap(\.sessions).first { $0.id == key.sessionID }?.pullRequest?.number
+        if key.number == nil, let current, case let .loaded(detail) = pullRequests[key], detail.number != current {
+            pullRequests[key] = nil
+            pullRequestFiles[key] = nil
+            pullRequestCommits[key] = nil
+        }
         send(.pullRequest(sessionID: key.sessionID, number: key.number))
     }
 
@@ -889,6 +895,12 @@ final class RemoteClient {
         guard features.contains(RemotePullRequestDiffFeature.name) else { return }
 
         send(.pullRequestCommits(sessionID: key.sessionID, number: key.number))
+    }
+
+    func unlinkPullRequest(_ url: URL, from sessionID: String) {
+        guard features.contains(RemotePullRequestUnlinkFeature.name), send(.unlinkPullRequest(sessionID: sessionID, url: url)) else { return }
+
+        if changes[sessionID] != nil { loadChanges(of: sessionID) }
     }
 
     func answer(_ request: RemoteAccessRequest, isAllowed: Bool) {

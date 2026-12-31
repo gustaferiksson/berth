@@ -35,6 +35,31 @@ struct PullRequestMemoryTests {
         #expect(memory.merged([], of: "source") == [link(7, "acme/api")])
     }
 
+    @Test func keepsAnUnlinkedPullRequestAwayUntilItIsLinkedAgain() {
+        var memory = PullRequestMemory(storage: nil)
+        _ = memory.merged([link(12), link(11)], of: "a")
+        memory.setUnlinked(true, link(12, "Acme/Billing"), of: "a")
+        var restarted = PullRequestMemory(storage: memory.storage)
+
+        #expect(restarted.isUnlinked(link(12), of: "a"))
+        #expect(restarted.merged([link(12), link(11)], of: "a") == [link(11)])
+        #expect(restarted.merged([link(12)], of: "b") == [link(12)])
+
+        restarted.setUnlinked(false, link(12), of: "a")
+        #expect(restarted.merged([], of: "a") == [link(11), link(12)])
+    }
+
+    @Test func unlinksAPullRequestTheSessionNeverMentionedAndLinksItWhenShownInReview() {
+        var memory = PullRequestMemory(storage: nil)
+        memory.setUnlinked(true, link(7), of: "a")
+        #expect(memory.isUnlinked(link(7), of: "a"))
+        #expect(memory.merged([], of: "a").isEmpty)
+
+        memory.add(link(7), root: "/work/billing", to: "a")
+        #expect(!memory.isUnlinked(link(7), of: "a"))
+        #expect(memory.merged([], of: "a") == [link(7)])
+    }
+
     @Test func reportsWhenASessionHitTheLimit() {
         var memory = PullRequestMemory(storage: nil)
         _ = memory.merged((1..<PullRequestMemory.limit).map { link($0) }, of: "a")

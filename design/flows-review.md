@@ -81,7 +81,9 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   ones, those group by the day they finished (Today, Yesterday, This Week, Older, collapse ids
   `pullRequests.<bucket>`, Older starts collapsed), five rows per group and a "N more" row. The
   selected or expanded pull request stays visible in a capped or collapsed group. The set per
-  session survives restarts (`sessionPullRequests`, docs/SETTINGS.md).
+  session survives restarts (`sessionPullRequests`, docs/SETTINGS.md). Unlink Pull Request
+  (`Store.setUnlinked`, undoable) hides one from the session everywhere, also when it is found by
+  branch, until `berth show-pr` shows it again.
 - Uncommitted and Committed appear when they have files. Rows show a coloured status letter,
   a monospaced file name and nonzero line counts at the right edge. Click to open the compare.
   ⌘-click or use the hover Open File button to open the working-tree file. Deleted files only
@@ -328,7 +330,7 @@ opening a Review file another way (`berth show-pr`, a notification) switches bac
   comment composer, review verdicts and Merge, all through `gh`. Its Files tab opens the read-only
   PR #N diff tab, which starts at the first changed file; use the path bar to switch files. The
   always-visible `...` menu and the context menu are the shared reveal menu (Open, Open on GitHub,
-  Copy Link) plus Show Diff in Review and, for editable project items, Move To Status. Opening the
+  Copy Link) plus Show Diff in Review, Unlink Pull Request and, for editable project items, Move To Status. Opening the
   same page again focuses its existing tab, and the page uses the same preview, keep, history and
   close controls as a diff tab.
 - Issue and PR tabs are titled "#N title" once the page has loaded (`Store.itemTitles`), "#N" before.

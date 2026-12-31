@@ -550,6 +550,7 @@ struct ReviewBranchCard: View {
     let detail: PullRequestDetail?
     let isAgentLive: Bool
     let createPullRequest: (() -> Void)?
+    let unlink: (PullRequestLink) -> Void
     let showThreads: () -> Void
     @Environment(\.ghosttyTheme) private var theme
 
@@ -736,6 +737,7 @@ struct ReviewBranchCard: View {
             if let link = found.link {
                 RevealMenu(target: .pullRequest(link)) {
                     Button("Copy Number") { copyToPasteboard("#\(found.number)") }
+                    Button("Unlink Pull Request") { unlink(link) }
                 }
             }
         }

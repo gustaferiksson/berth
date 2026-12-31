@@ -177,7 +177,7 @@ struct SessionRow: View {
         if let watch, state == nil {
             RowGlyph(symbol: "eye", title: watch.title)
         } else if let pullRequest, taskPresentation?.showsPullRequest != false {
-            SidebarPullRequestTag(pullRequest: pullRequest, more: morePullRequests, isMoreAtLeast: isMorePullRequestsAtLeast)
+            SidebarPullRequestTag(pullRequest: pullRequest, more: morePullRequests, isMoreAtLeast: isMorePullRequestsAtLeast, sessionID: session.id)
         }
     }
 
@@ -320,6 +320,7 @@ private struct SidebarPullRequestTag: View {
     let pullRequest: PullRequest
     var more = 0
     var isMoreAtLeast = false
+    var sessionID: String?
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
 
@@ -336,7 +337,13 @@ private struct SidebarPullRequestTag: View {
         .fixedSize()
         .help(label)
         .accessibilityLabel(label)
-        .contextMenu { pullRequest.link.map { RevealMenu(.pullRequest($0)) } }
+        .contextMenu {
+            if let link = pullRequest.link {
+                RevealMenu(target: .pullRequest(link)) {
+                    if let sessionID { Button("Unlink Pull Request") { store.setUnlinked(true, link, of: [sessionID], undoManager: store.windowUndoManager) } }
+                }
+            }
+        }
         .modifier(ItemPreviewTrigger(reference: ItemReference(url: pullRequest.url), placement: .sidebar, store: store))
     }
 }

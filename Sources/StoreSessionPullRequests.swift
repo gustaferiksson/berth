@@ -11,7 +11,7 @@ extension Store {
     func ownPullRequests(of session: SessionSummary) -> [SessionPullRequest] {
         let repository = repositoryRoots[session.checkout].flatMap { repositories[$0] ?? nil }
         let linked = session.pullRequests.compactMap { link in linkedPullRequests[link].map { SessionPullRequest(repository: link.repository, pullRequest: $0, head: $0.headRefName) } }
-        let looked = repository.map { repository in session.branches.compactMap { branch in (pullRequests[PullRequestBranch(repository: repository, branch: branch)] ?? nil).map { SessionPullRequest(repository: repository, pullRequest: $0, head: branch) } } } ?? []
+        let looked = repository.map { repository in session.branches.compactMap { branch in (pullRequest(on: PullRequestBranch(repository: repository, branch: branch), of: session.id) ?? nil).map { SessionPullRequest(repository: repository, pullRequest: $0, head: branch) } } } ?? []
         return PullRequestSelection.order(linked + looked, currentRepository: repository, branches: session.branches)
     }
 
@@ -60,10 +60,42 @@ extension Store {
         return (first.repository, first.pullRequest)
     }
 
-    func pullRequest(in folder: String, branch: String) -> (repository: String, pullRequest: PullRequest?)? {
-        guard let repository = repositoryRoots[folder].flatMap({ repositories[$0] ?? nil }), let pullRequest = pullRequests[PullRequestBranch(repository: repository, branch: branch)] else { return nil }
+    func pullRequest(in folder: String, branch: String, of sessionID: String) -> (repository: String, pullRequest: PullRequest?)? {
+        guard let repository = repositoryRoots[folder].flatMap({ repositories[$0] ?? nil }), let pullRequest = pullRequest(on: PullRequestBranch(repository: repository, branch: branch), of: sessionID) else { return nil }
 
         return (repository, pullRequest)
+    }
+
+    func pullRequest(on branch: PullRequestBranch, of sessionID: String) -> PullRequest?? {
+        pullRequests[branch].map { found in
+            found.flatMap { pullRequestMemory.isUnlinked(PullRequestLink(repository: branch.repository, number: $0.number), of: sessionID) ? nil : $0 }
+        }
+    }
+
+    func unlinkPullRequest(_ link: PullRequestLink, inReviewOf model: ReviewModel) {
+        guard let sessionID = reviewModels.first(where: { $0.value === model })?.key.split(separator: "\n").first.map(String.init) else { return }
+
+        let others = (task(containing: sessionID)?.sessionIDs ?? []).filter { id in
+            id != sessionID && sessionsByID[id].map(pullRequests(of:))?.contains { PullRequestLink(repository: $0.repository, number: $0.number) == link } == true
+        }
+        setUnlinked(true, link, of: [sessionID] + others, undoManager: windowUndoManager)
+    }
+
+    func setUnlinked(_ isUnlinked: Bool, _ link: PullRequestLink, of sessionIDs: [String], undoManager: UndoManager?) {
+        var memory = pullRequestMemory
+        for id in sessionIDs { memory.setUnlinked(isUnlinked, link, of: id) }
+        for index in summaries.indices where sessionIDs.contains(summaries[index].id) {
+            summaries[index].pullRequests = memory.merged([], of: summaries[index].id)
+        }
+        pullRequestMemory = memory
+        if isUnlinked { for id in sessionIDs { shownReviewPullRequests[id]?[link] = nil } }
+        taskSessionInputs += 1
+        formTasks()
+        refreshSharedSidebarPullRequests()
+        undoManager?.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated { store.setUnlinked(!isUnlinked, link, of: sessionIDs, undoManager: undoManager) }
+        }
+        undoManager?.setActionName("Unlink Pull Request")
     }
 
     func sessions(for pullRequest: PullRequestLink) -> [SessionSummary] {
@@ -85,7 +117,7 @@ extension Store {
             return session
         }
         if !merged.isEmpty { memory.prune(keeping: listed.union(tabs.compactMap(\.sessionID)).union(Agent.allCases.filter { !Self.isEnabled($0) }.flatMap { listedIDs[$0] ?? [] })) }
-        pullRequestMemory = memory
+        if memory != pullRequestMemory { pullRequestMemory = memory }
         return merged
     }
 

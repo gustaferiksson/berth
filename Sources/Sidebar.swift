@@ -1007,6 +1007,11 @@ private struct SessionItemMenu: View {
             Button("Tomorrow") { store.snooze(id, .until(SessionSnooze.tomorrowMorning(after: .now))) }
             Button("Until It Needs You") { store.snooze(id, .needsYou) }
         }
+        if let found = store.pullRequests(of: session).first {
+            Button("Unlink Pull Request #\(String(found.number))") {
+                store.setUnlinked(true, PullRequestLink(repository: found.repository, number: found.number), of: [id], undoManager: store.windowUndoManager)
+            }
+        }
         if store.task(containing: id) != nil || store.taskSuggestions[id] != nil {
             Divider()
             if store.task(containing: id) != nil { Button("Remove from Task") { store.removeFromTask(id) } }
