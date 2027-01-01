@@ -89,8 +89,10 @@ struct FolderOptions: DynamicOptionsProvider {
         let macs = RemoteMacs.shared
         if macs.clients.allSatisfy(\.folders.isEmpty) { _ = await macs.connected() }
 
-        var seen = Set<String>()
-        return macs.clients.flatMap(\.folders).filter { seen.insert($0).inserted }
+        let counts = Dictionary(macs.clients.flatMap(\.folders).map { ($0, 1) }, uniquingKeysWith: +)
+        return macs.clients.flatMap { client in
+            client.folders.map { counts[$0] == 1 ? $0 : "\($0) on \(client.mac.name)" }
+        }
     }
 }
 
@@ -176,10 +178,12 @@ struct NewSessionIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let macs = RemoteMacs.shared
         guard await macs.connected() else { throw IntentFailure.notConnected }
-        guard let client = macs.clients.first(where: { $0.state == .connected && $0.folders.contains(folder) }) else { throw IntentFailure.unknownFolder }
 
-        client.send(.newSession(folder: folder, prompt: prompt))
-        return .result(dialog: "Starting a session in \(URL(filePath: folder).lastPathComponent).")
+        let choices = macs.clients.filter { $0.state == .connected }.flatMap { client in client.folders.map { (client, $0) } }
+        guard let (client, path) = choices.first(where: { client, path in [path, "\(path) on \(client.mac.name)"].contains(folder) }) else { throw IntentFailure.unknownFolder }
+
+        client.send(.newSession(folder: path, prompt: prompt))
+        return .result(dialog: "Starting a session in \(URL(filePath: path).lastPathComponent).")
     }
 }
 
