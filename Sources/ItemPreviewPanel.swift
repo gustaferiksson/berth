@@ -534,7 +534,15 @@ extension Store {
         Task { await fetchPullRequests([], linked: Set(pullRequests)) }
     }
 
-    func startIssueSession(repository: String, number: Int, url: URL, title: String, launch: LaunchChoice? = nil) {
+    func startIssueSession(repository: String, number: Int, url: URL, title: String, launch: LaunchChoice? = nil, opensExisting: Bool = true) {
+        if opensExisting, let sessionID = existingIssueSession(IssueRef(repository: repository, number: number)) {
+            guard activate(.session(sessionID)) else { return }
+
+            isHarborShown = false
+            launcherMode = nil
+            return
+        }
+
         let prompt = (UserDefaults.standard.string(forKey: GeneralSettings.issuePromptKey) ?? GeneralSettings.defaultIssuePrompt)
             .replacing("{number}", with: String(number))
             .replacing("{url}", with: url.absoluteString)

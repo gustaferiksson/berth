@@ -350,11 +350,11 @@ private struct SidebarList: View, Equatable {
             }
             if segment == .sessions, !layout.pinnedIDs.isEmpty {
                 SidebarSection(title: "Pinned", help: "Pinned sessions", count: layout.pinnedIDs.count, isExpanded: expansion(of: Sidebar.pinnedID)) {
-                    ForEach(Array(layout.pinnedIDs.enumerated()), id: \.element) { index, id in
+                    ForEach(layout.pinnedIDs, id: \.self) { id in
                         SessionItem(id: id, place: .pinned)
                             .id(SidebarItem.session(id))
                             .draggable(PinDrag(id: id))
-                            .modifier(GroupDropTarget<PinDrag>(indicatorOffset: 0) { movePin($0, onto: index) })
+                            .modifier(GroupDropTarget<PinDrag>(indicatorOffset: 0) { movePin($0, onto: id) })
                     }
                 }
             }
@@ -364,7 +364,7 @@ private struct SidebarList: View, Equatable {
             if segment == .sessions, groups.contains(where: { $0.layout.source.custom != nil }) {
                 Color.clear
                     .frame(height: 12)
-                    .modifier(GroupDropTarget<GroupDrag>(indicatorOffset: 2) { moveGroup($0, to: groups.count, in: groups) })
+                    .modifier(GroupDropTarget<GroupDrag>(indicatorOffset: 2) { moveGroup($0, before: nil) })
                     .listRowInsets(EdgeInsets())
                     .accessibilityHidden(true)
             }
@@ -548,15 +548,13 @@ private struct SidebarList: View, Equatable {
         return .handled
     }
 
-    private func moveGroup(_ id: String, to destination: Int, in groups: [Group]) -> Bool {
-        guard let source = groups.firstIndex(where: { $0.id == id && $0.layout.source.custom != nil }) else { return false }
-
-        withAnimation(.snappy(duration: 0.25)) { store.moveGroup(from: source, to: destination) }
+    private func moveGroup(_ id: String, before target: String?) -> Bool {
+        withAnimation(.snappy(duration: 0.25)) { store.moveGroup(id, before: target) }
         return true
     }
 
-    private func movePin(_ id: String, onto index: Int) -> Bool {
-        withAnimation(.snappy(duration: 0.25)) { store.movePin(id, onto: index) }
+    private func movePin(_ id: String, onto target: String) -> Bool {
+        withAnimation(.snappy(duration: 0.25)) { store.movePin(id, onto: target) }
         return true
     }
 
@@ -667,7 +665,7 @@ private struct SidebarList: View, Equatable {
         )
         .contextMenu {
             if let custom {
-                customGroupMenu(custom, at: index, of: store.groupingMode == .flat ? store.customGroups.count : groups.count, singleFolder: singleFolder)
+                customGroupMenu(custom, at: index, in: groups, singleFolder: singleFolder)
             } else if let folder = source.folder {
                 folderGroupMenu(group.layout.folders, root: folder, title: source.title)
             }
@@ -679,7 +677,7 @@ private struct SidebarList: View, Equatable {
                 header
             }
         }
-        .modifier(GroupDropTarget<GroupDrag>(indicatorOffset: 0) { moveGroup($0, to: index, in: groups) })
+        .modifier(GroupDropTarget<GroupDrag>(indicatorOffset: 0) { moveGroup($0, before: group.id) })
     }
 
     @ViewBuilder
@@ -723,7 +721,8 @@ private struct SidebarList: View, Equatable {
     }
 
     @ViewBuilder
-    private func customGroupMenu(_ custom: CustomGroup, at index: Int, of count: Int, singleFolder: String?) -> some View {
+    private func customGroupMenu(_ custom: CustomGroup, at index: Int, in groups: [Group], singleFolder: String?) -> some View {
+        let count = store.groupingMode == .flat ? groups.count { $0.layout.source.custom != nil } : groups.count
         if let singleFolder {
             Button("New Session") { store.openSession(cwd: singleFolder) }
             NewSessionWithMenu(store: store, folder: singleFolder)
@@ -733,8 +732,8 @@ private struct SidebarList: View, Equatable {
         Divider()
         Button("Edit Group…") { store.editingGroup = custom }
         Button("Rename") { renaming = custom }
-        if index > 0 { Button("Move Up") { store.moveGroup(from: index, to: index - 1) } }
-        if index < count - 1 { Button("Move Down") { store.moveGroup(from: index, to: index + 2) } }
+        if index > 0 { Button("Move Up") { store.moveGroup(groups[index].id, before: groups[index - 1].id) } }
+        if index < count - 1 { Button("Move Down") { store.moveGroup(groups[index].id, before: groups.dropFirst(index + 2).first?.id) } }
         Divider()
         Button("Delete Group…", role: .destructive) { store.deletingGroup = custom }
     }

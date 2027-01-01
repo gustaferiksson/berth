@@ -30,10 +30,8 @@ extension Store {
             guard let root = localCheckout(of: preview.repository) else { return }
 
             openPullRequest(PullRequestLink(repository: preview.repository, number: preview.number), url: preview.url, opening: .worktree(root), launch: launch)
-        } else if sessions(on: reference).isEmpty {
-            openIssueSession(IssueRef(repository: preview.repository, number: preview.number), url: preview.url, role: nil, linked: [], launch: launch)
         } else {
-            startIssueSession(repository: preview.repository, number: preview.number, url: preview.url, title: preview.title, launch: launch)
+            startIssueSession(repository: preview.repository, number: preview.number, url: preview.url, title: preview.title, launch: launch, opensExisting: false)
         }
     }
 

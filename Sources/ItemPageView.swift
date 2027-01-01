@@ -147,7 +147,7 @@ struct ItemPageView: View {
             } else {
                 VStack(alignment: .leading, spacing: 16) {
                     ItemDescriptionBox(page: page)
-                    ItemTimelineView(entries: page.timeline, density: .full)
+                    ItemTimelineView(entries: page.timeline, density: .full, isPullRequest: page.preview.kind == .pullRequest)
                     ItemPageComposer(model: model, page: page)
                 }
             }
