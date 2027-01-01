@@ -264,14 +264,30 @@ public struct RemoteProject: Codable, Hashable, Identifiable, Sendable {
     public let decisions: [String]
     public let tasks: [ProjectTask]
     public let waiting: Bool
+    public let folder: String?
+    public let agent: String?
 
-    public init(id: UUID, name: String, sessionID: String?, decisions: [String], tasks: [ProjectTask], waiting: Bool) {
+    public init(id: UUID, name: String, sessionID: String?, decisions: [String], tasks: [ProjectTask], waiting: Bool, folder: String? = nil, agent: String? = nil) {
         self.id = id
         self.name = name
         self.sessionID = sessionID
         self.decisions = decisions
         self.tasks = tasks
         self.waiting = waiting
+        self.folder = folder
+        self.agent = agent
+    }
+}
+
+public nonisolated enum RemoteProjectFeature {
+    public static let name = "projects"
+
+    /// The folders that hold the known ones, those holding most first, and then the known ones.
+    public static func suggestedFolders(from known: [String]) -> [String] {
+        let parents = known.map { ($0 as NSString).deletingLastPathComponent }.filter { !["", "/", "/Users"].contains($0) }
+        let counts = Dictionary(parents.map { ($0, 1) }, uniquingKeysWith: +)
+        var seen = Set<String>()
+        return (parents.sorted { counts[$0, default: 0] > counts[$1, default: 0] } + known).filter { seen.insert($0).inserted }
     }
 }
 
@@ -1248,6 +1264,8 @@ public enum RemoteClientMessage: Codable, Sendable {
     case itemAction(repository: String, number: Int, action: RemoteItemAction)
     case blocked(sessionID: String?, reason: String, date: Date)
     case sessionUpdates
+    case createProject(request: UUID, folder: String, agent: String)
+    case removeProject(request: UUID, project: UUID)
     #if os(macOS)
     case mac(MacClientMessage)
     #endif

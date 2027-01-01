@@ -101,8 +101,10 @@ struct RemoteProjectView: View {
     let client: RemoteClient
     let id: UUID
     let open: (String) -> Void
+    let close: () -> Void
 
     @State private var openedPullRequest: OpenedPullRequest?
+    @State private var isConfirmingRemoval = UserDefaults.standard.bool(forKey: "snapshotDemoRemoveProject")
 
     var body: some View {
         if let project = client.projects.first(where: { $0.id == id }) {
@@ -126,6 +128,19 @@ struct RemoteProjectView: View {
             .toolbar {
                 if let session = project.sessionID {
                     Button("Open Session", systemImage: "text.bubble") { open(session) }
+                }
+                if client.canChangeProjects {
+                    Menu("More", systemImage: "ellipsis") {
+                        Button("Remove Project", systemImage: "trash", role: .destructive) { isConfirmingRemoval = true }
+                            .disabled(sending)
+                    }
+                    .confirmationDialog("Remove this project from Berth?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+                        Button("Remove Project", role: .destructive) {
+                            Task { if await client.removeProject(id) { close() } }
+                        }
+                    } message: {
+                        Text("The folder and its sessions will stay on \(client.mac.name).")
+                    }
                 }
             }
             .safeAreaBar(edge: .bottom) {

@@ -5,19 +5,21 @@ import UniformTypeIdentifiers
 
 struct ProjectSidebar: View {
     @Environment(Store.self) private var store
-    @State private var removing: FolderProject?
+    @State private var removing: ListedProject?
+    @State private var removalError: String?
     @State private var expanded = true
 
     var body: some View {
+        let projects = store.listedProjects
         SidebarSection(isExpanded: $expanded) {
-            ForEach(store.folderProjects) { project in
+            ForEach(projects) { project in
                 ProjectSidebarRow(project: project)
                     .contextMenu {
                         Button("Remove Project…", role: .destructive) { removing = project }
-                            .disabled(store.sendingProjects.contains(project.id))
+                            .disabled(store.sendingProjects.contains(project.id) || project.connection.map { $0.state != .connected || !$0.changesProjects } == true)
                     }
             }
-            if store.folderProjects.isEmpty {
+            if projects.isEmpty {
                 NewProjectButton()
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
@@ -26,7 +28,7 @@ struct ProjectSidebar: View {
                     .listRowSeparator(.hidden)
             }
         } header: { expansion in
-            SidebarSectionHeader(title: "Projects", help: "Projects", count: store.folderProjects.count, isExpanded: expansion) {
+            SidebarSectionHeader(title: "Projects", help: "Projects", count: projects.count, isExpanded: expansion) {
                 NewProjectButton()
                     .labelStyle(.iconOnly)
                     .buttonStyle(HeaderButtonStyle())
@@ -34,44 +36,43 @@ struct ProjectSidebar: View {
         }
         .confirmationDialog("Remove this project from Berth?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { project in
             Button("Remove Project", role: .destructive) {
-                store.folderProjects.removeAll { $0.id == project.id }
-                for session in project.sessions {
-                    store.projectReadDates[session] = nil
-                    store.projectLogs[session] = nil
-                }
-                store.projectDrafts[project.id] = nil
-                store.projectErrors[project.id] = nil
-                if store.selectedProject == project.id { store.selectedProject = store.folderProjects.first?.id }
+                Task { removalError = await store.remove(project) }
             }
         } message: { project in
-            Text("The folder and \(project.agent.name) session will stay on this Mac.")
+            Text("The folder and \(project.agentName) session will stay on \(project.connection?.machine.name ?? "this Mac").")
         }
+        .alert("Couldn’t Remove Project", isPresented: Binding(get: { removalError != nil }, set: { if !$0 { removalError = nil } })) {} message: { Text(removalError ?? "") }
     }
 }
 
 private struct ProjectSidebarRow: View {
-    let project: FolderProject
+    let project: ListedProject
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @State private var isHovering = false
     private static let listInset = 8.0
 
     var body: some View {
-        let session = project.sessions.last
-        let status = session.flatMap { store.rowState(of: .session($0)).status }
-        let question = store.projectDecisions(project).first
-        let needsInput = store.projectNeedsInput(project)
-        let tasks = store.projectTasks(project)
+        let status = project.sessionID.flatMap { store.rowState(of: .session($0)).status }
+        let question = store.questions(of: project).first
+        let needsInput = store.needsInput(project)
+        let tasks = store.tasks(of: project)
         let isSelected = store.selectedProject == project.id
+        let isOpen = if case let .here(project) = project { store.tabs.contains { $0.id == project.tabID } } else { project.sessionID.flatMap(store.tab(forSession:)) != nil }
+        let isAway = project.connection.map { $0.state != .connected } == true
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
-                StatusSlot(mark: .symbol("folder"), state: needsInput ? .needsYou(question) : status, isUnread: false, isOpen: store.tabs.contains { $0.id == project.tabID }, breathingPhase: breathingPhase(for: "\(project.id)"))
+                StatusSlot(mark: .symbol("folder"), state: needsInput ? .needsYou(question) : status, isUnread: false, isOpen: isOpen, breathingPhase: breathingPhase(for: "\(project.id)"))
                 Text(project.name)
                     .font(.body)
                     .foregroundStyle(Color.primary)
+                if let connection = project.connection {
+                    Spacer(minLength: 0)
+                    RowGlyph(symbol: "desktopcomputer", title: "On \(connection.machine.name)")
+                }
             }
             .frame(height: SidebarRowLayout.titleLineHeight)
-            Text(needsInput ? question ?? "Needs You" : tasks.isEmpty ? project.agent.name : "\(tasks.count { $0.state == .done }) of \(tasks.count) tasks done")
+            Text(isAway ? "Not connected" : needsInput ? question ?? "Needs You" : tasks.isEmpty ? project.agentName : "\(tasks.count { $0.state == .done }) of \(tasks.count) tasks done")
                 .font(needsInput ? .subheadline : .caption)
                 .foregroundStyle(needsInput ? theme.needsYou : Color.secondary)
                 .padding(.leading, StatusSlot.width + 6)
@@ -113,7 +114,10 @@ private struct ProjectPullRequestRow: View {
     var body: some View {
         if let link = PullRequestLink.parse(pullRequest.url.absoluteString) {
             HStack(spacing: 6) {
-                if let known = store.linkedPullRequests[link] {
+                let reported = PullRequestState(rawValue: pullRequest.state).map { state in
+                    PullRequest(number: link.number, url: pullRequest.url, title: "", state: state, checks: pullRequest.checks.flatMap(PullRequestChecks.State.init(rawValue:)))
+                }
+                if let known = store.linkedPullRequests[link] ?? reported {
                     PullRequestTag(pullRequest: known)
                 } else {
                     Button("#\(String(link.number))") { store.reveal(.pullRequest(link)) }
@@ -133,14 +137,22 @@ private struct NewProjectButton: View {
     @Environment(Store.self) private var store
     @State private var choosing = false
     @State private var agent = Store.defaultAgent
+    @State private var elsewhere: (connection: MachineConnection, agent: RemoteLaunchAgent)?
     @State private var error: String?
 
     var body: some View {
+        let machines = store.machines.connections.filter { $0.state == .connected && $0.changesProjects }
         Menu {
-            ForEach(Store.enabledAgents, id: \.self) { choice in
-                Button("Use \(choice.name)…") {
-                    agent = choice
-                    choosing = true
+            if machines.isEmpty {
+                localAgents
+            } else {
+                Menu("This Mac") { localAgents }
+                ForEach(machines) { connection in
+                    Menu(connection.machine.name) {
+                        ForEach(connection.launchOptions?.agents ?? []) { choice in
+                            Button("Use \(choice.name)…") { elsewhere = (connection, choice) }
+                        }
+                    }
                 }
             }
         } label: {
@@ -152,16 +164,27 @@ private struct NewProjectButton: View {
         .fixedSize()
         .disabled(store.projectsUnreadable)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
-            do {
-                let folder = try result.get().resolvingSymlinksInPath().path
-                let project = store.folderProjects.first { $0.folder == folder } ?? FolderProject(folder: folder, agent: agent)
-                if !store.folderProjects.contains(where: { $0.id == project.id }) { store.folderProjects.append(project) }
-                store.selectedProject = project.id
-            } catch {
-                self.error = error.localizedDescription
+            Task {
+                do {
+                    store.selectedProject = try await store.createProject(in: result.get().path, agent: agent).get()
+                } catch {
+                    self.error = (error as? ProjectFailure)?.message ?? error.localizedDescription
+                }
             }
         }
+        .sheet(isPresented: Binding(get: { elsewhere != nil }, set: { if !$0 { elsewhere = nil } })) {
+            if let elsewhere { MachineProjectSheet(connection: elsewhere.connection, agent: elsewhere.agent) }
+        }
         .alert("Couldn’t open folder", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+    }
+
+    private var localAgents: some View {
+        ForEach(Store.enabledAgents, id: \.self) { choice in
+            Button("Use \(choice.name)…") {
+                agent = choice
+                choosing = true
+            }
+        }
     }
 }
 
@@ -172,11 +195,11 @@ struct ProjectCentre: View {
     var body: some View {
         if store.projectsUnreadable {
             ContentUnavailableView("Couldn’t Read Saved Projects", systemImage: "exclamationmark.triangle")
-        } else if let project = store.folderProjects.first(where: { $0.id == store.selectedProject }) {
+        } else if let project = store.listedProjects.first(where: { $0.id == store.selectedProject }) {
             HStack(spacing: 8) {
                 ItemCard { ProjectBriefing(project: project, showsTasks: $showsTasks).id(project.id) }
                 if showsTasks {
-                    ItemCard { ProjectTaskList(tasks: store.projectTasks(project)) { ProjectPullRequestRow(pullRequest: $0) } }
+                    ItemCard { ProjectTaskList(tasks: store.tasks(of: project)) { ProjectPullRequestRow(pullRequest: $0) } }
                         .frame(width: 250)
                 }
             }
@@ -193,17 +216,18 @@ struct ProjectCentre: View {
 }
 
 private struct ProjectBriefing: View {
-    let project: FolderProject
+    let project: ListedProject
     @Binding var showsTasks: Bool
     @Environment(Store.self) private var store
     @State private var showsLog = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        let session = project.sessions.last
-        let live = session.flatMap { store.liveBySession[$0] }
-        let waiting = live?.status == "waiting"
-        let questions = store.projectDecisions(project)
+        let isHere = project.connection == nil
+        let live = project.sessionID.flatMap { store.liveBySession[$0] }
+        let waiting = if case let .elsewhere(project, _) = project { project.waiting } else { live?.status == "waiting" }
+        let questions = store.questions(of: project)
+        let isAway = project.connection.map { $0.state != .connected } == true
         let sending = store.sendingProjects.contains(project.id)
         let draft = Binding(get: { store.projectDrafts[project.id] ?? "" }, set: { store.projectDrafts[project.id] = $0 })
         VStack(alignment: .leading, spacing: 16) {
@@ -223,31 +247,32 @@ private struct ProjectBriefing: View {
                     .help(showsTasks ? "Hide Tasks" : "Show Tasks")
             }
             Divider()
-            if showsLog {
+            if showsLog, case let .here(project) = project {
                 ProjectHistory(project: project)
-            } else if store.projectNeedsInput(project) {
+            } else if let connection = project.connection, isAway {
+                let reason = if case let .refused(reason) = connection.state { reason } else { "Check that it is awake, on Tailscale and has Berth open." }
+                ContentUnavailableView("\(connection.machine.name) Isn’t Connected", systemImage: "desktopcomputer", description: Text(reason)).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if store.needsInput(project) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Needs You").font(.headline)
-                        if let error = live?.turnError { Text(error) }
-                        if waiting {
-                            Label(live?.waitingFor ?? "Answer in \(project.agent.name)", systemImage: "terminal")
-                            Text("Open \(project.agent.name) to respond.").foregroundStyle(.secondary)
-                        }
+                        if isHere, let error = live?.turnError { Text(error) }
+                        if isHere, waiting { Label(live?.waitingFor ?? "Answer in \(project.agentName)", systemImage: "terminal") }
                         ForEach(questions.indices, id: \.self) { index in
                             Text(questions[index]).font(.title3).textSelection(.enabled)
                         }
+                        if waiting { Text("Open \(project.agentName) to respond.").foregroundStyle(.secondary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            } else if let session, store.projectLogs[session] == nil {
-                ContentUnavailableView("Waiting for Transcript", systemImage: "clock", description: Text("Open \(project.agent.name) to check for setup prompts or a missing session."))
+            } else if isHere, let session = project.sessionID, store.projectLogs[session] == nil {
+                ContentUnavailableView("Waiting for Transcript", systemImage: "clock", description: Text("Open \(project.agentName) to check for setup prompts or a missing session.")).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ContentUnavailableView("Nothing Needs You", systemImage: "tray", description: Text(live?.status == "busy" ? "\(project.agent.name) is working." : "Send work below. Decisions will appear here."))
+                ContentUnavailableView("Nothing Needs You", systemImage: "tray", description: Text(live?.status == "busy" ? "\(project.agentName) is working." : "Send work below. Decisions will appear here.")).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let error = store.projectErrors[project.id] { Text(error).foregroundStyle(.secondary) }
             HStack(alignment: .bottom) {
-                TextField("Message \(project.agent.name)…", text: draft, axis: .vertical)
+                TextField("Message \(project.agentName)…", text: draft, axis: .vertical)
                     .lineLimit(1...8)
                     .textFieldStyle(.roundedBorder)
                     .focused($isFocused)
@@ -260,13 +285,13 @@ private struct ProjectBriefing: View {
                 Button(sending ? "Sending…" : "Send") {
                     let text = draft.wrappedValue
                     Task {
-                        let error = await store.sendToProject(project.id, text: text)
+                        let error = await store.send(text, to: project)
                         store.projectErrors[project.id] = error
                         if error == nil, draft.wrappedValue == text { draft.wrappedValue = "" }
                     }
                 }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(sending || waiting || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(sending || waiting || isAway || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .controlSize(.large)
         }
@@ -275,12 +300,13 @@ private struct ProjectBriefing: View {
 
     private var actions: some View {
         HStack {
-            Button("Open \(project.agent.name)", systemImage: "terminal") {
-                if let tab = store.orchestrator(for: project) { store.activate(.tab(tab.id)) }
+            Button("Open \(project.agentName)", systemImage: "terminal") { store.open(project) }
+                .help("Open \(project.agentName)")
+                .disabled(project.connection != nil && project.sessionID == nil)
+            if project.connection == nil {
+                Button(showsLog ? "Briefing" : "Work Log", systemImage: showsLog ? "tray" : "clock.arrow.circlepath") { showsLog.toggle() }
+                    .help(showsLog ? "Briefing" : "Work Log")
             }
-            .help("Open \(project.agent.name)")
-            Button(showsLog ? "Briefing" : "Work Log", systemImage: showsLog ? "tray" : "clock.arrow.circlepath") { showsLog.toggle() }
-                .help(showsLog ? "Briefing" : "Work Log")
         }
     }
 }

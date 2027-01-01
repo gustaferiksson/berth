@@ -720,7 +720,7 @@ enum Snapshot {
         } else if let busySidebar {
             prepareBusySidebar(busySidebar, store: store)
         }
-        prepareSegmentAndRemote(store: store)
+        await prepareSegmentAndRemote(store: store)
         if UserDefaults.standard.bool(forKey: "snapshotShell") {
             try? FileManager.default.removeItem(atPath: NSTemporaryDirectory() + "berth-shell-starts")
             let cwd = store.activeSessions.first?.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path
@@ -902,14 +902,18 @@ enum Snapshot {
         let servers = LanguageServerEntry.configured(UserDefaults.standard.string(forKey: LanguageServerEntry.storageKey))
         let editedServer = UserDefaults.standard.string(forKey: "snapshotEditServer").map { id in servers.first { $0.id == id } ?? LanguageServerEntry(name: "", command: "") }
         let showsStats = UserDefaults.standard.bool(forKey: "snapshotStats")
+        let newProject = UserDefaults.standard.bool(forKey: "snapshotNewProject") ? store.machines.connections.first.flatMap { connection in
+            connection.launchOptions?.agents.first.map { MachineProjectSheet(connection: connection, agent: $0) }
+        } : nil
         let root = editedGroup.map { AnyView(GroupEditor(group: $0).environment(\.ghosttyTheme, store.theme).preferredColorScheme(store.theme.isDark ? .dark : .light)) }
-            ?? editedServer.map { AnyView(LanguageServerEditor(server: $0, servers: .constant(servers)).preferredColorScheme(store.theme.isDark ? .dark : .light)) } ?? AnyView(showsStats ? AnyView(StatsView()) : AnyView(ContentView()))
+            ?? editedServer.map { AnyView(LanguageServerEditor(server: $0, servers: .constant(servers)).preferredColorScheme(store.theme.isDark ? .dark : .light)) }
+            ?? newProject.map { AnyView($0.preferredColorScheme(store.theme.isDark ? .dark : .light)) } ?? AnyView(showsStats ? AnyView(StatsView()) : AnyView(ContentView()))
         // swiftlint:disable:next hosting_without_sizing_options - the offscreen window is sized by setContentSize
         let hosting = NSHostingController(rootView: root.environment(store).environment(\.openURL, store.linkOpeningAction))
         hosting.sceneBridgingOptions = .all
         let window = UnconstrainedWindow(contentViewController: hosting)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        let contentSize = editedGroup != nil || editedServer != nil ? hosting.view.fittingSize : showsStats ? NSSize(width: 960, height: 800) : reviewFolder != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") ? NSSize(width: UserDefaults.standard.object(forKey: "snapshotReviewWidth") == nil ? 1600 : UserDefaults.standard.double(forKey: "snapshotReviewWidth"), height: 900) : NSSize(width: 1200, height: 760)
+        let contentSize = editedGroup != nil || editedServer != nil || newProject != nil ? hosting.view.fittingSize : showsStats ? NSSize(width: 960, height: 800) : reviewFolder != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") ? NSSize(width: UserDefaults.standard.object(forKey: "snapshotReviewWidth") == nil ? 1600 : UserDefaults.standard.double(forKey: "snapshotReviewWidth"), height: 900) : NSSize(width: 1200, height: 760)
         let windowWidth = UserDefaults.standard.double(forKey: "snapshotWindowWidth")
         let windowHeight = UserDefaults.standard.double(forKey: "snapshotWindowHeight")
         window.setContentSize(NSSize(width: windowWidth > 0 ? windowWidth : contentSize.width, height: windowHeight > 0 ? windowHeight : contentSize.height))

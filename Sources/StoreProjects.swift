@@ -127,7 +127,7 @@ extension Store {
             let live = session.flatMap { liveBySession[$0] }
             let waiting = live?.status == "waiting"
             let alerts = [live?.turnError, waiting ? live?.waitingFor ?? "Open the session to respond." : nil].compactMap(\.self)
-            return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + projectDecisions(project), tasks: projectTasks(project), waiting: waiting)
+            return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + projectDecisions(project), tasks: projectTasks(project), waiting: waiting, folder: project.folder, agent: project.agent.rawValue)
         }
     }
 
