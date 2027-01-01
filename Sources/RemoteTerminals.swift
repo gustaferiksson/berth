@@ -63,7 +63,9 @@ final class RemoteTerminals {
             roots: roots,
             repositories: store.repositories.compactMapValues(\.self).filter { listedRoots.contains($0.key) },
             marksReceived: marksReceived,
-            pages: Array(pages.prefix(RemotePage.maxCount))
+            pages: Array(pages.prefix(RemotePage.maxCount)),
+            // swiftlint:disable:next main_thread_file_probe - at most three checks, and an agent installed later shows up without a restart
+            agents: Store.enabledAgents.filter { FileManager.default.fileExists(atPath: store.agentDirectory(for: $0).path) }
         )
     }
 

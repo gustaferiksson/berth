@@ -6,7 +6,8 @@ extension Store {
     func handoffTargets(from tab: Tab?) -> [Agent] {
         guard let tab, isConversationEnabled, tab.kind == .claude, tab.sessionID != nil, tab.agent.harness.readTranscript != nil else { return [] }
 
-        return Agent.allCases.filter { $0 != tab.agent && Self.isEnabled($0) && $0.harness.supports(.conversation) }
+        let agentsThere = machines.connection(for: tab.cwd)?.agents
+        return Agent.allCases.filter { $0 != tab.agent && Self.isEnabled($0) && agentsThere?.contains($0) != false && $0.harness.supports(.conversation) }
     }
 
     func beginHandoff(from id: Tab.ID, to target: Agent) {

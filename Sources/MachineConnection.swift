@@ -34,6 +34,7 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
+    private(set) var agents: [Agent]?
     private(set) var sharesFiles = false
     private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []
@@ -471,6 +472,7 @@ final class MachineConnection: Identifiable {
         if library.marksReceived >= marksSent { unconfirmedMarks = [:] }
         marks = library.marks.merging(unconfirmedMarks.filter { listed.contains($0.key) }) { $1 }
         if home != library.home { home = library.home }
+        if agents != library.agents { agents = library.agents }
         let pages = (library.pages ?? []).prefix(RemotePage.maxCount).filter { listed.contains($0.sessionID) && $0.link != nil }
         if self.pages != pages { self.pages = pages }
     }

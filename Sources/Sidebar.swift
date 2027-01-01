@@ -566,24 +566,23 @@ private struct SidebarList: View, Equatable {
         } header: { expansion in
             SidebarSectionHeader(title: "Terminals", help: "Terminals", count: layout.terminalIDs.count, isExpanded: expansion) {
                 let machines = store.machines.connections
-                SwiftUI.Group {
-                    if machines.isEmpty {
-                        Button("New Terminal", systemImage: "plus") { store.newTerminal() }
-                    } else {
-                        Menu("New Terminal", systemImage: "plus") {
+                HStack(spacing: 0) {
+                    Button("New Terminal", systemImage: "plus") { store.newTerminal() }
+                        .help("New terminal (⌘T)")
+                    if !machines.isEmpty {
+                        Menu("New Terminal on Another Mac", systemImage: "chevron.down") {
                             ForEach(machines) { machine in
                                 Button("New Terminal on \(machine.machine.name)") { machine.home.map { store.newTerminal(in: $0) } }
                                     .disabled(machine.state != .connected || machine.home == nil)
                             }
-                        } primaryAction: {
-                            store.newTerminal()
                         }
                         .menuStyle(.button)
                         .menuIndicator(.hidden)
+                        .imageScale(.small)
                         .fixedSize()
+                        .help("New terminal on another Mac")
                     }
                 }
-                .help("New terminal (⌘T)")
                 .labelStyle(.iconOnly)
                 .buttonStyle(HeaderButtonStyle())
             }
