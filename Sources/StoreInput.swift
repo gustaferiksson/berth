@@ -38,7 +38,7 @@ extension Store {
 
         guard let opened = tabs.first(where: { $0.id == tabID }), opened.sessionID == nil, opened.agent.harness.claimsNewSession else { return .refused("The session has already started, so the message wasn’t sent. Try again.") }
 
-        return await deliver(text, files: files, to: opened) { nil }
+        return await deliver(text, files: files, to: opened) { refusalWhileWaiting(key) }
     }
 
     private func deliver(_ text: String, files: [URL], to opened: Tab, refusal: () -> InputOutcome?) async -> InputOutcome {
@@ -244,6 +244,7 @@ extension Store {
         if let read = screenApproval(for: live), let shown = tab.input.visibleLines.map(ClaudeScreenDialog.approval), shown != read {
             switch (read, shown) {
             case (.question, .unrepresentable), (.loading, .unrepresentable), (.unrepresentable, .unrepresentable): break // a half-typed answer reads as unrepresentable
+            case _ where harness.agent != .claude: break // only asks about the folder, and a terminal sized by another Mac garbles the words
 
             default:
                 screenApprovals[sessionID] = (waitingSince, shown)
