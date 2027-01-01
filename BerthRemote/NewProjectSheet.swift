@@ -43,7 +43,7 @@ struct NewProjectSheet: View {
                     } header: {
                         Text("Folder")
                     } footer: {
-                        Text("\(agent?.name ?? "The agent") works in this folder. It is often the parent of several repositories.")
+                        Text("\(agent?.name ?? "The agent") works in this folder and won’t ask whether you trust it. It is often the parent of several repositories.")
                     }
                     if let error {
                         Section { Label(error, systemImage: "exclamationmark.triangle") }

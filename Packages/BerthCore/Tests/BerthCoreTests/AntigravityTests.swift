@@ -190,8 +190,8 @@ struct AntigravityTests {
             #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --model fixture-model-high --effort high ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
             #expect(Harness.antigravity.command(start, LaunchOptions(model: "two words; echo fixture")) == plain)
         }
-        #expect(Harness.antigravity.command(.attach, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)
-        #expect(Harness.antigravity.command(.resume, options) == #"/bin/zsh -ilc 'agy ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} --conversation "$BERTH_SESSION_ID" ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
+        #expect(Harness.antigravity.command(.attach, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} || exec /bin/zsh -il'"#)
+        #expect(Harness.antigravity.command(.resume, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} ${BERTH_PROMPT:+-i} ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
     }
 
     @Test func passesTheOpeningPromptAsOneArgumentOnlyWhenPresent() async throws {

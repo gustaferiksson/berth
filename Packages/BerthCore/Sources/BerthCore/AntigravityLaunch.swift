@@ -15,7 +15,7 @@ public enum AntigravityLaunch {
             return "/bin/zsh -ilc '\(launch)\(model)\(effort)\(mode)\(settings)\(prompt) || exec /bin/zsh -il'"
         }
 
-        return "/bin/zsh -ilc 'agy\(start == .resume ? settings : "") --conversation \"$\(ClaudeLaunch.sessionVariable)\"\(start == .resume ? prompt : "") || exec /bin/zsh -il'"
+        return "/bin/zsh -ilc 'agy --conversation \"$\(ClaudeLaunch.sessionVariable)\"\(settings)\(start == .resume ? prompt : "") || exec /bin/zsh -il'"
     }
 
     public static func trustingSettings(for folder: String, start: LaunchStart) -> String {

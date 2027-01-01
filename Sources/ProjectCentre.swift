@@ -172,6 +172,7 @@ private struct NewProjectButton: View {
                 }
             }
         }
+        .fileDialogMessage("\(agent.name) works in this folder and won’t ask whether you trust it.")
         .sheet(isPresented: Binding(get: { elsewhere != nil }, set: { if !$0 { elsewhere = nil } })) {
             if let elsewhere { MachineProjectSheet(connection: elsewhere.connection, agent: elsewhere.agent) }
         }

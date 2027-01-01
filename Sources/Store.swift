@@ -2048,7 +2048,7 @@ final class Store {
         let id = existing ?? UUID()
         let mcp = control.mcpEnvironment(for: agent)
         let chosen = options ?? LaunchChoice(agent: agent).options
-        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
+        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder || folderProjects.contains { $0.folder == cwd && $0.agent == agent })
         #if DEBUG
         if opensAreProbed {
             probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))
@@ -2065,7 +2065,7 @@ final class Store {
         if let variable = start == .resume ? AntigravityLaunch.promptVariable : harness.launchPromptVariable, let prompt, start != .attach {
             environment[variable] = prompt
         }
-        if agent == .antigravity, options.trustsFolder, start != .attach {
+        if agent == .antigravity, options.trustsFolder {
             environment[AntigravityLaunch.settingsVariable] = AntigravityLaunch.trustingSettings(for: cwd, start: start)
         }
         if agent == .codex, options.trustsFolder, start != .attach {
