@@ -145,6 +145,7 @@ final class RemoteServer {
 
         if token != self.token {
             for client in clients.values { client.connection.cancel() }
+            if !self.token.isEmpty { push.forgetDevices() }
             self.token = token
         }
         guard listener == nil else { return }

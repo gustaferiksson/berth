@@ -106,18 +106,18 @@ extension Store {
         applyGroups()
     }
 
-    func deliver(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval = 60) async {
+    func deliver(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval = 60, sends: Bool = true) async {
         let deadline = Date.now + seconds
         while let tab = tabs.first(where: { $0.id == id }) {
             guard !Task.isCancelled else { return }
 
-            if let sessionID = tab.sessionID {
+            if sends, let sessionID = tab.sessionID {
                 if case .refused = await submit(prompt, files: [], to: sessionID), !Task.isCancelled { draftPrompt(prompt, in: id) }
                 return
             }
             if tab.agent == .codex, CodexRunState(title: tab.label.title) == .ready {
                 tab.input.paste(text: prompt)
-                guard await (try? Task.sleep(for: .milliseconds(300))) != nil else { return }
+                guard sends, await (try? Task.sleep(for: .milliseconds(300))) != nil else { return }
 
                 tab.input.sendKey(TerminalKeyPress(.enter))
                 return
