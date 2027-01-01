@@ -102,6 +102,7 @@ final class RemoteSessions {
             return await encoded(reader.stopTask(writing: output, live: live))
 
         case let .stopShell(id):
+            if let tab, await store.stopTerminalTask(id, of: tab) { return await encoded(true) }
             guard let live else { return nil }
 
             return await encoded(reader.stopShell(id, live: live))

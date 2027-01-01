@@ -127,13 +127,19 @@ extension Store {
         if !Task.isCancelled, tabs.contains(where: { $0.id == id }) { draftPrompt(prompt, in: id) }
     }
 
-    // Claude asks before it loads a server that is not on the channel allowlist, and Berth's own server never is
-    func confirmDevelopmentChannels(in id: Tab.ID) async {
+    // Claude asks before it loads a server that is not on the channel allowlist, and Berth's own server never is.
+    // It has no launch option that trusts a folder, and that question starts on No.
+    func answerClaudeStart(in id: Tab.ID, trustsFolder: Bool) async {
         let deadline = Date.now + 300
         while Date.now < deadline, let tab = tabs.first(where: { $0.id == id }), tab.sessionID.flatMap({ liveBySession[$0] }) == nil {
-            if let lines = tab.input.visibleLines, ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
+            let lines = tab.input.visibleLines ?? []
+            if ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
                 tab.input.sendKey(TerminalKeyPress(.enter))
                 return
+            }
+            if trustsFolder, let isSelected = ClaudeScreenDialog.selectsFolderTrust(lines) {
+                tab.input.sendKey(TerminalKeyPress(isSelected ? .enter : .arrowDown))
+                try? await Task.sleep(for: .seconds(1))
             }
             guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }
         }

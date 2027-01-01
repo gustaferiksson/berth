@@ -262,6 +262,12 @@ extension Store {
         }.value
     }
 
+    func stopTerminalTask(_ id: String, of tab: Tab) async -> Bool {
+        guard await terminalTasks(of: tab).contains(where: { $0.id == id }) else { return false }
+
+        return await Task.detached { await ProcessAncestry.stopTerminalTask(id) }.value
+    }
+
     func foreground(ofSession sessionID: String) async -> ProcessShells.Foreground? {
         guard let live = liveBySession[sessionID], live.status == "busy", live.pid > 1 else { return nil }
 

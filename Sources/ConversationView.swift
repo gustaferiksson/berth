@@ -654,15 +654,16 @@ struct ConversationTurnView: View, Equatable {
         } else {
             turn.parts
         }
-        let workCount = parts.count { $0.isWork }
         let openCall = isFinished ? nil : turn.openCall
         let partPieces = parts.map { part -> ConversationTurnPiece in
             let view = ConversationPartView(part: part, tasks: tasks, details: details, openCall: part.id == parts.last?.id ? openCall : nil, isWaiting: waitingFor != nil)
-            guard case let .work(calls) = part, !turn.isInterrupted, calls.first?.isFailed != true else { return .part(view) }
+            guard case let .work(calls) = part else { return .part(view) }
 
             let live = calls.last.flatMap { $0.id == openCall?.id ? $0 : nil }
+            guard let label = turn.foldLabel(for: calls, live: live, isWaiting: waitingFor != nil, isFinished: isFinished) else { return .part(view) }
+
             let state: ConversationToolState = live == nil ? .finished : waitingFor != nil ? .waiting : .running
-            return .fold(view, label: foldLabel(calls: calls, live: live, workCount: workCount), state: state, images: calls.flatMap { $0.result?.imageRefs ?? [] })
+            return .fold(view, label: label, state: state, images: calls.flatMap { $0.result?.imageRefs ?? [] })
         }
         let notice = turn.notice.flatMap { notice in turn.noticeSymbol.map { ConversationTurnPiece.notice(notice, symbol: $0) } }
         let prompt = turn.prompt.map { ConversationTurnPiece.prompt($0, selectionID: "prompt:\(turn.id)", isShellRunning: turn.parts.isEmpty) }
@@ -678,16 +679,6 @@ struct ConversationTurnView: View, Equatable {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(pieces) { ConversationTurnPieceView(piece: $0, reviewChanges: reviewChanges) }
         }
-    }
-
-    private func foldLabel(calls: [ToolCall], live: ToolCall?, workCount: Int) -> String {
-        if let live {
-            return waitingFor != nil ? (live.use.name == "AskUserQuestion" ? "Waiting for your answer" : "Waiting for approval") : "\(live.verb.present) \(live.subject)"
-        }
-
-        guard isFinished, workCount == 1 else { return ToolCall.summary(of: calls) }
-
-        return turn.duration.map { "Worked for \($0.formatted(elapsedFormat))" } ?? "Worked"
     }
 }
 

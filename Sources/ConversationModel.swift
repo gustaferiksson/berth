@@ -171,14 +171,15 @@ final class ConversationModel {
     }
 
     var processShellIDs: Set<String> {
-        Set(processShells.map(\.id)).subtracting(transcriptTasks.map(\.id))
+        Set((processShells + shellTasks).map(\.id)).subtracting(transcriptTasks.map(\.id))
     }
 
     func stopProcessShell(_ id: String) {
-        guard let reader, let live = store.liveBySession[reader.sessionID] else { return }
+        guard let reader, let live = store.liveBySession[reader.sessionID], let tab = store.tabs.first(where: { $0.id == tabID }) else { return }
 
         Task {
-            _ = await reader.stopShell(id, live: live)
+            if await !store.stopTerminalTask(id, of: tab) { _ = await reader.stopShell(id, live: live) }
+            await refreshProcesses()
             refresh()
         }
     }

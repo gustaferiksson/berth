@@ -197,7 +197,7 @@ public struct Harness: Sendable {
         locateSubagent: CodexSubagents.locate,
         readSubagentTranscript: CodexTranscript.read,
         summaryContext: CodexModels.context,
-        readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil },
+        readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host", "berth-cli"]) : nil },
         modelSwitching: ModelSwitching(list: CodexModels.choices, action: CodexModels.switchAction, savesDefault: false),
         modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan"])),
         readMode: CodexRollout.mode,

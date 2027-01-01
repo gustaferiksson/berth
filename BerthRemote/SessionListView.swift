@@ -526,6 +526,7 @@ private struct SessionRow: View {
         let agent = (session.agent ?? .legacyClaude).name
         let hasTriage = client.features.contains(RemoteTriageFeature.name)
         let isDone = groupID == RemoteTriageFeature.doneGroupID
+        let canMarkDone = !["busy", "waiting"].contains(session.status)
         let isSnoozed = groupID == RemoteTriageFeature.snoozedGroupID
         let toggleFlag = session.isFlagged == true ? RemoteSessionAction.unflag : .flag
         let isCard = ["attention", "active", "recent:active"].contains(groupID)
@@ -559,7 +560,7 @@ private struct SessionRow: View {
             if isDone, hasTriage {
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
                     .tint(.green)
-            } else if session.status == nil {
+            } else if canMarkDone {
                 Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
                     .tint(.green)
             }
@@ -600,7 +601,7 @@ private struct SessionRow: View {
             if isDone, hasTriage {
                 Divider()
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
-            } else if session.status == nil {
+            } else if canMarkDone {
                 Divider()
                 Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
             }
