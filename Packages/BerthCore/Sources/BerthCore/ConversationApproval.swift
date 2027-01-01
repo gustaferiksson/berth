@@ -46,7 +46,7 @@ public enum PendingApproval: Codable, Equatable, Sendable {
 
     public static func resolve(waitingFor: String?, call: ToolCall?) -> Self {
         guard let waitingFor, waitingFor == WaitingReason.permissionPrompt || WaitingReason.inputNeeded.contains(waitingFor) else { return .unrepresentable(reason: "waitingFor \(waitingFor ?? "none")") }
-        guard let call else { return .loading }
+        guard let call, waitingFor != WaitingReason.startQuestion else { return .loading }
 
         let name = call.use.name ?? ""
         guard WaitingReason.isAnswerable(waitingFor, tool: name) else { return .unrepresentable(reason: "waitingFor \(waitingFor) for \(name)") }

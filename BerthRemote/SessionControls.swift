@@ -38,7 +38,7 @@ struct SessionControls: View {
                     agent: session?.agent ?? .legacyClaude,
                     isWorking: session?.status == "busy",
                     declining: session.flatMap { waiting in
-                        guard waiting.status == "waiting", waiting.waitingFor != "needs input" else { return nil }
+                        guard waiting.status == "waiting", waiting.waitingFor != WaitingReason.startQuestion else { return nil }
                         guard waiting.agent?.approvalKeys != nil else { return waiting }
 
                         return approvalCall(for: waiting).flatMap { $0.use.name == "AskUserQuestion" ? nil : waiting }
@@ -84,7 +84,7 @@ private struct ApprovalCard: View {
         let single = questions.flatMap { $0.count == 1 && !$0[0].isMultiSelect && $0[0].options.allSatisfy { $0.preview == nil } ? $0[0] : nil }
         let canStep = client.features.contains(RemoteQuestionsFeature.name)
         let plan = input?["plan"] as? String
-        let canDismiss = (agent.approvalKeys?.deny ?? .escape) == .escape
+        let canDismiss = (agent.approvalKeys?.deny ?? .escape) == .escape && session.waitingFor != WaitingReason.startQuestion
         let target = pendingCall.flatMap { $0.use.command ?? $0.use.filePath ?? input?["url"] as? String ?? $0.use.text }
 
         let card = VStack(alignment: .leading, spacing: 12) {
@@ -199,7 +199,7 @@ private struct ApprovalCard: View {
                         try? await Task.sleep(for: .seconds(5))
                         if !Task.isCancelled { client.reportBlocked("\(agent.name) is waiting for an answer on your Mac") }
                     }
-                if session.waitingFor != "needs input", agent.approvalKeys == nil {
+                if session.waitingFor != WaitingReason.startQuestion, agent.approvalKeys == nil {
                     CardButtons { Button("Dismiss", action: deny) }
                 }
             }

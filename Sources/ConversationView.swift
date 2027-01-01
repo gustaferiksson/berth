@@ -70,7 +70,7 @@ struct ConversationView: View {
         let terminalReason = (harness.liveSource == .sessionFiles || live != nil) && model.hasLoaded ? ConversationFallback.terminalReason(live: live, approval: resolvedApproval, tabAge: now.timeIntervalSince(tab.opened), detailObservedAt: detailObservedAt, now: now) : nil
         let needsTerminal = isShown && terminalReason != nil
 
-        let canDeny = harness.approvalKeys.deny == .escape || approval?.isPermission == true
+        let canDeny = (harness.approvalKeys.deny == .escape || approval?.isPermission == true) && live?.waitingFor != WaitingReason.startQuestion
         let denial = canDeny ? waiting : nil
 
         findable(keyboard(transcript(isWorking: isWorking, showsStatus: isBusy, waitingFor: waitingFor, since: since), approval: approval, waiting: waiting))
@@ -402,7 +402,7 @@ struct ConversationView: View {
         let isQuestionSet = if case .questions? = approval { true } else { false }
         let focusesTranscript = isReadOnly || isActionable && isDraftEmpty && !isQuestionSet
         let keys = tab.agent.harness.approvalKeys
-        let canDeny = keys.deny == .escape || approval?.isPermission == true
+        let canDeny = (keys.deny == .escape || approval?.isPermission == true) && waiting?.waitingFor != WaitingReason.startQuestion
 
         return content
             .focusable()

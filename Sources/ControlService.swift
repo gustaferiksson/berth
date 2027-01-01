@@ -641,7 +641,7 @@ final class ControlService {
                 state = live.controlState
                 sawWorking = sawWorking || state == "working"
                 if live.status == "waiting" {
-                    pendingTurns[id] = nil
+                    if live.waitingFor != WaitingReason.startQuestion { pendingTurns[id] = nil }
                     guard let url = await transcriptURL(of: tab) else { return ControlResponse(text: state, state: state, pending: live.waitingFor) }
 
                     return await ControlResponse(text: state, state: state, pending: pendingQuestion(of: tab, live: live, transcript: url))

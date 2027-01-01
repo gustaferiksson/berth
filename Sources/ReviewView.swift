@@ -1373,7 +1373,7 @@ extension Store {
             model.notice = "\(refusal); comments kept"
             return false
         }
-        guard liveBySession[sessionID] != nil, let terminal = tab(forSession: sessionID)?.terminal, terminal.paste(text: prompt) else {
+        guard hasStarted(sessionID), let terminal = tab(forSession: sessionID)?.terminal, terminal.paste(text: prompt) else {
             model.notice = "The agent isn’t running in this tab; comments kept"
             return false
         }
@@ -1389,7 +1389,7 @@ extension Store {
             draftPrompt(prompt, in: tab.id)
             return
         }
-        guard liveBySession[sessionID] != nil, let terminal = tab(forSession: sessionID)?.terminal, terminal.paste(text: prompt) else {
+        guard hasStarted(sessionID), let terminal = tab(forSession: sessionID)?.terminal, terminal.paste(text: prompt) else {
             model.notice = "The agent isn’t running in this tab"
             return
         }

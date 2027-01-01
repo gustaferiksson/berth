@@ -249,6 +249,7 @@ final class Store {
     var confirmingUnload: PendingUnload?
     var confirmingMove: PendingMove?
     @ObservationIgnored var movingSessionIDs: Set<String> = []
+    @ObservationIgnored var startingSessions: [String: LiveSession] = [:]
     @ObservationIgnored var stoppedChildren = Set<String>()
     private(set) var preparingPullRequests = Snapshot.fixturePreparingPullRequests
     @ObservationIgnored private var pullRequestPreparation: Task<Void, Never>?
@@ -1252,7 +1253,7 @@ final class Store {
                 return LiveProbe.Tab(sessionID: sessionID, cwd: tab.cwd, terminalTitle: tab.label.title, opened: tab.opened, transcript: transcript, interruptedAt: interruptedAt[sessionID])
             } : []
             return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs))
-        }
+        } + startingSessions.values
         let byID = compactions.marking(Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }) { index.url(ofSession: $0) }.mapValues { live in
             guard live.turnError == nil, live.activity == .idle, let turnError = sessionsByID[live.sessionId]?.turnError else { return live }
 
@@ -2086,7 +2087,7 @@ final class Store {
             tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: surface.view, host: surface.host, isHosted: launch.isHosted))
         }
         applyConversationView(to: id, agent: agent, saved: existing.map { conversationTabIDs.contains($0) })
-        if agent == .claude, options.berthChannels || options.trustsFolder, start != .attach { Task { await answerClaudeStart(in: id, trustsFolder: options.trustsFolder) } }
+        if agent == .claude, start != .attach { Task { await answerClaudeStart(in: id, trustsFolder: options.trustsFolder) } }
         if selectsTab {
             selectedTabID = id
             recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
@@ -2137,8 +2138,8 @@ final class Store {
 
     private func paste(_ prompt: String, intoStartingSession sessionID: String, tab id: Tab.ID) async {
         let deadline = Date.now + 120
-        while liveBySession[sessionID].map({ $0.status == "waiting" }) ?? true {
-            guard Date.now < deadline, tabs.contains(where: { $0.id == id }), await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }
+        while !hasStarted(sessionID) || liveBySession[sessionID]?.status == "waiting" {
+            guard Date.now < deadline || startingSessions[sessionID] != nil, tabs.contains(where: { $0.id == id }), await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }
 
             refreshLive()
         }

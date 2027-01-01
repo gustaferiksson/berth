@@ -1331,8 +1331,10 @@ final class RemoteServer {
         let harness = agent.harness
         let index = store.sessionIndex(for: agent)
         guard let readTranscript = harness.readTranscript, let url = index.url(ofSession: sessionID) else {
-            if client.end == nil { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], dequeued: nil, activity: nil, earlierStart: nil)), to: client.connection) }
+            let activity = approval(of: sessionID).map { RemoteActivity(tasks: [], context: nil, approval: $0) }
+            if client.end == nil || activity != client.sentActivity { send(try? JSONEncoder().encode(RemoteServerMessage.transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: [], dequeued: nil, activity: activity, earlierStart: nil)), to: client.connection) }
             clients[id]?.end = 0
+            clients[id]?.sentActivity = activity
             return
         }
 
@@ -1377,7 +1379,7 @@ final class RemoteServer {
         }.value
         guard let current = clients[id] else { return }
 
-        let dialog = live.flatMap { live in store.screenApproval(for: live)?.remoteCall.map { RemoteApproval(call: $0, waitingSince: live.statusUpdatedAt) } }
+        let dialog = approval(of: sessionID)
         let report = transcriptReport?.adding(tab.map { store.runningTerminalTasks(of: $0.id).map(RemoteTask.init(terminal:)) } ?? [], approval: dialog)
         let readMilliseconds = Int((ContinuousClock.now - began) / .milliseconds(1))
         if let chunk {
@@ -1408,6 +1410,12 @@ final class RemoteServer {
             }
         }
         if current.needsRead || chunk != nil && report == nil { await streamTranscript(to: id) }
+    }
+
+    private func approval(of sessionID: String) -> RemoteApproval? {
+        guard let live = store.liveBySession[sessionID], let call = store.screenApproval(for: live)?.remoteCall else { return nil }
+
+        return RemoteApproval(call: call, waitingSince: live.statusUpdatedAt)
     }
 
     private func submit(_ text: String, attachments: [String], in sessionID: String, from connection: NWConnection) async {

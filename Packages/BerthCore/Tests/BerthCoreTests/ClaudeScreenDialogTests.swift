@@ -5,6 +5,25 @@ import Testing
 struct ClaudeScreenDialogTests {
     private let prompt = ["❯ Ask me which lunch to", "  order. 1. Soup is fine.", "", "⏺ Working · 3s…", ""]
 
+    @Test func folderTrustIsAQuestionWithNoSelected() {
+        let dialogs = [
+            ([" Trust this folder?", "", " /Users/maria", "", " This is your home folder, so Yes lasts for this session only.", "", " Files here can run code without asking. Learn more", "", " ❯ No, exit", "   Yes, I trust this folder"],
+             "Trust this folder?\n/Users/maria\nThis is your home folder, so Yes lasts for this session only.\nFiles here can run code without asking.", ["No, exit", "Yes, I trust this folder"]),
+            ([" Trust this repository?", "", " │ /Projects/harbor-log", " │ Opened from /Projects/harbor-", " │ log.worktrees/tides", "", " Files here can run code without", " asking.", " Learn more", "", " ❯ No, exit", "", "   Yes, I trust this repository and", "   my home folder"],
+             "Trust this repository?\n/Projects/harbor-log\nOpened from /Projects/harbor-log.worktrees/tides\nFiles here can run code without asking.", ["No, exit", "Yes, I trust this repository and my home folder"]),
+        ]
+        for (dialog, text, options) in dialogs {
+            let screen = ["~ claude", "──────────────────────────────"] + dialog + ["", " enter to confirm · esc to", " cancel"]
+            #expect(ClaudeScreenDialog.approval(lines: screen) == .question(text, options.map { .init(label: $0, detail: nil) }, takesText: false))
+            #expect(ClaudeScreenDialog.selectedOption(lines: screen) == 1)
+            #expect(ClaudeScreenDialog.selectedOption(lines: screen.map { $0.hasPrefix(" ❯ No") ? "   No, exit" : $0.replacing("   Yes, ", with: " ❯ Yes, ") }) == 2)
+
+            let declined = screen + ["Claude Code didn't start because t", "his folder isn't trusted."]
+            #expect(ClaudeScreenDialog.declinedFolderTrust(declined) && !ClaudeScreenDialog.declinedFolderTrust(screen))
+            #expect(ClaudeScreenDialog.selectedOption(lines: declined) == nil)
+        }
+    }
+
     @Test func folderTrustReportsWhetherYesIsSelected() {
         let question = ["", " Trust this folder?", "", " /Projects/harbor-log", "", " Files here can run code without asking.", ""]
         #expect(ClaudeScreenDialog.selectsFolderTrust(question + [" ❯ No, exit", "", "   Yes, I trust this folder"]) == false)
