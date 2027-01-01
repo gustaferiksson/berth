@@ -37,7 +37,7 @@ TWELVE="README.md$(for n in $(seq -w 1 11); do printf '|ledger-%s.txt' "$n"; don
 
 COMMON="-AppleInterfaceStyle Dark -languageServersEnabled NO -snapshotAudit YES -sidebarPosition left -reviewTerminalBelow NO ${ARGS:-}"
 CONV="-snapshotConversation YES -conversationEnabled YES -reviewEnabled NO"
-TASKS="-snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES"
+TASKS="-snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES -conversationDefaultView conversation"
 REVIEW="-snapshotReview $REPO -reviewEnabled YES"
 PR="-snapshotReviewPullRequest work/export -snapshotReviewIssue YES -snapshotReviewScope pullRequests"
 
@@ -62,6 +62,7 @@ screen conversation-narrow .conversation.png ComposerTextView $NARROW "$CONV -sn
 screen sessions-task "" ComposerTextView $WIDTH "$TASKS -reviewEnabled NO"
 screen sessions-busy "" VisibleDropTerminalView $WIDTH "-snapshotBusySidebar YES -snapshotSelectSession busy-web-needs"
 screen terminals "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment terminals"
+screen projects "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects"
 screen issues "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment issues -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen prs "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment prs -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen pr-page "" VisibleDropTerminalView $WIDTH "$REVIEW $PR -snapshotReviewPullRequestDetails YES"

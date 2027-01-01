@@ -34,6 +34,8 @@ enum SidebarSegment: String, CaseIterable, Identifiable {
 }
 
 extension Store {
+    var showsSessionContent: Bool { selectedProject == nil && sidebarSegment.itemKind == nil }
+
     var knownRepositories: [String] {
         Array(Set(repositories.values.compactMap(\.self)))
     }
@@ -45,6 +47,8 @@ extension Store {
 
     func sidebarSegmentDidChange(from previous: SidebarSegment) {
         guard sidebarSegment != previous else { return }
+
+        selectedProject = nil
 
         if persistsTabs { UserDefaults.standard.set(sidebarSegment.rawValue, forKey: "sidebarSegment") }
         guard let kind = sidebarSegment.itemKind else { return }
@@ -68,6 +72,7 @@ extension Store {
     }
 
     func revealSidebarSegment(of item: SidebarItem) {
+        selectedProject = nil
         if case let .tab(id) = item, terminals.contains(where: { $0.id == id }) {
             sidebarSegment = .terminals
         } else if sidebarSegment != .sessions {

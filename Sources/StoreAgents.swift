@@ -26,6 +26,23 @@ extension Store {
         return chosen.flatMap { enabled.contains($0) ? $0 : nil } ?? enabled.first ?? .claude
     }
 
+    func launchAgents(on connection: MachineConnection?) -> [Agent] {
+        Self.enabledAgents.filter { connection?.agents?.contains($0) != false }
+    }
+
+    func defaultAgent(on connection: MachineConnection?) -> Agent {
+        let agents = launchAgents(on: connection)
+        let preferred = connection?.launchOptions.flatMap { Agent(rawValue: $0.defaultAgent) } ?? Self.defaultAgent
+        return agents.contains(preferred) ? preferred : agents.first ?? preferred
+    }
+
+    func launchModels(of agent: Agent, on connection: MachineConnection?) -> [LaunchModel] {
+        guard let connection else { return launchModels[agent] ?? [] }
+
+        let there = connection.launchOptions?.agents.first { $0.id == agent.rawValue }
+        return there?.models?.map { LaunchModel(slug: $0.slug, title: $0.title, efforts: $0.efforts) } ?? []
+    }
+
     func loadLaunchModels(_ agent: Agent) async {
         guard launchModels[agent]?.isEmpty != false else { return }
 

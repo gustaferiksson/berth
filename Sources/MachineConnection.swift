@@ -35,6 +35,7 @@ final class MachineConnection: Identifiable {
     private(set) var state = State.connecting
     private(set) var home: String?
     private(set) var agents: [Agent]?
+    private(set) var launchOptions: RemoteLaunchOptions?
     private(set) var sharesFiles = false
     private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []
@@ -362,7 +363,7 @@ final class MachineConnection: Identifiable {
 
     private func apply(_ message: RemoteServerMessage) {
         switch message {
-        case let .sessions(_, _, features):
+        case let .sessions(_, _, features, _):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
                 dropOpenWork()
@@ -397,6 +398,7 @@ final class MachineConnection: Identifiable {
             if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
             if features?.contains(RemoteSessionUpdate.feature) == true { send(RemoteClientMessage.sessionUpdates) }
             if features?.contains(RemoteCodexUsageFeature.name) == true { send(RemoteClientMessage.codexUsage) }
+            if features?.contains(RemoteLaunchOptions.feature) == true { send(RemoteClientMessage.launchOptions) }
             guard features?.contains(TunnelFrame.feature) == true else { return }
 
             tunnel.isConnected = true
@@ -421,6 +423,9 @@ final class MachineConnection: Identifiable {
 
         case let .accessRequests(requests) where state == .connected:
             onAccessRequests(requests)
+
+        case let .launchOptions(options):
+            launchOptions = options
 
         case let .codexUsage(usage):
             codexUsage = usage

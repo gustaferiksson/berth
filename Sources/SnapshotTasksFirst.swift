@@ -195,7 +195,7 @@ struct SnapshotTasksFirst {
             check("delegates stay out of activity filters and unread state", !store.isUnread(session)
                 && [SidebarStatus.working, .needsYou, .unread, .shell].allSatisfy { !store.matchesStatus($0, session) })
         }
-        if case let .sessions(groups, _, _) = store.remote.sessionsMessage {
+        if case let .sessions(groups, _, _, _) = store.remote.sessionsMessage {
             check("the remote session list has no delegates", fixtures.isDisjoint(with: groups.flatMap(\.sessions).map(\.id)))
         }
     }
@@ -209,7 +209,7 @@ struct SnapshotTasksFirst {
         check("the taken-over child has no row of its own and marks its parent", !listed(all).contains("b4") && !listed(working).contains("b4")
             && !tabRows(all).contains(child.id) && !store.sidebarOrderedTabs.contains { $0.id == child.id }
             && store.takenOverDelegates(of: "b1").map(\.id) == [.session("b4")])
-        if case let .sessions(groups, _, _) = store.remote.sessionsMessage {
+        if case let .sessions(groups, _, _, _) = store.remote.sessionsMessage {
             check("the remote session list has no taken-over child", !groups.flatMap(\.sessions).contains { $0.id == "b4" })
         }
 

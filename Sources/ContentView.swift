@@ -10,12 +10,17 @@ enum SidebarPosition: String {
 }
 
 struct ContentView: View {
+    @AppStorage(GeneralSettings.localProjectsKey) private var projectsEnabled = false
     @Environment(Store.self) private var store
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        WindowLayout(showsItems: store.sidebarSegment.itemKind != nil, browserURL: store.isBrowserShown ? store.browser.shownTab?.url : nil)
+        WindowLayout(showsItems: !store.showsSessionContent, browserURL: store.isBrowserShown ? store.browser.shownTab?.url : nil)
             .equatable()
+            .onChange(of: projectsEnabled, initial: true) {
+                store.localProjectsEnabled = projectsEnabled
+                if !projectsEnabled { store.selectedProject = nil }
+            }
     }
 }
 
@@ -92,17 +97,19 @@ private struct WindowLayout: View, Equatable {
                 .allowsHitTesting(!showsItems)
                 .accessibilityHidden(showsItems)
                 .overlay {
-                    if showsItems || hasShownItems {
+                    let showsList = store.sidebarSegment.itemKind != nil
+                    if showsList || hasShownItems {
                         ItemsCentre()
                             .hotReloadable()
-                            .opacity(showsItems ? 1 : 0)
-                            .allowsHitTesting(showsItems)
-                            .accessibilityHidden(!showsItems)
-                            .disabled(!showsItems)
+                            .opacity(showsList ? 1 : 0)
+                            .allowsHitTesting(showsList)
+                            .accessibilityHidden(!showsList)
+                            .disabled(!showsList)
+                            .onAppear { hasShownItems = true }
                     }
-                }
-                .onChange(of: showsItems, initial: true) {
-                    if showsItems { hasShownItems = true }
+                    if store.selectedProject != nil {
+                        ProjectCentre()
+                    }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
                 .modifier(PanelColumnInsets(sessionsWidth: sessionsWidth, isTrailing: isTrailing, panelWidth: panelSidebarWidth, showsItems: showsItems))
@@ -399,7 +406,7 @@ private struct WindowTitle: View {
 
     var body: some View {
         if showsItems {
-            Color.clear.navigationTitle(store.itemLists.query.scope.title).navigationSubtitle("")
+            Color.clear.navigationTitle(store.selectedProject != nil ? "Projects" : store.itemLists.query.scope.title).navigationSubtitle("")
         } else if let selected = store.tabs.first(where: { $0.id == store.selectedTabID }), !store.isHarborShown {
             TabTitle(tab: selected, sessionTitle: store.sessionTitle(of: selected))
         } else {

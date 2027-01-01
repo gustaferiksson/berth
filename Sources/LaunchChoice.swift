@@ -6,10 +6,11 @@ struct LaunchChoice: Equatable {
     var model: String
     var effort: String
 
-    init(agent: Agent = Store.defaultAgent) {
+    init(agent: Agent = Store.defaultAgent, on connection: MachineConnection? = nil) {
+        let there = connection?.launchOptions?.agents.first { $0.id == agent.rawValue }
         self.agent = agent
-        model = UserDefaults.standard.string(forKey: "launchModel.\(agent.rawValue)") ?? ""
-        effort = UserDefaults.standard.string(forKey: "launchEffort.\(agent.rawValue)") ?? ""
+        model = (connection == nil ? UserDefaults.standard.string(forKey: "launchModel.\(agent.rawValue)") : there?.defaultModel) ?? ""
+        effort = (connection == nil ? UserDefaults.standard.string(forKey: "launchEffort.\(agent.rawValue)") : there?.defaultEffort) ?? ""
     }
 
     var options: LaunchOptions {
@@ -30,8 +31,9 @@ struct LaunchChip: View {
     @Binding var choice: LaunchChoice
     let agents: [Agent]
     let store: Store
+    var connection: MachineConnection?
 
-    private var models: [LaunchModel] { store.launchModels[choice.agent] ?? [] }
+    private var models: [LaunchModel] { store.launchModels(of: choice.agent, on: connection) }
 
     private var modelTitle: String {
         models.first { $0.slug == choice.model }?.title ?? (choice.model.isEmpty ? "Default" : choice.model)
@@ -39,7 +41,7 @@ struct LaunchChip: View {
 
     var body: some View {
         Menu {
-            LaunchChoiceMenu(choice: $choice, agents: agents, models: models)
+            LaunchChoiceMenu(choice: $choice, agents: agents, models: models, connection: connection)
         } label: {
             HStack(spacing: 5) {
                 Image(choice.agent.harness.asset)
@@ -75,6 +77,8 @@ struct LaunchChip: View {
         .accessibilityLabel("Agent and model")
         .accessibilityValue("\(choice.agent.name), \(modelTitle)\(choice.effort.isEmpty ? "" : ", \(choice.effort) effort")")
         .task(id: choice.agent) {
+            guard connection == nil else { return }
+
             await store.loadLaunchModels(choice.agent)
             choice.settle(with: store.launchModels[choice.agent] ?? [])
         }
@@ -85,10 +89,11 @@ struct LaunchChoiceMenu: View {
     @Binding var choice: LaunchChoice
     let agents: [Agent]
     let models: [LaunchModel]
+    let connection: MachineConnection?
 
     var body: some View {
         if agents.count > 1 {
-            Picker("Agent", selection: Binding(get: { choice.agent }, set: { choice = LaunchChoice(agent: $0) })) {
+            Picker("Agent", selection: Binding(get: { choice.agent }, set: { choice = LaunchChoice(agent: $0, on: connection) })) {
                 ForEach(agents, id: \.self) { Text($0.name).tag($0) }
             }
             .pickerStyle(.inline)
@@ -116,17 +121,18 @@ struct LaunchChoiceMenu: View {
 
 struct NewSessionWithMenu: View {
     let store: Store
-    let start: (Agent, LaunchOptions) -> Void
+    let folder: String
 
     var body: some View {
+        let connection = store.machines.connection(for: folder)
         Menu("New Session With") {
-            ForEach(Store.enabledAgents, id: \.self) { agent in
-                let models = store.launchModels[agent] ?? []
+            ForEach(store.launchAgents(on: connection), id: \.self) { agent in
+                let models = store.launchModels(of: agent, on: connection)
                 Menu(agent.name) {
-                    Button("Default Model") { start(agent, LaunchChoice(agent: agent).options) }
+                    Button("Default Model") { store.openSession(agent, cwd: folder) }
                     if !models.isEmpty { Divider() }
                     ForEach(models, id: \.slug) { model in
-                        Button(model.title) { start(agent, LaunchOptions(model: model.slug)) }
+                        Button(model.title) { store.openSession(agent, cwd: folder, options: LaunchOptions(model: model.slug)) }
                     }
                 }
             }

@@ -6,6 +6,9 @@ extension SettingsIndex {
         SettingSection("Startup", footer: "Your other devices reach this Mac’s sessions only while Berth is open. After a restart Berth opens once someone has logged in, or by itself if the Mac logs in automatically.", [
             .row(.opensAtLogin, "Open at login", "Opens Berth when you log in to this Mac", keywords: ["login item", "startup", "start", "launch", "restart", "headless", "boot"]),
         ]),
+        SettingSection("Experimental", [
+            .row(.localProjects, "Projects", "Give each folder one orchestrator across repositories, with decisions and a work log in the sidebar", keywords: ["agent", "orchestrator", "folder"], key: "localProjectsEnabled"),
+        ]),
         SettingSection("Quitting", footer: "New tabs run behind a small background helper, so quitting or updating Berth leaves shells and agents running and relaunching reattaches them. Closing a tab or unloading an idle session still ends it. Applies to tabs opened after you turn it on.", [
             .row(.keepsSessionsRunning, "Keep sessions running when Berth quits", "Tabs survive quitting and updating Berth", keywords: ["quit", "background", "helper", "host", "persist", "update"], key: "keepsSessionsRunning"),
         ]),

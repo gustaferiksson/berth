@@ -36,6 +36,7 @@ struct HandoffPendingRow: View {
     let target: Harness
     @Binding var launch: LaunchChoice
     let store: Store
+    let connection: MachineConnection?
     let warning: String?
     let handOffAnyway: () -> Void
     let cancel: () -> Void
@@ -55,7 +56,7 @@ struct HandoffPendingRow: View {
                 HStack(spacing: 8) {
                     HandoffDirection(source: source, target: target)
                         .foregroundStyle(theme.secondary)
-                    LaunchChip(choice: $launch, agents: [target.agent], store: store)
+                    LaunchChip(choice: $launch, agents: [target.agent], store: store, connection: connection)
                         .foregroundStyle(theme.foreground)
                 }
                 if let warning {

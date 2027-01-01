@@ -342,6 +342,9 @@ private struct SidebarList: View, Equatable {
                     }
                 }
             }
+            if segment == .sessions, store.localProjectsEnabled, layout.filter.isEmpty, layout.status == .all {
+                ProjectSidebar()
+            }
             if segment == .sessions, let active {
                 section(active, at: 0, in: [])
             }
@@ -449,7 +452,7 @@ private struct SidebarList: View, Equatable {
                 ContentUnavailableView("No \(layout.status.title) Sessions", systemImage: layout.status.symbol)
             } else if layout.hasNoMatches {
                 ContentUnavailableView.search(text: layout.filter)
-            } else if layout.isEmpty {
+            } else if layout.isEmpty, !store.localProjectsEnabled {
                 ContentUnavailableView("No Sessions", systemImage: "bubble.left.and.text.bubble.right", description: Text("Start a session with the launcher (⌘N)."))
             }
         }
@@ -686,7 +689,7 @@ private struct SidebarList: View, Equatable {
                 .help("New session in \(URL(filePath: folder).lastPathComponent)")
                 .labelStyle(.iconOnly)
                 .buttonStyle(HeaderButtonStyle())
-                .contextMenu { NewSessionWithMenu(store: store) { store.openSession($0, cwd: folder, options: $1) } }
+                .contextMenu { NewSessionWithMenu(store: store, folder: folder) }
         } else if let custom {
             Menu {
                 startItems(custom)
@@ -723,7 +726,7 @@ private struct SidebarList: View, Equatable {
     private func customGroupMenu(_ custom: CustomGroup, at index: Int, of count: Int, singleFolder: String?) -> some View {
         if let singleFolder {
             Button("New Session") { store.openSession(cwd: singleFolder) }
-            NewSessionWithMenu(store: store) { store.openSession($0, cwd: singleFolder, options: $1) }
+            NewSessionWithMenu(store: store, folder: singleFolder)
         } else {
             Menu("New Session in") { startItems(custom) }
         }
@@ -739,7 +742,7 @@ private struct SidebarList: View, Equatable {
     @ViewBuilder
     private func folderGroupMenu(_ folders: [String], root: String, title: String) -> some View {
         Button("New Session") { store.openSession(cwd: root) }
-        NewSessionWithMenu(store: store) { store.openSession($0, cwd: root, options: $1) }
+        NewSessionWithMenu(store: store, folder: root)
         Menu("Add to Group") {
             ForEach(store.customGroups) { custom in
                 Button(custom.name) { for folder in folders { store.addFolder(folder, to: custom.id) } }

@@ -14,7 +14,7 @@ extension Store {
         guard handoffTargets(from: tabs.first { $0.id == id }).contains(target) else { return }
 
         pendingHandoffs[id] = target
-        handoffLaunch[id] = LaunchChoice(agent: target)
+        handoffLaunch[id] = LaunchChoice(agent: target, on: tabs.first { $0.id == id }?.remote?.connection)
         activate(.tab(id))
         if canShowConversation, !selectedShowsConversation { setConversation(true) }
     }
@@ -107,24 +107,30 @@ extension Store {
     }
 
     func deliver(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval = 60, sends: Bool = true) async {
+        if case .refused = await sendWhenReady(prompt, to: id, waiting: seconds, sends: sends), !Task.isCancelled, tabs.contains(where: { $0.id == id }) {
+            draftPrompt(prompt, in: id)
+        }
+    }
+
+    func sendWhenReady(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval, sends: Bool = true) async -> InputOutcome {
         let deadline = Date.now + seconds
         while let tab = tabs.first(where: { $0.id == id }) {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return .refused("Message cancelled") }
 
             if sends, let sessionID = tab.sessionID {
-                if case .refused = await submit(prompt, files: [], to: sessionID), !Task.isCancelled { draftPrompt(prompt, in: id) }
-                return
+                return await submit(prompt, files: [], to: sessionID)
             }
             if tab.agent == .codex, CodexRunState(title: tab.label.title) == .ready {
                 tab.input.paste(text: prompt)
-                guard sends, await (try? Task.sleep(for: .milliseconds(300))) != nil else { return }
+                guard sends else { return .sent }
+                guard await (try? Task.sleep(for: .milliseconds(300))) != nil else { return .refused("Message cancelled") }
 
                 tab.input.sendKey(TerminalKeyPress(.enter))
-                return
+                return .sent
             }
             guard Date.now < deadline, await (try? Task.sleep(for: .milliseconds(250))) != nil else { break }
         }
-        if !Task.isCancelled, tabs.contains(where: { $0.id == id }) { draftPrompt(prompt, in: id) }
+        return .refused("The session isn’t ready. Open the terminal to check whether it needs input.")
     }
 
     // Claude asks before it loads a server that is not on the channel allowlist, and Berth's own server never is.

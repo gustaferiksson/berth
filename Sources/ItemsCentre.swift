@@ -17,7 +17,7 @@ struct ItemsCentre: View {
     }
 }
 
-private struct ItemCard<Content: View>: View {
+struct ItemCard<Content: View>: View {
     @Environment(\.ghosttyTheme) private var theme
     @ViewBuilder let content: Content
 

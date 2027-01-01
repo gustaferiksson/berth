@@ -62,7 +62,7 @@ extension Snapshot {
         guard case let .challenge(nonce) = try await next() else { fail("the remote server should open with a challenge") }
 
         try await send(.auth(hmac: Data(HMAC<SHA256>.authenticationCode(for: nonce, using: SymmetricKey(data: Data(token.utf8))))))
-        guard case let .sessions(_, _, features) = try await next(), features?.contains(RemoteAccessFeature.name) == true else { fail("the sessions message should advertise accessRequests") }
+        guard case let .sessions(_, _, features, _) = try await next(), features?.contains(RemoteAccessFeature.name) == true else { fail("the sessions message should advertise accessRequests") }
 
         try await send(.accessRequests)
         guard try await nextRequests().isEmpty else { fail("a phone that subscribes with nothing pending should get an empty list") }

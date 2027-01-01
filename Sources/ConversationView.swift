@@ -438,12 +438,12 @@ struct ConversationView: View {
                 return .handled
             }
             .onChange(of: isShown ? store.conversationFocusRequests : nil, initial: true) {
-                guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
+                guard isShown, store.launcherMode == nil, store.showsSessionContent else { return }
 
                 if focusesTranscript { isFocused = true } else { composerFocus += 1 }
             }
             .onChange(of: isReadOnly || isActionable) {
-                guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
+                guard isShown, store.launcherMode == nil, store.showsSessionContent else { return }
 
                 if focusesTranscript { isFocused = true } else { composerFocus += 1 }
             }
@@ -1336,7 +1336,7 @@ private struct ConversationBottomBar: View {
                 }
             }
             if let target = store.pendingHandoffs[tab.id] {
-                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store, warning: model.handoffWarning, handOffAnyway: { Task { await model.handOffAnyway() } }, cancel: {
+                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target, on: tab.remote?.connection) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store, connection: tab.remote?.connection, warning: model.handoffWarning, handOffAnyway: { Task { await model.handOffAnyway() } }, cancel: {
                     model.handoffWarning = nil
                     store.pendingHandoffs[tab.id] = nil
                 })

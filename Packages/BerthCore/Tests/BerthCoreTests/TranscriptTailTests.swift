@@ -528,7 +528,7 @@ struct RemoteProtocolTests {
 
         #expect(sessionID == "s" && text == "hi" && attachments == nil)
 
-        guard case let .sessions(groups, folders, features) = try JSONDecoder().decode(RemoteServerMessage.self, from: Data(#"{"sessions":{"groups":[],"folders":["/f"]}}"#.utf8)) else { throw CancellationError() }
+        guard case let .sessions(groups, folders, features, _) = try JSONDecoder().decode(RemoteServerMessage.self, from: Data(#"{"sessions":{"groups":[],"folders":["/f"]}}"#.utf8)) else { throw CancellationError() }
 
         #expect(groups.isEmpty && folders == ["/f"] && features == nil)
 
