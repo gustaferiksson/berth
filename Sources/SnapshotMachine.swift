@@ -10,7 +10,7 @@ extension Snapshot {
     static func captureMachine(role: String, store: Store, window: NSWindow, output: URL) async -> Never {
         guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil, let token = UserDefaults.standard.string(forKey: RemoteServer.tokenKey) else { fail("-snapshotMachine needs CFFIXED_USER_HOME and -remoteToken") }
         guard role == "client" else {
-            launchCommandOverride = "/bin/sh -c 'echo agent-marker; exec cat'"
+            launchCommandOverride = machineMove == nil ? "/bin/sh -c 'echo agent-marker; exec cat'" : nil
             store.remote.update()
             store.openShell(cwd: NSHomeDirectory(), command: "echo shell-marker; exec cat")
             if machineReview != nil {
@@ -19,7 +19,7 @@ extension Snapshot {
                 do { try SnapshotDevServer.start() } catch { fail("no dev server: \(error)") }
                 Task { await openAgentPage(store: store) }
             }
-            store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle", turnError: "The tide server is unreachable") }
+            store.fakeLiveSessions = store.activeSessions.filter { machineMove == nil && $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle", turnError: "The tide server is unreachable") }
             store.fakeLiveLines = Dictionary(store.fakeLiveSessions.map { ($0.sessionId, .doing("Checking the tides")) }) { first, _ in first }
             store.liveLines = store.fakeLiveLines
             store.refreshLive()
@@ -70,6 +70,10 @@ extension Snapshot {
         guard let connection = store.machines.connections.first else { fail("no connection") }
 
         await check("connects") { connection.state == .connected }
+        if let machineMove {
+            await checkMachineMove(of: machineMove, store: store, connection: connection) { await check($0, within: $1, $2) }
+            await finish(store)
+        }
         await check("lists its sessions") { store.activeSessions.contains { MachinePath.isElsewhere($0.cwd) } }
         guard let session = store.activeSessions.first(where: { MachinePath.isElsewhere($0.cwd) }) else { fail("no session") }
 

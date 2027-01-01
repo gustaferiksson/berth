@@ -48,7 +48,8 @@ struct CommandPaletteView: View {
         let runningServers = store.reviewModel?.language?.runningServers ?? []
         _query = State(initialValue: query)
         _runningServers = State(initialValue: runningServers)
-        _actions = State(initialValue: (AppAction.palette + runningServers.map(AppAction.restartLanguageServer)).filter { $0.isAvailable(in: store) })
+        let moves = ([nil] + store.machines.connections.map(\.machine.name)).map { AppAction.moveTo(MoveTarget(machine: $0)) }
+        _actions = State(initialValue: (AppAction.palette + runningServers.map(AppAction.restartLanguageServer) + moves).filter { $0.isAvailable(in: store) })
     }
 
     var body: some View {

@@ -69,6 +69,7 @@ final class RemoteServer {
         var browserSession: String?
         var browserTabs: Data?
         var wantsSessionUpdates = false
+        var wantsMoveMacs = false
         var sentSessions: (groups: [RemoteGroup], folders: [String], features: [String]?, projects: [RemoteProject]?)?
     }
 
@@ -83,6 +84,7 @@ final class RemoteServer {
 
     private(set) var failure: String?
     private var usageFeatures: [String] = []
+    private var moveMacs: [RemoteMoveMac] = []
     private var isPushConfigured = false
     private var sharesTerminals = false
     @ObservationIgnored let push: RemotePush
@@ -206,6 +208,7 @@ final class RemoteServer {
         updateOptionalFeatures()
         observeSessions()
         observeUsage()
+        observeMoveMacs()
         observeAccess()
         observeBrowserTabs()
         observeScreenApprovals()
@@ -494,6 +497,13 @@ final class RemoteServer {
 
         case .sessionUpdates:
             clients[id]?.wantsSessionUpdates = true
+
+        case .moveMacs:
+            clients[id]?.wantsMoveMacs = true
+            send(try? JSONEncoder().encode(RemoteServerMessage.moveMacs(moveMacs)), to: connection)
+
+        case let .moveSession(sessionID, machine):
+            Task { await move(sessionID, to: MoveTarget(machine: machine), from: connection) }
 
         case let .mac(message):
             guard RemoteTerminals.isShared else { return }
@@ -1089,7 +1099,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + (store.localProjectsEnabled ? [RemoteProjectFeature.name] : []) + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature, RemoteMoveMac.feature] + (store.localProjectsEnabled ? [RemoteProjectFeature.name] : []) + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, SessionMove.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
     }
 
     #if DEBUG
@@ -1517,6 +1527,27 @@ final class RemoteServer {
 
             send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: message)), to: connection)
         }
+    }
+
+    private func move(_ sessionID: String, to target: MoveTarget, from connection: NWConnection) async {
+        let reply: RemoteServerMessage
+        do {
+            reply = try await .sessionMoved(from: sessionID, to: store.move(sessionID, to: target, selectsTab: false), error: nil)
+        } catch {
+            reply = .sessionMoved(from: sessionID, to: nil, error: MoveFailure.message(of: error))
+        }
+        send(try? JSONEncoder().encode(reply), to: connection)
+    }
+
+    private func observeMoveMacs() {
+        guard listener != nil else { return }
+
+        moveMacs = withObservationTracking {
+            store.machines.connections.filter(\.takesMoves).map { RemoteMoveMac(name: $0.machine.name, host: $0.machine.url.host()) }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeMoveMacs() }
+        }
+        for client in clients.values where client.wantsMoveMacs { send(try? JSONEncoder().encode(RemoteServerMessage.moveMacs(moveMacs)), to: client.connection) }
     }
 
     private var remoteAgents: [Agent] {

@@ -121,15 +121,15 @@ extension Store {
 
         let id = UUID()
         if connection.answersCalls { applyConversationView(to: id, agent: agent, saved: nil) }
-        let draft = conversationTabIDs.contains(id) && agent.harness.launchPromptVariable == nil ? prompt : nil
+        let draft = sessionID == nil && conversationTabIDs.contains(id) && agent.harness.launchPromptVariable == nil ? prompt : nil
         let chosen = options ?? LaunchChoice(agent: agent, on: connection).options
         let place: RemoteCheckout = switch checkout {
         case .main: .main
         case .worktree: .worktree
         case .preferred: connection.launchOptions?.startsInWorktree ?? UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey) ? .worktree : .main
         }
-        let start: RemoteTerminalStart? = if sessionID == nil {
-            RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, agent: agent, checkout: place, prompt: draft == nil ? prompt : nil, model: chosen.model, effort: chosen.effort, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
+        let start: RemoteTerminalStart? = if sessionID == nil || prompt != nil {
+            RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, agent: agent, checkout: place, prompt: draft == nil ? prompt : nil, model: chosen.model, effort: chosen.effort, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder, sessionID: sessionID)
         } else {
             nil
         }

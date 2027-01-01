@@ -5,16 +5,17 @@ public enum AntigravityLaunch {
     public static let settingsVariable = "BERTH_AGY_SETTINGS"
 
     public static func command(_ start: LaunchStart, _ options: LaunchOptions) -> String {
+        let prompt = " ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"}"
         let settings = " ${\(settingsVariable):+--settings} ${\(settingsVariable):+\"$\(settingsVariable)\"}"
         guard start == .resume || start == .attach else {
             let model = options.model.map { " --model \($0)" } ?? ""
             let effort = options.effort.map { " --effort \($0)" } ?? ""
             let mode = options.startsInPlan ? " --mode plan" : ""
             let launch = start == .newInWorktree ? #"wt switch --create "agy-$(date +%m%d-%H%M%S)-$$" --no-cd -x agy --"# : "agy"
-            return "/bin/zsh -ilc '\(launch)\(model)\(effort)\(mode)\(settings) ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"} || exec /bin/zsh -il'"
+            return "/bin/zsh -ilc '\(launch)\(model)\(effort)\(mode)\(settings)\(prompt) || exec /bin/zsh -il'"
         }
 
-        return "/bin/zsh -ilc 'agy --conversation \"$\(ClaudeLaunch.sessionVariable)\"\(settings) || exec /bin/zsh -il'"
+        return "/bin/zsh -ilc 'agy --conversation \"$\(ClaudeLaunch.sessionVariable)\"\(settings)\(start == .resume ? prompt : "") || exec /bin/zsh -il'"
     }
 
     public static func trustingSettings(for folder: String, start: LaunchStart) -> String {

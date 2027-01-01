@@ -168,7 +168,7 @@ final class RemoteTerminals {
         case .worktree: .worktree
         case nil: .preferred
         }
-        let opened = store.openSession(agent, cwd: folder, checkout: checkout, pasting: start.prompt, options: options, selectsTab: false, replacing: start.id)
+        let opened = store.openSession(agent, cwd: folder, resuming: start.sessionID, checkout: checkout, pasting: start.prompt, options: options, selectsTab: false, replacing: start.id)
         return opened == nil ? "\(agent.name) could not be started on that Mac." : nil
     }
 

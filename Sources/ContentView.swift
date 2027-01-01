@@ -253,6 +253,7 @@ private struct WindowLayout: View, Equatable {
         .sheet(item: $store.confirmingUnload) { pending in
             UnloadConfirmSheet(pending: pending, cancel: { store.confirmingUnload = nil }, confirm: { store.confirmUnload() })
         }
+        .sheet(item: $store.confirmingMove) { MoveSessionSheet(pending: $0) }
         .alert("Couldn’t Stop Subagent", isPresented: Binding(get: { store.subagentStopFailure != nil }, set: { if !$0 { store.subagentStopFailure = nil } }), presenting: store.subagentStopFailure) { _ in
         } message: { message in
             Text(message)

@@ -20,6 +20,7 @@ enum AppAction: Hashable {
     case restartLanguageServers, restartLanguageServer(String)
     case caret(CaretAction)
     case continueIn(Agent)
+    case moveTo(MoveTarget)
 
     private static let launcherActions: [Self] = [.filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
     private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .openInSeparateWindow, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates, .reopenStaleSessions]
@@ -155,6 +156,7 @@ enum AppAction: Hashable {
         case let .restartLanguageServer(command): "Restart \(command)"
         case let .caret(action): action.rawValue
         case let .continueIn(agent): "Continue in \(agent.name)"
+        case let .moveTo(target): "Move to \(target.name)…"
         }
     }
 
@@ -223,6 +225,7 @@ enum AppAction: Hashable {
         case .acceptTaskSuggestion: "sidebar related sessions join"
         case .dismissTaskSuggestion: "sidebar not related decline"
         case .continueIn: "handoff handover switch move harness agent context"
+        case .moveTo: "session machine computer transfer handoff"
         case .stopConversation: "interrupt cancel agent turn"
         case .closeSubagentConversation: "agent transcript back"
         case .findInReview: "search diff file text"
@@ -332,6 +335,7 @@ enum AppAction: Hashable {
         case .acceptTaskSuggestion: "checkmark.circle"
         case .dismissTaskSuggestion: "xmark.circle"
         case .continueIn: "arrow.left.arrow.right"
+        case .moveTo: "desktopcomputer.and.arrow.down"
         case .stopConversation: "stop.fill"
         case .closeSubagentConversation: "xmark"
         case .findInReview: "text.magnifyingglass"
@@ -453,6 +457,7 @@ enum AppAction: Hashable {
         case .stopConversation, .showTerminal: [.conversation]
         case .closeSubagentConversation: [.conversation, .review]
         case .continueIn: [.conversation, .terminal]
+        case .moveTo: [.conversation, .session, .terminal]
         case .newSession: [.conversation, .session]
         case .findInReview, .refreshReview, .toggleReviewTree, .toggleReviewComments, .collapseAllComments, .expandAllComments, .clearReviewMarks, .sendReviewComments, .closeReviewTab, .closeOtherReviewTabs, .closeReviewPreview, .revealReviewFile, .copyReviewPath, .copyReviewRelativePath, .openReviewFile, .goBack, .goForward, .previousChange, .nextChange, .save, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showSideBySide, .showInline, .restartLanguageServers, .restartLanguageServer: [.review, .files]
         case .stopBrowserLoading, .copyBrowserURL, .openInDefaultBrowser, .openLocation, .newBrowserTab, .closeBrowserTab, .reopenBrowserTab, .showBrowserHistory, .reloadPage, .browserBack, .browserForward, .showWebInspector, .findInPage, .findNextInPage, .findPreviousInPage: [.browser]
@@ -481,6 +486,8 @@ enum AppAction: Hashable {
         case let .groupBy(mode): store.groupingMode != mode
 
         case let .continueIn(agent): store.sessionTab.map { store.handoffTargets(from: $0).contains(agent) && store.pendingHandoffs[$0.id] != agent } == true
+
+        case let .moveTo(target): sessionIDs(in: store).first.map { store.moveTargets(for: $0).contains(target) } == true && sessionIDs(in: store).count == 1
 
         case .showChanges: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && store.showsSessionContent && (!store.showsReviewPanel || store.isHarborShown)
 

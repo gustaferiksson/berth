@@ -684,6 +684,19 @@ public enum RemoteSessionAction: String, Codable, Sendable {
     case flag, unflag, unarchive, snoozeOneHour, snoozeTomorrow, snoozeUntilNeedsYou, unsnooze
 }
 
+/// Another Mac this one can move sessions to. The host is the one in its pairing link.
+public struct RemoteMoveMac: Codable, Sendable, Hashable {
+    public static let feature = "moves"
+
+    public let name: String
+    public let host: String?
+
+    public init(name: String, host: String?) {
+        self.name = name
+        self.host = host
+    }
+}
+
 public nonisolated enum RemoteFileMentionsFeature {
     public static let name = "fileMentions"
     public static let limit = 30
@@ -1266,6 +1279,9 @@ public enum RemoteClientMessage: Codable, Sendable {
     case sessionUpdates
     case createProject(request: UUID, folder: String, agent: String)
     case removeProject(request: UUID, project: UUID)
+    case moveMacs
+    /// Without a Mac it moves to the one that gets this.
+    case moveSession(sessionID: String, to: String?)
     #if os(macOS)
     case mac(MacClientMessage)
     #endif
@@ -1308,6 +1324,8 @@ public enum RemoteServerMessage: Codable, Sendable {
     case itemPage(repository: String, number: Int, page: RemoteItemPage?)
     case itemActionResult(repository: String, number: Int, error: String?, page: RemoteItemPage?)
     case sessionUpdate(RemoteSessionUpdate, folders: [String]?)
+    case moveMacs([RemoteMoveMac])
+    case sessionMoved(from: String, to: String?, error: String?)
     #if os(macOS)
     case mac(MacServerMessage)
     #endif

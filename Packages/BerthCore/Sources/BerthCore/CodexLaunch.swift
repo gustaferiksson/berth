@@ -10,8 +10,9 @@ public enum CodexLaunch {
         let effort = options.effort.map { " -c model_reasoning_effort=\($0)" } ?? ""
         let launch = start == .newInWorktree ? #"wt switch --create "codex-$(date +%m%d-%H%M%S)-$$" --no-cd -x codex --"# : "codex"
         let resumes = start == .resume || start == .attach
-        let resume = resumes ? " resume \"$\(ClaudeLaunch.sessionVariable)\"" : ""
-        let trust = start == .new || start == .newInWorktree ? " ${\(trustVariable):+-c} ${\(trustVariable):+\"$\(trustVariable)\"}" : ""
+        let prompt = start == .resume ? " ${\(AntigravityLaunch.promptVariable):+\"$\(AntigravityLaunch.promptVariable)\"}" : ""
+        let resume = resumes ? " resume \"$\(ClaudeLaunch.sessionVariable)\"\(prompt)" : ""
+        let trust = start != .attach ? " ${\(trustVariable):+-c} ${\(trustVariable):+\"$\(trustVariable)\"}" : ""
         let mcp = options.berthMCP && start != .attach ? #" -c "mcp_servers.berth.command=\"$\#(ClaudeLaunch.mcpCommandVariable)\"" -c "mcp_servers.berth.args=[\"mcp\"]" -c "mcp_servers.berth.env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\"]" -c "mcp_servers.berth.default_tools_approval_mode=\"approve\"""# : ""
         return #"/bin/zsh -ilc '\#(launch) -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false\#(mcp)\#(model)\#(effort)\#(trust)\#(resume) || exec /bin/zsh -il'"#
     }

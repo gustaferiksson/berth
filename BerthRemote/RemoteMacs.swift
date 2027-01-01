@@ -40,6 +40,7 @@ final class RemoteMacs {
     private var owners: [String: RemoteMac.ID] = [:]
     private var openedOn: [String: RemoteMac.ID] = [:]
     var openedSessionID: String?
+    var moving: [String: RemoteMove] = [:]
     @ObservationIgnored var pushToken: String? {
         didSet { for client in clients { client.sendPushToken() } }
     }

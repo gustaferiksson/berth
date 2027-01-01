@@ -179,6 +179,8 @@ extension AppAction {
 
         case let .continueIn(agent): if isAvailable(in: store), let id = store.sessionTab?.id { store.beginHandoff(from: id, to: agent) }
 
+        case let .moveTo(target): if isAvailable(in: store), let id = sessionIDs(in: store).first { store.confirmingMove = PendingMove(sessionID: id, target: target) }
+
         case .stopConversation: if let id = store.mainTabID { store.conversationModels[id]?.interrupt() }
 
         case .closeSubagentConversation:

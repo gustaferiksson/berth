@@ -45,7 +45,7 @@ struct HarnessTests {
         #expect(!Harness.claude.command(.attach, options).contains("--model"))
         #expect(Harness.claude.command(.newInWorktree, LaunchOptions()).contains(" -w "))
         #expect(Harness.codex.command(.resume, options) == CodexLaunch.command(.resume, options))
-        #expect(Harness.codex.command(.attach, options) == Harness.codex.command(.resume, options))
+        #expect(Harness.codex.command(.attach, options) == CodexLaunch.command(.attach, options))
     }
 
     @Test func harnessesClaimTheirOwnSessionsAfterOpening() {

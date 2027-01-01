@@ -905,15 +905,17 @@ enum Snapshot {
         let newProject = UserDefaults.standard.bool(forKey: "snapshotNewProject") ? store.machines.connections.first.flatMap { connection in
             connection.launchOptions?.agents.first.map { MachineProjectSheet(connection: connection, agent: $0) }
         } : nil
+        let move = UserDefaults.standard.bool(forKey: "snapshotMoveSession") ? store.activeSessions.first.map { MoveSessionSheet(pending: PendingMove(sessionID: $0.id, target: MoveTarget(machine: "Mac mini"))) } : nil
         let root = editedGroup.map { AnyView(GroupEditor(group: $0).environment(\.ghosttyTheme, store.theme).preferredColorScheme(store.theme.isDark ? .dark : .light)) }
             ?? editedServer.map { AnyView(LanguageServerEditor(server: $0, servers: .constant(servers)).preferredColorScheme(store.theme.isDark ? .dark : .light)) }
-            ?? newProject.map { AnyView($0.preferredColorScheme(store.theme.isDark ? .dark : .light)) } ?? AnyView(showsStats ? AnyView(StatsView()) : AnyView(ContentView()))
+            ?? newProject.map { AnyView($0.preferredColorScheme(store.theme.isDark ? .dark : .light)) }
+            ?? move.map { AnyView($0.preferredColorScheme(store.theme.isDark ? .dark : .light)) } ?? AnyView(showsStats ? AnyView(StatsView()) : AnyView(ContentView()))
         // swiftlint:disable:next hosting_without_sizing_options - the offscreen window is sized by setContentSize
         let hosting = NSHostingController(rootView: root.environment(store).environment(\.openURL, store.linkOpeningAction))
         hosting.sceneBridgingOptions = .all
         let window = UnconstrainedWindow(contentViewController: hosting)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        let contentSize = editedGroup != nil || editedServer != nil || newProject != nil ? hosting.view.fittingSize : showsStats ? NSSize(width: 960, height: 800) : reviewFolder != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") ? NSSize(width: UserDefaults.standard.object(forKey: "snapshotReviewWidth") == nil ? 1600 : UserDefaults.standard.double(forKey: "snapshotReviewWidth"), height: 900) : NSSize(width: 1200, height: 760)
+        let contentSize = editedGroup != nil || editedServer != nil || newProject != nil || move != nil ? hosting.view.fittingSize : showsStats ? NSSize(width: 960, height: 800) : reviewFolder != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") ? NSSize(width: UserDefaults.standard.object(forKey: "snapshotReviewWidth") == nil ? 1600 : UserDefaults.standard.double(forKey: "snapshotReviewWidth"), height: 900) : NSSize(width: 1200, height: 760)
         let windowWidth = UserDefaults.standard.double(forKey: "snapshotWindowWidth")
         let windowHeight = UserDefaults.standard.double(forKey: "snapshotWindowHeight")
         window.setContentSize(NSSize(width: windowWidth > 0 ? windowWidth : contentSize.width, height: windowHeight > 0 ? windowHeight : contentSize.height))

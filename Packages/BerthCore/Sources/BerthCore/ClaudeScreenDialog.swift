@@ -14,9 +14,9 @@ public enum ClaudeScreenDialog {
 
     public static func selectsFolderTrust(_ lines: [String]) -> Bool? {
         let text = unwrapped(lines)
-        guard text.contains("Trust this folder?"), text.contains("Yes, I trust this folder") else { return nil }
+        guard text.contains(/Trust this (folder|repository)\?/), text.contains(/Yes, I trust this (folder|repository)/) else { return nil }
 
-        return text.contains("❯ Yes, I trust this folder")
+        return text.contains(/❯ Yes, I trust this/)
     }
 
     // A narrow terminal breaks a dialog's sentences over several rows

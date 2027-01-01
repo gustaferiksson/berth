@@ -28,7 +28,7 @@ The terminal is libghostty and uses your own Ghostty config. Berth keeps no data
 | **Codex** | Lists, resumes and shows Codex sessions in the Conversation view. Opt in. |
 | **Agent control** | A `berth` command, skill and hook that let a session open tabs, run dev servers and read the Browser. Installed only when you click. |
 | **Berth Remote** | An iOS app that watches and answers your sessions over Tailscale. Opt in. |
-| **Other Macs** | Sessions on another Mac of yours show in the same sidebar and open like local ones, over Tailscale. Opt in. |
+| **Other Macs** | Sessions on another Mac of yours show in the same sidebar and open like local ones, over Tailscale. Move a session there or back with its branch and uncommitted changes. Opt in. |
 | **Updates** | Checks GitHub Releases and installs new versions in place. |
 
 Everything beyond the sidebar and terminal is **off** by default. Turn features on in Settings (⌘,). Stored keys are listed in [docs/SETTINGS.md](docs/SETTINGS.md).
@@ -69,7 +69,7 @@ The app is an Ad Hoc build for registered devices. Open <https://gustaferiksson.
 
 ## Other Macs
 
-On the Mac that runs the sessions, turn on **Allow remote control** in Settings > Remote and choose **Copy Link for Another Mac**. On the Mac you work at, paste it under **Add Mac**. Its sessions then show in the sidebar next to the local ones, and files and images you drop or paste are copied over. Both Macs need Tailscale, and Berth has to be open on both. For a Mac without a display, use Berth Server.
+On the Mac that runs the sessions, turn on **Allow remote control** in Settings > Remote and choose **Copy Link for Another Mac**. On the Mac you work at, paste it under **Add Mac**. Its sessions then show in the sidebar next to the local ones, and files and images you drop or paste are copied over. To move a session, right-click it and choose **Move to** the other Mac, which needs a clone of the same repository. Both Macs need Tailscale, and Berth has to be open on both. For a Mac without a display, use Berth Server.
 
 ## Berth Server
 

@@ -142,6 +142,10 @@ private struct SessionModelMenu: View {
         store.handoffTargets(from: store.tabs.first { $0.id == model.tabID })
     }
 
+    private var sessionID: String? {
+        store.tabs.first { $0.id == model.tabID }?.sessionID
+    }
+
     private var canChange: Bool {
         !isWorking && !isWaiting && !model.isSending
     }
@@ -195,11 +199,16 @@ private struct SessionModelMenu: View {
 
     @ViewBuilder private var handoffSection: some View {
         let targets = handoffTargets
-        if !targets.isEmpty {
+        let moves = sessionID.map(store.moveTargets) ?? []
+        if !targets.isEmpty || !moves.isEmpty {
             Divider()
             Section("Handoff") {
                 ForEach(targets, id: \.self) { target in
                     Button("Continue in \(target.name)", systemImage: "arrow.left.arrow.right") { store.beginHandoff(from: model.tabID, to: target) }
+                }
+                ForEach(moves, id: \.self) { target in
+                    let action = AppAction.moveTo(target)
+                    Button(action.title, systemImage: action.symbol) { store.confirmingMove = sessionID.map { PendingMove(sessionID: $0, target: target) } }
                 }
             }
         }

@@ -1008,6 +1008,9 @@ private struct SessionItemMenu: View {
             Button("Tomorrow") { store.snooze(id, .until(SessionSnooze.tomorrowMorning(after: .now))) }
             Button("Until It Needs You") { store.snooze(id, .needsYou) }
         }
+        ForEach(store.moveTargets(for: id), id: \.self) { target in
+            Button(AppAction.moveTo(target).title) { store.confirmingMove = PendingMove(sessionID: id, target: target) }
+        }
         if let found = store.pullRequests(of: session).first {
             Button("Unlink Pull Request #\(String(found.number))") {
                 store.setUnlinked(true, PullRequestLink(repository: found.repository, number: found.number), of: [id], undoManager: store.windowUndoManager)

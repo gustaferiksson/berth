@@ -341,7 +341,7 @@ public enum ReviewGit {
         return (MachinePath.placed(lines[0], like: root), MachinePath.placed(lines[1], like: root))
     }
 
-    static func isInRepository(_ folder: String) async throws -> Bool {
+    public static func isInRepository(_ folder: String) async throws -> Bool {
         if let (machine, folder) = MachinePath.split(folder) { return try await MachineLink.value(.isInRepository(folder: folder), on: machine) }
 
         return RepositoryRoot.enclosingRepository(folder) != nil
