@@ -51,6 +51,10 @@ final class Machines {
         connection.onAccessRequests = { [weak self, weak connection] requests in
             if let connection { self?.store.show(requests, of: connection) }
         }
+        connection.onLost = { [weak self] in
+            self?.store.refreshLive()
+            self?.store.refreshBackgroundWaits()
+        }
         connection.onCodexUsage = { [weak self] in
             guard let store = self?.store else { return }
 

@@ -1312,7 +1312,8 @@ final class Store {
         let lastClaude = recentTabIDs.first { id in tabs.contains { $0.id == id && $0.kind == .claude && $0.agent.harness.supports(.idleUnload) } }
         let candidates = tabs.filter { $0.kind == .claude && $0.agent.harness.supports(.idleUnload) && $0.id != lastClaude && separateWindows[$0.id] == nil && !remote.isViewed($0.id) }.compactMap { tab in tab.sessionID.map { (id: tab.id, sessionID: $0, touched: restoredTabIDs.contains(tab.id) ? tabTouches[tab.id] ?? .distantPast : max(tab.opened, tabTouches[tab.id] ?? .distantPast)) } }
         let lastActivity = Dictionary(activeSessions.map { ($0.id, $0.lastActivity) }) { first, _ in first }
-        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil {
+        let drafting = reviewModels.filter { $0.value.hasUnsavedEdits || !$0.value.comments.isEmpty }.keys.map { String($0.prefix { $0 != "\n" }) }
+        for id in IdleTabs.unloadable(candidates, live: liveBySession, lastActivity: lastActivity, pinned: Set(pinnedIDs + drafting), selected: selectedTabID, now: .now, threshold: threshold) where tabs.first(where: { $0.id == id })?.sessionID.flatMap({ pullRequestWatch(for: $0) }) == nil {
             // On another Mac this only stops showing it. That Mac unloads the session itself.
             close(id, cause: tabs.contains { $0.id == id && $0.remote != nil } ? .terminalExit : .user)
         }
@@ -2093,11 +2094,13 @@ final class Store {
             selectedTabID = id
             recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
         }
-        if let prompt, let session {
+        if let prompt, session != nil || harness.launchPromptVariable == nil {
             if let tab = tabs.first(where: { $0.id == id }), showsConversation(tab) {
                 draftPrompt(prompt, in: id)
-            } else {
+            } else if let session {
                 Task { await paste(prompt, intoStartingSession: session, tab: id) }
+            } else {
+                Task { await deliver(prompt, to: id, sends: false) }
             }
         }
         if selectsTab, let url = pendingIncomingURL {

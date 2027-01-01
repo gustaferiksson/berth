@@ -109,6 +109,8 @@ extension Store {
         guard let connection = machines.connection(for: cwd) else { return nil }
 
         let id = UUID()
+        if connection.answersCalls { applyConversationView(to: id, agent: agent, saved: nil) }
+        let draft = conversationTabIDs.contains(id) && agent.harness.launchPromptVariable == nil ? prompt : nil
         let chosen = options ?? LaunchChoice(agent: agent, on: connection).options
         let place: RemoteCheckout = switch checkout {
         case .main: .main
@@ -116,7 +118,7 @@ extension Store {
         case .preferred: connection.launchOptions?.startsInWorktree ?? UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey) ? .worktree : .main
         }
         let start: RemoteTerminalStart? = if sessionID == nil {
-            RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, agent: agent, checkout: place, prompt: prompt, model: chosen.model, effort: chosen.effort, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
+            RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, agent: agent, checkout: place, prompt: draft == nil ? prompt : nil, model: chosen.model, effort: chosen.effort, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)
         } else {
             nil
         }
@@ -124,7 +126,7 @@ extension Store {
         tab.sessionID = sessionID
         tab.agent = agent
         tabs.append(tab)
-        if connection.answersCalls { applyConversationView(to: id, agent: agent, saved: nil) }
+        if let draft { draftPrompt(draft, in: id) }
         guard selectsTab else { return id }
 
         selectedTabID = id

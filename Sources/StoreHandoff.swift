@@ -116,22 +116,23 @@ extension Store {
         applyGroups()
     }
 
-    func deliver(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval = 60) async {
-        if case .refused = await sendWhenReady(prompt, to: id, waiting: seconds), !Task.isCancelled, tabs.contains(where: { $0.id == id }) {
+    func deliver(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval = 60, sends: Bool = true) async {
+        if case .refused = await sendWhenReady(prompt, to: id, waiting: seconds, sends: sends), !Task.isCancelled, tabs.contains(where: { $0.id == id }) {
             draftPrompt(prompt, in: id)
         }
     }
 
-    func sendWhenReady(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval) async -> InputOutcome {
+    func sendWhenReady(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval, sends: Bool = true) async -> InputOutcome {
         let deadline = Date.now + seconds
         while let tab = tabs.first(where: { $0.id == id }) {
             guard !Task.isCancelled else { return .refused("Message cancelled") }
 
-            if let sessionID = tab.sessionID {
+            if sends, let sessionID = tab.sessionID {
                 return await submit(prompt, files: [], to: sessionID)
             }
             if tab.agent == .codex, CodexRunState(title: tab.label.title) == .ready {
                 tab.input.paste(text: prompt)
+                guard sends else { return .sent }
                 guard await (try? Task.sleep(for: .milliseconds(300))) != nil else { return .refused("Message cancelled") }
 
                 tab.input.sendKey(TerminalKeyPress(.enter))
