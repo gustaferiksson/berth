@@ -1,16 +1,6 @@
 import BerthCore
 import Foundation
 
-struct FolderProject: Identifiable, Codable {
-    var id = UUID()
-    let folder: String
-    let agent: Agent
-    var tabID: UUID?
-    var sessions: [String] = []
-
-    var name: String { URL(filePath: folder).lastPathComponent }
-}
-
 extension Store {
     func refreshProjectLogs() {
         guard persistsTabs, localProjectsEnabled else { return }
@@ -32,7 +22,6 @@ extension Store {
                     }
 
                     projectLogs[session] = updated
-                    if projectPullRequests.contains(where: { linkedPullRequests[$0] == nil }) { refreshPullRequests() }
                 }
             }
         }
@@ -49,16 +38,36 @@ extension Store {
     }
 
     func projectNeedsInput(_ project: FolderProject) -> Bool {
-        guard let session = project.sessions.last else { return false }
+        let live = project.sessions.last.flatMap { liveBySession[$0] }
+        return live?.status == "waiting" || live?.turnError != nil || !projectDecisions(project).isEmpty
+    }
 
-        let live = liveBySession[session]
-        return live?.status == "waiting" || live?.turnError != nil || projectLogs[session]?.decisions.isEmpty == false
+    func projectMembership(of tab: Tab) -> (index: Int, isOrchestrator: Bool)? {
+        guard localProjectsEnabled else { return nil }
+
+        for (depth, link) in delegationChain(of: tab).enumerated() {
+            let index = folderProjects.firstIndex { project in
+                link.tab != nil && link.tab == project.tabID || link.session.map(project.sessions.contains) == true
+            }
+            if let index { return (index, depth == 0) }
+        }
+        return nil
     }
 
     func orchestrator(for project: FolderProject, initialMessage: String? = nil) -> Tab? {
         projectErrors[project.id] = nil
         guard Self.isEnabled(project.agent) else {
             projectErrors[project.id] = "Enable \(project.agent.name) in Settings to continue."
+            return nil
+        }
+        guard UserDefaults.standard.bool(forKey: ControlService.enabledKey) else {
+            projectErrors[project.id] = "Turn on Agent Control in Settings to continue."
+            return nil
+        }
+
+        // swiftlint:disable:next blocking_io - small config file, read only when an Antigravity orchestrator is opened
+        guard project.agent != .antigravity || ControlInstall.mcpCommand(in: try? Data(contentsOf: ControlInstaller.antigravityMCPFile)) != nil else {
+            projectErrors[project.id] = "Install the agent skill and hook in Settings > Agent Control to continue. Antigravity gets Berth’s tools with them."
             return nil
         }
 
@@ -87,9 +96,7 @@ extension Store {
     }
 
     func projectTasks(_ project: FolderProject) -> [ProjectTask] {
-        let tasks = project.sessions.flatMap { projectLogs[$0]?.tasks ?? [] }
-        var seen = Set<String>()
-        return tasks.reversed().filter { seen.insert($0.id).inserted }.reversed().map { task in
+        project.tasks.map { task in
             var task = task
             task.pullRequests = task.pullRequests?.map { reported in
                 guard let known = PullRequestLink.parse(reported.url.absoluteString).flatMap({ linkedPullRequests[$0] }) else { return reported }
@@ -100,10 +107,14 @@ extension Store {
         }
     }
 
+    func projectDecisions(_ project: FolderProject) -> [String] {
+        project.decisions
+    }
+
     var projectPullRequests: [PullRequestLink] {
         guard localProjectsEnabled else { return [] }
 
-        return folderProjects.flatMap(\.sessions).flatMap { projectLogs[$0]?.tasks ?? [] }.flatMap { $0.pullRequests ?? [] }.compactMap { PullRequestLink.parse($0.url.absoluteString) }
+        return folderProjects.flatMap(\.tasks).flatMap { $0.pullRequests ?? [] }.compactMap { PullRequestLink.parse($0.url.absoluteString) }
     }
 
     var remoteProjects: [RemoteProject]? {
@@ -114,10 +125,9 @@ extension Store {
 
             let session = project.sessions.last
             let live = session.flatMap { liveBySession[$0] }
-            let decisions = session.flatMap { projectLogs[$0]?.decisions } ?? []
             let waiting = live?.status == "waiting"
             let alerts = [live?.turnError, waiting ? live?.waitingFor ?? "Open the session to respond." : nil].compactMap(\.self)
-            return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + decisions, tasks: projectTasks(project), waiting: waiting)
+            return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + projectDecisions(project), tasks: projectTasks(project), waiting: waiting)
         }
     }
 

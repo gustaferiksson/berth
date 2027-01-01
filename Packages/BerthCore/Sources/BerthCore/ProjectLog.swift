@@ -1,20 +1,16 @@
 import Foundation
 
 public struct ProjectLog: Sendable {
+    private static let marker = "\n\n[Berth Projects]\n"
     private static let instructions = """
-
-
-    [Berth Projects]
-    You are this folder’s persistent orchestrator. Track each request separately across repositories. Report each task when started and whenever its status changes on a plain line in this format: TASK <stable-key> <todo|doing|blocked|done> <short title including repository>. Use one unique key per task and reuse it for updates. Example: TASK api-1 doing Update billing API. Attach each pull request on a separate line using TASK PR <stable-key> <GitHub PR URL>. Delegate independent work when available, pass findings between agents, and follow dependencies through verification. Keep routine progress out of the briefing. Log each outcome in your replies with repo, changes, tests, evidence links and remaining work. End every turn with one plain line per outstanding human decision starting with NEEDS YOU followed by a space, the question, consequence and recommendation. Repeat unresolved decisions. When none remain, end with ALL CLEAR on its own line.
+    You are this folder’s persistent orchestrator. Track each request separately across repositories. Keep your tasks current with project_update_task: one stable key per task, reused for every update, a short title including the repository, and every pull request attached. Delegate independent work when available, give each delegate the key of its task so it can update it, pass findings between agents, and follow dependencies through verification. Keep routine progress out of the briefing. Log each outcome in your replies with repo, changes, tests, evidence links and remaining work. Keep every open human decision in project_set_questions, each with the question, consequence and recommendation. Each call replaces the list, so repeat unresolved decisions and clear them once answered.
     """
 
     public static func message(_ request: String) -> String {
-        request + instructions
+        request + marker + instructions
     }
 
     public private(set) var entries: [RemoteEntry] = []
-    public private(set) var decisions: [String] = []
-    public private(set) var tasks: [ProjectTask] = []
     private var offset: Int?
     private var queue: [String] = []
 
@@ -65,47 +61,8 @@ public struct ProjectLog: Sendable {
 
     private mutating func apply(_ batch: [RemoteEntry]) {
         for var entry in batch {
-            if entry.kind == .prompt, entry.text.hasSuffix(Self.instructions) {
-                entry.text.removeLast(Self.instructions.count)
-            }
-            if entry.kind == .reply {
-                let lines = entry.text.trimmingCharacters(in: .whitespacesAndNewlines).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-                for line in lines where line.hasPrefix("TASK ") {
-                    let fields = line.split(separator: " ", maxSplits: 3)
-                    guard fields.count == 4, fields[1].count <= 64, let state = ProjectTask.State(rawValue: String(fields[2])) else { continue }
-
-                    let task = ProjectTask(id: String(fields[1]), state: state, title: String(fields[3].prefix(300)))
-                    if let index = tasks.firstIndex(where: { $0.id == task.id }) {
-                        tasks[index] = ProjectTask(id: task.id, state: task.state, title: task.title, pullRequests: tasks[index].pullRequests)
-                    } else {
-                        tasks.append(task)
-                    }
-                }
-
-                for line in lines where line.hasPrefix("TASK PR ") {
-                    let fields = line.split(separator: " ")
-                    guard fields.count == 4, let index = tasks.firstIndex(where: { $0.id == fields[2] }),
-                          let link = PullRequestLink.parse(String(fields[3])),
-                          let url = URL(string: "https://github.com/\(link.repository)/pull/\(link.number)") else { continue }
-
-                    let known = tasks[index].pullRequests ?? []
-                    if !known.contains(where: { PullRequestLink.parse($0.url.absoluteString) == link }) {
-                        tasks[index].pullRequests = known + [RemotePullRequest(number: link.number, state: "Unknown", url: url)]
-                    }
-                }
-
-                let questions = lines.compactMap { line -> String? in
-                    let trimmed = line.trimmingCharacters(in: .whitespaces)
-                    guard trimmed.hasPrefix("NEEDS YOU ") else { return nil }
-
-                    return String(trimmed.dropFirst("NEEDS YOU ".count))
-                }
-                if !questions.isEmpty {
-                    decisions = questions
-                } else if lines.last == "ALL CLEAR" {
-                    decisions.removeAll()
-                    entry.text = lines.dropLast().joined(separator: "\n")
-                }
+            if entry.kind == .prompt, let added = entry.text.range(of: Self.marker, options: .backwards) {
+                entry.text.removeSubrange(added.lowerBound...)
             }
             if !entry.text.isEmpty || entry.kind == .toolUse { entries.append(entry) }
         }

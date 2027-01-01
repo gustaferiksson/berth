@@ -59,7 +59,7 @@ private struct ProjectSidebarRow: View {
     var body: some View {
         let session = project.sessions.last
         let status = session.flatMap { store.rowState(of: .session($0)).status }
-        let question = session.flatMap { store.projectLogs[$0]?.decisions.first }
+        let question = store.projectDecisions(project).first
         let needsInput = store.projectNeedsInput(project)
         let tasks = store.projectTasks(project)
         let isSelected = store.selectedProject == project.id
@@ -203,7 +203,7 @@ private struct ProjectBriefing: View {
         let session = project.sessions.last
         let live = session.flatMap { store.liveBySession[$0] }
         let waiting = live?.status == "waiting"
-        let questions = session.flatMap { store.projectLogs[$0]?.decisions } ?? []
+        let questions = store.projectDecisions(project)
         let sending = store.sendingProjects.contains(project.id)
         let draft = Binding(get: { store.projectDrafts[project.id] ?? "" }, set: { store.projectDrafts[project.id] = $0 })
         VStack(alignment: .leading, spacing: 16) {

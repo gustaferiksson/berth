@@ -17,11 +17,16 @@ extension Snapshot {
         let target = segment ?? .sessions
         store.sidebarSegment = target
         if UserDefaults.standard.string(forKey: "snapshotSegment") == "projects" {
-            let project = FolderProject(folder: "/Users/avi/Repos/Commerce", agent: .claude, sessions: ["commerce"])
+            var project = FolderProject(folder: "/Users/avi/Repos/Commerce", agent: .claude, sessions: ["commerce"])
+            try? project.updateTask(ControlProjectTask(key: "api", status: "done", title: "Update billing API", pullRequests: ["https://github.com/alder-labs/billing/pull/42"]))
+            try? project.updateTask(ControlProjectTask(key: "web", status: "doing", title: "Verify web export", pullRequests: ["https://github.com/alder-labs/web/pull/118", "https://github.com/alder-labs/infra/pull/9"]))
+            try? project.updateTask(ControlProjectTask(key: "clients", status: "blocked", title: "Retire the old endpoint"))
+            try? project.updateTask(ControlProjectTask(key: "docs", status: "todo", title: "Publish migration guide"))
+            try? project.setQuestions(["Keep the old export endpoint for one more release? Two clients still use it. I recommend keeping it until they upgrade."])
             store.folderProjects = [project, FolderProject(folder: "/Users/avi/Repos/Studio", agent: .codex)]
             store.selectedProject = project.id
             var log = ProjectLog()
-            log.append([RemoteEntry(id: "1", kind: .prompt, text: "Ship the new export across billing and web."), RemoteEntry(id: "2", kind: .reply, text: "Billing and web passed their tests.\nTASK api done Update billing API\nTASK PR api https://github.com/alder-labs/billing/pull/42\nTASK web doing Verify web export\nTASK PR web https://github.com/alder-labs/web/pull/118\nTASK PR web https://github.com/alder-labs/infra/pull/9\nTASK clients blocked Retire the old endpoint\nTASK docs todo Publish migration guide\nNEEDS YOU Keep the old export endpoint for one more release? Two clients still use it. I recommend keeping it until they upgrade.")])
+            log.append([RemoteEntry(id: "1", kind: .prompt, text: "Ship the new export across billing and web."), RemoteEntry(id: "2", kind: .reply, text: "Billing and web passed their tests.")])
             store.projectLogs["commerce"] = log
             let fixtures: [(String, Int, PullRequestState, PullRequestChecks.State?)] = [("billing", 42, .merged, nil), ("web", 118, .open, .failed)]
             store.injectLinkedPullRequests(Dictionary(uniqueKeysWithValues: fixtures.compactMap { repository, number, state, checks in

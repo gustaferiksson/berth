@@ -123,8 +123,8 @@ final class ControlService {
 
         default: reviewMarks = nil
         }
-        // The agent's MCP server stops listening for results when this fails, and a tab kept by the session host asks before it is restored.
-        while request.operation == .delegateInbox, store.isRestoringTabs { try? await Task.sleep(for: .milliseconds(200)) }
+        // The agent's MCP server stops listening for results, or hides the project tools for good, when this fails, and a tab kept by the session host asks before it is restored.
+        while request.operation == .delegateInbox || request.operation.isProject, store.isRestoringTabs { try? await Task.sleep(for: .milliseconds(200)) }
         guard let caller = UUID(uuidString: request.caller), store.tabs.contains(where: { $0.id == caller }) else { return .failure("Unknown calling tab") }
 
         if request.operation == .reviewAddFolder || request.operation == .reviewRemoveFolder || request.operation == .reviewFolders { return await store.updateReviewFolders(request, in: caller) }
@@ -134,6 +134,8 @@ final class ControlService {
         if request.operation == .list { return list(for: caller) }
 
         if request.operation.isTask { return handleTask(request, for: caller) }
+
+        if request.operation.isProject { return handleProject(request, for: caller) }
 
         if request.operation.isDelegate {
             guard !store.isRestoringTabs else { return .failure("Berth is still restoring its tabs. Try again in a moment.") }
