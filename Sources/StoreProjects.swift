@@ -108,7 +108,27 @@ extension Store {
     }
 
     func projectDecisions(_ project: FolderProject) -> [String] {
-        project.decisions
+        guard project.decisions.isEmpty else { return project.decisions }
+
+        return project.sessions.last.flatMap { liveBySession[$0]?.question }.map { [$0] } ?? []
+    }
+
+    func tellOrchestratorsAboutPullRequests() {
+        guard localProjectsEnabled else { return }
+
+        for project in folderProjects {
+            let (news, marks) = project.pullRequestNews { link in
+                linkedPullRequests[link].map { ($0.state, $0.checks, $0.headRefOid) }
+            }
+            guard marks != project.pullRequestMarks else { continue }
+
+            Task {
+                if !news.isEmpty, await sendToProject(project.id, text: ProjectLog.pullRequestMessage(news)) != nil { return }
+                guard let index = folderProjects.firstIndex(where: { $0.id == project.id }) else { return }
+
+                folderProjects[index].pullRequestMarks = marks
+            }
+        }
     }
 
     var projectPullRequests: [PullRequestLink] {

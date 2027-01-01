@@ -83,10 +83,11 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
     public let titleIsDerived: Bool
     public let clearedAt: Date?
     public let turnError: String?
+    public let question: String?
 
     public var isHeadless: Bool { entrypoint == "sdk-cli" }
 
-    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, lastOutput: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil, titleIsDerived: Bool = false, clearedAt: Date? = nil, turnError: String? = nil) {
+    public init(id: String, cwd: String, title: String, lastActivity: Date, lastPrompt: Date? = nil, lastTypedPrompt: Date? = nil, lastOutput: Date? = nil, branch: String? = nil, branches: [String]? = nil, pullRequests: [PullRequestLink] = [], issueRefs: [IssueRef] = [], createdIssues: [IssueRef] = [], issueNumbers: [Int] = [], referencedPullRequests: [PullRequestLink] = [], continuedIn: String? = nil, originalCwd: String? = nil, context: SessionContext? = nil, modelSettings: SessionModelSettings? = nil, agent: Agent = .claude, startedAt: Date? = nil, recap: String? = nil, entrypoint: String? = nil, titleIsDerived: Bool = false, clearedAt: Date? = nil, turnError: String? = nil, question: String? = nil) {
         self.id = id
         self.cwd = cwd
         checkout = cwd
@@ -113,6 +114,7 @@ public struct SessionSummary: Sendable, Hashable, Identifiable, Codable {
         self.titleIsDerived = titleIsDerived
         self.clearedAt = clearedAt
         self.turnError = turnError
+        self.question = question
     }
 }
 
@@ -262,6 +264,7 @@ public enum Transcript {
         let prompted = lastPrompt(in: tail) ?? earlierPrompt ?? lastPrompt(in: head) ?? head.lazy.compactMap(\.date).first ?? modified
         let lastTurn = tail.last(where: \.isConversation)
         let turnError = lastTurn.map { $0.isApiErrorMessage == true ? apiError(in: $0) : nil } ?? previous?.turnError
+        let question = lastTurn.map { $0.type == "assistant" && $0.isApiErrorMessage != true ? $0.message?.content.last(where: { $0.type == "text" })?.text.flatMap(SessionRecap.question) : nil } ?? previous?.question
         return SessionSummary(
             id: id,
             cwd: cwd,
@@ -295,7 +298,8 @@ public enum Transcript {
             recap: SessionRecap.line(in: tail) ?? previous?.recap,
             entrypoint: head.lazy.compactMap(\.entrypoint).first ?? previous?.entrypoint,
             titleIsDerived: recordedTitle == nil && previous?.titleIsDerived ?? true,
-            turnError: turnError
+            turnError: turnError,
+            question: question
         )
     }
 

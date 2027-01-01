@@ -72,4 +72,38 @@ struct TurnErrorTests {
         #expect(entered.entered.map(\.sessionId) == ["s1"])
         #expect(NeedsYou.finished(previousBusy: Set([busy.sessionId]), live: [failed], inBerth: ["s1"]).finished.isEmpty)
     }
+
+    @Test func aReplyThatEndsWithAQuestionKeepsItUntilTheNextPrompt() throws {
+        let replies: [(String, String?)] = [
+            ("The tables are charted.\\n\\nShould I merge 0.4.0 now? I recommend it.", "Should I merge 0.4.0 now?"),
+            ("Two things are open.\\n\\n1. **Keep the old harbor map?**\\n2. Publish today?", "Keep the old harbor map?"),
+            ("Run this?\\n\\n```sh\\nls *.txt?\\n```", "Run this?"),
+            ("Was the tide high? Yes, at noon.\\n\\nThe tables are charted.", nil),
+            (#"Choose Add when it asks \"Add a pier?\" and then restart."#, nil),
+        ]
+        for (reply, expected) in replies {
+            let answered = #"{"type":"assistant","timestamp":"2026-11-02T08:06:00.000Z","message":{"model":"claude-test-1","content":[{"type":"text","text":"\#(reply)"}]}}"#
+            let (root, url) = try transcript([Self.prompt, answered, Self.turnDuration])
+            defer { try? FileManager.default.removeItem(at: root) }
+            var index = TranscriptIndex(root: root)
+            #expect(index.refresh().first?.question == expected)
+
+            try append(Self.retry, to: url)
+            #expect(index.refresh().first?.question == nil)
+        }
+    }
+
+    @Test func codexAndAlertsSeeTheQuestion() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let done = #"{"timestamp":"2026-11-02T08:00:05.000Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Charted.\n\nPublish it?"}}"#
+        try Data((done + "\n").utf8).write(to: url)
+        #expect(CodexRollout.turnState(of: url)?.question == "Publish it?")
+
+        let asking = LiveSession(pid: 1, sessionId: "s1", cwd: "/tmp", status: "idle", question: "Publish it?")
+        let update = NeedsYou.update(previous: [], live: [asking], inBerth: ["s1"])
+        #expect(update.needsYou == ["s1"])
+        #expect(update.entered.isEmpty)
+        #expect(NeedsYou.finished(previousBusy: ["s1"], live: [asking], inBerth: ["s1"]).finished.map(\.sessionId) == ["s1"])
+    }
 }

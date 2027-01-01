@@ -996,6 +996,7 @@ private struct SessionItemMenu: View {
         } else {
             Button("Pin") { store.pin(id) }
         }
+        if store.rowState(of: .session(id)).live?.question != nil { Button("Remove from Needs Attention") { store.dismissQuestion(id) } }
         if store.isUnread(session) {
             Button("Mark as Read") { store.markRead(id) }
         } else if store.selection != .session(id) {
@@ -1058,6 +1059,7 @@ struct MultiSelectionMenu: View {
         let unpinned = store.groups.flatMap(\.sessions).filter { session in active.contains { $0.id == session.id } }
         let unread = active.filter(store.isUnread)
         let read = active.filter { !store.isUnread($0) && store.selection != .session($0.id) }
+        let asking = active.filter { store.rowState(of: .session($0.id)).live?.question != nil }
         let flagged = sessions.filter { store.flaggedIDs.contains($0.id) }
         let unflagged = sessions.filter { !store.flaggedIDs.contains($0.id) }
         let actions: [(title: String.LocalizationValue, count: Int, perform: () -> Void)] = [
@@ -1065,6 +1067,7 @@ struct MultiSelectionMenu: View {
             ("Close ^[\(terminals.count) Terminal](inflect: true)", terminals.count, { for tab in terminals { store.close(tab.id) } }),
             ("Pin ^[\(unpinned.count) Session](inflect: true)", unpinned.count, { for session in unpinned { store.pin(session.id) } }),
             ("Unpin ^[\(pinned.count) Session](inflect: true)", pinned.count, { for session in pinned { store.unpin(session.id) } }),
+            ("Remove ^[\(asking.count) Session](inflect: true) from Needs Attention", asking.count, { for session in asking { store.dismissQuestion(session.id) } }),
             ("Mark ^[\(unread.count) Session](inflect: true) as Read", unread.count, { for session in unread { store.markRead(session.id) } }),
             ("Mark ^[\(read.count) Session](inflect: true) as Unread", read.count, { for session in read { store.markUnread(session.id) } }),
             ("Flag ^[\(unflagged.count) Session](inflect: true)", unflagged.count, { for session in unflagged { store.flag(session.id) } }),

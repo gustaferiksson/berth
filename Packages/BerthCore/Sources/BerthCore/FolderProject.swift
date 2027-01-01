@@ -26,6 +26,8 @@ public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
     public var sessions: [String]
     public private(set) var tasks: [ProjectTask] = []
     public private(set) var decisions: [String] = []
+    /// The last thing the orchestrator was told about each pull request, by URL.
+    public var pullRequestMarks: [String: String] = [:]
 
     public var name: String { URL(filePath: folder).lastPathComponent }
 
@@ -46,6 +48,32 @@ public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
         sessions = try container.decode([String].self, forKey: .sessions)
         tasks = try container.decodeIfPresent([ProjectTask].self, forKey: .tasks) ?? []
         decisions = try container.decodeIfPresent([String].self, forKey: .decisions) ?? []
+        pullRequestMarks = try container.decodeIfPresent([String: String].self, forKey: .pullRequestMarks) ?? [:]
+    }
+
+    public func pullRequestNews(_ status: (PullRequestLink) -> (state: PullRequestState, checks: PullRequestChecks.State?, head: String?)?) -> (news: [String], marks: [String: String]) {
+        var news: [String] = []
+        var marks = pullRequestMarks
+        for task in tasks where task.state != .done {
+            for pullRequest in task.pullRequests ?? [] {
+                let url = pullRequest.url.absoluteString
+                guard let link = PullRequestLink.parse(url), let (state, checks, head) = status(link) else { continue }
+
+                let event: String? = switch (state, checks) {
+                case (.merged, _): "merged"
+                case (.closed, _): "closed without merging"
+                case (_, .passed): "checks passed"
+                case (_, .failed): "checks failed"
+                default: nil
+                }
+                // A new commit whose checks end the same way is news too.
+                let mark = event.map { "\($0) \(head ?? "")" } ?? ""
+                let known = marks.updateValue(mark, forKey: url)
+                let wasAlreadySettled = known == nil && [.merged, .closed].contains(state)
+                if let event, mark != known, !wasAlreadySettled { news.append("\(url) (task \(task.id)): \(event)") }
+            }
+        }
+        return (news, marks)
     }
 
     public mutating func updateTask(_ update: ControlProjectTask) throws(ProjectRefusal) {

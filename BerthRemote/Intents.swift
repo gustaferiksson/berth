@@ -64,7 +64,7 @@ struct SessionEntity: AppEntity {
         title = session.title
         project = URL(filePath: session.folder).lastPathComponent
         branch = session.branch
-        status = session.turnError != nil ? "Needs you" : ["waiting": "Needs you", "busy": "Working", "shell": "Task running", "idle": "Idle"][session.status ?? ""] ?? "Not running"
+        status = session.needsYouReason != nil ? "Needs you" : ["waiting": "Needs you", "busy": "Working", "shell": "Task running", "idle": "Idle"][session.status ?? ""] ?? "Not running"
     }
 }
 
@@ -152,7 +152,7 @@ struct SessionsThatNeedMeIntent: AppIntent {
         let macs = RemoteMacs.shared
         guard await macs.connected() else { throw IntentFailure.notConnected }
 
-        let waiting = await macs.allSessions().filter { $0.status == "waiting" || $0.turnError != nil }
+        let waiting = await macs.allSessions().filter { $0.status == "waiting" || $0.needsYouReason != nil }
         guard !waiting.isEmpty else { return .result(value: [], dialog: "No sessions need you.") }
 
         let names = waiting.map(\.title).formatted(.list(type: .and))
