@@ -17,11 +17,13 @@ public enum ControlOp: String, Codable, Sendable {
     case simSnapshot = "sim-snapshot", simTap = "sim-tap", simType = "sim-type", simSwipe = "sim-swipe", simButton = "sim-button", simHinge = "sim-hinge"
     case capabilities
     case delegateTask = "delegate-task", delegateStatus = "delegate-status", delegateWait = "delegate-wait", delegateSend = "delegate-send", delegateCancel = "delegate-cancel", delegateList = "delegate-list", delegateInbox = "delegate-inbox"
+    case project, projectUpdateTask = "project-update-task", projectSetQuestions = "project-set-questions"
 
     public var isBrowser: Bool { rawValue.hasPrefix("browser-") }
     public var isSimulator: Bool { rawValue.hasPrefix("sim-") }
     public var isTask: Bool { rawValue.hasPrefix("task-") }
     public var isDelegate: Bool { rawValue.hasPrefix("delegate-") || self == .capabilities }
+    public var isProject: Bool { rawValue.hasPrefix("project") }
 }
 
 public struct ControlRequest: Codable, Equatable, Sendable {
@@ -58,8 +60,10 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var sessions: [String]?
     public var turns: Int?
     public var delegate: ControlDelegateOptions?
+    public var projectTask: ControlProjectTask?
+    public var questions: [String]?
 
-    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil, input: SimulatorInput? = nil, arguments: [String]? = nil, process: String? = nil, lastSeconds: Int? = nil, agent: Agent? = nil, sessions: [String]? = nil, turns: Int? = nil, delegate: ControlDelegateOptions? = nil) {
+    public init(token: String, caller: String, operation: ControlOp, tab: String? = nil, cwd: String? = nil, path: String? = nil, command: String? = nil, text: String? = nil, enter: Bool? = nil, background: Bool? = nil, timeout: Double? = nil, pullRequest: Int? = nil, repository: String? = nil, repositoryPath: String? = nil, url: String? = nil, fullPage: Bool? = nil, since: Int? = nil, selector: String? = nil, target: String? = nil, scrollTo: String? = nil, scrollBy: Int? = nil, milliseconds: Int? = nil, load: Bool? = nil, marks: [ControlReviewMark]? = nil, base: String? = nil, input: SimulatorInput? = nil, arguments: [String]? = nil, process: String? = nil, lastSeconds: Int? = nil, agent: Agent? = nil, sessions: [String]? = nil, turns: Int? = nil, delegate: ControlDelegateOptions? = nil, projectTask: ControlProjectTask? = nil, questions: [String]? = nil) {
         self.token = token
         self.caller = caller
         self.operation = operation
@@ -93,6 +97,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
         self.sessions = sessions
         self.turns = turns
         self.delegate = delegate
+        self.projectTask = projectTask
+        self.questions = questions
     }
 }
 
@@ -221,8 +227,9 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var delegates: [ControlDelegate]?
     public var capabilities: ControlCapabilities?
     public var messages: [String]?
+    public var projectTasks: [ControlProjectTask]?
 
-    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil, tasks: [ControlTask]? = nil, ungrouped: [ControlTaskSession]? = nil, state: String? = nil, turns: [ControlTurn]? = nil, pending: String? = nil, delegate: ControlDelegate? = nil, delegates: [ControlDelegate]? = nil, capabilities: ControlCapabilities? = nil, messages: [String]? = nil) {
+    public init(succeeded: Bool = true, error: String? = nil, tabs: [ControlTab]? = nil, tab: String? = nil, text: String? = nil, exit: Int32? = nil, browserTabs: [ControlBrowserTab]? = nil, console: [ControlConsoleEntry]? = nil, consoleHasMore: Bool? = nil, devices: [ControlSimulatorDevice]? = nil, folders: [ControlReviewFolder]? = nil, tasks: [ControlTask]? = nil, ungrouped: [ControlTaskSession]? = nil, state: String? = nil, turns: [ControlTurn]? = nil, pending: String? = nil, delegate: ControlDelegate? = nil, delegates: [ControlDelegate]? = nil, capabilities: ControlCapabilities? = nil, messages: [String]? = nil, projectTasks: [ControlProjectTask]? = nil) {
         self.succeeded = succeeded
         self.error = error
         self.tabs = tabs
@@ -243,6 +250,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.delegates = delegates
         self.capabilities = capabilities
         self.messages = messages
+        self.projectTasks = projectTasks
     }
 
     public static func failure(_ message: String) -> Self {

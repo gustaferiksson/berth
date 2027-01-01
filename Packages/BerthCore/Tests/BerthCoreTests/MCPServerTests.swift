@@ -126,6 +126,89 @@ struct MCPServerTests {
         #expect(try text(of: mcp.respond(to: call("delegate_status", "{}"))).isError)
         #expect(seen.all.isEmpty)
     }
+
+    private func projectServer(_ seen: Seen = Seen(), reply: @escaping @Sendable (ControlRequest) throws -> ControlResponse) -> MCPServer {
+        MCPServer(environment: [ControlEnvironment.socket: "/x", ControlEnvironment.token: "t", ControlEnvironment.tab: "tab"]) { request in
+            seen.add(request)
+            return try reply(request)
+        }
+    }
+
+    @Test func projectToolsAreListedOnlyForACallerInAProject() throws {
+        let list = #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
+        let seen = Seen()
+        let member = try #require(projectServer(seen) { _ in ControlResponse() }.respond(to: list))
+        let ordinary = try #require(projectServer { _ in .failure("This session does not belong to a Berth project") }.respond(to: list))
+        let unreachable = try #require(projectServer { _ in throw ControlError.noReply }.respond(to: list))
+        let outside = try #require(MCPServer(environment: [:]).respond(to: list))
+
+        #expect(seen.all == [ControlRequest(token: "t", caller: "tab", operation: .project)])
+        #expect(member.contains("project_update_task") && member.contains("project_set_questions"))
+        for other in [ordinary, unreachable, outside] {
+            #expect(!other.contains("project_"))
+            #expect(other.contains("delegate_task"))
+        }
+    }
+
+    @Test func projectSchemasDeclareArraysOfStrings() throws {
+        let reply = try #require(projectServer { _ in ControlResponse() }.respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))
+        let root = try #require(JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
+        let tools = try #require((root["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        for (tool, property, required) in [("project_update_task", "pullRequests", ["key"]), ("project_set_questions", "questions", ["questions"])] {
+            let schema = try #require(tools.first { $0["name"] as? String == tool }?["inputSchema"] as? [String: Any])
+            let array = try #require((schema["properties"] as? [String: Any])?[property] as? [String: Any])
+
+            #expect(array["type"] as? String == "array")
+            #expect(array["items"] as? [String: String] == ["type": "string"])
+            #expect(schema["required"] as? [String] == required)
+        }
+    }
+
+    @Test func projectCallsReachBerthAndReturnTheWholeTaskList() throws {
+        let seen = Seen()
+        let mcp = projectServer(seen) { request in
+            request.operation == .projectUpdateTask ? ControlResponse(projectTasks: [ControlProjectTask(key: "api", status: "done", title: "Update API", pullRequests: ["https://github.com/acme/api/pull/1"]), ControlProjectTask(key: "web", status: "todo", title: "Verify web")]) : ControlResponse()
+        }
+        let update = try text(of: mcp.respond(to: call("project_update_task", #"{"key":"api","status":"done","pullRequests":["https://github.com/acme/api/pull/1"]}"#)))
+        let questions = try text(of: mcp.respond(to: call("project_set_questions", #"{"questions":["Deploy today?"]}"#)))
+        let cleared = try text(of: mcp.respond(to: call("project_set_questions", #"{"questions":[]}"#)))
+
+        #expect(update.text == #"[{"key":"api","pullRequests":["https://github.com/acme/api/pull/1"],"status":"done","title":"Update API"},{"key":"web","status":"todo","title":"Verify web"}]"#)
+        #expect(!update.isError && !questions.isError && !cleared.isError)
+        #expect(seen.all == [
+            ControlRequest(token: "t", caller: "tab", operation: .projectUpdateTask, projectTask: ControlProjectTask(key: "api", status: "done", pullRequests: ["https://github.com/acme/api/pull/1"])),
+            ControlRequest(token: "t", caller: "tab", operation: .projectSetQuestions, questions: ["Deploy today?"]),
+            ControlRequest(token: "t", caller: "tab", operation: .projectSetQuestions, questions: []),
+        ])
+    }
+
+    private static let malformedCalls = [
+        ("project_update_task", #"{"status":"done"}"#, "key"),
+        ("project_update_task", #"{"key":"api","pullRequests":"https://github.com/acme/api/pull/1"}"#, "pullRequests"),
+        ("project_update_task", #"{"key":7,"status":"done"}"#, "key"),
+        ("project_set_questions", "{}", "questions"),
+        ("project_set_questions", #"{"questions":"Deploy today?"}"#, "questions"),
+        ("project_set_questions", #"{"questions":["Deploy today?",null]}"#, "questions"),
+    ]
+
+    @Test(arguments: malformedCalls) func malformedProjectCallsNameTheFieldToFix(tool: String, arguments: String, field: String) throws {
+        let seen = Seen()
+        let reply = try #require(projectServer(seen) { _ in ControlResponse() }.respond(to: call(tool, arguments)))
+        let result = try text(of: reply)
+
+        #expect(reply.contains(#""id":7"#))
+        #expect(result.isError)
+        #expect(result.text.contains(field))
+        #expect(seen.all.isEmpty)
+    }
+
+    @Test func aRefusalFromBerthReachesTheAgentAsAToolError() throws {
+        let mcp = projectServer { _ in .failure("status must be todo, doing, blocked or done") }
+        let result = try text(of: mcp.respond(to: call("project_update_task", #"{"key":"api","status":"started"}"#)))
+
+        #expect(result.isError)
+        #expect(result.text == "status must be todo, doing, blocked or done")
+    }
 }
 
 struct DelegatePolicyTests {

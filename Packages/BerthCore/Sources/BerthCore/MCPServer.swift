@@ -80,24 +80,26 @@ public struct MCPServer: Sendable {
             return Self.json(Reply(id: id, result: [String: String]()))
 
         case "tools/list":
-            return Self.json(Reply(id: id, result: ["tools": Self.tools]))
+            let isInProject = identity.map { (try? send(ControlRequest(token: $0.token, caller: $0.tab, operation: .project)))?.succeeded == true } ?? false
+            return Self.json(Reply(id: id, result: ["tools": Self.tools + (isInProject ? Self.projectTools : [])]))
 
         case "tools/call":
-            return Self.json(Reply(id: id, result: call(message.params?.name, message.params?.arguments ?? Arguments())))
+            return Self.json(Reply(id: id, result: call(message.params)))
 
         default:
             return Self.json(Reply(id: id, error: RPCError(code: -32_601, message: "Method not found")))
         }
     }
 
-    private func call(_ name: String?, _ arguments: Arguments) -> ToolResult {
-        guard let name, Self.tools.contains(where: { $0.name == name }) else { return .failure("Unknown tool \(name ?? "")") }
+    private func call(_ params: Params?) -> ToolResult {
+        guard let params, let name = params.name, (Self.tools + Self.projectTools).contains(where: { $0.name == name }) else { return .failure("Unknown tool \(params?.name ?? "")") }
         guard let identity else {
-            return name == "berth_capabilities" ? .text(Self.outsideBerth) : .failure("delegate tools only work in a session that Berth started. Berth sets BERTH_TAB_ID, BERTH_SOCKET and BERTH_TOKEN for its own tabs, and this process has none of them. Turn on Agent control in Berth's Settings, General, and open the session from Berth.")
+            return name == "berth_capabilities" ? .text(Self.outsideBerth) : .failure("\(name) only works in a session that Berth started. Berth sets BERTH_TAB_ID, BERTH_SOCKET and BERTH_TOKEN for its own tabs, and this process has none of them. Turn on Agent control in Berth's Settings, General, and open the session from Berth.")
         }
 
         let request: ControlRequest
-        switch Self.request(for: name, arguments, token: identity.token, caller: identity.tab) {
+        let result = params.arguments.flatMap { Self.request(for: name, $0, token: identity.token, caller: identity.tab) }
+        switch result {
         case let .success(built): request = built
         case let .failure(error): return .failure(error.message)
         }
@@ -105,7 +107,7 @@ public struct MCPServer: Sendable {
             let response = try send(request)
             guard response.succeeded else { return .failure(response.error ?? "failed") }
 
-            return .text(Self.json(response.capabilities) ?? Self.json(response.delegate) ?? Self.json(response.delegates) ?? "{}")
+            return .text(Self.json(response.capabilities) ?? Self.json(response.delegate) ?? Self.json(response.delegates) ?? Self.json(response.projectTasks) ?? "{}")
         } catch {
             return .failure("Can't reach Berth (\(error)). Is Agent control on in Berth's Settings, General?")
         }
@@ -132,6 +134,17 @@ public struct MCPServer: Sendable {
 
             let options = ControlDelegateOptions(model: arguments.model, effort: arguments.effort, title: arguments.title, isolation: arguments.isolation, permission: arguments.permission, waits: arguments.mode == "wait")
             return .success(ControlRequest(token: token, caller: caller, operation: .delegateTask, cwd: arguments.cwd, text: prompt, timeout: arguments.timeoutSec, agent: agent ?? nil, delegate: options))
+
+        case "project_update_task":
+            guard let key = arguments.key else { return .failure(ArgumentError(message: "key is required")) }
+
+            let task = ControlProjectTask(key: key, status: arguments.status, title: arguments.title, pullRequests: arguments.pullRequests)
+            return .success(ControlRequest(token: token, caller: caller, operation: .projectUpdateTask, projectTask: task))
+
+        case "project_set_questions":
+            guard let questions = arguments.questions else { return .failure(ArgumentError(message: "questions is required. Pass an empty array to clear the list")) }
+
+            return .success(ControlRequest(token: token, caller: caller, operation: .projectSetQuestions, questions: questions))
 
         default:
             guard let id = arguments.delegateId, !id.isEmpty else { return .failure(ArgumentError(message: "delegateId is required")) }
@@ -169,10 +182,24 @@ public struct MCPServer: Sendable {
             let name: String?
         }
 
+        enum CodingKeys: String, CodingKey { case name, arguments, protocolVersion, clientInfo }
+
         let name: String?
-        let arguments: Arguments?
+        let arguments: Result<Arguments, ArgumentError>
         let protocolVersion: String?
         let clientInfo: Client?
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decodeIfPresent(String.self, forKey: .name)
+            protocolVersion = try container.decodeIfPresent(String.self, forKey: .protocolVersion)
+            clientInfo = try container.decodeIfPresent(Client.self, forKey: .clientInfo)
+            do {
+                arguments = try .success(container.decodeIfPresent(Arguments.self, forKey: .arguments) ?? Arguments())
+            } catch let DecodingError.typeMismatch(_, context), let DecodingError.valueNotFound(_, context) {
+                arguments = .failure(ArgumentError(message: "\(context.codingPath.dropFirst(2).first?.stringValue ?? "arguments") has the wrong type. \(context.debugDescription)"))
+            }
+        }
     }
 
     private struct ChannelNotification: Encodable {
@@ -199,6 +226,10 @@ public struct MCPServer: Sendable {
         var timeoutSec: Double?
         var delegateId: String?
         var text: String?
+        var key: String?
+        var status: String?
+        var pullRequests: [String]?
+        var questions: [String]?
     }
 
     private enum RPCID: Codable {
@@ -294,11 +325,16 @@ public struct MCPServer: Sendable {
 
     private struct JSONSchema: Encodable {
         struct Property: Encodable {
+            struct Items: Encodable {
+                let type = "string"
+            }
+
             let type: String
             let description: String
             var enumeration: [String]?
+            var items: Items?
 
-            enum CodingKeys: String, CodingKey { case type, description, enumeration = "enum" }
+            enum CodingKeys: String, CodingKey { case type, description, enumeration = "enum", items }
         }
 
         let type = "object"
@@ -332,5 +368,25 @@ public struct MCPServer: Sendable {
         Tool(name: "delegate_send", description: "Sends a follow-up message to a delegate that is idle. The reply comes back to you the same way as the first result.", inputSchema: JSONSchema(properties: ["delegateId": delegateID, "text": .init(type: "string", description: "The follow-up message")], required: ["delegateId", "text"])),
         Tool(name: "delegate_cancel", description: "Interrupts a delegate and closes its tab. Its transcript stays in Berth's sidebar if it got as far as writing one.", inputSchema: JSONSchema(properties: ["delegateId": delegateID], required: ["delegateId"])),
         Tool(name: "delegate_list", description: "Lists the delegates you started with their status.", inputSchema: JSONSchema(properties: [:], required: [])),
+    ]
+
+    private static let projectTools = [
+        Tool(
+            name: "project_update_task",
+            description: "Adds or updates one task in this Berth project's task list, which the user sees on their Mac and iPhone. Call it when a task starts and whenever its status, title or pull requests change. Omitted fields keep their value. Returns the whole task list.",
+            inputSchema: JSONSchema(properties: [
+                "key": .init(type: "string", description: "The task's stable key, at most 64 characters without spaces. Reuse it for every update. A delegate uses the key it was given"),
+                "status": .init(type: "string", description: "Required for a new task", enumeration: ["todo", "doing", "blocked", "done"]),
+                "title": .init(type: "string", description: "A short title including the repository, at most 300 characters. Required for a new task"),
+                "pullRequests": .init(type: "array", description: "GitHub pull request URLs to add to those already on the task", items: .init()),
+            ], required: ["key"])
+        ),
+        Tool(
+            name: "project_set_questions",
+            description: "Replaces the list of decisions that wait on the user in this Berth project. Only the project's orchestrator can call it. Pass every open question each time, and an empty array once all are answered.",
+            inputSchema: JSONSchema(properties: [
+                "questions": .init(type: "array", description: "One entry per decision with the question, its consequence and your recommendation, at most 1000 characters each", items: .init()),
+            ], required: ["questions"])
+        ),
     ]
 }

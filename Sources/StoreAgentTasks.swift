@@ -30,18 +30,13 @@ extension Store {
         return true
     }
 
-    func delegationDepth(of tab: Tab) -> Int {
-        var depth = 0
-        var session = tab.sessionID
-        if session == nil, let claim = parentClaims[tab.id] {
-            depth = 1
-            session = claim.session
+    func delegationChain(of tab: Tab) -> [(tab: Tab.ID?, session: String?)] {
+        var chain: [(tab: Tab.ID?, session: String?)] = [(tab.id, tab.sessionID)]
+        if let claim = parentClaims[tab.id] { chain.append((claim.tab, claim.session)) }
+        while chain.count <= DelegatePolicy.maxDepth + 1, let current = chain.last?.session, isDelegate(current) || handoffLinks[current] != nil, let parent = parentLinks[current] {
+            chain.append((self.tab(forSession: parent)?.id, parent))
         }
-        while depth <= DelegatePolicy.maxDepth, let current = session, isDelegate(current) || handoffLinks[current] != nil, let parent = parentLinks[current] {
-            depth += 1
-            session = parent
-        }
-        return depth
+        return chain
     }
 
     func sessionID(ofDelegate delegateID: String) -> String? {

@@ -120,7 +120,7 @@ extension ControlService {
             for (id, record) in delegates where record.parent == parent.id {
                 if await status(of: id).isRunning { running += 1 }
             }
-            if let refusal = DelegatePolicy.refusal(runningChildren: running + (startingChildren[parent.id] ?? 1) - 1, parentDepth: store.delegationDepth(of: parent)) { return .failure(refusal) }
+            if let refusal = DelegatePolicy.refusal(runningChildren: running + (startingChildren[parent.id] ?? 1) - 1, parentDepth: store.delegationChain(of: parent).count - 1) { return .failure(refusal) }
 
             let cwd = request.cwd ?? parent.folder
             let isDirectory = await Task.detached {

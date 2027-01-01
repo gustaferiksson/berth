@@ -163,6 +163,8 @@ final class RemoteClient {
             if case let .disconnected(reason?) = state { reportBlocked(reason) }
             for id in pendingProjects.keys { projectErrors[id] = "Connection lost. Check the session before sending again." }
             pendingProjects = [:]
+            for request in projectRequests.values { request.resume(returning: "Connection lost. Check the projects before you try again.") }
+            projectRequests = [:]
             activity = [:]
             launchOptions = nil
             inbox = nil
@@ -191,6 +193,7 @@ final class RemoteClient {
     var projectDrafts: [UUID: String] = [:]
     private(set) var pendingProjects: [UUID: UUID] = [:]
     private(set) var projectErrors: [UUID: String] = [:]
+    @ObservationIgnored private var projectRequests: [UUID: CheckedContinuation<String?, Never>] = [:]
     private(set) var groups: [RemoteGroup] = []
     private(set) var folders: [String] = []
     private(set) var launchOptions: RemoteLaunchOptions?
@@ -272,6 +275,7 @@ final class RemoteClient {
     }
 
     var canStartSession: Bool { state == .connected && !folders.isEmpty }
+    var canChangeProjects: Bool { state == .connected && features.contains(RemoteProjectFeature.name) }
 
     static func url(from address: String) -> URL? {
         guard let url = URL(string: address), url.host()?.isEmpty == false else { return nil }
@@ -335,6 +339,7 @@ final class RemoteClient {
     private static let demoSectionsFile = UserDefaults.standard.string(forKey: "snapshotDemoSectionsFile")
     static let isDemo = UserDefaults.standard.bool(forKey: "snapshotDemo") || demoSectionsFile != nil
     static let showsDemoNewSession = UserDefaults.standard.bool(forKey: "snapshotDemoNewSession")
+    static let showsDemoNewProject = UserDefaults.standard.bool(forKey: "snapshotDemoNewProject")
     static let showsDemoList = UserDefaults.standard.bool(forKey: "snapshotDemoList") || demoSectionsFile != nil
 
     static let demoMacs: [RemoteMac] = {
@@ -350,7 +355,7 @@ final class RemoteClient {
 
     private func seedSecondDemoMac() {
         let now = Date.now
-        features = [RemoteTriageFeature.name, RemoteLaunchOptions.feature]
+        features = [RemoteTriageFeature.name, RemoteLaunchOptions.feature, RemoteProjectFeature.name]
         folders = ["/Projects/harbor-log", "/Projects/lighthouse"]
         launchOptions = RemoteLaunchOptions(agents: [RemoteLaunchAgent(id: "claude", name: "Claude", asset: "HarnessClaude", worktreeFolders: [])], defaultAgent: "claude", startsInWorktree: false)
         groups = [
@@ -374,18 +379,19 @@ final class RemoteClient {
                     ProjectTask(id: "web", state: .doing, title: "Verify web export", pullRequests: [RemotePullRequest(number: 42, state: "Open", url: URL(string: "https://github.com/alder-labs/web-export/pull/42")!, checks: "failed")]),
                     ProjectTask(id: "clients", state: .blocked, title: "Retire the old endpoint"),
                     ProjectTask(id: "api", state: .done, title: "Update billing API", pullRequests: [RemotePullRequest(number: 18, state: "Merged", url: URL(string: "https://github.com/alder-labs/billing-api/pull/18")!)]),
-                ], waiting: false),
+                ], waiting: false, folder: "/Projects", agent: "claude"),
             ]
         }
 
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
         features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
+        if UserDefaults.standard.bool(forKey: "snapshotDemoProjects") { features.append(RemoteProjectFeature.name) }
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
             features.append(RemoteBrowserHandoffFeature.name)
             browserTabs["demo"] = [RemoteBrowserTab(id: "tab1", title: "Sign in to Acme", url: "https://example.com/login")]
             signIn = BrowserSignIn(sessionID: "demo", tabID: "tab1", url: URL(string: "https://example.com/login")!, title: "Sign in to Acme")
         }
-        if Self.showsDemoNewSession {
+        if Self.showsDemoNewSession || Self.showsDemoNewProject {
             let folders = ["/Projects/fieldnotes", "/Projects/atlas-api", "/Projects/tidewater"]
             self.folders = folders
             features.append(RemoteLaunchOptions.feature)
@@ -1187,6 +1193,30 @@ final class RemoteClient {
         }
     }
 
+    /// Returns why the Mac didn't do it.
+    func createProject(in folder: String, agent: String) async -> String? {
+        await changeProjects { .createProject(request: $0, folder: folder, agent: agent) }
+    }
+
+    func removeProject(_ id: UUID) async -> Bool {
+        let error = await changeProjects { .removeProject(request: $0, project: id) }
+        projectErrors[id] = error
+        return error == nil
+    }
+
+    private func changeProjects(_ message: (_ request: UUID) -> RemoteClientMessage) async -> String? {
+        let request = UUID()
+        guard send(message(request)) else { return "Reconnect to \(mac.name) and try again." }
+
+        return await withCheckedContinuation { continuation in
+            projectRequests[request] = continuation
+            Task {
+                try? await Task.sleep(for: .seconds(45))
+                projectRequests.removeValue(forKey: request)?.resume(returning: "\(mac.name) didn’t answer. Check the projects before you try again.")
+            }
+        }
+    }
+
     func sendDraft(to sessionID: String) -> Bool {
         let text = draftTexts[sessionID, default: ""]
         let attachments = draftAttachments[sessionID, default: []].enumerated().sorted { lhs, rhs in
@@ -1419,6 +1449,7 @@ final class RemoteClient {
         if let failure = message.failure { reportBlocked(failure) }
         switch message {
         case let .projectResult(request, error):
+            if let continuation = projectRequests.removeValue(forKey: request) { return continuation.resume(returning: error) }
             guard let project = pendingProjects.first(where: { $0.value == request })?.key else { return }
 
             pendingProjects[project] = nil

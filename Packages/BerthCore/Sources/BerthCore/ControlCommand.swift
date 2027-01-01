@@ -409,7 +409,7 @@ public enum ControlCommand {
 
     private static func applyPositionals(_ positional: [String], to request: inout ControlRequest, currentDirectory: String) throws {
         switch request.operation {
-        case .read, .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders, .taskList, .taskNew, .taskAdd, .taskRemove, .taskRename, .capabilities, .delegateTask, .delegateStatus, .delegateWait, .delegateSend, .delegateCancel, .delegateList, .delegateInbox:
+        case .read, .reviewMark, .reviewClearMarks, .reviewAddFolder, .reviewRemoveFolder, .reviewFolders, .taskList, .taskNew, .taskAdd, .taskRemove, .taskRename, .capabilities, .delegateTask, .delegateStatus, .delegateWait, .delegateSend, .delegateCancel, .delegateList, .delegateInbox, .project, .projectUpdateTask, .projectSetQuestions:
             throw UsageError(message: usage)
 
         case .compacting, .simDevices, .simShutdown, .simDelete, .simSnapshot:

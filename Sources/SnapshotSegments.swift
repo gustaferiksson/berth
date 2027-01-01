@@ -11,26 +11,62 @@ extension Snapshot {
     static let opensSegmentItem = UserDefaults.standard.bool(forKey: "snapshotSegmentOpen")
 
     @MainActor
-    static func prepareSegmentAndRemote(store: Store) {
+    static func prepareSegmentAndRemote(store: Store) async {
         if UserDefaults.standard.bool(forKey: "snapshotRemote") { store.remote.update() }
         itemPageSessions?.prepare(store: store)
         let target = segment ?? .sessions
         store.sidebarSegment = target
         if UserDefaults.standard.string(forKey: "snapshotSegment") == "projects" {
-            let project = FolderProject(folder: "/Users/avi/Repos/Commerce", agent: .claude, sessions: ["commerce"])
+            var project = FolderProject(folder: "/Users/avi/Repos/Commerce", agent: .claude, sessions: ["commerce"])
+            try? project.updateTask(ControlProjectTask(key: "api", status: "done", title: "Update billing API", pullRequests: ["https://github.com/alder-labs/billing/pull/42"]))
+            try? project.updateTask(ControlProjectTask(key: "web", status: "doing", title: "Verify web export", pullRequests: ["https://github.com/alder-labs/web/pull/118", "https://github.com/alder-labs/infra/pull/9"]))
+            try? project.updateTask(ControlProjectTask(key: "clients", status: "blocked", title: "Retire the old endpoint"))
+            try? project.updateTask(ControlProjectTask(key: "docs", status: "todo", title: "Publish migration guide"))
+            try? project.setQuestions(["Keep the old export endpoint for one more release? Two clients still use it. I recommend keeping it until they upgrade."])
             store.folderProjects = [project, FolderProject(folder: "/Users/avi/Repos/Studio", agent: .codex)]
             store.selectedProject = project.id
             var log = ProjectLog()
-            log.append([RemoteEntry(id: "1", kind: .prompt, text: "Ship the new export across billing and web."), RemoteEntry(id: "2", kind: .reply, text: "Billing and web passed their tests.\nTASK api done Update billing API\nTASK PR api https://github.com/alder-labs/billing/pull/42\nTASK web doing Verify web export\nTASK PR web https://github.com/alder-labs/web/pull/118\nTASK PR web https://github.com/alder-labs/infra/pull/9\nTASK clients blocked Retire the old endpoint\nTASK docs todo Publish migration guide\nNEEDS YOU Keep the old export endpoint for one more release? Two clients still use it. I recommend keeping it until they upgrade.")])
+            log.append([RemoteEntry(id: "1", kind: .prompt, text: "Ship the new export across billing and web."), RemoteEntry(id: "2", kind: .reply, text: "Billing and web passed their tests.")])
             store.projectLogs["commerce"] = log
             let fixtures: [(String, Int, PullRequestState, PullRequestChecks.State?)] = [("billing", 42, .merged, nil), ("web", 118, .open, .failed)]
             store.injectLinkedPullRequests(Dictionary(uniqueKeysWithValues: fixtures.compactMap { repository, number, state, checks in
                 URL(string: "https://github.com/alder-labs/\(repository)/pull/\(number)").map { (PullRequestLink(repository: "alder-labs/\(repository)", number: number), PullRequest(number: number, url: $0, title: "Export \(repository)", state: state, checks: checks)) }
             }))
+            await prepareMachineProject(store: store)
         }
         guard let kind = target.itemKind, opensSegmentItem else { return }
 
         store.showItem(kind == .pullRequest ? ItemReference(repository: "alder-labs/ledger", number: 4837, isPullRequest: true) : ItemReference(repository: "alder-labs/ledger", number: 4902, isPullRequest: false))
+    }
+
+    /// Another Mac with one project, filled from the messages its server sends and never connected to.
+    @MainActor
+    private static func prepareMachineProject(store: Store) async {
+        guard let url = URL(string: "ws://127.0.0.1:9") else { return }
+
+        store.machines.connect(to: Machine(id: UUID(), name: "Mac mini", url: url)) { nil }
+        guard let connection = store.machines.connections.first else { return }
+
+        connection.disconnect()
+        let pullRequest = RemotePullRequest(number: 73, state: "Open", url: URL(string: "https://github.com/alder-labs/infra/pull/73") ?? url, checks: "passed")
+        let project = RemoteProject(id: UUID(), name: "Platform", sessionID: "platform", decisions: ["Move the nightly import to the new cluster this week? It needs ten minutes of downtime."], tasks: [
+            ProjectTask(id: "infra", state: .doing, title: "Prepare the new cluster", pullRequests: [pullRequest]),
+            ProjectTask(id: "alerts", state: .done, title: "Route alerts to the new channel"),
+        ], waiting: false, folder: "/Users/avi/Repos/Platform", agent: "claude")
+        connection.apply(.sessions(groups: [], folders: [], features: [RemoteLibrary.feature, RemoteProjectFeature.name], projects: [project]))
+        connection.apply(.launchOptions(RemoteLaunchOptions(agents: [RemoteLaunchAgent(id: "claude", name: "Claude", asset: "HarnessClaude", worktreeFolders: [])], defaultAgent: "claude", startsInWorktree: false)))
+        await store.launcherFoldersTask?.value
+        store.launcherFolders = ["/Users/avi", "/Users/avi/Repos/Platform/infra", "/Users/avi/Repos/Platform/alerts", "/Users/avi/Repos/Commerce/billing"].map { Launcher.Folder(path: MachinePath.wrapped($0, on: connection.machine.name), sessions: 1, lastActivity: nil) }
+        connection.apply(.mac(.library(RemoteLibrary(home: "/Users/avi", sessionIDs: [], changed: [], live: [], compacting: [], tabs: [], marks: [:], roots: [:], repositories: [:]))))
+        switch UserDefaults.standard.string(forKey: "snapshotMachineProject") {
+        case "open": store.selectedProject = project.id
+
+        case "away":
+            store.selectedProject = project.id
+            connection.disconnect()
+
+        default: break
+        }
     }
 
     static func itemListPage(for query: ItemListQuery) -> ItemListPage {

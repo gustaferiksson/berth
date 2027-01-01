@@ -476,7 +476,7 @@ extension Snapshot {
                 }
 
                 started.append(id)
-                report("depth level \(level) started", true, "depth \(store.tabs.first { $0.id == next }.map(store.delegationDepth(of:)) ?? -1)")
+                report("depth level \(level) started", true, "depth \(store.tabs.first { $0.id == next }.map { store.delegationChain(of: $0).count - 1 } ?? -1)")
                 caller = next
                 try? await Task.sleep(for: .seconds(15))
             }

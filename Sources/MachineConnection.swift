@@ -41,6 +41,8 @@ final class MachineConnection: Identifiable {
     private(set) var sharesFiles = false
     private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []
+    private(set) var projects: [RemoteProject] = []
+    private(set) var changesProjects = false
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
@@ -66,6 +68,7 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private var surfaces: [String: RemoteSurface] = [:]
     @ObservationIgnored private var uploads: [String: CheckedContinuation<String, any Error>] = [:]
     @ObservationIgnored private(set) var answersCalls = false
+    @ObservationIgnored private var projectRequests: [UUID: CheckedContinuation<String?, Never>] = [:]
     @ObservationIgnored private var calls: [UUID: CheckedContinuation<Data?, Never>] = [:]
     @ObservationIgnored private var parts: [UUID: Data] = [:]
     @ObservationIgnored private var watches: [UUID: Watch] = [:]
@@ -175,6 +178,23 @@ final class MachineConnection: Identifiable {
         guard let answer else { return nil }
 
         return await Self.decoded(answer)
+    }
+
+    /// Returns why the other Mac didn't do it.
+    func askAboutProject(_ message: (_ request: UUID) -> RemoteClientMessage) async -> String? {
+        guard let socket, state == .connected else { return "\(machine.name) is not connected." }
+
+        let id = UUID()
+        guard let message = try? Self.encoder.encode(message(id)), message.count <= RemoteLibrary.maxMessageBytes else { return "That is too much to send at once." }
+
+        return await withCheckedContinuation { continuation in
+            projectRequests[id] = continuation
+            socket.send(.string(String(decoding: message, as: UTF8.self))) { _ in }
+            Task {
+                try? await Task.sleep(for: .seconds(45))
+                projectRequests.removeValue(forKey: id)?.resume(returning: "\(machine.name) didn’t answer. Check the project there before you try again.")
+            }
+        }
     }
 
     /// Calls back with the transcripts that change there, and with none after a reconnect, when any may have.
@@ -363,9 +383,9 @@ final class MachineConnection: Identifiable {
         try? JSONDecoder().decode(Answer.self, from: data)
     }
 
-    private func apply(_ message: RemoteServerMessage) {
+    func apply(_ message: RemoteServerMessage) {
         switch message {
-        case let .sessions(_, _, features, _):
+        case let .sessions(_, _, features, projects):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
                 hasLibrary = false
@@ -374,6 +394,9 @@ final class MachineConnection: Identifiable {
                 return
             }
 
+            if self.projects != projects ?? [] { self.projects = projects ?? [] }
+            let changesProjects = features?.contains(RemoteProjectFeature.name) == true
+            if self.changesProjects != changesProjects { self.changesProjects = changesProjects }
             standsByForLiveActivity = features?.contains(RemoteLiveActivityFeature.standbyName) == true
             guard !hasAskedForLibrary else { return }
 
@@ -423,6 +446,9 @@ final class MachineConnection: Identifiable {
             guard calls[id] != nil else { return }
 
             parts[id, default: Data()].append(data)
+
+        case let .projectResult(request, error):
+            projectRequests.removeValue(forKey: request)?.resume(returning: error)
 
         case let .accessRequests(requests) where state == .connected:
             onAccessRequests(requests)
@@ -496,12 +522,14 @@ final class MachineConnection: Identifiable {
         endSimulators()
         tunnel.isConnected = false
         onAccessRequests([])
-        let waiting = (uploads: uploads.values, calls: calls.values)
+        let waiting = (uploads: uploads.values, calls: calls.values, projects: projectRequests.values)
         uploads = [:]
         calls = [:]
+        projectRequests = [:]
         sharesFiles = false
         for upload in waiting.uploads { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
         for call in waiting.calls { call.resume(returning: nil) }
+        for request in waiting.projects { request.resume(returning: "The connection to \(machine.name) was lost. Check the project there before you try again.") }
         guard !live.isEmpty else { return }
 
         live = []
