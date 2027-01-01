@@ -25,9 +25,11 @@ public enum MachinePath {
     }
 
     public static func display(_ path: String) -> String {
-        guard let (machine, path) = split(path) else { return (path as NSString).abbreviatingWithTildeInPath }
+        split(path).map { "\(abbreviated(path)) on \($0.machine)" } ?? abbreviated(path)
+    }
 
-        return "\(path.replacing(/^\/Users\/[^\/]+/, with: "~", maxReplacements: 1)) on \(machine)"
+    public static func abbreviated(_ path: String) -> String {
+        split(path)?.path.replacing(/^\/Users\/[^\/]+/, with: "~", maxReplacements: 1) ?? (path as NSString).abbreviatingWithTildeInPath
     }
 
     public static func isElsewhere(_ path: String) -> Bool {

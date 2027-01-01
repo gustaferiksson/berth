@@ -2074,7 +2074,8 @@ final class Store {
     }
 
     @discardableResult
-    func openSession(_ agent: Agent = Store.defaultAgent, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil) -> Tab.ID? {
+    func openSession(_ agent: Agent? = nil, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil) -> Tab.ID? {
+        let agent = agent ?? defaultAgent(on: machines.connection(for: cwd))
         if MachinePath.isElsewhere(cwd) {
             return openRemoteSession(agent, cwd: cwd, resuming: sessionID, checkout: checkout, pasting: prompt, options: options, selectsTab: selectsTab)
         }

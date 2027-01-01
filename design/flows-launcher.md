@@ -4,7 +4,7 @@ Moved from CLAUDE.md. See also design/flows-groups.md (Launcher section).
 
 ## New Session (⌘N)
 
-⌘N (File ▸ New Session…) opens the launcher (`Launcher`, a glass overlay on the terminal area): known session folders, the current folder first, fuzzy matched, plus a typed existing path. `submit` reads `highlighted` at submit time (an `onSubmit` closure once started a stale row). `Store.openClaude` passes the session id (or attach job id) to `claude --session-id|--resume|attach "$BERTH_SESSION_ID"` through the `BERTH_SESSION_ID` env var (`envVars` on the surface), never interpolated, and shows "Folder Not Found" instead of launching in a missing folder.
+⌘N (File ▸ New Session…) opens the launcher (`Launcher`, a glass overlay on the terminal area): known session folders, the current folder first, fuzzy matched, plus a typed existing path. With other Macs added, a menu picks the Mac, starting with the one the selected tab runs on. Folders, typed paths, agents, models and defaults are then that Mac's (`RemoteLaunchOptions`), and Browse is only for this one. `submit` reads `highlighted` at submit time (an `onSubmit` closure once started a stale row). `Store.openClaude` passes the session id (or attach job id) to `claude --session-id|--resume|attach "$BERTH_SESSION_ID"` through the `BERTH_SESSION_ID` env var (`envVars` on the surface), never interpolated, and shows "Folder Not Found" instead of launching in a missing folder.
 
 Settings > Agents picks the agent ⌘N starts (`newSessionAgent`, `Store.defaultAgent`, Claude unless chosen otherwise). With several agents enabled the primary action names the default, Actions lists a Start with entry for every other agent (`Store.otherAgents`), and ⌥⇧↩ starts the first.
 

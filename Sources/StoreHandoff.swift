@@ -14,7 +14,7 @@ extension Store {
         guard handoffTargets(from: tabs.first { $0.id == id }).contains(target) else { return }
 
         pendingHandoffs[id] = target
-        handoffLaunch[id] = LaunchChoice(agent: target)
+        handoffLaunch[id] = LaunchChoice(agent: target, on: tabs.first { $0.id == id }?.remote?.connection)
         activate(.tab(id))
         if canShowConversation, !selectedShowsConversation { setConversation(true) }
     }

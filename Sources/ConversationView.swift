@@ -1336,7 +1336,7 @@ private struct ConversationBottomBar: View {
                 }
             }
             if let target = store.pendingHandoffs[tab.id] {
-                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store, warning: model.handoffWarning, handOffAnyway: { Task { await model.handOffAnyway() } }, cancel: {
+                HandoffPendingRow(source: harness, target: target.harness, launch: Binding(get: { store.handoffLaunch[tab.id] ?? LaunchChoice(agent: target, on: tab.remote?.connection) }, set: { store.handoffLaunch[tab.id] = $0 }), store: store, connection: tab.remote?.connection, warning: model.handoffWarning, handOffAnyway: { Task { await model.handOffAnyway() } }, cancel: {
                     model.handoffWarning = nil
                     store.pendingHandoffs[tab.id] = nil
                 })
