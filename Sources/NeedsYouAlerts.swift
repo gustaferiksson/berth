@@ -9,6 +9,7 @@ enum NeedsYouAlerts {
     private static let settleTime = Duration.seconds(3)
     private static var busy: Set<String>?
     private static var projectQuestions: [UUID: [String]] = [:]
+    private static var askedThisTurn: Set<String> = []
 
     static func update(entered: [LiveSession], live: [LiveSession], inBerth: Set<String>, needsYouCount: Int, store: Store) {
         let badge = needsYouCount == 0 ? nil : "\(needsYouCount)"
@@ -33,17 +34,17 @@ enum NeedsYouAlerts {
             // A reply reaches the session's summary a little after its live status changes.
             try? await Task.sleep(for: settleTime)
             let projects = store.localProjectsEnabled ? store.listedProjects : []
-            for finished in turns.finished {
-                let session = store.liveBySession[finished.sessionId] ?? finished
-                guard session.status != "busy", session.status != "waiting", session.turnError == nil,
-                      !projects.contains(where: { $0.sessionID == session.sessionId && !openQuestions(of: $0, store: store).isEmpty }) else { continue }
-
-                alert(session.question == nil ? .finished : .needsYou, for: session, store: store)
-            }
             for (id, question) in asked {
                 guard let project = projects.first(where: { $0.id == id }), openQuestions(of: project, store: store).contains(question) else { continue }
 
+                if let session = project.sessionID { askedThisTurn.insert(session) }
                 alert(question, in: project, store: store)
+            }
+            for finished in turns.finished {
+                let session = store.liveBySession[finished.sessionId] ?? finished
+                guard askedThisTurn.remove(session.sessionId) == nil, session.status != "busy", session.status != "waiting", session.turnError == nil else { continue }
+
+                alert(session.question == nil ? .finished : .needsYou, for: session, store: store)
             }
         }
     }
