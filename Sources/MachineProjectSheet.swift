@@ -18,7 +18,7 @@ struct MachineProjectSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("New Project on \(connection.machine.name)").font(.headline)
-                Text("\(agent.name) works in this folder. It is often the parent of several repositories.")
+                Text("\(agent.name) works in this folder and won’t ask whether you trust it. It is often the parent of several repositories.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
