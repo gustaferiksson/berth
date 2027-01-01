@@ -61,7 +61,7 @@ public enum TranscriptImages {
         else { return nil }
 
         let block = blocks[blockIndex]
-        let source = last == "file" ? readFile(toolUseID: block["tool_use_id"] as? String, in: data) : embedded(Int(last), in: block)
+        let source = last == "file" ? carried(line, before: knownLine?.upperBound ?? data.count, in: data) ?? readFile(toolUseID: block["tool_use_id"] as? String, in: data) : embedded(Int(last), in: block)
         return source.flatMap { rendered($0, variant: variant) }
     }
 
@@ -92,6 +92,23 @@ public enum TranscriptImages {
         guard let index, images.indices.contains(index), let base64 = (images[index]["source"] as? [String: Any])?["data"] as? String else { return nil }
 
         return Data(base64Encoded: base64)
+    }
+
+    // A Read inside a script keeps only its image's length, and the image is in the result that carried it to Claude
+    private static func carried(_ line: [String: Any], before end: Int, in data: Data) -> Data? {
+        let note = ((line["toolUseResult"] as? [String: Any])?["file"] as? [String: Any])?["base64"] as? String
+        guard let length = note?.firstMatch(of: /^\[(\d+) base64 chars/).flatMap({ Int($0.1) }), (0...data.count).contains(end) else { return nil }
+
+        let key = Data(#""data":""#.utf8)
+        let start = data.startIndex + max(0, end - 64 << 20)
+        var end = data.startIndex + end
+        while let hit = data.range(of: key, options: .backwards, in: start..<end) {
+            let stop = hit.upperBound + length
+            if stop < data.endIndex, data[stop] == UInt8(ascii: "\""), let image = Data(base64Encoded: data[hit.upperBound..<stop]) { return image }
+
+            end = hit.lowerBound
+        }
+        return nil
     }
 
     private static func readFile(toolUseID: String?, in data: Data) -> Data? {
