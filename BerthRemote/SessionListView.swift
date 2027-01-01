@@ -123,7 +123,9 @@ struct SessionListView: View {
             .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
         } detail: {
             if let project, let client = macs.clients.first(where: { $0.mac.id == project.mac }) {
-                RemoteProjectView(client: client, id: project.id, open: open)
+                NavigationStack {
+                    RemoteProjectView(client: client, id: project.id, open: open)
+                }
             } else if let item {
                 ItemDetailView(repository: item.repository, number: item.number, title: item.title) {
                     segment = .sessions
@@ -212,7 +214,7 @@ struct SessionListView: View {
                 }
             }
             if !isFiltering {
-                RemoteProjectSection { client, id in
+                RemoteProjectSection(selected: project) { client, id in
                     selection = nil
                     item = nil
                     project = (client.mac.id, id)
@@ -525,7 +527,7 @@ struct ConnectionStatus: View {
     }
 }
 
-private struct SessionRow: View {
+struct SessionRow: View {
     static let margin = 16.0
     static let inset = margin + 14
 
@@ -807,7 +809,7 @@ private struct SessionMark: View {
     }
 }
 
-private struct PullRequestGlyph: View {
+struct PullRequestGlyph: View {
     let pullRequest: RemotePullRequest
 
     @ScaledMetric(relativeTo: .footnote) private var size = 14.0

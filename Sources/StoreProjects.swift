@@ -26,8 +26,13 @@ extension Store {
                 Task {
                     let updated = await read.value
                     guard projectReadDates[session] == date else { return }
+                    guard let updated else {
+                        projectReadDates[session] = nil
+                        return
+                    }
 
-                    if let updated { projectLogs[session] = updated } else { projectReadDates[session] = nil }
+                    projectLogs[session] = updated
+                    if projectPullRequests.contains(where: { linkedPullRequests[$0] == nil }) { refreshPullRequests() }
                 }
             }
         }
@@ -84,7 +89,21 @@ extension Store {
     func projectTasks(_ project: FolderProject) -> [ProjectTask] {
         let tasks = project.sessions.flatMap { projectLogs[$0]?.tasks ?? [] }
         var seen = Set<String>()
-        return tasks.reversed().filter { seen.insert($0.id).inserted }.reversed()
+        return tasks.reversed().filter { seen.insert($0.id).inserted }.reversed().map { task in
+            var task = task
+            task.pullRequests = task.pullRequests?.map { reported in
+                guard let known = PullRequestLink.parse(reported.url.absoluteString).flatMap({ linkedPullRequests[$0] }) else { return reported }
+
+                return RemotePullRequest(number: known.number, state: known.state.rawValue, url: known.url, checks: known.checks?.rawValue)
+            }
+            return task
+        }
+    }
+
+    var projectPullRequests: [PullRequestLink] {
+        guard localProjectsEnabled else { return [] }
+
+        return folderProjects.flatMap(\.sessions).flatMap { projectLogs[$0]?.tasks ?? [] }.flatMap { $0.pullRequests ?? [] }.compactMap { PullRequestLink.parse($0.url.absoluteString) }
     }
 
     var remoteProjects: [RemoteProject]? {

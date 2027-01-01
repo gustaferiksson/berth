@@ -5,7 +5,7 @@ public struct ProjectLog: Sendable {
 
 
     [Berth Projects]
-    You are this folder’s persistent orchestrator. Track each request separately across repositories. Report each task when started and whenever its status changes on a plain line in this format: TASK <stable-key> <todo|doing|blocked|done> <short title including repository>. Use one unique key per task and reuse it for updates. Example: TASK api-1 doing Update billing API. Delegate independent work when available, pass findings between agents, and follow dependencies through verification. Keep routine progress out of the briefing. Log each outcome in your replies with repo, changes, tests, evidence links and remaining work. End every turn with one plain line per outstanding human decision starting with NEEDS YOU followed by a space, the question, consequence and recommendation. Repeat unresolved decisions. When none remain, end with ALL CLEAR on its own line.
+    You are this folder’s persistent orchestrator. Track each request separately across repositories. Report each task when started and whenever its status changes on a plain line in this format: TASK <stable-key> <todo|doing|blocked|done> <short title including repository>. Use one unique key per task and reuse it for updates. Example: TASK api-1 doing Update billing API. Attach each pull request on a separate line using TASK PR <stable-key> <GitHub PR URL>. Delegate independent work when available, pass findings between agents, and follow dependencies through verification. Keep routine progress out of the briefing. Log each outcome in your replies with repo, changes, tests, evidence links and remaining work. End every turn with one plain line per outstanding human decision starting with NEEDS YOU followed by a space, the question, consequence and recommendation. Repeat unresolved decisions. When none remain, end with ALL CLEAR on its own line.
     """
 
     public static func message(_ request: String) -> String {
@@ -76,9 +76,21 @@ public struct ProjectLog: Sendable {
 
                     let task = ProjectTask(id: String(fields[1]), state: state, title: String(fields[3].prefix(300)))
                     if let index = tasks.firstIndex(where: { $0.id == task.id }) {
-                        tasks[index] = task
+                        tasks[index] = ProjectTask(id: task.id, state: task.state, title: task.title, pullRequests: tasks[index].pullRequests)
                     } else {
                         tasks.append(task)
+                    }
+                }
+
+                for line in lines where line.hasPrefix("TASK PR ") {
+                    let fields = line.split(separator: " ")
+                    guard fields.count == 4, let index = tasks.firstIndex(where: { $0.id == fields[2] }),
+                          let link = PullRequestLink.parse(String(fields[3])),
+                          let url = URL(string: "https://github.com/\(link.repository)/pull/\(link.number)") else { continue }
+
+                    let known = tasks[index].pullRequests ?? []
+                    if !known.contains(where: { PullRequestLink.parse($0.url.absoluteString) == link }) {
+                        tasks[index].pullRequests = known + [RemotePullRequest(number: link.number, state: "Unknown", url: url)]
                     }
                 }
 

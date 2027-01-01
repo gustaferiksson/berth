@@ -247,11 +247,13 @@ public struct ProjectTask: Codable, Hashable, Identifiable, Sendable {
     public let id: String
     public let state: State
     public let title: String
+    public var pullRequests: [RemotePullRequest]?
 
-    public init(id: String, state: State, title: String) {
+    public init(id: String, state: State, title: String, pullRequests: [RemotePullRequest]? = nil) {
         self.id = id
         self.state = state
         self.title = title
+        self.pullRequests = pullRequests
     }
 }
 

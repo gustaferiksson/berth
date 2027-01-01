@@ -9,45 +9,28 @@ struct ProjectSidebar: View {
     @State private var expanded = true
 
     var body: some View {
-        SidebarSection(title: "Projects", help: "One orchestrator per folder", count: store.folderProjects.count, isExpanded: $expanded) {
+        SidebarSection(isExpanded: $expanded) {
             ForEach(store.folderProjects) { project in
-                let selected = store.selectedProject == project.id
-                let needsInput = store.projectNeedsInput(project)
-                Button {
-                    store.multiSelection = []
-                    store.sidebarCursor = nil
-                    store.selectedProject = project.id
-                } label: {
-                    Label {
-                        VStack(alignment: .leading) {
-                            Text(project.name)
-                            Text(needsInput ? "Needs You" : project.agent.name)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .lineLimit(1)
-                    } icon: {
-                        Image(systemName: needsInput ? "questionmark.bubble" : "folder")
+                ProjectSidebarRow(project: project)
+                    .contextMenu {
+                        Button("Remove Project…", role: .destructive) { removing = project }
+                            .disabled(store.sendingProjects.contains(project.id))
                     }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background { RowFill(opacity: selected ? 0.18 : 0, color: .accentColor, cornerRadius: 6) }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .help(project.folder)
-                .contextMenu {
-                    Button("Remove Project…", role: .destructive) { removing = project }
-                        .disabled(store.sendingProjects.contains(project.id))
-                }
             }
-            NewProjectButton()
-                .buttonStyle(.borderless)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
+            if store.folderProjects.isEmpty {
+                NewProjectButton()
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .frame(height: SidebarRowLayout.oneLineHeight)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0))
+                    .listRowSeparator(.hidden)
+            }
+        } header: { expansion in
+            SidebarSectionHeader(title: "Projects", help: "Projects", count: store.folderProjects.count, isExpanded: expansion) {
+                NewProjectButton()
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(HeaderButtonStyle())
+            }
         }
         .confirmationDialog("Remove this project from Berth?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { project in
             Button("Remove Project", role: .destructive) {
@@ -62,6 +45,86 @@ struct ProjectSidebar: View {
             }
         } message: { project in
             Text("The folder and \(project.agent.name) session will stay on this Mac.")
+        }
+    }
+}
+
+private struct ProjectSidebarRow: View {
+    let project: FolderProject
+    @Environment(Store.self) private var store
+    @Environment(\.ghosttyTheme) private var theme
+    @State private var isHovering = false
+    private static let listInset = 8.0
+
+    var body: some View {
+        let session = project.sessions.last
+        let status = session.flatMap { store.rowState(of: .session($0)).status }
+        let question = session.flatMap { store.projectLogs[$0]?.decisions.first }
+        let needsInput = store.projectNeedsInput(project)
+        let tasks = store.projectTasks(project)
+        let isSelected = store.selectedProject == project.id
+        VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
+            HStack(spacing: 6) {
+                StatusSlot(mark: .symbol("folder"), state: needsInput ? .needsYou(question) : status, isUnread: false, isOpen: store.tabs.contains { $0.id == project.tabID }, breathingPhase: breathingPhase(for: "\(project.id)"))
+                Text(project.name)
+                    .font(.body)
+                    .foregroundStyle(Color.primary)
+            }
+            .frame(height: SidebarRowLayout.titleLineHeight)
+            Text(needsInput ? question ?? "Needs You" : tasks.isEmpty ? project.agent.name : "\(tasks.count { $0.state == .done }) of \(tasks.count) tasks done")
+                .font(needsInput ? .subheadline : .caption)
+                .foregroundStyle(needsInput ? theme.needsYou : Color.secondary)
+                .padding(.leading, StatusSlot.width + 6)
+                .frame(height: SidebarRowLayout.extraLineHeight)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: SidebarRowLayout.twoLineHeight)
+        .padding(.horizontal, SidebarRowLayout.horizontalInset)
+        .background {
+            RowFill(opacity: isSelected ? 0.18 : isHovering ? 0.06 : 0, color: isSelected ? .accentColor : .primary, cornerRadius: 6, verticalInset: 1)
+                // swiftlint:disable:next negative_padding - a fill with no controls, reaching the list edge like the session rows
+                .padding(.leading, -Self.listInset)
+        }
+        .contentShape(.rect)
+        .onTapGesture(perform: select)
+        // swiftlint:disable:next negative_padding - widens the row's hit area to the list edges like the session rows
+        .padding(.horizontal, -SidebarRowLayout.horizontalInset)
+        .onHover { isHovering = $0 }
+        .help(project.folder)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, select)
+        .listRowInsets(EdgeInsets(top: 0, leading: Self.listInset, bottom: 0, trailing: 0))
+        .listRowSeparator(.hidden)
+    }
+
+    private func select() {
+        store.multiSelection = []
+        store.sidebarCursor = nil
+        store.selectedProject = project.id
+    }
+}
+
+private struct ProjectPullRequestRow: View {
+    let pullRequest: RemotePullRequest
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if let link = PullRequestLink.parse(pullRequest.url.absoluteString) {
+            HStack(spacing: 6) {
+                if let known = store.linkedPullRequests[link] {
+                    PullRequestTag(pullRequest: known)
+                } else {
+                    Button("#\(String(link.number))") { store.reveal(.pullRequest(link)) }
+                        .buttonStyle(.plain)
+                        .font(.caption.monospaced())
+                }
+                Text(link.repository.split(separator: "/").last ?? "")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
     }
 }
@@ -83,6 +146,9 @@ private struct NewProjectButton: View {
         } label: {
             Label("New Project", systemImage: "plus")
         }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .help("New project")
         .fixedSize()
         .disabled(store.projectsUnreadable)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
@@ -110,7 +176,7 @@ struct ProjectCentre: View {
             HStack(spacing: 8) {
                 ItemCard { ProjectBriefing(project: project, showsTasks: $showsTasks).id(project.id) }
                 if showsTasks {
-                    ItemCard { ProjectTaskList(tasks: store.projectTasks(project)) }
+                    ItemCard { ProjectTaskList(tasks: store.projectTasks(project)) { ProjectPullRequestRow(pullRequest: $0) } }
                         .frame(width: 250)
                 }
             }

@@ -359,7 +359,13 @@ final class RemoteClient {
         guard mac == Self.demoMacs.first else { return seedSecondDemoMac() }
 
         if UserDefaults.standard.bool(forKey: "snapshotDemoProjects") {
-            projects = [RemoteProject(id: UUID(), name: "Commerce", sessionID: "demo", decisions: ["Keep the old export endpoint for one more release? Two clients still use it."], tasks: [ProjectTask(id: "web", state: .doing, title: "Verify web export"), ProjectTask(id: "clients", state: .blocked, title: "Retire the old endpoint"), ProjectTask(id: "api", state: .done, title: "Update billing API")], waiting: false)]
+            projects = [
+                RemoteProject(id: UUID(), name: "Commerce", sessionID: "demo", decisions: ["Keep the old export endpoint for one more release? Two clients still use it."], tasks: [
+                    ProjectTask(id: "web", state: .doing, title: "Verify web export", pullRequests: [RemotePullRequest(number: 42, state: "Open", url: URL(string: "https://github.com/alder-labs/web-export/pull/42")!, checks: "failed")]),
+                    ProjectTask(id: "clients", state: .blocked, title: "Retire the old endpoint"),
+                    ProjectTask(id: "api", state: .done, title: "Update billing API", pullRequests: [RemotePullRequest(number: 18, state: "Merged", url: URL(string: "https://github.com/alder-labs/billing-api/pull/18")!)]),
+                ], waiting: false),
+            ]
         }
 
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected

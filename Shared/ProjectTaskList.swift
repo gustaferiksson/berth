@@ -3,9 +3,10 @@ import BerthCore
 #endif
 import SwiftUI
 
-struct ProjectTaskList: View {
+struct ProjectTaskList<PullRequestRow: View>: View {
     let tasks: [ProjectTask]
     var decisions: [String] = []
+    @ViewBuilder let pullRequestRow: (RemotePullRequest) -> PullRequestRow
 
     var body: some View {
         let open = tasks.filter { $0.state != .done }
@@ -22,31 +23,44 @@ struct ProjectTaskList: View {
                         .foregroundStyle(.secondary)
                 } else if open.isEmpty {
                     Label("All tasks complete", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
                 }
-                ForEach(open) { task in
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(task.title)
-                            Text(task.state == .doing ? "In Progress" : task.state == .blocked ? "Blocked" : "To Do")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: task.state == .doing ? "circle.dotted" : task.state == .blocked ? "pause.circle" : "circle")
-                    }
-                    .padding(.vertical, 4)
-                }
+                ForEach(open) { row($0) }
             }
             if !done.isEmpty {
                 Section("Completed (\(done.count))") {
-                    ForEach(done) { task in
-                        Label(task.title, systemImage: "checkmark.circle")
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 4)
-                    }
+                    ForEach(done) { row($0) }
                 }
             }
         }
         .scrollContentBackground(.hidden)
+    }
+
+    private func row(_ task: ProjectTask) -> some View {
+        let (symbol, status, tint): (String, String?, Color) = switch task.state {
+        case .todo: ("circle", "To Do", .secondary)
+        case .doing: ("circle.dotted", "In Progress", .green)
+        case .blocked: ("pause.circle", "Blocked", .orange)
+        case .done: ("checkmark.circle", nil, .secondary)
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.title)
+                    .foregroundStyle(task.state == .done ? .secondary : .primary)
+                if let status {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(task.pullRequests ?? [], id: \.url) { pullRequestRow($0) }
+            }
+        }
+        .padding(.vertical, 4)
+        #if os(macOS)
+        .listRowSeparator(.hidden)
+        #endif
     }
 }

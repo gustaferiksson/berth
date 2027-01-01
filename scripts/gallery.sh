@@ -37,7 +37,7 @@ TWELVE="README.md$(for n in $(seq -w 1 11); do printf '|ledger-%s.txt' "$n"; don
 
 COMMON="-AppleInterfaceStyle Dark -languageServersEnabled NO -snapshotAudit YES -sidebarPosition left -reviewTerminalBelow NO ${ARGS:-}"
 CONV="-snapshotConversation YES -conversationEnabled YES -reviewEnabled NO"
-TASKS="-snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES"
+TASKS="-snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES -conversationDefaultView conversation"
 REVIEW="-snapshotReview $REPO -reviewEnabled YES"
 PR="-snapshotReviewPullRequest work/export -snapshotReviewIssue YES -snapshotReviewScope pullRequests"
 
