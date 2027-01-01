@@ -49,6 +49,7 @@ final class RemoteTerminals {
                 return RemotePage(id: tab.id, sessionID: sessionID, url: url.absoluteString, title: tab.title, isDrivenByAgent: tab.isDrivenByAgent)
             }
         }
+        let linked = listed.intersection(store.delegateSessionIDs.union(store.handoffLinks.keys))
         let sessionByTab = Dictionary(store.tabs.map { ($0.id, $0.sessionID) }) { first, _ in first }
         return RemoteLibrary(
             home: NSHomeDirectory(),
@@ -65,7 +66,8 @@ final class RemoteTerminals {
             marksReceived: marksReceived,
             pages: Array(pages.prefix(RemotePage.maxCount)),
             // swiftlint:disable:next main_thread_file_probe - at most three checks, and an agent installed later shows up without a restart
-            agents: Store.enabledAgents.filter { FileManager.default.fileExists(atPath: store.agentDirectory(for: $0).path) }
+            agents: Store.enabledAgents.filter { FileManager.default.fileExists(atPath: store.agentDirectory(for: $0).path) },
+            links: Dictionary(linked.map { ($0, SessionLink(parent: store.parentLinks[$0], isDelegate: store.delegateSessionIDs.contains($0), isTakenOver: store.takenOverSessionIDs.contains($0), handoff: store.handoffLinks[$0])) }) { first, _ in first }
         )
     }
 

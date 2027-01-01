@@ -45,7 +45,8 @@ extension Store {
     }
 
     func sessionID(ofDelegate delegateID: String) -> String? {
-        tabs.first { $0.id.uuidString.lowercased().hasPrefix(delegateID.lowercased()) }?.sessionID
+        let matches = { (id: UUID) in id.uuidString.lowercased().hasPrefix(delegateID.lowercased()) }
+        return tabs.first { matches($0.id) }?.sessionID ?? machines.connections.lazy.flatMap(\.tabs).first { matches($0.id) }?.sessionID
     }
 
     func sessionID(ofDelegate delegate: ControlDelegate, parent: String?) -> String? {
