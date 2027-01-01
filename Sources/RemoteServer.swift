@@ -958,13 +958,10 @@ final class RemoteServer {
     private func updateOptionalFeatures() {
         guard listener != nil else { return }
 
-        let features = if UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey) {
-            [RemoteUsageFeature.name]
-                + (store.isCodexEnabled ? [RemoteCodexUsageFeature.name] : [])
-                + (store.isAntigravityEnabled ? [RemoteAntigravityUsageFeature.name] : [])
-        } else {
-            [String]()
-        }
+        let showsUsage = UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey)
+        let features = (showsUsage ? [RemoteUsageFeature.name] : [])
+            + (store.readsCodexUsage ? [RemoteCodexUsageFeature.name] : [])
+            + (showsUsage && store.isAntigravityEnabled ? [RemoteAntigravityUsageFeature.name] : [])
         if features != usageFeatures { usageFeatures = features }
         if push.isConfigured != isPushConfigured { isPushConfigured = push.isConfigured }
         guard RemoteTerminals.isShared != sharesTerminals else { return }
@@ -1311,6 +1308,7 @@ final class RemoteServer {
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         let modeCycle = store.permissionModeCycle
         let trackedMode = tab.flatMap { store.trackedMode(of: $0.id) }
+        let trackedCycle = tab.flatMap { store.modeTracking(of: $0.id)?.cycle }
         let previous = url == client.transcript ? client.activity : activities[url]?.activity ?? TranscriptActivity(scope: .sinceLastCompaction)
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
@@ -1332,7 +1330,7 @@ final class RemoteServer {
 
                     return RemoteApproval(call: call, waitingSince: session.statusUpdatedAt)
                 }
-                return (chunk, previous, previousLogs, RemoteActivity(tasks: tasks, context: context, approval: approval, permissionMode: trackedMode, permissionModes: trackedMode.flatMap { mode in harness.modeTracking?.cycle.reachable(from: mode) }))
+                return (chunk, previous, previousLogs, RemoteActivity(tasks: tasks, context: context, approval: approval, permissionMode: trackedMode, permissionModes: trackedMode.flatMap { trackedCycle?.reachable(from: $0) }))
             }
 
             let result = TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, modeCycle: modeCycle)

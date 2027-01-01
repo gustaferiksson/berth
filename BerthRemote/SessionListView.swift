@@ -73,7 +73,6 @@ struct SessionListView: View {
             }
             .sheet(isPresented: $isShowingUsage) {
                 UsageSheet()
-                    .environment(macs.primary)
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
@@ -192,10 +191,9 @@ struct SessionListView: View {
                     }
                 }
             }
-            if !isFiltering, let primary = macs.primary, !primary.usageGroups(at: .now).isEmpty {
+            if !isFiltering, !macs.usageGroups(at: .now).isEmpty {
                 Section {
                     UsageCard { isShowingUsage = true }
-                        .environment(primary)
                 }
             }
             ForEach(groups) { group in

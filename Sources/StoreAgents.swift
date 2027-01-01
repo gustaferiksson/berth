@@ -54,9 +54,12 @@ extension Store {
         }
     }
 
+    // A server has no settings window to turn usage on in, and reading Codex's own files needs no sign-in.
+    var readsCodexUsage: Bool { isCodexEnabled && (BerthServer.isThisProcess || UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey)) }
+
     func refreshCodexUsage() async {
         guard Snapshot.output == nil else { return }
-        guard UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey), isCodexEnabled else {
+        guard readsCodexUsage else {
             codexUsage = nil
             codexUsageReadAt = .distantPast
             return
@@ -64,7 +67,8 @@ extension Store {
         guard codexUsageReadAt.timeIntervalSinceNow < -20 else { return }
 
         codexUsageReadAt = .now
-        let usage = await Task.detached { [directory = Self.codexDirectory] in CodexUsage.latest(in: directory) }.value
+        let own = await Task.detached { [directory = Self.codexDirectory] in CodexUsage.latest(in: directory) }.value
+        let usage = ([own] + machines.connections.map(\.codexUsage)).compactMap(\.self).max { $0.recordedAt < $1.recordedAt }
         if usage != codexUsage { codexUsage = usage }
     }
 

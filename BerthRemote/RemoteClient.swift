@@ -963,9 +963,7 @@ final class RemoteClient {
     }
 
     func loadUsage() {
-        guard features.contains(RemoteUsageFeature.name) else { return }
-
-        send(.usage)
+        if features.contains(RemoteUsageFeature.name) { send(.usage) }
         if features.contains(RemoteCodexUsageFeature.name) { send(.codexUsage) }
         if features.contains(RemoteAntigravityUsageFeature.name) { send(.antigravityUsage) }
     }

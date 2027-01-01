@@ -8,14 +8,17 @@ enum UsageMeterStyle: String {
     static let showsPercentagesKey = "showsUsagePercentages"
 }
 
-extension RemoteClient {
+extension RemoteMacs {
     func usageGroups(at now: Date) -> [UsageGroup] {
-        UsageGroup.groups(claude: usage, codex: codexUsage, antigravity: antigravityUsage, at: now)
+        let claude = clients.first { $0.state == .connected && $0.usage != nil } ?? clients.first { $0.usage != nil }
+        let codex = clients.compactMap(\.codexUsage).max { $0.recordedAt < $1.recordedAt }
+        let antigravity = clients.compactMap(\.antigravityUsage).max { $0.recordedAt < $1.recordedAt }
+        return UsageGroup.groups(claude: claude?.usage, codex: codex, antigravity: antigravity, at: now)
     }
 }
 
 struct UsageCard: View {
-    @Environment(RemoteClient.self) private var client
+    @Environment(RemoteMacs.self) private var macs
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(UsageMeterStyle.key) private var style = UsageMeterStyle.rings
     @AppStorage(UsageMeterStyle.showsPercentagesKey) private var showsPercentages = true
@@ -26,7 +29,7 @@ struct UsageCard: View {
     var body: some View {
         TimelineView(.everyMinute) { timeline in
             let now = timeline.date
-            let groups = client.usageGroups(at: now)
+            let groups = macs.usageGroups(at: now)
             let content = Group {
                 switch style {
                 case .grid:
@@ -303,13 +306,13 @@ private struct UsageWindowSection: View {
 }
 
 struct UsageSheet: View {
-    @Environment(RemoteClient.self) private var client
+    @Environment(RemoteMacs.self) private var macs
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             TimelineView(.everyMinute) { timeline in
-                let groups = client.usageGroups(at: timeline.date)
+                let groups = macs.usageGroups(at: timeline.date)
                 List {
                     ForEach(groups) { group in
                         let showsHarness = groups.count > 1 || group.kind != .claude
@@ -340,10 +343,8 @@ struct UsageSheet: View {
                         .keyboardShortcut(.cancelAction)
                 }
             }
-            .task(id: client.state) {
-                guard client.state == .connected else { return }
-
-                client.loadUsage()
+            .task(id: macs.clients.map(\.state)) {
+                for client in macs.clients where client.state == .connected { client.loadUsage() }
             }
         }
         .presentationDetents([.medium, .large])

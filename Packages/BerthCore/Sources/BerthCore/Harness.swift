@@ -72,6 +72,11 @@ public struct ModelSwitching: Sendable {
 public struct ModeTracking: Sendable {
     public let start: String
     public let cycle: PermissionModeCycle
+
+    public init(start: String, cycle: PermissionModeCycle) {
+        self.start = start
+        self.cycle = cycle
+    }
 }
 
 public struct Harness: Sendable {
@@ -120,7 +125,7 @@ public struct Harness: Sendable {
     public let readyTerminalProcess: (@Sendable (String) -> (name: String, excludedChildren: Set<String>)?)?
     public let modelSwitching: ModelSwitching?
     public let modeTracking: ModeTracking?
-    public let readMode: (@Sendable (URL) -> String?)?
+    public let readMode: (@Sendable (URL) -> ModeTracking?)?
     public let launchModels: @Sendable () async -> [LaunchModel]
 
     public var usesTranscriptActivity: Bool { supports(.backgroundTasks) && readTasks == nil }
