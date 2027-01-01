@@ -176,7 +176,6 @@ final class ReviewModel {
     @ObservationIgnored private var graphBranch: (name: String, isDefault: Bool)?
     @ObservationIgnored private var commitSelection = 0
     @ObservationIgnored var rangeFiles: [ReviewDocument: ReviewFile] = [:]
-    @ObservationIgnored private(set) var loadCount = 0
     var buffers: [String: ReviewEditBuffer] = [:]
     @ObservationIgnored private var blameCache: [ReviewBlameKey: Task<ReviewBlameSnapshot?, Never>] = [:]
     @ObservationIgnored private var pullRequestDetailsLoadedAt: [Int: (repository: String, date: Date)] = [:]
@@ -234,7 +233,6 @@ final class ReviewModel {
     }
 
     private func loadLists() async {
-        loadCount += 1
         defer {
             let head = changes?.head
             blameCache = blameCache.filter { $0.key.head == head }
@@ -593,7 +591,7 @@ final class ReviewModel {
 
         let started = Date.now
         pullRequestDetailsLoadedAt[number] = (repository, started)
-        let detail = Snapshot.fixturesPullRequests ? Snapshot.fixturePullRequestDetail : await Task.detached { PullRequestStatus.detail(repository: repository, number: number) }.value
+        let detail = Snapshot.output != nil ? Snapshot.fixturePullRequestDetail : await Task.detached { PullRequestStatus.detail(repository: repository, number: number) }.value
         if let detail, pullRequestDetailsLoadedAt[number]?.date == started, pullRequestDetailsLoadedAt[number]?.repository == repository {
             pullRequestDetails[number] = detail
             pullRequestDetailsLoadedAt[number] = (repository, .now)

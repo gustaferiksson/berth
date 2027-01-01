@@ -292,15 +292,8 @@ final class ControlService {
     }
 
     private func openURL(_ request: ControlRequest, for caller: UUID) -> ControlResponse {
-        var url = request.url.flatMap { WebAddress.agentURL($0, relativeTo: "/") }
-        var allowsURL = url != nil
-        #if DEBUG
-        if Snapshot.output != nil, Snapshot.probesBrowserFocus, request.url == Snapshot.browserFocusPage.absoluteString {
-            url = Snapshot.browserFocusPage
-            allowsURL = true
-        }
-        #endif
-        guard allowsURL || (request.operation == .browserOpen && request.url == nil) else { return .failure(WebAddress.agentURLError) }
+        let url = request.url.flatMap { WebAddress.agentURL($0, relativeTo: "/") }
+        guard url != nil || (request.operation == .browserOpen && request.url == nil) else { return .failure(WebAddress.agentURLError) }
         guard let session = browserSession(for: caller) else { return .failure(Self.noBrowserSession) }
 
         let browser = store.browser

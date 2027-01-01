@@ -7,10 +7,6 @@ import WebKit
 private let handoffLog = Logger(subsystem: "dev.gustaf.berth", category: "browser-handoff")
 
 extension BrowserModel {
-    #if DEBUG
-    private(set) static var snapshotReloads: [UUID] = []
-    #endif
-
     func remoteTabs(in key: String) -> [RemoteBrowserTab] {
         tabs(in: key).compactMap { tab in
             guard let url = tab.url, RemoteBrowserHandoff.isPhoneReachable(url) else { return nil }
@@ -34,9 +30,6 @@ extension BrowserModel {
             return domains.contains { host == $0 || host.hasSuffix("." + $0) }
         }
         for tab in targets where !outcome.accepted.isEmpty {
-            #if DEBUG
-            Self.snapshotReloads.append(tab.id)
-            #endif
             tab.reload()
         }
         return outcome

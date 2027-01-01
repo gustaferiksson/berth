@@ -115,6 +115,21 @@ struct CodexTranscriptTests {
         #expect(Turn.turns(from: chunk.entries).first?.fileChanges?.files == 2)
     }
 
+    @Test func keepsAPromptSentTwiceInARow() throws {
+        let turn = { (id: String) in
+            [
+                line(#"{"type":"task_started"}"#),
+                line(#"{"type":"item_completed","item":{"type":"UserMessage","id":"u\#(id)","content":[{"type":"text","text":"continue"}]}}"#),
+                line(#"{"type":"item_completed","item":{"type":"AgentMessage","id":"a\#(id)","content":[{"type":"text","text":"Done"}]}}"#),
+                line(#"{"type":"task_complete"}"#),
+            ]
+        }
+        let url = try write(turn("1") + turn("2"))
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        #expect(CodexTranscript.read(url, after: nil, queue: [])?.entries.map(\.text) == ["continue", "Done", "continue", "Done"])
+    }
+
     @Test func deduplicatesMessagesAndTracksTurnBoundariesAcrossReads() throws {
         let url = try write([
             line(#"{"type":"task_started"}"#),

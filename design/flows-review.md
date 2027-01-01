@@ -13,7 +13,7 @@ back into the same Claude session. Strictly native (SwiftUI and TextKit, no web 
   mode: selecting another tab or session keeps it and the panel follows the selected Claude
   tab; an unowned terminal tab shows "Select a Session" and an owned one shows its session. Harbor hides the panel and the diff. It
   is not a tab kind, so `Store.tabs` and `openTabs` persistence are untouched, and the
-  terminal surfaces are never re-hosted (`-snapshotReviewSurfaces` proves it).
+  terminal surfaces are never re-hosted.
 - Two compares, both from `ReviewGit.changes(in:)`: Uncommitted (HEAD to the working tree,
   untracked files included) and Committed (the merge base of the base and HEAD to HEAD). On
   the default branch, or with no base, there is no Committed compare. A path can be in both.

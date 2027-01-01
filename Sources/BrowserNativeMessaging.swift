@@ -13,12 +13,12 @@ struct NativeHostManifest: Decodable {
         case allowedOrigins = "allowed_origins"
     }
 
-    static func find(named name: String, extraDirectories: [URL] = []) -> (manifest: Self, url: URL)? {
+    static func find(named name: String) -> (manifest: Self, url: URL)? {
         let support = URL.applicationSupportDirectory
         let bundleID = Bundle.main.bundleIdentifier ?? "dev.gustaf.berth"
         let browsers = ["Google/Chrome", "Chromium", "BraveSoftware/Brave-Browser", "Microsoft Edge", "Arc/User Data", "Vivaldi", "Mozilla"]
         let system = ["/Library/Google/Chrome", "/Library/Application Support/Chromium"].map { URL(filePath: $0) }
-        let directories = extraDirectories + [support.appending(path: bundleID)] + browsers.map { support.appending(path: $0) } + system
+        let directories = [support.appending(path: bundleID)] + browsers.map { support.appending(path: $0) } + system
         for directory in directories {
             let url = directory.appending(path: "NativeMessagingHosts").appending(path: "\(name).json")
             guard let data = try? Data(contentsOf: url), let manifest = try? JSONDecoder().decode(Self.self, from: data), manifest.name == name, manifest.type == "stdio" else { continue }

@@ -6,6 +6,10 @@ import GhosttyTerminal
 
 extension Snapshot {
     static let probesShortcutsBrowser = UserDefaults.standard.bool(forKey: "snapshotShortcutsBrowser")
+    private static let browserFocusPage = URL(string: "data:text/html;base64," + Data("""
+    <!doctype html><title>Focus Fixture</title>
+    <input id="first" autofocus><input id="second">
+    """.utf8).base64EncodedString())!
     static let probesShortcutsFiles = UserDefaults.standard.bool(forKey: "snapshotShortcutsFiles")
 
     private static func press(_ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = .command, in window: NSWindow, store: Store) async {

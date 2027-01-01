@@ -7,10 +7,8 @@ import UserNotifications
 
 #if DEBUG
 private let settingsSnapshot = SettingsSnapshot.output
-private let simulatorHardwareProbe = Snapshot.simulatorHardwareUDID
 #else
 private let settingsSnapshot: URL? = nil
-private let simulatorHardwareProbe: String? = nil
 #endif
 
 @main
@@ -40,8 +38,6 @@ struct BerthApp: App {
     @AppStorage(GeneralSettings.conversationKey) private var isConversationEnabled = false
 
     init() {
-        guard simulatorHardwareProbe == nil else { return }
-
         #if DEBUG
         if let path = ProcessInfo.processInfo.environment["BERTH_HOT_RELOAD"], dlopen(path, RTLD_NOW) == nil {
             print("hot reload unavailable: \(String(cString: dlerror()))")
@@ -63,7 +59,6 @@ struct BerthApp: App {
         }
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
 
-        LaunchTiming.mark("appInit")
         Snapshot.prepareReviewImages()
         guard Snapshot.output != nil, UserDefaults.standard.string(forKey: "snapshotReview") != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") else { return }
 
@@ -76,7 +71,7 @@ struct BerthApp: App {
                 .environment(appDelegate.store)
         }
         .defaultSize(width: 1200, height: 760)
-        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil && simulatorHardwareProbe == nil && !Snapshot.probesSimulatorLatency ? .presented : .suppressed)
+        .defaultLaunchBehavior(Snapshot.output == nil && settingsSnapshot == nil ? .presented : .suppressed)
         .commands {
             CommandGroup(after: .appInfo) {
                 AppAction.checkForUpdates.menuButton(appDelegate.store)
@@ -271,24 +266,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appearanceObservation: NSKeyValueObservation?
 
     func applicationWillFinishLaunching(_: Notification) {
-        guard simulatorHardwareProbe == nil, Snapshot.output != nil || settingsSnapshot != nil || Snapshot.probesSimulatorLatency else { return }
+        guard Snapshot.output != nil || settingsSnapshot != nil else { return }
 
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
     }
 
     func applicationDidFinishLaunching(_: Notification) {
-        #if DEBUG
-        if let simulatorHardwareProbe {
-            store.persistsTabs = false
-            Task { await Snapshot.probeSimulatorHardware(simulatorHardwareProbe, store: store) }
-            return
-        }
-        if Snapshot.probesSimulatorLatency {
-            store.persistsTabs = SnapshotPullRequests.persists
-            Task { await Snapshot.captureSimulatorLatency(store: store) }
-            return
-        }
-        #endif
         appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance) { [store] _, _ in
             MainActor.assumeIsolated { store.reloadTheme() }
         }
@@ -437,21 +420,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         #if DEBUG
         Snapshot.seedConversationFixture()
-        store.persistsTabs = (SnapshotPullRequests.persists || Snapshot.persistsDocumentTabs) && !Snapshot.timesLaunch
+        store.persistsTabs = SnapshotPullRequests.persists || Snapshot.persistsDocumentTabs
         #else
         store.persistsTabs = false
         #endif
         store.start(restoringTabs: false)
-        #if DEBUG
-        if Snapshot.timesLaunch {
-            Task { await Snapshot.captureLaunchTiming(store: store) }
-            return
-        }
-        if let fixture = Snapshot.probesRepoStatus {
-            Task { await Snapshot.captureRepoStatus(store: store, fixture: fixture) }
-            return
-        }
-        #endif
         Task { await Snapshot.capture(to: output, store: store) }
     }
 

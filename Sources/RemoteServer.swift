@@ -164,7 +164,7 @@ final class RemoteServer {
             listener = try NWListener(using: parameters)
         } catch {
             failure = "Couldn’t listen on port \(Self.port): \(error)"
-            return
+            return updateLater()
         }
 
         listener.newConnectionHandler = { [weak self] connection in
@@ -180,6 +180,7 @@ final class RemoteServer {
                     print("remote: listener failed: \(error)")
                     self?.stop()
                     self?.failure = "Couldn’t listen on port \(Self.port): \(error)"
+                    self?.updateLater()
 
                 default:
                     break
@@ -209,6 +210,13 @@ final class RemoteServer {
         observeBrowserTabs()
         observeScreenApprovals()
         observeLibrary()
+    }
+
+    private func updateLater() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.update()
+        }
     }
 
     private func stop() {

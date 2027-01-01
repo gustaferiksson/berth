@@ -104,10 +104,6 @@ final class SimulatorFrameSink: NSObject {
     private var displayLink: CADisplayLink?
     var onFrame: (() -> Void)?
 
-    #if DEBUG
-    private(set) var surfaceAssignments = 0
-    #endif
-
     var aspect: CGFloat? {
         if let surface {
             let mounted = CGFloat(IOSurfaceGetWidth(surface)) / CGFloat(IOSurfaceGetHeight(surface))
@@ -178,9 +174,6 @@ final class SimulatorFrameSink: NSObject {
         CATransaction.setDisableActions(true)
         layer.contents = surface
         CATransaction.commit()
-        #if DEBUG
-        surfaceAssignments += 1
-        #endif
     }
 
     func clear() {
@@ -242,7 +235,6 @@ final class SimulatorModel {
 
     #if DEBUG
     @ObservationIgnored private var isStubbed = false
-    @ObservationIgnored var commandRecorder: (([String]) -> Void)?
     #endif
 
     init(connection: MachineConnection? = nil) {
@@ -257,7 +249,7 @@ final class SimulatorModel {
 
     var hasAXe: Bool { axePath != nil }
     var helperExecutable: URL? {
-        guard Snapshot.output == nil || UserDefaults.standard.string(forKey: "snapshotMachine") != nil, !Snapshot.probesSimulatorLatency else { return nil }
+        guard Snapshot.output == nil || UserDefaults.standard.string(forKey: "snapshotMachine") != nil else { return nil }
 
         return SimulatorHelperClient.executable
     }
@@ -316,12 +308,6 @@ final class SimulatorModel {
     #endif
 
     func runAxe(udid: String, arguments: [String], stdin: Data? = nil) async -> Result<String, SimulatorError> {
-        #if DEBUG
-        if let commandRecorder {
-            commandRecorder(arguments)
-            return .success("")
-        }
-        #endif
         if let result = await forward(.axe(udid: udid, arguments: arguments)) { return result.outcome }
         guard let axePath else { return .failure(SimulatorError("Input needs AXe. Install it with brew install axe")) }
 

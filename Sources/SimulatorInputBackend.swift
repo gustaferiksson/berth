@@ -26,12 +26,7 @@ final class AxeInputBackend: SimulatorInputBackend {
     private var touches: [String: CGPoint] = [:]
     private var presses: [Button: [ContinuousClock.Instant]] = [:]
 
-    var isAvailable: Bool {
-        #if DEBUG
-        if model?.commandRecorder != nil { return true }
-        #endif
-        return model?.hasAXe == true
-    }
+    var isAvailable: Bool { model?.hasAXe == true }
 
     func touch(phase: SimulatorTouchPhase, x: Double, y: Double, device udid: String) async {
         switch phase {

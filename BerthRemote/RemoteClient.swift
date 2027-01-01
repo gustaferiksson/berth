@@ -182,6 +182,7 @@ final class RemoteClient {
             requestedFileQueries = [:]
             requestedSlashCommands = []
             images = images.filter { if case .loaded = $0.value { true } else { false } }
+            toolOutputs = toolOutputs.filter { $0.value != .loading }
             for (id, upload) in uploads where upload == .uploading { uploads[id] = .failed("The connection dropped") }
         }
     }
@@ -260,6 +261,7 @@ final class RemoteClient {
     @ObservationIgnored private var requestedSlashCommands: Set<String> = []
     @ObservationIgnored private var lastSent: (sessionID: String, date: Date)?
     @ObservationIgnored private var lastBlocked: (sessionID: String?, reason: String, date: Date)?
+    @ObservationIgnored private var lastPong = ContinuousClock.now
     @ObservationIgnored private var unsentBlocked: [(sessionID: String?, reason: String, date: Date)] = []
 
     init(mac: RemoteMac) {
@@ -285,10 +287,18 @@ final class RemoteClient {
         usage = nil
         codexUsage = nil
         antigravityUsage = nil
+        let wasPaired = state == .connected || state == .reconnecting
         state = .connecting
         open(token: token)
         while state == .connecting { try? await Task.sleep(for: .milliseconds(100)) }
-        if case let .disconnected(reason) = state { return reason ?? "Couldn’t connect." }
+        if case let .disconnected(reason) = state {
+            // A token mistyped for a Mac already added keeps the one that works.
+            if wasPaired {
+                state = .reconnecting
+                resume()
+            }
+            return reason ?? "Couldn’t connect."
+        }
         guard save(token: token) else {
             disconnect()
             return "Couldn’t save the token in the Keychain."
@@ -1298,6 +1308,21 @@ final class RemoteClient {
         self.task = task
         task.resume()
         Task { await run(task, token: token) }
+        Task { await watch(task) }
+    }
+
+    // A Mac that sleeps or loses its network never closes the socket. Only an unanswered ping shows it.
+    private func watch(_ task: URLSessionWebSocketTask) async {
+        while self.task === task {
+            let sent = ContinuousClock.now
+            task.sendPing { [weak self] error in
+                guard error == nil else { return }
+
+                Task { @MainActor in self?.lastPong = .now }
+            }
+            try? await Task.sleep(for: .seconds(20))
+            if self.task === task, lastPong < sent { task.cancel(with: .abnormalClosure, reason: nil) }
+        }
     }
 
     private func run(_ task: URLSessionWebSocketTask, token: String) async {

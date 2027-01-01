@@ -115,7 +115,7 @@ extension Store {
     }
 
     static func scanCache(named name: String) -> URL? {
-        guard Snapshot.output == nil || Snapshot.cachesScans else { return nil }
+        guard Snapshot.output == nil else { return nil }
 
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth")

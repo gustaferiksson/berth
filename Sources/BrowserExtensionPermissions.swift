@@ -32,13 +32,9 @@ extension BrowserExtensions {
         let permissions = context.webExtension.requestedPermissions
         let patterns = context.webExtension.allRequestedMatchPatterns.subtracting(context.webExtension.optionalPermissionMatchPatterns)
             .union(context.webExtension.requestedPermissionMatchPatterns)
-        if grantsForSnapshot || approve(permissions.map(\.rawValue) + patterns.map(\.string), for: context) {
+        if approve(permissions.map(\.rawValue) + patterns.map(\.string), for: context) {
             for permission in permissions { context.setPermissionStatus(.grantedExplicitly, for: permission) }
             for pattern in patterns { context.setPermissionStatus(.grantedExplicitly, for: pattern) }
-        }
-        if grantsForSnapshot {
-            for permission in context.webExtension.optionalPermissions { context.setPermissionStatus(.grantedExplicitly, for: permission) }
-            for pattern in context.webExtension.allRequestedMatchPatterns { context.setPermissionStatus(.grantedExplicitly, for: pattern) }
         }
     }
 
@@ -71,7 +67,7 @@ extension BrowserExtensions {
     }
 
     private func approve(_ descriptions: [String], for context: WKWebExtensionContext) -> Bool {
-        if descriptions.isEmpty || grantsForSnapshot { return true }
+        if descriptions.isEmpty { return true }
         guard persists else { return false }
 
         let alert = NSAlert()

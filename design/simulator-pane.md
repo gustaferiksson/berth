@@ -121,7 +121,7 @@ Home (⇧⌘H), Lock (⌘L), Siri, Save Screenshot (⌘S) and Toggle Appearance 
 
 ## Measured, AXe against the helper
 
-Same iPhone 17 on iOS 27.2, Xcode 27.2, Apple silicon, Settings open, on a loaded Mac (load average 8 to 37), through `-snapshotSimulatorLatency` (docs/SNAPSHOTS.md). Three probe runs.
+Same iPhone 17 on iOS 27.2, Xcode 27.2, Apple silicon, Settings open, on a loaded Mac (load average 8 to 37). Three probe runs.
 
 | | AXe (before) | berth-simhelper (after) |
 |---|---|---|

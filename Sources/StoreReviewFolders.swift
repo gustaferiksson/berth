@@ -127,7 +127,7 @@ extension Store {
             for load in loads { await load.value }
         }
         let keys = Set(items.compactMap { item in item.model.branch.flatMap { pullRequestBranch(inRoot: item.repository.root, branch: $0) } }.filter { !isFresh($0) })
-        if !keys.isEmpty, !Snapshot.fixturesPullRequests { await fetchPullRequests(keys) }
+        if !keys.isEmpty, Snapshot.output == nil { await fetchPullRequests(keys) }
         for item in live {
             let repository = item.repository
             let model = item.model

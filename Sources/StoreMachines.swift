@@ -12,6 +12,17 @@ extension Store {
         let localIDs = Set(summaries.lazy.filter { !MachinePath.isElsewhere($0.cwd) }.map(\.id))
         connection.sessions = connection.sessions.filter { !localIDs.contains($0.key) }
         connection.live.removeAll { localIDs.contains($0.sessionId) }
+        // Of a session two other Macs have, the copy used last is shown.
+        for other in machines.connections where other !== connection {
+            for (id, session) in connection.sessions {
+                guard let copy = other.sessions[id] else { continue }
+
+                let older = (copy.lastActivity, other.machine.name) > (session.lastActivity, connection.machine.name) ? connection : other
+                older.sessions[id] = nil
+                older.marks[id] = nil
+                older.live.removeAll { $0.sessionId == id }
+            }
+        }
         // Marks of a session that isn't listed here are dropped here, which must not reach the other Mac.
         let visibleIDs = Set(grouping.visible(Array(connection.sessions.values)).map(\.id))
         connection.marks = connection.marks.filter { visibleIDs.contains($0.key) }
@@ -21,7 +32,7 @@ extension Store {
         repositories.merge(connection.repositories.mapValues { Optional($0) }) { $1 }
         repositoryRoots.merge(connection.roots) { $1 }
         RepositoryRoot.remember(folders(of: connection))
-        let others = summaries.filter { known[$0.id] == nil }
+        let others = summaries.filter { known[$0.id] == nil && connection.sessions[$0.id] == nil }
         summaries = others + rememberingPullRequests(in: Array(connection.sessions.values), continued: [:], listed: Set(others.map(\.id)).union(connection.sessions.keys))
         followTabs(of: connection)
         if let links = library.links { follow(links, of: connection) }
