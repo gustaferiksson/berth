@@ -23,12 +23,13 @@ extension Store {
         let branches = Set(sessions.flatMap(pullRequestBranches)).filter { !isFresh($0, now: now) }
         let linked = Set((sessions.flatMap(\.pullRequests) + sessions.flatMap(relatedPullRequests(of:)) + watched + projectPullRequests).filter { [nil, .open, .draft].contains(linkedPullRequests[$0]?.state) })
             .filter { link in !(statusCache.numbers[StatusCache.numberKey(repository: link.repository, number: link.number)].map { StatusCache.isFresh($0, now: now) } ?? false) }
-        guard !branches.isEmpty || !linked.isEmpty else { return }
+        guard !branches.isEmpty || !linked.isEmpty else { return tellOrchestratorsAboutPullRequests() }
 
         isFetchingPullRequests = true
         Task {
             await fetchPullRequests(branches, linked: linked)
             isFetchingPullRequests = false
+            tellOrchestratorsAboutPullRequests()
         }
     }
 

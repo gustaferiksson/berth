@@ -15,6 +15,9 @@ struct ProjectSidebar: View {
             ForEach(projects) { project in
                 ProjectSidebarRow(project: project)
                     .contextMenu {
+                        if let id = project.sessionID, let question = store.liveBySession[id]?.question, store.questions(of: project).contains(question) {
+                            Button("Remove from Needs Attention") { store.dismissQuestion(id) }
+                        }
                         Button("Remove Project…", role: .destructive) { removing = project }
                             .disabled(store.sendingProjects.contains(project.id) || project.connection.map { $0.state != .connected || !$0.changesProjects } == true)
                     }
@@ -101,9 +104,7 @@ private struct ProjectSidebarRow: View {
     }
 
     private func select() {
-        store.multiSelection = []
-        store.sidebarCursor = nil
-        store.selectedProject = project.id
+        store.select(project: project.id)
     }
 }
 

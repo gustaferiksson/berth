@@ -99,4 +99,28 @@ struct FolderProjectTests {
         try project.setQuestions([])
         #expect(project.decisions.isEmpty)
     }
+
+    @Test func theOrchestratorHearsOnceAboutEachPullRequestResult() throws {
+        var project = try project()
+        func news(_ state: PullRequestState, _ checks: PullRequestChecks.State?, _ head: String) -> [String] {
+            let (news, marks) = project.pullRequestNews { _ in (state, checks, head) }
+            project.pullRequestMarks = marks
+            return news.map { String($0.split(separator: ": ").last ?? "") }
+        }
+
+        #expect(news(.open, .running, "a").isEmpty)
+        #expect(news(.open, .failed, "a") == ["checks failed"])
+        #expect(news(.open, .failed, "a").isEmpty)
+        #expect(news(.open, .failed, "b") == ["checks failed"])
+        #expect(news(.open, .passed, "c") == ["checks passed"])
+        #expect(news(.merged, .passed, "c") == ["merged"])
+        #expect(news(.merged, .passed, "c").isEmpty)
+        #expect(try JSONDecoder().decode(FolderProject.self, from: JSONEncoder().encode(project)) == project)
+
+        try project.updateTask(ControlProjectTask(key: "api", pullRequests: ["https://github.com/acme/billing/pull/43"]))
+        #expect(news(.merged, .passed, "c").isEmpty)
+
+        try project.updateTask(ControlProjectTask(key: "api", status: "done", pullRequests: ["https://github.com/acme/billing/pull/44"]))
+        #expect(news(.open, .failed, "d").isEmpty)
+    }
 }

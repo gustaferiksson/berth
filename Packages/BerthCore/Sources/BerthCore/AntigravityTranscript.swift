@@ -318,9 +318,9 @@ struct AntigravityTranscript: Equatable, Sendable {
         return step?.createdAt.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
     }
 
-    func lastStepEndsTurn() -> Bool {
+    func lastStep() -> Step? {
         let decoder = JSONDecoder()
-        return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first?.endsTurn == true
+        return completeTail().reversed().lazy.compactMap { try? decoder.decode(Step.self, from: $0) }.first
     }
 
     func completeTail(byteCount: Int = Transcript.tailBytes) -> [Data] {

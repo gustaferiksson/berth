@@ -152,7 +152,7 @@ struct Harbor: View {
                 let mooring: Mooring = switch live?.activity {
                 case .working: .working
                 case let .needsInput(reason): .needsYou(reason)
-                case .idle where live?.turnError != nil: .needsYou(live?.turnError)
+                case .idle where live?.needsYouReason != nil, .shell where live?.question != nil: .needsYou(live?.needsYouReason)
                 default: .idle
                 }
                 return Boat(session: session, mooring: mooring, isElsewhere: !store.isRestoringTabs && store.isLockedElsewhere(live) && store.tab(forSession: session.id) == nil, point: CGPoint(x: Self.shore + 24 + Self.slot * (Double(index) + 0.5), y: pier.y - 4))

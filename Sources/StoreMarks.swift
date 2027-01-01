@@ -50,6 +50,13 @@ extension Store {
         seenAt[sessionID] = .distantPast
     }
 
+    func dismissQuestion(_ sessionID: String) {
+        guard let question = liveBySession[sessionID]?.question else { return }
+
+        dismissedQuestions[sessionID] = question
+        refreshLive()
+    }
+
     func flag(_ sessionID: String) {
         flaggedIDs.insert(sessionID)
     }
@@ -79,7 +86,7 @@ extension Store {
     }
 
     func marks(of sessionID: String) -> SessionMarks {
-        SessionMarks(archivedAt: archivedAt[sessionID], snooze: snoozes[sessionID], isPinned: pinnedIDs.contains(sessionID), isFlagged: flaggedIDs.contains(sessionID), seenAt: seenAt[sessionID])
+        SessionMarks(archivedAt: archivedAt[sessionID], snooze: snoozes[sessionID], isPinned: pinnedIDs.contains(sessionID), isFlagged: flaggedIDs.contains(sessionID), seenAt: seenAt[sessionID], dismissedQuestion: dismissedQuestions[sessionID])
     }
 
     func setMarks(_ marks: [String: SessionMarks]) {
@@ -97,5 +104,10 @@ extension Store {
         let archived = archivedAt.filter { changed[$0.key] == nil }.merging(changed.compactMapValues(\.archivedAt)) { $1 }
         if archived != archivedAt { archivedAt = archived }
         applyGroups()
+        let dismissed = dismissedQuestions.filter { changed[$0.key] == nil }.merging(changed.compactMapValues(\.dismissedQuestion)) { $1 }
+        guard dismissed != dismissedQuestions else { return }
+
+        dismissedQuestions = dismissed
+        refreshLive()
     }
 }
