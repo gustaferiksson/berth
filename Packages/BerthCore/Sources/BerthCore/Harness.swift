@@ -199,7 +199,7 @@ public struct Harness: Sendable {
         summaryContext: CodexModels.context,
         readyTerminalProcess: { CodexRunState(title: $0) == .ready ? ("codex", ["codex-code-mode-host"]) : nil },
         modelSwitching: ModelSwitching(list: CodexModels.choices, action: CodexModels.switchAction, savesDefault: false),
-        modeTracking: ModeTracking(start: "default", cycle: PermissionModeCycle(fixedOrder: ["default", "plan"])),
+        modeTracking: ModeTracking(start: "auto", cycle: PermissionModeCycle(fixedOrder: ["auto", "plan"])),
         readMode: CodexRollout.mode,
         launchModels: { CodexModels.launchModels() }
     )

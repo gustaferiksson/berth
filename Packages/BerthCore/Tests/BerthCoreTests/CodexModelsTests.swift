@@ -30,8 +30,8 @@ struct CodexModelsTests {
         ]
         try Data(lines.joined(separator: "\n").utf8).write(to: url)
         #expect(CodexRollout.mode(of: url)?.start == "plan")
-        #expect(Harness.codex.modeTracking?.cycle.next(after: "default") == "plan")
-        #expect(Harness.codex.modeTracking?.cycle.next(after: "plan") == "default")
+        #expect(Harness.codex.modeTracking?.cycle.next(after: "auto") == "plan")
+        #expect(Harness.codex.modeTracking?.cycle.next(after: "plan") == "auto")
     }
 
     @Test func namesTheModeByWhoApproves() throws {

@@ -579,7 +579,7 @@ extension Store {
 
         lastKeyInput = .now
         tab.input.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
-        if let tracking = modeTracking(of: tab.id), let next = tracking.cycle.next(after: trackedModes[tab.id] ?? tracking.start) { trackedModes[tab.id] = next }
+        if let tracking = modeTracking(of: tab.id), let next = tracking.cycle.next(after: trackedMode(of: tab.id) ?? tracking.start) { trackedModes[tab.id] = next }
         return .sent
     }
 
@@ -590,7 +590,12 @@ extension Store {
         seededModes[id] = ModeTracking(start: mode, cycle: cycle.next(after: mode) == nil ? PermissionModeCycle(fixedOrder: [mode, "plan"]) : cycle)
     }
 
-    func trackedMode(of id: Tab.ID) -> String? { trackedModes[id] ?? modeTracking(of: id)?.start }
+    func trackedMode(of id: Tab.ID) -> String? {
+        guard let tracking = modeTracking(of: id) else { return nil }
+        guard let tracked = trackedModes[id], tracking.cycle.next(after: tracked) != nil else { return tracking.start }
+
+        return tracked
+    }
 
     func modeTracking(of id: Tab.ID) -> ModeTracking? {
         guard let tab = tabs.first(where: { $0.id == id }), let tracking = tab.agent.harness.modeTracking else { return nil }
