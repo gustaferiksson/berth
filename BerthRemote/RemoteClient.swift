@@ -874,6 +874,15 @@ final class RemoteClient {
         log.notice("open \(sessionID, privacy: .public) request \(isSent ? "sent" : "deferred until connected", privacy: .public)")
     }
 
+    /// Stops the transcript when a session of another Mac is opened.
+    func unsubscribe() {
+        guard let open = subscribedSessionID else { return }
+
+        reconcilePending(in: open, queued: [])
+        subscribedSessionID = nil
+        send(.subscribe(sessionID: ""))
+    }
+
     func rendered(_ sessionID: String, turns: Int) {
         guard let timing = openTiming, timing.sessionID == sessionID, timing.hasResponse else { return }
 
