@@ -27,25 +27,33 @@ struct HandoffTests {
         return try Turn.turns(from: #require(CodexTranscript.read(url, after: nil, queue: [])).entries)
     }
 
-    @Test func claudeHistoryReachesCodexWithPointersAndTheMessage() {
+    @Test func claudeHistoryReachesCodexWithPointers() {
         let transcript = URL(filePath: "/home/user/.claude/projects/work/s1.jsonl")
-        let prompt = Handoff.prompt(for: "Now fix the tests", turns: claudeTurns(), source: .claude, sessionID: "s1", transcript: transcript)
+        let history = Handoff.history(of: claudeTurns(), source: .claude, sessionID: "s1", transcript: transcript)
 
-        #expect(prompt.hasPrefix(Handoff.openTag))
-        #expect(prompt.contains("Source harness: Claude"))
-        #expect(prompt.contains("Source session: s1"))
-        #expect(prompt.contains("Source transcript: /home/user/.claude/projects/work/s1.jsonl"))
-        #expect(prompt.contains("Images and attachments were not carried over."))
-        #expect(prompt.contains("Rename the widget"))
-        #expect(prompt.contains("The tests fail on the new name."))
-        #expect(prompt.contains("Widget tests failed"))
-        #expect(prompt.contains("/work/Widget.swift"))
-        #expect(prompt.hasSuffix("Now fix the tests"))
-        #expect(Handoff.message(in: prompt) == "Now fix the tests")
+        #expect(history.contains("Source harness: Claude"))
+        #expect(history.contains("Source session: s1"))
+        #expect(history.contains("Source transcript: /home/user/.claude/projects/work/s1.jsonl"))
+        #expect(history.contains("Images and attachments were not carried over."))
+        #expect(history.contains("Rename the widget"))
+        #expect(history.contains("The tests fail on the new name."))
+        #expect(history.contains("Widget tests failed"))
+        #expect(history.contains("/work/Widget.swift"))
+    }
+
+    @Test func thePromptIsTheMessageThenTheAttachedHistory() {
+        let prompt = Handoff.prompt(for: "Now fix the tests", source: .claude, history: "/caches/claude-conversation.md")
+
+        #expect(prompt == "Now fix the tests\n\nThis continues the Claude conversation in @/caches/claude-conversation.md")
+        #expect(Handoff.message(in: prompt) == prompt)
+    }
+
+    @Test func historyInsideAnOlderPromptStaysHidden() {
+        #expect(Handoff.message(in: "<berth_handoff>\nEarlier turns\n</berth_handoff>\n\nNow fix the tests") == "Now fix the tests")
     }
 
     @Test func codexHistoryReachesClaude() throws {
-        let context = try Handoff.context(turns: codexTurns(), source: .codex, sessionID: "c1", transcript: nil)
+        let context = try Handoff.history(of: codexTurns(), source: .codex, sessionID: "c1", transcript: nil)
 
         #expect(context.contains("Source harness: Codex"))
         #expect(!context.contains("Source transcript"))
@@ -61,7 +69,7 @@ struct HandoffTests {
         }
         entries.append(RemoteEntry(id: "last", kind: .reply, text: "LAST answer"))
         let budget = 20 * 1024
-        let context = Handoff.context(turns: Turn.turns(from: entries), source: .claude, sessionID: "s", transcript: nil, budget: budget)
+        let context = Handoff.history(of: Turn.turns(from: entries), source: .claude, sessionID: "s", transcript: nil, budget: budget)
 
         #expect(context.utf8.count <= budget)
         #expect(context.contains("FIRST ask"))
@@ -80,7 +88,7 @@ struct HandoffTests {
         let entries = (1...120).flatMap { number in
             [RemoteEntry(id: "p\(number)", kind: .prompt, text: "p\(number) " + String(repeating: "y", count: 3000)), RemoteEntry(id: "r\(number)", kind: .reply, text: "r")]
         }
-        let context = Handoff.context(turns: Turn.turns(from: entries), source: .codex, sessionID: "s", transcript: nil, budget: 8 * 1024)
+        let context = Handoff.history(of: Turn.turns(from: entries), source: .codex, sessionID: "s", transcript: nil, budget: 8 * 1024)
 
         #expect(context.contains("- and "))
         #expect(context.utf8.count <= 8 * 1024 + 2048)
