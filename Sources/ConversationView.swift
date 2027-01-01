@@ -438,12 +438,12 @@ struct ConversationView: View {
                 return .handled
             }
             .onChange(of: isShown ? store.conversationFocusRequests : nil, initial: true) {
-                guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
+                guard isShown, store.launcherMode == nil, store.showsSessionContent else { return }
 
                 if focusesTranscript { isFocused = true } else { composerFocus += 1 }
             }
             .onChange(of: isReadOnly || isActionable) {
-                guard isShown, store.launcherMode == nil, store.sidebarSegment.itemKind == nil else { return }
+                guard isShown, store.launcherMode == nil, store.showsSessionContent else { return }
 
                 if focusesTranscript { isFocused = true } else { composerFocus += 1 }
             }

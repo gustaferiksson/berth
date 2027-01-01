@@ -30,6 +30,15 @@ final class SidebarRowState {
 }
 
 extension Store {
+    var selection: SidebarItem? {
+        guard selectedProject == nil, let tab = tabs.first(where: { $0.id == mainTabID }) else { return nil }
+
+        if let sessionID = tab.sessionID, activeSessions.contains(where: { $0.id == sessionID }) {
+            return .session(sessionID)
+        }
+        return .tab(tab.id)
+    }
+
     var multiSelectedTabs: [Tab] {
         selectedLast.compactMap { item in
             if case let .tab(id) = item { return tabs.first { $0.id == id } }
@@ -100,7 +109,9 @@ extension Store {
 
     func syncSidebarRows() {
         let main = tabs.first { $0.id == mainTabID }
-        let selected: Set<SidebarItem> = if !multiSelection.isEmpty {
+        let selected: Set<SidebarItem> = if selectedProject != nil {
+            []
+        } else if !multiSelection.isEmpty {
             Set(multiSelection)
         } else if let sidebarCursor {
             [sidebarCursor]

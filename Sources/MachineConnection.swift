@@ -361,7 +361,7 @@ final class MachineConnection: Identifiable {
 
     private func apply(_ message: RemoteServerMessage) {
         switch message {
-        case let .sessions(_, _, features):
+        case let .sessions(_, _, features, _):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
                 dropOpenWork()

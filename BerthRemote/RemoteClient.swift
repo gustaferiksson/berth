@@ -161,6 +161,8 @@ final class RemoteClient {
             guard state != .connected else { return }
 
             if case let .disconnected(reason?) = state { reportBlocked(reason) }
+            for id in pendingProjects.keys { projectErrors[id] = "Connection lost. Check the session before sending again." }
+            pendingProjects = [:]
             activity = [:]
             launchOptions = nil
             inbox = nil
@@ -184,6 +186,10 @@ final class RemoteClient {
         }
     }
 
+    private(set) var projects: [RemoteProject] = []
+    var projectDrafts: [UUID: String] = [:]
+    private(set) var pendingProjects: [UUID: UUID] = [:]
+    private(set) var projectErrors: [UUID: String] = [:]
     private(set) var groups: [RemoteGroup] = []
     private(set) var folders: [String] = []
     private(set) var launchOptions: RemoteLaunchOptions?
@@ -351,6 +357,16 @@ final class RemoteClient {
     func seedDemo() {
         defer { RemoteMacs.shared.sessionsChanged(of: self) }
         guard mac == Self.demoMacs.first else { return seedSecondDemoMac() }
+
+        if UserDefaults.standard.bool(forKey: "snapshotDemoProjects") {
+            projects = [
+                RemoteProject(id: UUID(), name: "Commerce", sessionID: "demo", decisions: ["Keep the old export endpoint for one more release? Two clients still use it."], tasks: [
+                    ProjectTask(id: "web", state: .doing, title: "Verify web export", pullRequests: [RemotePullRequest(number: 42, state: "Open", url: URL(string: "https://github.com/alder-labs/web-export/pull/42")!, checks: "failed")]),
+                    ProjectTask(id: "clients", state: .blocked, title: "Retire the old endpoint"),
+                    ProjectTask(id: "api", state: .done, title: "Update billing API", pullRequests: [RemotePullRequest(number: 18, state: "Merged", url: URL(string: "https://github.com/alder-labs/billing-api/pull/18")!)]),
+                ], waiting: false),
+            ]
+        }
 
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
         features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
@@ -1132,6 +1148,26 @@ final class RemoteClient {
         return true
     }
 
+    func sendProjectDraft(_ id: UUID) {
+        guard pendingProjects[id] == nil, let draft = projectDrafts[id] else { return }
+
+        let request = UUID()
+        guard send(.projectPrompt(project: id, request: request, text: draft)) else {
+            projectErrors[id] = "Reconnect to send this message."
+            return
+        }
+
+        pendingProjects[id] = request
+        projectErrors[id] = nil
+        Task {
+            try? await Task.sleep(for: .seconds(45))
+            guard pendingProjects[id] == request else { return }
+
+            pendingProjects[id] = nil
+            projectErrors[id] = "No confirmation. Check the session before sending again."
+        }
+    }
+
     func sendDraft(to sessionID: String) -> Bool {
         let text = draftTexts[sessionID, default: ""]
         let attachments = draftAttachments[sessionID, default: []].enumerated().sorted { lhs, rhs in
@@ -1348,7 +1384,15 @@ final class RemoteClient {
     private func apply(_ message: RemoteServerMessage) {
         if let failure = message.failure { reportBlocked(failure) }
         switch message {
-        case let .sessions(groups, folders, features):
+        case let .projectResult(request, error):
+            guard let project = pendingProjects.first(where: { $0.value == request })?.key else { return }
+
+            pendingProjects[project] = nil
+            projectErrors[project] = error
+            if error == nil { projectDrafts[project] = nil }
+
+        case let .sessions(groups, folders, features, projects):
+            self.projects = projects ?? []
             let previousFeatures = self.features
             sessionsReceived += 1
             self.groups = groups
@@ -1384,7 +1428,7 @@ final class RemoteClient {
             }
 
         case let .sessionUpdate(update, folders):
-            apply(.sessions(groups: update.applied(to: groups), folders: folders ?? self.folders, features: features))
+            apply(.sessions(groups: update.applied(to: groups), folders: folders ?? self.folders, features: features, projects: projects))
 
         case let .transcript(sessionID, chunk, isContinuation, queued, dequeued, activity, tailOffset):
             if let timing = openTiming, timing.sessionID == sessionID, !timing.hasResponse {

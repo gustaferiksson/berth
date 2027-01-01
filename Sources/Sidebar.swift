@@ -342,6 +342,9 @@ private struct SidebarList: View, Equatable {
                     }
                 }
             }
+            if segment == .sessions, store.localProjectsEnabled, layout.filter.isEmpty, layout.status == .all {
+                ProjectSidebar()
+            }
             if segment == .sessions, let active {
                 section(active, at: 0, in: [])
             }
@@ -449,7 +452,7 @@ private struct SidebarList: View, Equatable {
                 ContentUnavailableView("No \(layout.status.title) Sessions", systemImage: layout.status.symbol)
             } else if layout.hasNoMatches {
                 ContentUnavailableView.search(text: layout.filter)
-            } else if layout.isEmpty {
+            } else if layout.isEmpty, !store.localProjectsEnabled {
                 ContentUnavailableView("No Sessions", systemImage: "bubble.left.and.text.bubble.right", description: Text("Start a session with the launcher (⌘N)."))
             }
         }

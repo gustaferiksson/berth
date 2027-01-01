@@ -116,7 +116,7 @@ extension Snapshot {
         store.prepareReviewModel()
         report("review", store.primaryReviewModel.map { URL(filePath: $0.folder).resolvingSymlinksInPath().path == URL(filePath: folder).resolvingSymlinksInPath().path } == true, "folder \(store.primaryReviewModel?.folder ?? "none")")
         if parts[0] == "handoff" { report("handoff link", store.handoffLinks[newSession]?.sessionID == sourceSession) }
-        let remote: RemoteSession? = if case let .sessions(groups, _, _) = store.remote.sessionsMessage { groups.flatMap(\.sessions).first { $0.id == newSession } } else { nil }
+        let remote: RemoteSession? = if case let .sessions(groups, _, _, _) = store.remote.sessionsMessage { groups.flatMap(\.sessions).first { $0.id == newSession } } else { nil }
         report("remote payload", remote != nil && remote?.title == store.sessionsByID[newSession]?.title, remote?.title ?? "missing")
 
         try? await Task.sleep(for: .seconds(2))
