@@ -52,7 +52,11 @@ extension Store {
         guard let session = project.sessions.last else { return false }
 
         let live = liveBySession[session]
-        return live?.status == "waiting" || live?.turnError != nil || projectLogs[session]?.decisions.isEmpty == false
+        return live?.status == "waiting" || live?.turnError != nil || !projectDecisions(project).isEmpty
+    }
+
+    func projectDecisions(_ project: FolderProject) -> [String] {
+        project.sessions.last.flatMap { projectLogs[$0]?.decisions } ?? []
     }
 
     func orchestrator(for project: FolderProject, initialMessage: String? = nil) -> Tab? {
@@ -114,10 +118,9 @@ extension Store {
 
             let session = project.sessions.last
             let live = session.flatMap { liveBySession[$0] }
-            let decisions = session.flatMap { projectLogs[$0]?.decisions } ?? []
             let waiting = live?.status == "waiting"
             let alerts = [live?.turnError, waiting ? live?.waitingFor ?? "Open the session to respond." : nil].compactMap(\.self)
-            return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + decisions, tasks: projectTasks(project), waiting: waiting)
+            return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + projectDecisions(project), tasks: projectTasks(project), waiting: waiting, folder: project.folder, agent: project.agent.rawValue)
         }
     }
 

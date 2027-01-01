@@ -15,6 +15,7 @@ struct SessionListView: View {
     @FocusState private var isSearching: Bool
 
     @State private var isStartingSession = false
+    @State private var isStartingProject = false
     @State private var query = UserDefaults.standard.string(forKey: "snapshotQuery") ?? ""
     @State private var status = SessionStatusFilter.allCases.first { UserDefaults.standard.string(forKey: "snapshotFilter") == "\($0)" } ?? .all
     @State private var expandedGroups: [String: Bool] = [:]
@@ -67,12 +68,23 @@ struct SessionListView: View {
                     Button("Settings", systemImage: "gearshape") { isShowingSettings = true }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Session", systemImage: "plus") { isStartingSession = true }
-                        .disabled(!canStartSession)
+                    if macs.clients.contains(where: \.canChangeProjects) {
+                        Menu("New", systemImage: "plus") {
+                            Button("New Session", systemImage: "text.bubble") { isStartingSession = true }
+                                .disabled(!canStartSession)
+                            Button("New Project", systemImage: "folder") { isStartingProject = true }
+                        }
+                    } else {
+                        Button("New Session", systemImage: "plus") { isStartingSession = true }
+                            .disabled(!canStartSession)
+                    }
                 }
             }
             .sheet(isPresented: $isStartingSession) {
                 NewSessionSheet()
+            }
+            .sheet(isPresented: $isStartingProject) {
+                NewProjectSheet { open($0, on: $1) }
             }
             .sheet(isPresented: $isShowingUsage) {
                 UsageSheet()
@@ -104,14 +116,12 @@ struct SessionListView: View {
             .task {
                 #if DEBUG
                 isStartingSession = RemoteClient.showsDemoNewSession
+                isStartingProject = RemoteClient.showsDemoNewProject
                 #endif
             }
             #if DEBUG
             .onChange(of: macs.primary?.projects.first?.id, initial: true) {
-                if RemoteClient.isDemo, UserDefaults.standard.bool(forKey: "snapshotDemoProjectOpen"), let client = macs.primary, let first = client.projects.first {
-                    project = (client.mac.id, first.id)
-                    showDetail()
-                }
+                if RemoteClient.isDemo, UserDefaults.standard.bool(forKey: "snapshotDemoProjectOpen"), let client = macs.primary, let first = client.projects.first { open(first.id, on: client) }
             }
             #endif
             .onChange(of: macs.openedSessionID, initial: true) {
@@ -124,7 +134,13 @@ struct SessionListView: View {
         } detail: {
             if let project, let client = macs.clients.first(where: { $0.mac.id == project.mac }) {
                 NavigationStack {
-                    RemoteProjectView(client: client, id: project.id, open: open)
+                    RemoteProjectView(client: client, id: project.id, open: open) {
+                        guard self.project?.id == project.id else { return }
+
+                        self.project = nil
+                        columnVisibility = .all
+                        compactColumn = .sidebar
+                    }
                 }
             } else if let item {
                 ItemDetailView(repository: item.repository, number: item.number, title: item.title) {
@@ -214,12 +230,7 @@ struct SessionListView: View {
                 }
             }
             if !isFiltering {
-                RemoteProjectSection(selected: project) { client, id in
-                    selection = nil
-                    item = nil
-                    project = (client.mac.id, id)
-                    showDetail()
-                }
+                RemoteProjectSection(selected: project) { open($1, on: $0) }
             }
             ForEach(groups) { group in
                 let isCollapsed = group.isCollapsed ?? (group.id == "recent:older")
@@ -354,6 +365,14 @@ struct SessionListView: View {
         segment = .sessions
         item = nil
         selection = sessionID
+        showDetail()
+    }
+
+    private func open(_ projectID: UUID, on client: RemoteClient) {
+        segment = .sessions
+        selection = nil
+        item = nil
+        project = (client.mac.id, projectID)
         showDetail()
     }
 

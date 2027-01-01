@@ -57,7 +57,7 @@ enum BerthServer {
             _ = lock(LOCK_EX)
         }
         for key in ProcessInfo.processInfo.environment.keys where key == "CLAUDECODE" || key.hasPrefix("CLAUDE_CODE_") { unsetenv(key) }
-        let settings: [String: Any] = [RemoteServer.enabledKey: true, RemoteTerminals.enabledKey: true, GeneralSettings.conversationKey: false, GeneralSettings.reviewKey: false]
+        let settings: [String: Any] = [RemoteServer.enabledKey: true, RemoteTerminals.enabledKey: true, GeneralSettings.conversationKey: false, GeneralSettings.reviewKey: false, GeneralSettings.localProjectsKey: true]
         UserDefaults.standard.setVolatileDomain(UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain).merging(settings) { $1 }, forName: UserDefaults.argumentDomain)
         let agents = [Agent.codex: Store.codexDirectory, .antigravity: Store.antigravityDirectory]
         // swiftlint:disable:next main_thread_file_probe - two checks at launch in a process that draws nothing

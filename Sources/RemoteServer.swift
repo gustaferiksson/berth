@@ -323,6 +323,16 @@ final class RemoteServer {
                 send(try? JSONEncoder().encode(RemoteServerMessage.projectResult(request: request, error: error)), to: connection)
             }
 
+        case let .createProject(request, folder, agent):
+            Task { await finishProject(request, error: createProject(in: folder, agent: agent), for: connection) }
+
+        case let .removeProject(request, project):
+            Task {
+                let project = store.localProjectsEnabled ? store.folderProjects.first { $0.id == project } : nil
+                let error = if let project { await store.remove(.here(project)) } else { "Project unavailable." }
+                finishProject(request, error: error, for: connection)
+            }
+
         case let .prompt(sessionID, text, attachments):
             Task { await submit(text, attachments: attachments ?? [], in: sessionID, from: connection) }
 
@@ -1079,7 +1089,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + (store.localProjectsEnabled ? [RemoteProjectFeature.name] : []) + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
     }
 
     #if DEBUG
@@ -1589,6 +1599,23 @@ final class RemoteServer {
             selectsTab = false
         }
         return selectsTab ? "Couldn’t open the linked pull requests" : nil
+    }
+
+    private func createProject(in folder: String, agent name: String) async -> String? {
+        guard store.localProjectsEnabled else { return "Projects are turned off in Berth on that Mac." }
+        guard let agent = remoteAgents.first(where: { $0.rawValue == name }) else { return "That agent is turned off in Berth on that Mac." }
+
+        let path = (folder as NSString).expandingTildeInPath
+        guard RemoteTerminals.isShared || RemoteProjectFeature.suggestedFolders(from: store.knownFolders.map(\.path)).contains(path) else { return "Choose a suggested folder, or turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on that Mac." }
+        guard case let .failure(failure) = await store.createProject(in: path, agent: agent) else { return nil }
+
+        return failure.message
+    }
+
+    // The client looks up the project it changed when the result arrives, so the list goes first.
+    private func finishProject(_ request: UUID, error: String?, for connection: NWConnection) {
+        sendSessions(sessionsMessage, to: ObjectIdentifier(connection))
+        send(try? JSONEncoder().encode(RemoteServerMessage.projectResult(request: request, error: error)), to: connection)
     }
 
     private func startSession(_ start: RemoteSessionStart, from connection: NWConnection) async {
