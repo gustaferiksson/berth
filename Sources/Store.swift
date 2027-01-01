@@ -632,6 +632,14 @@ final class Store {
         }
     }
 
+    /// The question last dismissed in each session, until the session works again.
+    @ObservationIgnored var dismissedQuestions: [String: String] = UserDefaults.standard.dictionary(forKey: "dismissedQuestions") as? [String: String] ?? [:] {
+        didSet {
+            scheduleDefaultsSave(for: "dismissedQuestions") { self.dismissedQuestions }
+            machines.marksDidChange()
+        }
+    }
+
     @ObservationIgnored private var snoozeWake: Task<Void, Never>?
     @ObservationIgnored var pinnedIDs: [String] = UserDefaults.standard.stringArray(forKey: "pinnedSessions") ?? [] {
         didSet {
@@ -826,6 +834,9 @@ final class Store {
 
             let flagged = flaggedIDs.intersection(summaries.map(\.id)).union(flaggedIDs.intersection(retained))
             if flagged != flaggedIDs { flaggedIDs = flagged }
+
+            let dismissed = dismissedQuestions.filter { seen[$0.key] != nil }
+            if dismissed != dismissedQuestions { dismissedQuestions = dismissed }
         }
 
         let split = SessionArchive.split(summaries, archivedAt: archivedAt)
@@ -1260,9 +1271,11 @@ final class Store {
             if live.turnError == nil, live.activity == .idle { live.turnError = summary?.turnError }
             if live.question == nil, [.idle, .shell].contains(live.activity), !MachinePath.isElsewhere(live.cwd) { live.question = summary?.question }
             // A delegate's last message goes to the session that started it.
-            if isDelegate(live.sessionId) { live.question = nil }
+            if isDelegate(live.sessionId) || live.question == dismissedQuestions[live.sessionId] { live.question = nil }
             return live
         }
+        let dismissed = dismissedQuestions.filter { byID[$0.key]?.activity != .working }
+        if dismissed != dismissedQuestions { dismissedQuestions = dismissed }
         if byID != liveBySession {
             let previous = liveBySession
             liveBySession = byID

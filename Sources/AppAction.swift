@@ -12,7 +12,7 @@ enum AppAction: Hashable {
     case goBack, goForward, previousChange, nextChange
     case openLocation, newBrowserTab, closeBrowserTab, reopenBrowserTab, showBrowserHistory, reloadPage, browserBack, browserForward, showWebInspector, findInPage, findNextInPage, findPreviousInPage
     case closeTerminal, copyTerminal, pasteTerminal, selectAllInTerminal, nextTab, previousTab
-    case pinSession, unpinSession, snoozeHour, snoozeTomorrow, snoozeUntilNeeded, unsnoozeSession, unloadSession, reopenSession, copySessionID, markSessionRead, markSessionUnread, stopWatchingSession, newTaskFromSessions, removeSessionFromTask, reopenSessionTask, acceptTaskSuggestion, dismissTaskSuggestion
+    case pinSession, unpinSession, snoozeHour, snoozeTomorrow, snoozeUntilNeeded, unsnoozeSession, unloadSession, reopenSession, copySessionID, dismissQuestion, markSessionRead, markSessionUnread, stopWatchingSession, newTaskFromSessions, removeSessionFromTask, reopenSessionTask, acceptTaskSuggestion, dismissTaskSuggestion
     case stopConversation, closeSubagentConversation
     case findInReview, refreshReview, toggleReviewTree, toggleReviewComments, collapseAllComments, expandAllComments, clearReviewMarks, sendReviewComments, closeReviewTab, closeOtherReviewTabs, closeReviewPreview, revealReviewFile, copyReviewPath, copyReviewRelativePath, openReviewFile
     case stopBrowserLoading, copyBrowserURL, openInDefaultBrowser
@@ -117,6 +117,7 @@ enum AppAction: Hashable {
         case .unloadSession: "Unload Session"
         case .reopenSession: "Mark Session as Not Done"
         case .copySessionID: "Copy Session ID"
+        case .dismissQuestion: "Remove Session from Needs Attention"
         case .markSessionRead: "Mark Session as Read"
         case .markSessionUnread: "Mark Session as Unread"
         case .stopWatchingSession: "Stop Watching Pull Request"
@@ -216,6 +217,7 @@ enum AppAction: Hashable {
         case .unloadSession: "close tab shell"
         case .reopenSession: "unarchive reopen restore sidebar"
         case .copySessionID: "clipboard identifier uuid"
+        case .dismissQuestion: "sidebar dismiss question needs you"
         case .markSessionRead: "sidebar unread activity"
         case .markSessionUnread: "sidebar unread activity"
         case .stopWatchingSession: "sidebar github pr watch"
@@ -326,6 +328,7 @@ enum AppAction: Hashable {
         case .unloadSession: "xmark"
         case .reopenSession: "arrow.uturn.backward"
         case .copySessionID: "doc.on.doc"
+        case .dismissQuestion: "xmark.circle"
         case .markSessionRead: "envelope.open"
         case .markSessionUnread: "envelope.badge"
         case .stopWatchingSession: "bell.slash"
@@ -452,7 +455,7 @@ enum AppAction: Hashable {
         case .closeTerminal: [.terminal, .session]
         case .nextTab, .previousTab: [.terminal, .conversation]
         case .newTerminalForSession: [.terminal, .conversation, .session]
-        case .pinSession, .unpinSession, .snoozeHour, .snoozeTomorrow, .snoozeUntilNeeded, .unsnoozeSession, .unloadSession, .reopenSession, .copySessionID, .markSessionRead, .markSessionUnread, .newTaskFromSessions, .removeSessionFromTask, .reopenSessionTask, .acceptTaskSuggestion, .dismissTaskSuggestion, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession: [.session]
+        case .pinSession, .unpinSession, .snoozeHour, .snoozeTomorrow, .snoozeUntilNeeded, .unsnoozeSession, .unloadSession, .reopenSession, .copySessionID, .dismissQuestion, .markSessionRead, .markSessionUnread, .newTaskFromSessions, .removeSessionFromTask, .reopenSessionTask, .acceptTaskSuggestion, .dismissTaskSuggestion, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession: [.session]
         case .stopWatchingSession: [.session, .conversation]
         case .stopConversation, .showTerminal: [.conversation]
         case .closeSubagentConversation: [.conversation, .review]
@@ -755,6 +758,7 @@ enum AppAction: Hashable {
         case .unloadSession: label = "Unload ^[\(sessionTabs(in: store).count) Session](inflect: true)"
         case .pinSession: label = "Pin ^[\(sessionIDs(in: store).count) Session](inflect: true)"
         case .unpinSession: label = "Unpin ^[\(sessionIDs(in: store).count) Session](inflect: true)"
+        case .dismissQuestion: label = "Remove ^[\(sessionIDs(in: store).count) Session](inflect: true) from Needs Attention"
         case .markSessionRead: label = "Mark ^[\(sessionIDs(in: store).count) Session](inflect: true) as Read"
         case .markSessionUnread: label = "Mark ^[\(sessionIDs(in: store).count) Session](inflect: true) as Unread"
         case .archiveCurrentSession: label = "Mark ^[\(sessionIDs(in: store).count) Session](inflect: true) as Done"
@@ -795,6 +799,7 @@ enum AppAction: Hashable {
             case .unpinSession: return store.pinnedSessions.contains { $0.id == id }
             case .snoozeHour, .snoozeTomorrow, .snoozeUntilNeeded: return store.multiSelection.isEmpty
             case .unsnoozeSession: return store.multiSelection.isEmpty && store.snooze(of: id) != nil
+            case .dismissQuestion: return store.liveBySession[id]?.question != nil
             case .markSessionRead: return store.isUnread(session)
             case .markSessionUnread: return !store.isUnread(session) && store.selection != .session(id)
             case .removeSessionFromTask: return store.multiSelection.isEmpty && store.task(containing: id) != nil

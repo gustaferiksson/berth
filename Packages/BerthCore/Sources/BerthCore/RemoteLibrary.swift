@@ -6,13 +6,15 @@ public struct SessionMarks: Codable, Sendable, Equatable {
     public let isPinned: Bool
     public let isFlagged: Bool
     public let seenAt: Date?
+    public let dismissedQuestion: String?
 
-    public init(archivedAt: Date?, snooze: SessionSnooze?, isPinned: Bool, isFlagged: Bool, seenAt: Date?) {
+    public init(archivedAt: Date?, snooze: SessionSnooze?, isPinned: Bool, isFlagged: Bool, seenAt: Date?, dismissedQuestion: String?) {
         self.archivedAt = archivedAt
         self.snooze = snooze
         self.isPinned = isPinned
         self.isFlagged = isFlagged
         self.seenAt = seenAt
+        self.dismissedQuestion = dismissedQuestion
     }
 }
 

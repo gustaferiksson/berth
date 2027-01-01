@@ -620,6 +620,7 @@ struct SessionRow: View {
         .contextMenu {
             Button("Open on \(macName ?? "Mac")", systemImage: "macbook") { perform(.show) }
             MoveButtons(sessionID: session.id, target: $moveTarget)
+            if session.question != nil { Button("Remove from Needs Attention", systemImage: "xmark.circle") { perform(.dismissQuestion) } }
             Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
             Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
             if hasTriage {

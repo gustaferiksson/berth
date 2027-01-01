@@ -1510,6 +1510,9 @@ final class RemoteServer {
 
             store.archive(sessionID)
 
+        case .dismissQuestion:
+            store.dismissQuestion(sessionID)
+
         case .flag:
             store.flag(sessionID)
 

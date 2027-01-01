@@ -687,7 +687,7 @@ public enum RemoteKey: String, Codable, Sendable, CaseIterable {
 
 public enum RemoteSessionAction: String, Codable, Sendable {
     case show, pin, unpin, markRead, markUnread, archive, interrupt
-    case flag, unflag, unarchive, snoozeOneHour, snoozeTomorrow, snoozeUntilNeedsYou, unsnooze
+    case flag, unflag, unarchive, snoozeOneHour, snoozeTomorrow, snoozeUntilNeedsYou, unsnooze, dismissQuestion
 }
 
 /// Another Mac this one can move sessions to. The host is the one in its pairing link.

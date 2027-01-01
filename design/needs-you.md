@@ -26,6 +26,7 @@ An agent often ends its turn with a question instead of a dialog, and its live s
 
 - The session joins Needs Attention, the Dock badge, the filters, the widget and Remote like a waiting one, and idle unload spares it. Sending stays allowed, so it is not `waiting`.
 - It alerts once, when the turn ends, in place of Finished (`NeedsYouAlerts`). A question found at launch or after a reconnect never alerts. Another Mac can miss the alert of a turn that takes a second or two, because it never sees the session working. The phone's push comes from the Mac that runs it.
+- Remove from Needs Attention (row menu, a project's row menu, multi-selection, palette, phone) hides a question that needs no answer. `Store.dismissedQuestions` keeps its text until the session works again, and it reaches other Macs with the session's marks.
 - A request without a question mark, or one followed by another paragraph, is missed.
 
 ## Project questions

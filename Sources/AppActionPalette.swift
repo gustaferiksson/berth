@@ -7,7 +7,7 @@ import WebKit
 extension AppAction {
     static let paletteOnlyActions: [Self] = [
         .closeTerminal, .copyTerminal, .pasteTerminal, .selectAllInTerminal, .nextTab, .previousTab,
-        .pinSession, .unpinSession, .snoozeHour, .snoozeTomorrow, .snoozeUntilNeeded, .unsnoozeSession, .unloadSession, .reopenSession, .copySessionID, .markSessionRead, .markSessionUnread, .stopWatchingSession, .newTaskFromSessions, .removeSessionFromTask, .reopenSessionTask, .acceptTaskSuggestion, .dismissTaskSuggestion,
+        .pinSession, .unpinSession, .snoozeHour, .snoozeTomorrow, .snoozeUntilNeeded, .unsnoozeSession, .unloadSession, .reopenSession, .copySessionID, .dismissQuestion, .markSessionRead, .markSessionUnread, .stopWatchingSession, .newTaskFromSessions, .removeSessionFromTask, .reopenSessionTask, .acceptTaskSuggestion, .dismissTaskSuggestion,
         .stopConversation, .closeSubagentConversation,
         .findInReview, .refreshReview, .toggleReviewTree, .toggleReviewComments, .collapseAllComments, .expandAllComments, .clearReviewMarks, .sendReviewComments, .closeReviewTab, .closeOtherReviewTabs, .closeReviewPreview, .revealReviewFile, .copyReviewPath, .copyReviewRelativePath, .openReviewFile,
         .stopBrowserLoading, .copyBrowserURL, .openInDefaultBrowser,
@@ -34,7 +34,7 @@ extension AppAction {
     func isAvailableInContext(in store: Store) -> Bool {
         switch self {
         case .pinSession, .unpinSession, .reopenSession, .snoozeHour, .snoozeTomorrow, .snoozeUntilNeeded, .unsnoozeSession,
-             .markSessionRead, .markSessionUnread, .removeSessionFromTask, .reopenSessionTask, .stopWatchingSession,
+             .dismissQuestion, .markSessionRead, .markSessionUnread, .removeSessionFromTask, .reopenSessionTask, .stopWatchingSession,
              .acceptTaskSuggestion, .dismissTaskSuggestion:
             !sessionIDs(in: store).isEmpty
 
@@ -153,6 +153,8 @@ extension AppAction {
         case .reopenSession: for id in sessionIDs(in: store) { store.unarchive(id) }
 
         case .copySessionID: if let id = sessionIDs(in: store).first { copyToPasteboard(id) }
+
+        case .dismissQuestion: for id in sessionIDs(in: store) { store.dismissQuestion(id) }
 
         case .markSessionRead: for id in sessionIDs(in: store) { store.markRead(id) }
 
