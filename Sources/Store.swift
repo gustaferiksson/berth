@@ -2115,7 +2115,7 @@ final class Store {
             tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: surface.view, host: surface.host, isHosted: launch.isHosted))
         }
         applyConversationView(to: id, agent: agent, saved: existing.map { conversationTabIDs.contains($0) })
-        if harness.supports(.channelEvents), options.berthChannels, start != .attach { Task { await confirmDevelopmentChannels(in: id) } }
+        if agent == .claude, options.berthChannels || options.trustsFolder, start != .attach { Task { await answerClaudeStart(in: id, trustsFolder: options.trustsFolder) } }
         if selectsTab {
             selectedTabID = id
             recentTabIDs = [id] + recentTabIDs.filter { $0 != id }

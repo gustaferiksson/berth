@@ -5,11 +5,9 @@ import UniformTypeIdentifiers
 #if DEBUG
 let expandsWork = UserDefaults.standard.bool(forKey: "snapshotExpanded")
 let expandsCalls = UserDefaults.standard.bool(forKey: "snapshotExpandedCalls")
-let focusesAndExpands = UserDefaults.standard.bool(forKey: "snapshotFocusAndExpand")
 #else
 let expandsWork = false
 let expandsCalls = false
-let focusesAndExpands = false
 #endif
 
 private struct NoticeRow: View {
@@ -68,18 +66,9 @@ struct TurnView: View {
     let liveCall: LiveCall?
     let openChanges: (() -> Void)?
 
-    @State private var showsWork = false
     @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 22
 
     var body: some View {
-        let lastWork = turn.parts.lastIndex { if case .work = $0 { true } else { false } }
-        let folded = isFinished && !turn.isInterrupted ? lastWork.map { turn.parts[...$0] } : nil
-        let foldedCards = folded?.flatMap { part -> [ToolCall] in
-            guard case let .cards(calls) = part else { return [] }
-
-            return calls
-        } ?? []
-
         VStack(alignment: .leading, spacing: 16) {
             if turn.isCompaction {
                 HStack(spacing: 12) {
@@ -97,35 +86,8 @@ struct TurnView: View {
             if let prompt = turn.prompt {
                 PromptBubble(entry: prompt)
             }
-            if let folded {
-                DisclosureGroup(isExpanded: $showsWork) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(folded) { part in
-                            if !part.isCards { TurnPartView(sessionID: sessionID, part: part, liveCall: nil) }
-                        }
-                    }
-                } label: {
-                    Label {
-                        Text(turn.duration.map { "Worked for \($0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))" } ?? "Worked")
-                    } icon: {
-                        Text(verbatim: "✻")
-                    }
-                }
-                .disclosureGroupStyle(WorkDisclosureStyle())
-            }
-            if let folded, !showsWork {
-                let refs = folded.flatMap { part -> [RemoteImageRef] in
-                    guard case let .work(calls) = part else { return [] }
-
-                    return calls.flatMap { $0.result?.imageRefs ?? [] }
-                }
-                if !refs.isEmpty { ToolImageRow(refs: refs) }
-            }
-            if !foldedCards.isEmpty {
-                TaskCards(calls: foldedCards, sessionID: sessionID, liveCall: nil)
-            }
-            ForEach(turn.parts[(folded?.endIndex ?? 0)...]) { TurnPartView(sessionID: sessionID, part: $0, liveCall: liveCall) }
-            if folded != nil, !turn.fileEdits.isEmpty {
+            ForEach(turn.parts) { TurnPartView(sessionID: sessionID, turn: turn, part: $0, isFinished: isFinished, liveCall: liveCall) }
+            if isFinished, !turn.isInterrupted, !turn.fileEdits.isEmpty {
                 ChangedFilesCard(edits: turn.fileEdits, openChanges: openChanges)
             }
             if turn.isInterrupted {
@@ -138,23 +100,7 @@ struct TurnView: View {
             }
         }
         .labelReservedIconWidth(iconWidth)
-        #if DEBUG
-        .task { await expandForSnapshot() }
-        #endif
     }
-
-    #if DEBUG
-    private func expandForSnapshot() async {
-        guard focusesAndExpands, isFinished else { return }
-
-        try? await Task.sleep(for: .seconds(6))
-        for _ in 0..<4 {
-            showsWork.toggle()
-            print("snapshotFocusAndExpand: \(turn.id) showsWork \(showsWork)")
-            try? await Task.sleep(for: .seconds(1.5))
-        }
-    }
-    #endif
 }
 
 private struct WorkDisclosureStyle: DisclosureGroupStyle {
@@ -296,7 +242,9 @@ struct PendingPromptBubble: View {
 
 private struct TurnPartView: View {
     let sessionID: String
+    let turn: Turn
     let part: TurnPart
+    let isFinished: Bool
     let liveCall: LiveCall?
 
     @Environment(\.agentTint) private var agentTint
@@ -318,7 +266,9 @@ private struct TurnPartView: View {
             .foregroundStyle(entry.isError ? Color.yellow : Color.primary)
 
         case let .work(calls):
-            WorkGroupView(calls: calls, liveCall: liveCall)
+            let live = calls.last.flatMap { $0.id == liveCall?.id ? $0 : nil }
+            let isWaiting = live.map { liveCall == .waiting($0.id) } ?? false
+            WorkGroupView(calls: calls, label: turn.foldLabel(for: calls, live: live, isWaiting: isWaiting, isFinished: isFinished), live: live == nil ? nil : liveCall)
 
         case let .cards(calls):
             TaskCards(calls: calls, sessionID: sessionID, liveCall: liveCall)
@@ -768,40 +718,47 @@ struct CodeBox: View {
 
 private struct WorkGroupView: View {
     let calls: [ToolCall]
-    let liveCall: LiveCall?
+    let label: String?
+    let live: LiveCall?
 
     @State private var isExpanded = expandsWork
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let live = calls.last.flatMap { $0.id == liveCall?.id ? $0 : nil }
-        let done = live == nil ? calls : Array(calls.dropLast())
-
         VStack(alignment: .leading, spacing: 10) {
-            if done.count > 1 {
+            if let label {
                 DisclosureGroup(isExpanded: $isExpanded) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(done) { ToolCallRow(call: $0, live: nil, isNested: true) }
-                    }
+                    VStack(alignment: .leading, spacing: 12) { rows(isNested: true) }
                 } label: {
                     Label {
-                        Text(ToolCall.summary(of: done))
+                        Text(label)
+                            .lineLimit(1)
                     } icon: {
-                        Text(verbatim: "✻")
-                            .foregroundStyle(done.contains { $0.result?.isError == true } ? .red : .secondary)
+                        if case .running = live, !reduceMotion {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else if case .waiting = live {
+                            Text(verbatim: "!")
+                                .fontWeight(.bold)
+                                .foregroundStyle(.orange)
+                        } else {
+                            Text(verbatim: "✻")
+                        }
                     }
                 }
                 .disclosureGroupStyle(WorkDisclosureStyle())
                 if !isExpanded {
-                    let refs = done.flatMap { $0.result?.imageRefs ?? [] }
+                    let refs = calls.flatMap { $0.result?.imageRefs ?? [] }
                     if !refs.isEmpty { ToolImageRow(refs: refs) }
                 }
             } else {
-                ForEach(done) { ToolCallRow(call: $0, live: nil) }
-            }
-            if let live {
-                ToolCallRow(call: live, live: liveCall)
+                rows(isNested: false)
             }
         }
+    }
+
+    private func rows(isNested: Bool) -> some View {
+        ForEach(calls) { ToolCallRow(call: $0, live: $0.id == live?.id ? live : nil, isNested: isNested) }
     }
 }
 

@@ -1458,11 +1458,9 @@ final class RemoteServer {
             store.markUnread(sessionID)
 
         case .archive:
-            let live = store.liveBySession[sessionID]
-            let canClose = BerthServer.isThisProcess && live?.status == "idle" && store.tab(forSession: sessionID) != nil
-            guard live == nil || canClose else {
+            guard !["busy", "waiting"].contains(store.liveBySession[sessionID]?.status) else {
                 let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
-                return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) is still running in this session, so it can’t be marked as done from here")), to: connection)
+                return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) is working or waiting for an answer, so the session wasn’t marked as done")), to: connection)
             }
 
             store.archive(sessionID)

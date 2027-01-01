@@ -348,6 +348,17 @@ public struct Turn: Identifiable, Sendable, Equatable {
         return call
     }
 
+    public func foldLabel(for calls: [ToolCall], live: ToolCall?, isWaiting: Bool, isFinished: Bool) -> String? {
+        guard !isInterrupted, calls.first?.isFailed != true else { return nil }
+
+        if let live {
+            return isWaiting ? (live.use.name == "AskUserQuestion" ? "Waiting for your answer" : "Waiting for approval") : "\(live.verb.present) \(live.subject)"
+        }
+        guard isFinished, parts.count(where: \.isWork) == 1 else { return ToolCall.summary(of: calls) }
+
+        return duration.map { "Worked for \($0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)))" } ?? "Worked"
+    }
+
     public static func liveScript(in turns: [Self], running: Set<String>) -> ToolCall? {
         guard !running.isEmpty else { return nil }
 

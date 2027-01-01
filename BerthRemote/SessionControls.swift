@@ -564,12 +564,6 @@ private struct Composer: View {
             isFocused = true
         }
         #endif
-        .task {
-            guard focusesAndExpands else { return }
-
-            try? await Task.sleep(for: .seconds(4))
-            isFocused = true
-        }
         #endif
     }
 

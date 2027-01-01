@@ -127,12 +127,24 @@ enum ProcessAncestry {
         }
         guard shells.count == 1, let group = shells.first?.kp_proc.p_pid, group > 1, group != getpgrp() else { return false }
 
+        await endGroup(group)
+        return true
+    }
+
+    nonisolated static func stopTerminalTask(_ id: String) async -> Bool {
+        guard let pid = id.split(separator: "-").dropFirst().first.flatMap({ Int32($0) }), pid > 1 else { return false }
+        guard getpgid(pid) == pid else { return await end(pid) }
+
+        await endGroup(pid)
+        return true
+    }
+
+    private nonisolated static func endGroup(_ group: Int32) async {
         killpg(group, SIGTERM)
         for _ in 0..<30 where killpg(group, 0) == 0 {
             try? await Task.sleep(for: .milliseconds(100))
         }
         if killpg(group, 0) == 0 { killpg(group, SIGKILL) }
-        return true
     }
 
     private nonisolated static func holds(_ file: stat, pid: Int32) -> Bool {
