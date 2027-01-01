@@ -89,6 +89,18 @@ struct TranscriptImagesTests {
         #expect(isJPEG(TranscriptImages.image(id: "u1-0-file", variant: .thumbnail, in: url)))
     }
 
+    @Test func readsAScriptsImageFromTheTranscriptOnceItsFileIsGone() throws {
+        let use = #"{"type":"assistant","uuid":"a1","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/gone/home.png"}}]}}"#
+        let carrier = #"{"type":"user","uuid":"c1","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":[{"type":"image","source":{"type":"base64","data":"\#(png)"}},{"type":"image","source":{"type":"base64","data":"AAAA"}}]}]}}"#
+        let result = { (length: Int) in #"{"type":"user","uuid":"u1","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":""}]},"toolUseResult":{"type":"image","file":{"base64":"[\#(length) base64 chars, moved]"}}}"# }
+        for (length, isFound) in [(png.count, true), (png.count + 4, false)] {
+            let url = try transcript([carrier, use, result(length)])
+            defer { try? FileManager.default.removeItem(at: url) }
+
+            #expect(isJPEG(TranscriptImages.image(id: "u1-0-file", variant: .thumbnail, in: url)) == isFound)
+        }
+    }
+
     @Test func ignoresReadsOfOtherFiles() throws {
         let note = FileManager.default.temporaryDirectory.appending(path: "note-\(UUID().uuidString).txt")
         try Data("hello".utf8).write(to: note)

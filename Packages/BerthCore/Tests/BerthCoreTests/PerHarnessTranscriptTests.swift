@@ -77,6 +77,17 @@ struct PerHarnessTranscriptTests {
         #expect(Harness.codex.readImage("view1#file", .thumbnail, transcript, nil) != nil)
     }
 
+    @Test func codexImagesLoadFromTheScriptsOutputOnceTheirFilesAreGone() throws {
+        let view = { (id: String) in #"{"timestamp":"2026-01-02T10:00:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageView","id":"\#(id)","path":"/gone/\#(id).png"}}}"# }
+        let output = { (images: [String]) in
+            let blocks = images.map { #"{"type":"input_image","image_url":"data:image/png;base64,\#($0)"}"# }.joined(separator: ",")
+            return #"{"timestamp":"2026-01-02T10:00:01.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call1","output":[\#(blocks)]}}"#
+        }
+        let transcript = try write([view("first"), view("second"), output([Self.png, "AAAA"]), view("third"), output(["AAAA"])])
+
+        #expect(["first", "second", "third"].map { Harness.codex.readImage("\($0)#file", .thumbnail, transcript, nil) != nil } == [true, false, false])
+    }
+
     private let antigravityLines = [
         #"{"step_index":0,"type":"USER_INPUT","created_at":"2026-01-02T10:00:00Z","content":"<USER_REQUEST>chart the harbour walrus</USER_REQUEST>"}"#,
         #"{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-01-02T10:00:05Z","model":"m","input_tokens":900,"output_tokens":40,"cache_read_tokens":300,"content":"drawing a pelican","tool_calls":[{"name":"write_file","args":{"Path":"/work/atlas/a.swift","Content":"x"}},{"name":"edit_file","args":{"Path":"/work/atlas/b.swift","Target":"a","Replacement":"b"}},{"name":"read_file","args":{"Path":"/work/atlas/c.swift"}}]}"#,

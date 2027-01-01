@@ -303,13 +303,31 @@ public enum CodexTranscript {
         let source: Data?
         if suffix == "file" {
             let path = TranscriptImages.line(containing: [#""id":"\#(owner)""#, "ImageView"], in: data).flatMap { (($0["payload"] as? [String: Any])?["item"] as? [String: Any])?["path"] as? String }
-            source = path.flatMap(imageData)
+            source = path.flatMap(imageData) ?? carried(viewedBy: owner, in: data)
         } else {
             let blocks = TranscriptImages.line(containing: [#""call_id":"\#(owner)""#, "input_image"], in: data).flatMap { ($0["payload"] as? [String: Any])?["output"] as? [[String: Any]] } ?? []
             let images = blocks.filter { $0["type"] as? String == "input_image" }
             source = Int(suffix).flatMap { images.indices.contains($0) ? images[$0]["image_url"] as? String : nil }.flatMap(imageData)
         }
         return source.flatMap { TranscriptImages.rendered($0, variant: variant) }
+    }
+
+    // A script's output holds the images it viewed, in the order it viewed them
+    private static func carried(viewedBy owner: String, in data: Data) -> Data? {
+        guard let hit = data.range(of: Data(#""id":"\#(owner)""#.utf8), options: .backwards) else { return nil }
+
+        var laterViews = 0
+        for line in data[hit.upperBound...].split(separator: UInt8(ascii: "\n"), maxSplits: 200).dropFirst().prefix(199) {
+            if line.range(of: Data(#""ImageView""#.utf8)) != nil { laterViews += 1 }
+            guard line.range(of: Data(#""input_image""#.utf8)) != nil, let record = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  let output = (record["payload"] as? [String: Any])?["output"] as? [[String: Any]]
+            else { continue }
+
+            let images = output.filter { $0["type"] as? String == "input_image" }
+            let index = images.count - 1 - laterViews
+            return images.indices.contains(index) ? (images[index]["image_url"] as? String).flatMap(imageData) : nil
+        }
+        return nil
     }
 
     // A change's unified diff as hunks, so the row can show line numbers and context
