@@ -132,6 +132,12 @@ public struct SimulatorOwnership: Codable, Equatable, Sendable {
         }
     }
 
+    public mutating func rekey(from old: String, to new: String) {
+        guard let udid = sessionDevices.removeValue(forKey: old) else { return }
+
+        sessionDevices[new] = udid
+    }
+
     public func canAct(session _: String, udid: String) -> Bool {
         created.contains(udid) || picked.contains(udid)
     }

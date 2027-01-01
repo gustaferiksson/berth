@@ -1189,7 +1189,7 @@ final class Store {
         for index in tabs.indices {
             guard let target = tabs[index].sessionID.flatMap({ continued[$0] }) else { continue }
 
-            browser.rekey(from: BrowserModel.key(of: tabs[index]), to: target)
+            rekey(from: BrowserModel.key(of: tabs[index]), to: target)
             tabs[index].sessionID = target
         }
         let pins = pinnedIDs.map { continued[$0] ?? $0 }
@@ -1297,7 +1297,7 @@ final class Store {
             }
             guard let position = ownPosition ?? hostedPosition else { continue }
 
-            browser.rekey(from: BrowserModel.key(of: tabs[position]), to: session.sessionId)
+            rekey(from: BrowserModel.key(of: tabs[position]), to: session.sessionId)
             tabs[position].sessionID = session.sessionId
         }
         let inBerth = Set(tabs.compactMap(\.sessionID) + machines.connections.flatMap(\.tabs).compactMap(\.sessionID))
@@ -2130,7 +2130,7 @@ final class Store {
             let opened = tab.cleared?.date ?? control.delegates[tab.id]?.startedAt ?? tab.opened
             guard let claim = tab.agent.harness.claim, let session = claim(opened, tab.cwd, summaries, claimed) else { continue }
 
-            browser.rekey(from: BrowserModel.key(of: tabs[index]), to: session.id)
+            rekey(from: BrowserModel.key(of: tabs[index]), to: session.id)
             tabs[index].sessionID = session.id
             finishClaim(of: tabs[index].id, session: session.id)
             claimed.insert(session.id)

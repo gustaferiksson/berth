@@ -123,6 +123,8 @@ final class ControlService {
 
         default: reviewMarks = nil
         }
+        // The agent's MCP server stops listening for results when this fails, and a tab kept by the session host asks before it is restored.
+        while request.operation == .delegateInbox, store.isRestoringTabs { try? await Task.sleep(for: .milliseconds(200)) }
         guard let caller = UUID(uuidString: request.caller), store.tabs.contains(where: { $0.id == caller }) else { return .failure("Unknown calling tab") }
 
         if request.operation == .reviewAddFolder || request.operation == .reviewRemoveFolder || request.operation == .reviewFolders { return await store.updateReviewFolders(request, in: caller) }
@@ -490,7 +492,8 @@ final class ControlService {
         let url = view.url
         let sequence = tab.navigationSequence
         let start = ProcessInfo.processInfo.systemUptime
-        let timeout = request.timeout ?? 10
+        let longEnough = if case let .milliseconds(milliseconds) = condition { max(10, Double(milliseconds) / 1000) } else { 10.0 }
+        let timeout = request.timeout ?? longEnough
         guard timeout.isFinite, timeout >= 0 else { return .failure("Pass a nonnegative timeout in seconds") }
 
         do {

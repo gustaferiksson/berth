@@ -43,7 +43,7 @@ struct ControlInstallAgentsTests {
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let hooksFile = directory.appending(path: "hooks.json")
-        let stale = #"{"berth":{"SessionStart":[{"type":"command","command":"[ -z \"$BERTH_TAB_ID\" ] || printf 'old'"}]}}"#
+        let stale = #"{"berth":{"SessionStart":[{"type":"command","command":"[ -z \"$BERTH_TAB_ID\" ] && printf '{}' || printf 'old'"}]}}"#
         try Data(stale.utf8).write(to: hooksFile)
 
         try ControlInstall.refreshInstalled(skillFile: directory.appending(path: "SKILL.md"), settingsFile: hooksFile, agent: .antigravity)

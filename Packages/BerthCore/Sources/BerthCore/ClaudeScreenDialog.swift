@@ -8,13 +8,20 @@ public enum ClaudeScreenDialog {
     }
 
     public static func asksToLoadDevelopmentChannels(_ lines: [String]) -> Bool {
-        lines.contains { $0.contains("WARNING: Loading development channels") } && lines.contains { $0.firstMatch(of: /❯\s*1\.\s+I am using this for local development/) != nil }
+        let text = unwrapped(lines)
+        return text.contains("WARNING: Loading development channels") && text.contains("❯ 1. I am using this for local development")
     }
 
     public static func selectsFolderTrust(_ lines: [String]) -> Bool? {
-        guard lines.contains(where: { $0.contains("Trust this folder?") }) else { return nil }
+        let text = unwrapped(lines)
+        guard text.contains("Trust this folder?"), text.contains("Yes, I trust this folder") else { return nil }
 
-        return lines.last { $0.contains("Yes, I trust this folder") }.map { $0.contains("❯") }
+        return text.contains("❯ Yes, I trust this folder")
+    }
+
+    // A narrow terminal breaks a dialog's sentences over several rows
+    private static func unwrapped(_ lines: [String]) -> String {
+        lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private static var option: Regex<(Substring, Substring, Substring)> { /^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$/ }
@@ -24,7 +31,7 @@ public enum ClaudeScreenDialog {
 
         let dialog = Array(lines[(rule + 1)...])
         let afterBox = (dialog.lastIndex { isRule($0, "╌") } ?? -1) + 1
-        let text = dialog.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let text = unwrapped(dialog)
         guard text.contains("esc to cancel"),
               let firstOption = dialog[afterBox...].firstIndex(where: { $0.firstMatch(of: option) != nil }),
               let titleIndex = dialog.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),

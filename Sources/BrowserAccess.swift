@@ -159,6 +159,12 @@ final class BrowserAccess {
         for request in shown where !known.contains(request.id) { notifyIfInactive(request) }
     }
 
+    func rekey(from old: String, to new: String) {
+        guard let decision = decisions.removeValue(forKey: old) else { return }
+
+        decisions[new] = decision
+    }
+
     func decide(_ decision: Decision, for key: String) {
         decisions[key] = decision
     }
