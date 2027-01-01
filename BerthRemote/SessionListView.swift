@@ -856,7 +856,7 @@ struct PullRequestGlyph: View {
 }
 
 private extension RemoteSession {
-    var needsYou: Bool { status == "waiting" || turnError != nil || (waitingChildren ?? 0) > 0 }
+    var needsYou: Bool { status == "waiting" || needsYouReason != nil || (waitingChildren ?? 0) > 0 }
 }
 
 struct AgeText: View {

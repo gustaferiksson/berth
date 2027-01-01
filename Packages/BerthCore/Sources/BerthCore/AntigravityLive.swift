@@ -20,7 +20,7 @@ public enum AntigravityLive {
             } else if let file,
                       (0...LiveProbe.busyWindow).contains(now.timeIntervalSince(file.modified)),
                       tab.interruptedAt.map({ file.modified > $0 }) ?? true,
-                      !file.lastStepEndsTurn() {
+                      file.lastStep()?.endsTurn != true {
                 "busy"
             } else {
                 "idle"
@@ -35,7 +35,8 @@ public enum AntigravityLive {
                 statusUpdatedAt: (file?.modified ?? tab.opened).timeIntervalSince1970 * 1000 + Double(waitingIndex ?? 0),
                 startedAt: tab.opened.timeIntervalSince1970 * 1000,
                 observesWaiting: step != nil,
-                turnError: status == "idle" ? failure?.message : nil
+                turnError: status == "idle" ? failure?.message : nil,
+                question: status == "idle" ? file?.lastStep().flatMap { $0.type == "PLANNER_RESPONSE" && $0.endsTurn ? $0.content.flatMap(SessionRecap.question) : nil } : nil
             )
         }
     }

@@ -193,26 +193,31 @@ public enum CodexRollout {
         return ModeTracking(start: turn.collaborationMode?.mode == "plan" ? "plan" : working, cycle: PermissionModeCycle(fixedOrder: [working, "plan"]))
     }
 
-    static func turnState(of url: URL) -> (isOpen: Bool, modified: Date, error: String?)? {
+    static func turnState(of url: URL) -> (isOpen: Bool, modified: Date, error: String?, question: String?)? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
               let modified = attributes[.modificationDate] as? Date,
               let size = (attributes[.size] as? NSNumber)?.intValue
         else { return nil }
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return (false, modified, nil) }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return (false, modified, nil, nil) }
 
         defer { try? handle.close() }
         let start = max(0, size - tailBytes)
         guard (try? handle.seek(toOffset: UInt64(max(0, start - 1)))) != nil,
               let data = try? handle.read(upToCount: tailBytes + 1)
-        else { return (false, modified, nil) }
+        else { return (false, modified, nil, nil) }
 
         let dropFirst = start > 0 && data.first != UInt8(ascii: "\n")
         let latest = records(in: data, dropFirst: dropFirst, dropLast: false, keywords: turnKeywords).last { record in
             record.type == "event_msg" && turnEvents.contains(record.payload?.type ?? "")
         }
         let error = latest?.payload?.error?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (latest.map { $0.payload?.type == "task_started" } ?? (start > 0), modified, error?.isEmpty == false && latest?.payload?.type != "task_started" ? error : nil)
+        return (
+            isOpen: latest.map { $0.payload?.type == "task_started" } ?? (start > 0),
+            modified: modified,
+            error: error?.isEmpty == false && latest?.payload?.type != "task_started" ? error : nil,
+            question: latest?.payload?.lastAgentMessage.flatMap(SessionRecap.question)
+        )
     }
 
     static func records(in data: Data, dropFirst: Bool, dropLast: Bool, keywords: [Data] = summaryKeywords) -> [Record] {
@@ -282,11 +287,12 @@ public enum CodexRollout {
             let info: CodexRollout.Info?
             let item: CodexTranscript.Item?
             let error: CodexTranscript.Failure?
+            let lastAgentMessage: String?
 
             enum CodingKeys: String, CodingKey {
                 case type, id, timestamp, cwd, originator, source, git, message, model, effort, info, item, error
                 case threadSource = "thread_source", threadSettings = "thread_settings", collaborationMode = "collaboration_mode"
-                case approvalPolicy = "approval_policy", approvalsReviewer = "approvals_reviewer"
+                case approvalPolicy = "approval_policy", approvalsReviewer = "approvals_reviewer", lastAgentMessage = "last_agent_message"
             }
 
             init(from decoder: any Decoder) throws {
@@ -309,6 +315,7 @@ public enum CodexRollout {
                 info = try? container.decode(CodexRollout.Info.self, forKey: .info)
                 item = try? container.decode(CodexTranscript.Item.self, forKey: .item)
                 error = try? container.decode(CodexTranscript.Failure.self, forKey: .error)
+                lastAgentMessage = try? container.decode(String.self, forKey: .lastAgentMessage)
             }
         }
 

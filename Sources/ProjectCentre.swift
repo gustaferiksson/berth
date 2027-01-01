@@ -101,9 +101,7 @@ private struct ProjectSidebarRow: View {
     }
 
     private func select() {
-        store.multiSelection = []
-        store.sidebarCursor = nil
-        store.selectedProject = project.id
+        store.select(project: project.id)
     }
 }
 

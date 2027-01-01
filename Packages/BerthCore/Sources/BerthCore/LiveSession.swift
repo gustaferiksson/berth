@@ -22,12 +22,13 @@ public struct LiveSession: Sendable, Hashable, Codable {
     public let procStart: String?
     public var isCompacting = false
     public var turnError: String?
+    public var question: String?
 
     private enum CodingKeys: String, CodingKey {
-        case pid, sessionId, cwd, kind, jobId, status, waitingFor, statusUpdatedAt, startedAt, observesWaiting, version, procStart, turnError
+        case pid, sessionId, cwd, kind, jobId, status, waitingFor, statusUpdatedAt, startedAt, observesWaiting, version, procStart, turnError, question
     }
 
-    public init(pid: Int32, sessionId: String, cwd: String, kind: String? = nil, jobId: String? = nil, status: String? = nil, waitingFor: String? = nil, statusUpdatedAt: Double? = nil, startedAt: Double? = nil, observesWaiting: Bool? = nil, version: String? = nil, procStart: String? = nil, turnError: String? = nil) {
+    public init(pid: Int32, sessionId: String, cwd: String, kind: String? = nil, jobId: String? = nil, status: String? = nil, waitingFor: String? = nil, statusUpdatedAt: Double? = nil, startedAt: Double? = nil, observesWaiting: Bool? = nil, version: String? = nil, procStart: String? = nil, turnError: String? = nil, question: String? = nil) {
         self.pid = pid
         self.sessionId = sessionId
         self.cwd = cwd
@@ -41,7 +42,11 @@ public struct LiveSession: Sendable, Hashable, Codable {
         self.version = version
         self.procStart = procStart
         self.turnError = turnError
+        self.question = question
     }
+
+    /// Why a session needs you although its turn has ended.
+    public var needsYouReason: String? { turnError ?? question }
 
     public var reportsWaiting: Bool { observesWaiting ?? true }
 

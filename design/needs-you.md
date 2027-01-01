@@ -20,6 +20,18 @@ Which requests that stop a session ("waiting" live status) Berth can answer in t
 | Login, hooks, rate limits | not detected without a live waiting record | not detected without an Action Required title | not detected |
 | Codex approvals_reviewer auto_review | n/a | no dialog, no waiting status | n/a |
 
+## Questions in a reply
+
+An agent often ends its turn with a question instead of a dialog, and its live status is then plain idle. `SessionRecap.question` looks for a sentence ending in `?` in the last paragraph of the last reply, outside code and not followed by a closing quote. It becomes `LiveSession.question` while the session is idle or only runs a background shell, until the next prompt: Claude through `SessionSummary.question`, Codex through the rollout's `last_agent_message`, Antigravity through its last step. Delegates never have one, because their last message goes to the session that started them.
+
+- The session joins Needs Attention, the Dock badge, the filters, the widget and Remote like a waiting one, and idle unload spares it. Sending stays allowed, so it is not `waiting`.
+- It alerts once, when the turn ends, in place of Finished (`NeedsYouAlerts`). A question found at launch or after a reconnect never alerts.
+- A request without a question mark, or one followed by another paragraph, is missed.
+
+## Project questions
+
+`project_set_questions` alerts on the phone and the Mac when it adds a question, also while the orchestrator still works. The orchestrator's turn then ends without an alert of its own while questions are open. Every Mac that lists the project posts its own notification, and only the project's own Mac pushes to the phone.
+
 ## Remaining paths to the terminal for a representable Claude request
 
 - No live session record for the tab 10 s after it opened (resume, /clear, delayed session file): `ConversationFallback.startGrace`.

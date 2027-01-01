@@ -6,7 +6,7 @@ public enum IdleTabs {
 
         return tabs.filter { tab in
             guard tab.id != selected, !pinned.contains(tab.sessionID),
-                  let session = live[tab.sessionID], session.status == "idle", session.attachID == nil
+                  let session = live[tab.sessionID], session.status == "idle", session.question == nil, session.attachID == nil
             else { return false }
 
             let statusUpdatedAt = session.statusUpdatedAt ?? 0

@@ -44,7 +44,8 @@ public enum CodexLive {
                 statusUpdatedAt: (rollout?.modified ?? tab.opened).timeIntervalSince1970 * 1000,
                 startedAt: tab.opened.timeIntervalSince1970 * 1000,
                 observesWaiting: state != nil,
-                turnError: status == "idle" ? rollout?.error : nil
+                turnError: status == "idle" ? rollout?.error : nil,
+                question: status == "idle" ? rollout?.question : nil
             )
         }
     }

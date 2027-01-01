@@ -82,9 +82,10 @@ public struct RemoteSession: Codable, Sendable, Hashable, Identifiable {
     public let parentID: String?
     public let waitingChildren: Int?
     public let turnError: String?
+    public let question: String?
     public let line: String?
 
-    public init(id: String, title: String, folder: String, branch: String?, lastActivity: Date, status: String?, waitingFor: String?, waitingSince: Double?, isOpen: Bool, isLocked: Bool, lastPrompt: Date? = nil, pullRequest: RemotePullRequest? = nil, isUnread: Bool? = nil, turnStartedAt: Date? = nil, agent: RemoteAgent? = nil, pullRequestWatch: PullRequestWatch? = nil, isPinned: Bool? = nil, isFlagged: Bool? = nil, isCompacting: Bool? = nil, parentID: String? = nil, waitingChildren: Int? = nil, turnError: String? = nil, line: String? = nil) {
+    public init(id: String, title: String, folder: String, branch: String?, lastActivity: Date, status: String?, waitingFor: String?, waitingSince: Double?, isOpen: Bool, isLocked: Bool, lastPrompt: Date? = nil, pullRequest: RemotePullRequest? = nil, isUnread: Bool? = nil, turnStartedAt: Date? = nil, agent: RemoteAgent? = nil, pullRequestWatch: PullRequestWatch? = nil, isPinned: Bool? = nil, isFlagged: Bool? = nil, isCompacting: Bool? = nil, parentID: String? = nil, waitingChildren: Int? = nil, turnError: String? = nil, question: String? = nil, line: String? = nil) {
         self.id = id
         self.title = title
         self.folder = folder
@@ -107,8 +108,11 @@ public struct RemoteSession: Codable, Sendable, Hashable, Identifiable {
         self.parentID = parentID
         self.waitingChildren = waitingChildren
         self.turnError = turnError
+        self.question = question
         self.line = line
     }
+
+    public nonisolated var needsYouReason: String? { turnError ?? question }
 }
 
 public struct PullRequestWatch: Codable, Sendable, Hashable {
