@@ -177,6 +177,7 @@ final class Store {
 
     var selectedTabID: Tab.ID? {
         didSet {
+            if selectedTabID != oldValue { selectedProject = nil }
             if let oldValue { tabTouches[oldValue] = .now }
             if let oldValue, let sessionID = tabs.first(where: { $0.id == oldValue })?.sessionID { seenAt[sessionID] = .now }
             if let selected = tabs.first(where: { $0.id == selectedTabID }), let parent = selected.parentTabID { paneTerminalIDs[parent] = selected.id }
@@ -518,10 +519,16 @@ final class Store {
     var folderProjects: [FolderProject] = [] {
         didSet {
             if persistsTabs, let data = try? JSONEncoder().encode(folderProjects) { UserDefaults.standard.set(data, forKey: "folderProjects") }
+            refreshProjectLogs()
         }
     }
 
-    var selectedProject: UUID?
+    var localProjectsEnabled = UserDefaults.standard.bool(forKey: GeneralSettings.localProjectsKey) {
+        didSet { refreshProjectLogs() }
+    }
+
+    @ObservationIgnored var projectReadDates: [String: Date] = [:]
+    var selectedProject: UUID? { didSet { if oldValue != selectedProject { syncSidebarRows() } } }
     var projectLogs: [String: ProjectLog] = [:]
     var projectDrafts: [UUID: String] = [:]
     var sendingProjects: Set<UUID> = []
@@ -825,6 +832,7 @@ final class Store {
         let byID = archivedChanged || activeChanged ? Dictionary((split.active + split.archived).map { ($0.id, $0) }) { first, _ in first } : sessionsByID
         if archivedChanged || activeChanged {
             sessionsByID = byID
+            refreshProjectLogs()
             syncSidebarRows()
             refreshLauncherFolders()
         }
@@ -1388,15 +1396,6 @@ final class Store {
             && lastKeyInput.timeIntervalSinceNow < -30
             && !tabs.contains { $0.kind == .shell && !$0.isHosted && $0.remote == nil && $0.title(terminalTitle: $0.terminal.title, sessionTitle: nil) == $0.terminal.title }
             && !reviewModels.values.contains(where: \.hasUnsavedEdits)
-    }
-
-    var selection: SidebarItem? {
-        guard let tab = tabs.first(where: { $0.id == mainTabID }) else { return nil }
-
-        if let sessionID = tab.sessionID, activeSessions.contains(where: { $0.id == sessionID }) {
-            return .session(sessionID)
-        }
-        return .tab(tab.id)
     }
 
     @discardableResult

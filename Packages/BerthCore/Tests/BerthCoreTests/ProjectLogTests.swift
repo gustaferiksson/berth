@@ -3,6 +3,21 @@ import Foundation
 import Testing
 
 struct ProjectLogTests {
+    @Test func tasksFollowAssistantUpdatesAcrossTranscriptReads() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"text","text":"TASK api doing Update API\nTASK app blocked Update app"}]}}"# + "\n"
+        try first.write(to: url, atomically: true, encoding: .utf8)
+        let log = try #require(ProjectLog().updating(from: url, agent: .claude))
+        #expect(log.tasks.map(\.state) == [.doing, .blocked])
+        let second = #"{"type":"assistant","uuid":"b","message":{"content":[{"type":"text","text":"TASK api done API shipped\nTASK app invalid Lost\nALL CLEAR"}]}}"# + "\n"
+        try (first + second).write(to: url, atomically: true, encoding: .utf8)
+        let updated = try #require(log.updating(from: url, agent: .claude))
+        #expect(updated.tasks.map(\.title) == ["API shipped", "Update app"])
+        #expect(updated.tasks.map(\.state) == [.done, .blocked])
+        #expect(ProjectLog().updating(from: url, agent: .claude)?.tasks == updated.tasks)
+    }
+
     @Test func decisionsSurviveUnrelatedWorkUntilTheOrchestratorClearsThem() {
         var log = ProjectLog()
         log.append([

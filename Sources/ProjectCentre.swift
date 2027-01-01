@@ -3,67 +3,59 @@ import BerthUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ProjectMonitor: View {
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        ForEach(store.folderProjects) { project in
-            ForEach(project.sessions, id: \.self) { session in
-                Color.clear
-                    .task(id: store.sessionsByID[session]?.lastActivity) {
-                        guard store.persistsTabs, let url = store.sessionIndex(for: project.agent).url(ofSession: session) else { return }
-
-                        let previous = store.projectLogs[session] ?? ProjectLog()
-                        let updated = await Task.detached(priority: .utility) { previous.updating(from: url, agent: project.agent) }.value
-                        guard !Task.isCancelled, let updated else { return }
-
-                        store.projectLogs[session] = updated
-                    }
-            }
-        }
-    }
-}
-
 struct ProjectSidebar: View {
     @Environment(Store.self) private var store
     @State private var removing: FolderProject?
+    @State private var expanded = true
 
     var body: some View {
-        @Bindable var store = store
-        VStack(alignment: .leading) {
-            List(selection: $store.selectedProject) {
-                Section("Projects") {
-                    ForEach(store.folderProjects) { project in
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(project.name)
-                                Text(store.projectNeedsInput(project) ? "Needs You" : project.agent.name)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .lineLimit(1)
-                        } icon: {
-                            Image(systemName: store.projectNeedsInput(project) ? "questionmark.bubble" : "folder")
+        SidebarSection(title: "Projects", help: "One orchestrator per folder", count: store.folderProjects.count, isExpanded: $expanded) {
+            ForEach(store.folderProjects) { project in
+                let selected = store.selectedProject == project.id
+                let needsInput = store.projectNeedsInput(project)
+                Button {
+                    store.multiSelection = []
+                    store.sidebarCursor = nil
+                    store.selectedProject = project.id
+                } label: {
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text(project.name)
+                            Text(needsInput ? "Needs You" : project.agent.name)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
-                        .help(project.folder)
-                        .contextMenu {
-                            Button("Remove Project…", role: .destructive) { removing = project }
-                                .disabled(store.sendingProjects.contains(project.id))
-                        }
+                        .lineLimit(1)
+                    } icon: {
+                        Image(systemName: needsInput ? "questionmark.bubble" : "folder")
                     }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background { RowFill(opacity: selected ? 0.18 : 0, color: .accentColor, cornerRadius: 6) }
+                    .contentShape(.rect)
                 }
-            }
-            .onAppear {
-                if store.selectedProject == nil { store.selectedProject = store.folderProjects.first?.id }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help(project.folder)
+                .contextMenu {
+                    Button("Remove Project…", role: .destructive) { removing = project }
+                        .disabled(store.sendingProjects.contains(project.id))
+                }
             }
             NewProjectButton()
                 .buttonStyle(.borderless)
-                .padding(.horizontal)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
         }
         .confirmationDialog("Remove this project from Berth?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { project in
             Button("Remove Project", role: .destructive) {
                 store.folderProjects.removeAll { $0.id == project.id }
-                for session in project.sessions { store.projectLogs[session] = nil }
+                for session in project.sessions {
+                    store.projectReadDates[session] = nil
+                    store.projectLogs[session] = nil
+                }
                 store.projectDrafts[project.id] = nil
                 store.projectErrors[project.id] = nil
                 if store.selectedProject == project.id { store.selectedProject = store.folderProjects.first?.id }
@@ -109,13 +101,19 @@ private struct NewProjectButton: View {
 
 struct ProjectCentre: View {
     @Environment(Store.self) private var store
+    @State private var showsTasks = true
 
     var body: some View {
         if store.projectsUnreadable {
             ContentUnavailableView("Couldn’t Read Saved Projects", systemImage: "exclamationmark.triangle")
         } else if let project = store.folderProjects.first(where: { $0.id == store.selectedProject }) {
-            ProjectBriefing(project: project)
-                .id(project.id)
+            HStack(spacing: 8) {
+                ItemCard { ProjectBriefing(project: project, showsTasks: $showsTasks).id(project.id) }
+                if showsTasks {
+                    ItemCard { ProjectTaskList(tasks: store.projectTasks(project)) }
+                        .frame(width: 250)
+                }
+            }
         } else {
             ContentUnavailableView {
                 Label("Projects", systemImage: "folder")
@@ -130,6 +128,7 @@ struct ProjectCentre: View {
 
 private struct ProjectBriefing: View {
     let project: FolderProject
+    @Binding var showsTasks: Bool
     @Environment(Store.self) private var store
     @State private var showsLog = false
     @FocusState private var isFocused: Bool
@@ -149,12 +148,13 @@ private struct ProjectBriefing: View {
                 }
                 .lineLimit(1)
                 Spacer()
-                Button {
-                    if let tab = store.orchestrator(for: project) { store.activate(.tab(tab.id)) }
-                } label: {
-                    Label("Open \(project.agent.name)", systemImage: "terminal")
+                ViewThatFits(in: .horizontal) {
+                    actions
+                    actions.labelStyle(.iconOnly)
                 }
-                Button(showsLog ? "Briefing" : "Work Log", systemImage: showsLog ? "tray" : "clock.arrow.circlepath") { showsLog.toggle() }
+                Button(showsTasks ? "Hide Tasks" : "Show Tasks", systemImage: "sidebar.right") { showsTasks.toggle() }
+                    .labelStyle(.iconOnly)
+                    .help(showsTasks ? "Hide Tasks" : "Show Tasks")
             }
             Divider()
             if showsLog {
@@ -192,7 +192,12 @@ private struct ProjectBriefing: View {
                     }
                     .disabled(sending)
                 Button(sending ? "Sending…" : "Send") {
-                    Task { await store.sendToProject(project.id) }
+                    let text = draft.wrappedValue
+                    Task {
+                        let error = await store.sendToProject(project.id, text: text)
+                        store.projectErrors[project.id] = error
+                        if error == nil, draft.wrappedValue == text { draft.wrappedValue = "" }
+                    }
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(sending || waiting || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -200,6 +205,17 @@ private struct ProjectBriefing: View {
             .controlSize(.large)
         }
         .padding(24)
+    }
+
+    private var actions: some View {
+        HStack {
+            Button("Open \(project.agent.name)", systemImage: "terminal") {
+                if let tab = store.orchestrator(for: project) { store.activate(.tab(tab.id)) }
+            }
+            .help("Open \(project.agent.name)")
+            Button(showsLog ? "Briefing" : "Work Log", systemImage: showsLog ? "tray" : "clock.arrow.circlepath") { showsLog.toggle() }
+                .help(showsLog ? "Briefing" : "Work Log")
+        }
     }
 }
 

@@ -2,7 +2,7 @@ import BerthCore
 import Foundation
 
 enum SidebarSegment: String, CaseIterable, Identifiable {
-    case sessions, terminals, issues, pullRequests, projects
+    case sessions, terminals, issues, pullRequests
 
     var id: String { rawValue }
 
@@ -10,7 +10,6 @@ enum SidebarSegment: String, CaseIterable, Identifiable {
         switch self {
         case .sessions: "Sessions"
         case .terminals: "Terminals"
-        case .projects: "Projects"
         case .issues: "Issues"
         case .pullRequests: "PRs"
         }
@@ -20,24 +19,23 @@ enum SidebarSegment: String, CaseIterable, Identifiable {
         switch self {
         case .sessions: "bubble.left.and.text.bubble.right"
         case .terminals: "terminal"
-        case .projects: "folder"
         case .issues: "smallcircle.filled.circle"
         case .pullRequests: "arrow.triangle.pull"
         }
     }
 
-    var showsSessions: Bool { self == .sessions || self == .terminals }
-
     var itemKind: ItemKind? {
         switch self {
         case .issues: .issue
         case .pullRequests: .pullRequest
-        case .sessions, .terminals, .projects: nil
+        case .sessions, .terminals: nil
         }
     }
 }
 
 extension Store {
+    var showsSessionContent: Bool { selectedProject == nil && sidebarSegment.itemKind == nil }
+
     var knownRepositories: [String] {
         Array(Set(repositories.values.compactMap(\.self)))
     }
@@ -49,6 +47,8 @@ extension Store {
 
     func sidebarSegmentDidChange(from previous: SidebarSegment) {
         guard sidebarSegment != previous else { return }
+
+        selectedProject = nil
 
         if persistsTabs { UserDefaults.standard.set(sidebarSegment.rawValue, forKey: "sidebarSegment") }
         guard let kind = sidebarSegment.itemKind else { return }
@@ -72,6 +72,7 @@ extension Store {
     }
 
     func revealSidebarSegment(of item: SidebarItem) {
+        selectedProject = nil
         if case let .tab(id) = item, terminals.contains(where: { $0.id == id }) {
             sidebarSegment = .terminals
         } else if sidebarSegment != .sessions {

@@ -239,6 +239,40 @@ public struct RemotePullRequestFiles: Codable, Sendable, Hashable {
     }
 }
 
+public struct ProjectTask: Codable, Hashable, Identifiable, Sendable {
+    public enum State: String, Codable, Sendable {
+        case todo, doing, blocked, done
+    }
+
+    public let id: String
+    public let state: State
+    public let title: String
+
+    public init(id: String, state: State, title: String) {
+        self.id = id
+        self.state = state
+        self.title = title
+    }
+}
+
+public struct RemoteProject: Codable, Hashable, Identifiable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let sessionID: String?
+    public let decisions: [String]
+    public let tasks: [ProjectTask]
+    public let waiting: Bool
+
+    public init(id: UUID, name: String, sessionID: String?, decisions: [String], tasks: [ProjectTask], waiting: Bool) {
+        self.id = id
+        self.name = name
+        self.sessionID = sessionID
+        self.decisions = decisions
+        self.tasks = tasks
+        self.waiting = waiting
+    }
+}
+
 public struct RemoteGroup: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
@@ -1161,6 +1195,7 @@ public enum RemoteItemAction: Codable, Sendable, Hashable {
 }
 
 public enum RemoteClientMessage: Codable, Sendable {
+    case projectPrompt(project: UUID, request: UUID, text: String)
     case auth(hmac: Data)
     case subscribe(sessionID: String)
     case prompt(sessionID: String, text: String, attachments: [String]?)
@@ -1217,8 +1252,9 @@ public enum RemoteClientMessage: Codable, Sendable {
 }
 
 public enum RemoteServerMessage: Codable, Sendable {
+    case projectResult(request: UUID, error: String?)
     case challenge(nonce: Data)
-    case sessions(groups: [RemoteGroup], folders: [String], features: [String]?)
+    case sessions(groups: [RemoteGroup], folders: [String], features: [String]?, projects: [RemoteProject]? = nil)
     // swiftlint:disable:next enum_case_associated_values_count
     case transcript(sessionID: String, entries: [RemoteEntry], isContinuation: Bool, queued: [String]?, dequeued: [String]?, activity: RemoteActivity?, earlierStart: Int?)
     case opened(sessionID: String)

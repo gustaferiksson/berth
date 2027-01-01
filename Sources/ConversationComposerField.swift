@@ -184,7 +184,7 @@ struct ConversationComposerField: NSViewRepresentable {
 
         context.coordinator.focusRequest = focusRequest
         DispatchQueue.main.async {
-            guard Store.shared.launcherMode == nil, Store.shared.sidebarSegment.showsSessions else { return }
+            guard Store.shared.launcherMode == nil, Store.shared.showsSessionContent else { return }
 
             textView.wantsFocus = true
             textView.takeFocusIfWanted()
@@ -339,7 +339,7 @@ final class ComposerTextView: NSTextView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        guard isInShownConversation, Store.shared.launcherMode == nil, Store.shared.sidebarSegment.showsSessions else { return false }
+        guard isInShownConversation, Store.shared.launcherMode == nil, Store.shared.showsSessionContent else { return false }
 
         return super.becomeFirstResponder()
     }

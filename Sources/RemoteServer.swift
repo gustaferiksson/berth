@@ -69,7 +69,7 @@ final class RemoteServer {
         var browserSession: String?
         var browserTabs: Data?
         var wantsSessionUpdates = false
-        var sentSessions: (groups: [RemoteGroup], folders: [String], features: [String]?)?
+        var sentSessions: (groups: [RemoteGroup], folders: [String], features: [String]?, projects: [RemoteProject]?)?
     }
 
     private struct Upload {
@@ -306,6 +306,13 @@ final class RemoteServer {
             clients[id]?.transcript = nil
             clients[id]?.end = nil
             Task { await streamTranscript(to: id) }
+
+        case let .projectPrompt(project, request, text):
+            Task {
+                let available = store.folderProjects.contains { $0.id == project && $0.agent.harness.supports(.remote) }
+                let error = available ? await store.sendToProject(project, text: text) : "Project unavailable."
+                send(try? JSONEncoder().encode(RemoteServerMessage.projectResult(request: request, error: error)), to: connection)
+            }
 
         case let .prompt(sessionID, text, attachments):
             Task { await submit(text, attachments: attachments ?? [], in: sessionID, from: connection) }
@@ -1063,12 +1070,12 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []))
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []), projects: store.remoteProjects)
     }
 
     #if DEBUG
     func exportSessionSections(to output: URL) throws {
-        guard case let .sessions(groups, _, _) = sessionsMessage else { return }
+        guard case let .sessions(groups, _, _, _) = sessionsMessage else { return }
 
         try JSONEncoder().encode(groups).write(to: output, options: .atomic)
     }
@@ -1091,12 +1098,12 @@ final class RemoteServer {
     }
 
     private func sendSessions(_ message: RemoteServerMessage, to id: ObjectIdentifier) {
-        guard let client = clients[id], case let .sessions(groups, folders, features) = message else { return }
+        guard let client = clients[id], case let .sessions(groups, folders, features, projects) = message else { return }
 
-        if let sent = client.sentSessions, sent == (groups, folders, features) { return }
+        if let sent = client.sentSessions, sent == (groups, folders, features, projects) { return }
 
-        clients[id]?.sentSessions = (groups, folders, features)
-        guard client.wantsSessionUpdates, let sent = client.sentSessions, sent.features == features else { return send(try? JSONEncoder().encode(message), to: client.connection, as: "sessions list") }
+        clients[id]?.sentSessions = (groups, folders, features, projects)
+        guard client.wantsSessionUpdates, let sent = client.sentSessions, sent.features == features, sent.projects == projects else { return send(try? JSONEncoder().encode(message), to: client.connection, as: "sessions list") }
 
         let update = RemoteServerMessage.sessionUpdate(RemoteSessionUpdate(from: sent.groups, to: groups), folders: folders == sent.folders ? nil : folders)
         send(try? JSONEncoder().encode(update), to: client.connection, as: "sessions update")

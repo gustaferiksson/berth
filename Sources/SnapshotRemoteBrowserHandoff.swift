@@ -54,7 +54,7 @@ extension Snapshot {
         guard case let .challenge(nonce) = try await next() else { fail("the remote server should open with a challenge") }
 
         try await send(.auth(hmac: Data(HMAC<SHA256>.authenticationCode(for: nonce, using: SymmetricKey(data: Data(token.utf8))))))
-        guard case let .sessions(_, _, features) = try await next(), features?.contains(RemoteBrowserHandoffFeature.name) == true else { fail("the sessions message should advertise browserHandoff") }
+        guard case let .sessions(_, _, features, _) = try await next(), features?.contains(RemoteBrowserHandoffFeature.name) == true else { fail("the sessions message should advertise browserHandoff") }
 
         try await send(.browserTabs(sessionID: key))
         var tabs: [RemoteBrowserTab] = []

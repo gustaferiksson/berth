@@ -16,12 +16,12 @@ extension Snapshot {
         itemPageSessions?.prepare(store: store)
         let target = segment ?? .sessions
         store.sidebarSegment = target
-        if target == .projects {
+        if UserDefaults.standard.string(forKey: "snapshotSegment") == "projects" {
             let project = FolderProject(folder: "/Users/avi/Repos/Commerce", agent: .claude, sessions: ["commerce"])
             store.folderProjects = [project, FolderProject(folder: "/Users/avi/Repos/Studio", agent: .codex)]
             store.selectedProject = project.id
             var log = ProjectLog()
-            log.append([RemoteEntry(id: "1", kind: .prompt, text: "Ship the new export across billing and web."), RemoteEntry(id: "2", kind: .reply, text: "Billing and web passed their tests.\nNEEDS YOU Keep the old export endpoint for one more release? Two clients still use it. I recommend keeping it until they upgrade.")])
+            log.append([RemoteEntry(id: "1", kind: .prompt, text: "Ship the new export across billing and web."), RemoteEntry(id: "2", kind: .reply, text: "Billing and web passed their tests.\nTASK api done Update billing API\nTASK web doing Verify web export\nTASK clients blocked Retire the old endpoint\nTASK docs todo Publish migration guide\nNEEDS YOU Keep the old export endpoint for one more release? Two clients still use it. I recommend keeping it until they upgrade.")])
             store.projectLogs["commerce"] = log
         }
         guard let kind = target.itemKind, opensSegmentItem else { return }

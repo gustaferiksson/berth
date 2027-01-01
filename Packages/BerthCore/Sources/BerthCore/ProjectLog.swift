@@ -5,7 +5,7 @@ public struct ProjectLog: Sendable {
 
 
     [Berth Projects]
-    You are this folder’s persistent orchestrator. Track each request separately across repositories. Delegate independent work when available, pass findings between agents, and follow dependencies through verification. Keep routine progress out of the briefing. Log each outcome in your replies with repo, changes, tests, evidence links and remaining work. End every turn with one plain line per outstanding human decision starting with NEEDS YOU followed by a space, the question, consequence and recommendation. Repeat unresolved decisions. When none remain, end with ALL CLEAR on its own line.
+    You are this folder’s persistent orchestrator. Track each request separately across repositories. Report each task when started and whenever its status changes on a plain line in this format: TASK <stable-key> <todo|doing|blocked|done> <short title including repository>. Use one unique key per task and reuse it for updates. Example: TASK api-1 doing Update billing API. Delegate independent work when available, pass findings between agents, and follow dependencies through verification. Keep routine progress out of the briefing. Log each outcome in your replies with repo, changes, tests, evidence links and remaining work. End every turn with one plain line per outstanding human decision starting with NEEDS YOU followed by a space, the question, consequence and recommendation. Repeat unresolved decisions. When none remain, end with ALL CLEAR on its own line.
     """
 
     public static func message(_ request: String) -> String {
@@ -14,6 +14,7 @@ public struct ProjectLog: Sendable {
 
     public private(set) var entries: [RemoteEntry] = []
     public private(set) var decisions: [String] = []
+    public private(set) var tasks: [ProjectTask] = []
     private var offset: Int?
     private var queue: [String] = []
 
@@ -69,6 +70,18 @@ public struct ProjectLog: Sendable {
             }
             if entry.kind == .reply {
                 let lines = entry.text.trimmingCharacters(in: .whitespacesAndNewlines).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                for line in lines where line.hasPrefix("TASK ") {
+                    let fields = line.split(separator: " ", maxSplits: 3)
+                    guard fields.count == 4, fields[1].count <= 64, let state = ProjectTask.State(rawValue: String(fields[2])) else { continue }
+
+                    let task = ProjectTask(id: String(fields[1]), state: state, title: String(fields[3].prefix(300)))
+                    if let index = tasks.firstIndex(where: { $0.id == task.id }) {
+                        tasks[index] = task
+                    } else {
+                        tasks.append(task)
+                    }
+                }
+
                 let questions = lines.compactMap { line -> String? in
                     let trimmed = line.trimmingCharacters(in: .whitespaces)
                     guard trimmed.hasPrefix("NEEDS YOU ") else { return nil }

@@ -8,6 +8,7 @@ struct SessionListView: View {
     @State private var compactColumn = restoredSelection == nil ? NavigationSplitViewColumn.sidebar : .detail
     @State private var segment = ListSegment.allCases.first { UserDefaults.standard.string(forKey: "snapshotSegment") == "\($0)" } ?? .sessions
     @State private var item: RemoteListedItem?
+    @State private var project: (mac: String, id: UUID)?
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @State private var isListOverlaid: Bool?
 
@@ -26,7 +27,7 @@ struct SessionListView: View {
 
     var body: some View {
         let offersItems = macs.primary?.features.contains(RemoteItemFeature.name) == true
-        let hasDetail = selection != nil || item != nil
+        let hasDetail = selection != nil || item != nil || project != nil
         let shownSessionID = item == nil ? selection : nil
         let canStartSession = macs.clients.contains(where: \.canStartSession)
         let sessionClient = selection.flatMap(macs.client)
@@ -45,6 +46,7 @@ struct SessionListView: View {
                 }
                 if let kind = segment.kind {
                     ItemBrowser(kind: kind, openID: item?.id) { chosen in
+                        project = nil
                         item = chosen
                         showDetail()
                     }
@@ -93,6 +95,7 @@ struct SessionListView: View {
                 guard compactColumn == .sidebar, sizeClass == .compact else { return }
 
                 selection = nil
+                project = nil
                 item = nil
             }
             .onChange(of: offersItems) {
@@ -103,6 +106,14 @@ struct SessionListView: View {
                 isStartingSession = RemoteClient.showsDemoNewSession
                 #endif
             }
+            #if DEBUG
+            .onChange(of: macs.primary?.projects.first?.id, initial: true) {
+                if RemoteClient.isDemo, UserDefaults.standard.bool(forKey: "snapshotDemoProjectOpen"), let client = macs.primary, let first = client.projects.first {
+                    project = (client.mac.id, first.id)
+                    showDetail()
+                }
+            }
+            #endif
             .onChange(of: macs.openedSessionID, initial: true) {
                 guard let id = macs.openedSessionID else { return }
 
@@ -111,7 +122,9 @@ struct SessionListView: View {
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
         } detail: {
-            if let item {
+            if let project, let client = macs.clients.first(where: { $0.mac.id == project.mac }) {
+                RemoteProjectView(client: client, id: project.id, open: open)
+            } else if let item {
                 ItemDetailView(repository: item.repository, number: item.number, title: item.title) {
                     segment = .sessions
                     self.item = nil
@@ -196,6 +209,14 @@ struct SessionListView: View {
                 Section {
                     UsageCard { isShowingUsage = true }
                         .environment(primary)
+                }
+            }
+            if !isFiltering {
+                RemoteProjectSection { client, id in
+                    selection = nil
+                    item = nil
+                    project = (client.mac.id, id)
+                    showDetail()
                 }
             }
             ForEach(groups) { group in
@@ -327,6 +348,7 @@ struct SessionListView: View {
     }
 
     private func open(_ sessionID: String) {
+        project = nil
         segment = .sessions
         item = nil
         selection = sessionID

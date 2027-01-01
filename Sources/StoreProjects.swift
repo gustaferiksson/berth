@@ -12,6 +12,27 @@ struct FolderProject: Identifiable, Codable {
 }
 
 extension Store {
+    func refreshProjectLogs() {
+        guard persistsTabs, localProjectsEnabled else { return }
+
+        for project in folderProjects {
+            for session in project.sessions {
+                let date = sessionsByID[session]?.lastActivity ?? .distantPast
+                guard projectReadDates[session] != date, let url = sessionIndex(for: project.agent).url(ofSession: session) else { continue }
+
+                projectReadDates[session] = date
+                let previous = projectLogs[session] ?? ProjectLog()
+                let read = Task.detached(priority: .utility) { previous.updating(from: url, agent: project.agent) }
+                Task {
+                    let updated = await read.value
+                    guard projectReadDates[session] == date else { return }
+
+                    if let updated { projectLogs[session] = updated } else { projectReadDates[session] = nil }
+                }
+            }
+        }
+    }
+
     func bindProjectSessions() {
         for index in folderProjects.indices {
             let project = folderProjects[index]
@@ -60,21 +81,41 @@ extension Store {
         return tabs.first { $0.id == id }
     }
 
-    func sendToProject(_ id: UUID) async {
-        guard let project = folderProjects.first(where: { $0.id == id }), let draft = projectDrafts[id],
-              sendingProjects.insert(id).inserted else { return }
+    func projectTasks(_ project: FolderProject) -> [ProjectTask] {
+        let tasks = project.sessions.flatMap { projectLogs[$0]?.tasks ?? [] }
+        var seen = Set<String>()
+        return tasks.reversed().filter { seen.insert($0.id).inserted }.reversed()
+    }
+
+    var remoteProjects: [RemoteProject]? {
+        guard localProjectsEnabled else { return nil }
+
+        return folderProjects.compactMap { project in
+            guard project.agent.harness.supports(.remote), Self.isEnabled(project.agent) else { return nil }
+
+            let session = project.sessions.last
+            let live = session.flatMap { liveBySession[$0] }
+            let decisions = session.flatMap { projectLogs[$0]?.decisions } ?? []
+            let waiting = live?.status == "waiting"
+            let alerts = [live?.turnError, waiting ? live?.waitingFor ?? "Open the session to respond." : nil].compactMap(\.self)
+            return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + decisions, tasks: projectTasks(project), waiting: waiting)
+        }
+    }
+
+    func sendToProject(_ id: UUID, text: String) async -> String? {
+        guard localProjectsEnabled, let project = folderProjects.first(where: { $0.id == id }) else { return "Project unavailable." }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 64_000, !text.contains("\0") else { return "Send a nonempty message under 64 KB." }
+        guard sendingProjects.insert(id).inserted else { return "The previous message is still being sent." }
 
         defer { sendingProjects.remove(id) }
-        let message = ProjectLog.message(draft)
+        let message = ProjectLog.message(text)
         let startsWithMessage = project.agent.harness.launchPromptVariable != nil && project.sessions.isEmpty && !tabs.contains { $0.id == project.tabID }
-        guard let tab = orchestrator(for: project, initialMessage: startsWithMessage ? message : nil) else { return }
+        guard let tab = orchestrator(for: project, initialMessage: startsWithMessage ? message : nil) else { return projectErrors[id] ?? "Couldn’t open the project folder." }
 
-        let result: InputOutcome = startsWithMessage ? .sent : await sendWhenReady(message, to: tab.id, waiting: 15)
-        switch result {
-        case .sent:
-            if projectDrafts[id] == draft { projectDrafts[id] = nil }
-        case let .refused(reason):
-            projectErrors[id] = reason
-        }
+        if startsWithMessage { return nil }
+
+        if case let .refused(reason) = await sendWhenReady(message, to: tab.id, waiting: 15) { return reason }
+
+        return nil
     }
 }

@@ -15,12 +15,12 @@ struct ContentView: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        WindowLayout(showsItems: !store.sidebarSegment.showsSessions, browserURL: store.isBrowserShown ? store.browser.shownTab?.url : nil)
+        WindowLayout(showsItems: !store.showsSessionContent, browserURL: store.isBrowserShown ? store.browser.shownTab?.url : nil)
             .equatable()
             .onChange(of: projectsEnabled, initial: true) {
-                if !projectsEnabled, store.sidebarSegment == .projects { store.sidebarSegment = .sessions }
+                store.localProjectsEnabled = projectsEnabled
+                if !projectsEnabled { store.selectedProject = nil }
             }
-            .background { if projectsEnabled { ProjectMonitor() } }
     }
 }
 
@@ -107,8 +107,8 @@ private struct WindowLayout: View, Equatable {
                             .disabled(!showsList)
                             .onAppear { hasShownItems = true }
                     }
-                    if store.sidebarSegment == .projects {
-                        ItemCard { ProjectCentre() }
+                    if store.selectedProject != nil {
+                        ProjectCentre()
                     }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
@@ -406,7 +406,7 @@ private struct WindowTitle: View {
 
     var body: some View {
         if showsItems {
-            Color.clear.navigationTitle(store.sidebarSegment == .projects ? "Projects" : store.itemLists.query.scope.title).navigationSubtitle("")
+            Color.clear.navigationTitle(store.selectedProject != nil ? "Projects" : store.itemLists.query.scope.title).navigationSubtitle("")
         } else if let selected = store.tabs.first(where: { $0.id == store.selectedTabID }), !store.isHarborShown {
             TabTitle(tab: selected, sessionTitle: store.sessionTitle(of: selected))
         } else {
