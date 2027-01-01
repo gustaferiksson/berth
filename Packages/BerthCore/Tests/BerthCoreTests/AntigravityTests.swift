@@ -105,7 +105,7 @@ struct AntigravityTests {
         var index = AntigravityIndex(root: fixture.root)
         #expect(index.refresh().isEmpty)
 
-        let handoff = "\(Handoff.openTag)\\nEarlier turns\\n\(Handoff.closeTag)\\n\\nContinue the work"
+        let handoff = "<berth_handoff>\\nEarlier turns\\n</berth_handoff>\\n\\nContinue the work"
         _ = try fixture.writeTranscript(id: first, lines: [prompt(handoff)])
         try fixture.setLatestConversation(first, in: "/fixture/folder")
         let sessions = index.refresh()

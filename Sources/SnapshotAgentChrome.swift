@@ -52,9 +52,8 @@ extension Snapshot {
             let opened = store.tabs.last
             let checks = [
                 ("tab opened", store.tabs.count == tabsBefore + 1 && opened?.agent == target),
-                ("history header", prompt.contains(Handoff.openTag) && prompt.contains("Source harness: \(tab.agent.name)")),
-                ("source session", prompt.contains("Source session: \(sessionID)")),
-                ("message last", prompt.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(parts[1])),
+                ("message", prompt.hasPrefix(parts[1])),
+                ("history", attachedHistory(in: prompt)?.contains("Source session: \(sessionID)") == true),
                 ("link claimed", opened.map { store.handoffClaims[$0.id] != nil } == true),
             ]
             print("chrome handoff \(tab.agent.name) to \(target.name) notice \(model.notice ?? "none"), env \(prompt.utf8.count) bytes \(prompt.prefix(80).debugDescription), checks \(checks.map { "\($0.0) \($0.1)" }.joined(separator: ", ")) \(checks.allSatisfy(\.1) ? "PASS" : "FAIL")")

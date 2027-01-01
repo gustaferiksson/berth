@@ -29,7 +29,10 @@ extension Store {
         }
         guard let reader = reader(ofSession: sessionID, agent: tab.agent), let chunk = await reader.transcript(after: nil, queue: []), let path = await reader.path() else { return "\(name)’s transcript couldn’t be read, so the handoff wasn’t started" }
 
-        let prompt = Handoff.prompt(for: message, turns: Turn.turns(from: chunk.entries.filter { $0.name != "compaction" }), source: tab.agent, sessionID: sessionID, transcript: URL(filePath: path), hasEarlier: chunk.start > 0)
+        let history = Handoff.history(of: Turn.turns(from: chunk.entries.filter { $0.name != "compaction" }), source: tab.agent, sessionID: sessionID, transcript: URL(filePath: path), hasEarlier: chunk.start > 0)
+        guard let saved = try? await save(history, of: tab) else { return "\(name)’s conversation couldn’t be saved, so the handoff wasn’t started" }
+
+        let prompt = Handoff.prompt(for: message, source: tab.agent, history: saved)
         let startsWithPrompt = target.harness.launchPromptVariable != nil
         guard let newID = openSession(target, cwd: tab.cwd, checkout: .main, pasting: startsWithPrompt ? prompt : nil, options: handoffLaunch[id]?.options) else { return "The folder is missing" }
 
@@ -39,6 +42,14 @@ extension Store {
         pendingHandoffs[id] = nil
         if !startsWithPrompt { Task { await deliver(prompt, to: newID) } }
         return nil
+    }
+
+    private func save(_ history: String, of tab: Tab) async throws -> String {
+        let folder = URL.cachesDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "Berth")/ConversationAttachments/\(UUID().uuidString)")
+        let file = folder.appending(path: "\(tab.agent.rawValue)-conversation.md")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try history.write(to: file, atomically: true, encoding: .utf8)
+        return try await tab.remote?.connection.upload(file) ?? file.path
     }
 
     func handoffWarning(from id: Tab.ID) -> String? {
