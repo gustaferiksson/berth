@@ -8,7 +8,7 @@ enum InputOutcome: Equatable {
     case refused(String)
 }
 
-@MainActor private var seededModes: [Tab.ID: String] = [:]
+@MainActor private var seededModes: [Tab.ID: ModeTracking] = [:]
 
 extension Store {
     func composerDraft(for id: Tab.ID) -> ComposerDraft {
@@ -556,7 +556,7 @@ extension Store {
         let shownMode = sessionTab.flatMap { conversationModels[$0.id]?.shownPermissionMode ?? trackedMode(of: $0.id) }
         guard let current = shownMode ?? reportedMode else { return .refused("Berth doesn’t know this session’s mode yet, so the key wasn’t sent") }
 
-        let cycle = sessionTab?.agent.harness.modeTracking?.cycle ?? permissionModeCycle
+        let cycle = sessionTab.flatMap { modeTracking(of: $0.id)?.cycle } ?? permissionModeCycle
         guard let presses = cycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
         guard presses > 0 else { return .sent }
 
@@ -579,24 +579,32 @@ extension Store {
 
         lastKeyInput = .now
         tab.input.sendKey(TerminalKeyPress(.tab, modifiers: .shift))
-        if let tracking = tab.agent.harness.modeTracking, let next = tracking.cycle.next(after: trackedMode(of: tab.id) ?? tracking.start) { trackedModes[tab.id] = next }
+        if let tracking = modeTracking(of: tab.id), let next = tracking.cycle.next(after: trackedMode(of: tab.id) ?? tracking.start) { trackedModes[tab.id] = next }
         return .sent
     }
 
     /// The mode a session on another Mac was in there, until it is changed here.
     func seedMode(_ mode: String, of id: Tab.ID) {
-        if tabs.first(where: { $0.id == id })?.remote != nil { seededModes[id] = mode }
+        guard let tab = tabs.first(where: { $0.id == id }), tab.remote != nil, let cycle = seededModes[id]?.cycle ?? tab.agent.harness.modeTracking?.cycle else { return }
+
+        seededModes[id] = ModeTracking(start: mode, cycle: cycle.next(after: mode) == nil ? PermissionModeCycle(fixedOrder: [mode, "plan"]) : cycle)
     }
 
     func trackedMode(of id: Tab.ID) -> String? {
+        guard let tracking = modeTracking(of: id) else { return nil }
+        guard let tracked = trackedModes[id], tracking.cycle.next(after: tracked) != nil else { return tracking.start }
+
+        return tracked
+    }
+
+    func modeTracking(of id: Tab.ID) -> ModeTracking? {
         guard let tab = tabs.first(where: { $0.id == id }), let tracking = tab.agent.harness.modeTracking else { return nil }
 
-        if let tracked = trackedModes[id] ?? seededModes[id] { return tracked }
-        guard let url = tab.sessionID.flatMap({ sessionIndex(for: tab.agent).url(ofSession: $0) }) else { return tracking.start }
+        if let seeded = seededModes[id] { return seeded }
+        guard let url = tab.sessionID.flatMap({ sessionIndex(for: tab.agent).url(ofSession: $0) }), let read = tab.agent.harness.readMode?(url) else { return tracking }
 
-        let mode = tab.agent.harness.readMode?(url) ?? tracking.start
-        seededModes[id] = mode
-        return mode
+        seededModes[id] = read
+        return read
     }
 
     private func refusalWhileWaiting(_ sessionID: String) -> InputOutcome? {

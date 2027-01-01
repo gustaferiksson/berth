@@ -49,6 +49,12 @@ final class Machines {
         connection.onAccessRequests = { [weak self, weak connection] requests in
             if let connection { self?.store.show(requests, of: connection) }
         }
+        connection.onCodexUsage = { [weak self] in
+            guard let store = self?.store else { return }
+
+            store.codexUsageReadAt = .distantPast
+            Task { await store.refreshCodexUsage() }
+        }
         connections.append(connection)
         connection.connect()
     }

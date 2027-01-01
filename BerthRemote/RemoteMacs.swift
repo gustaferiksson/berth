@@ -55,7 +55,7 @@ final class RemoteMacs {
         }
     }
 
-    /// The Mac for what isn't tied to a session, such as issues and plan usage.
+    /// The Mac for what isn't tied to a session, such as issues.
     var primary: RemoteClient? { clients.first { $0.state == .connected } ?? clients.first }
 
     func client(for sessionID: String) -> RemoteClient? {

@@ -47,6 +47,8 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private(set) var redirects: WKContentRuleList?
     @ObservationIgnored var onTunnel: () -> Void = {}
     @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
+    @ObservationIgnored private(set) var codexUsage: CodexUsage?
+    @ObservationIgnored var onCodexUsage: () -> Void = {}
     @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
@@ -386,6 +388,7 @@ final class MachineConnection: Identifiable {
             watchSimulators()
             if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
             if features?.contains(RemoteSessionUpdate.feature) == true { send(RemoteClientMessage.sessionUpdates) }
+            if features?.contains(RemoteCodexUsageFeature.name) == true { send(RemoteClientMessage.codexUsage) }
             guard features?.contains(TunnelFrame.feature) == true else { return }
 
             tunnel.isConnected = true
@@ -410,6 +413,10 @@ final class MachineConnection: Identifiable {
 
         case let .accessRequests(requests) where state == .connected:
             onAccessRequests(requests)
+
+        case let .codexUsage(usage):
+            codexUsage = usage
+            onCodexUsage()
 
         case let .mac(.answer(id, value)):
             calls.removeValue(forKey: id)?.resume(returning: value)
