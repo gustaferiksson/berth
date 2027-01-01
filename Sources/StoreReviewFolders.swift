@@ -9,7 +9,8 @@ extension Store {
     func showChanges(opening paths: [String]) {
         showReviewPane(.changes)
         prepareReviewModel()
-        let resolved = paths.map { URL(filePath: $0).resolvingSymlinksInPath().path }
+        let folder = sessionTab?.cwd ?? ""
+        let resolved = paths.map { URL(filePath: MachinePath.placed($0, like: folder)).resolvingSymlinksInPath().path }
         let models = sessionReviewModels.filter { !$0.isSessionFiles }
         Task {
             let loaded = reviewDocument(for: resolved, in: models)

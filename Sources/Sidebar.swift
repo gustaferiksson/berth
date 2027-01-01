@@ -708,7 +708,7 @@ private struct SidebarList: View, Equatable {
     private func startItems(_ custom: CustomGroup) -> some View {
         let candidates = store.knownFolders.map(\.path).filter(custom.matches) + custom.rules.filter { !$0.includesSubfolders }.map(\.path)
         // swiftlint:disable:next main_thread_file_probe - built lazily when opening a custom group's start menu
-        let folders = NSOrderedSet(array: candidates).array.compactMap { $0 as? String }.filter { FileManager.default.fileExists(atPath: $0) }
+        let folders = NSOrderedSet(array: candidates).array.compactMap { $0 as? String }.filter { MachinePath.isElsewhere($0) || FileManager.default.fileExists(atPath: $0) }
         Section("Start in") {
             ForEach(folders, id: \.self) { folder in
                 Button(URL(filePath: folder).lastPathComponent) { store.openSession(cwd: folder) }
@@ -716,7 +716,7 @@ private struct SidebarList: View, Equatable {
         }
         Section {
             // swiftlint:disable:next foreach_inline_transform - a menu over one group's few folder rules, built when it opens
-            ForEach(custom.rules.filter(\.includesSubfolders), id: \.path) { rule in
+            ForEach(custom.rules.filter { $0.includesSubfolders && !MachinePath.isElsewhere($0.path) }, id: \.path) { rule in
                 Button("Other Folder in \(URL(filePath: rule.path).lastPathComponent)…") { browseRoot = rule.path }
             }
         }

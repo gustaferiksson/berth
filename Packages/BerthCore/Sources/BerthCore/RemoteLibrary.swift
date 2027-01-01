@@ -157,7 +157,7 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
             },
             // The pid means nothing here, and 0 keeps this Mac from signalling its own process with that number.
             live: live.map { session in
-                var placed = LiveSession(pid: 0, sessionId: session.sessionId, cwd: place(session.cwd), kind: session.kind, status: session.status, waitingFor: session.waitingFor, statusUpdatedAt: session.statusUpdatedAt, startedAt: session.startedAt, observesWaiting: session.observesWaiting, version: session.version)
+                var placed = LiveSession(pid: 0, sessionId: session.sessionId, cwd: place(session.cwd), kind: session.kind, status: session.status, waitingFor: session.waitingFor, statusUpdatedAt: session.statusUpdatedAt, startedAt: session.startedAt, observesWaiting: session.observesWaiting, version: session.version, turnError: session.turnError)
                 placed.isCompacting = compacting.contains(session.sessionId)
                 return placed
             },

@@ -87,7 +87,10 @@ final class RemoteTerminals {
     func handle(_ message: MacClientMessage, from client: NWConnection) {
         switch message {
         case let .marks(sessionID, marks):
+            let isNewlyDone = marks.archivedAt != nil && store.archivedAt[sessionID] == nil
             store.setMarks([sessionID: marks])
+            // Done while the Macs were apart arrives without the message that closes the tab.
+            if isNewlyDone, let tab = store.tab(forSession: sessionID) { store.close(tab.id) }
 
         case let .terminalStart(start):
             guard let reason = self.start(start) else { return }

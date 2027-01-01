@@ -1,6 +1,6 @@
 import Foundation
 
-public nonisolated struct PermissionModeCycle: Sendable {
+public nonisolated struct PermissionModeCycle: Codable, Sendable {
     private static let requiredModes = ["default", "acceptEdits", "plan"]
     private static let optionalModes = ["bypassPermissions", "auto"]
     private let available: Set<String>

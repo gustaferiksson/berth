@@ -29,4 +29,55 @@ extension Store {
             branches: session.branches
         )
     }
+
+    func renameTask(_ id: String, to name: String) {
+        tasks.rename(id, to: name)
+        formTasks()
+    }
+
+    func removeFromTask(_ sessionID: String) {
+        guard let task = task(containing: sessionID) else { return }
+
+        tasks.remove(sessionID, from: task.id)
+        formTasks()
+    }
+
+    func openSessionIDs(inTask id: String) -> [String] {
+        (tasks.tasks.first { $0.id == id }?.sessionIDs ?? []).filter { sessionID in activeSessions.contains { $0.id == sessionID } }
+    }
+
+    func markTaskDone(_ id: String) {
+        for sessionID in openSessionIDs(inTask: id) { archive(sessionID) }
+    }
+
+    func markTaskNotDone(containing sessionID: String) {
+        for id in task(containing: sessionID)?.sessionIDs ?? [] where archivedSessions.contains(where: { $0.id == id }) { unarchive(id) }
+    }
+
+    func deleteTask(_ id: String) {
+        guard let task = tasks.tasks.first(where: { $0.id == id }) else { return }
+
+        let keys = Set(summaries.filter { task.sessionIDs.contains($0.id) }.flatMap { taskSession($0).keys })
+        tasks.delete(id, dismissing: keys)
+        formTasks()
+    }
+
+    func accept(_ suggestion: TaskSuggestion) {
+        if let taskID = suggestion.taskID {
+            tasks.join(suggestion.sessionIDs, to: taskID)
+        } else {
+            tasks.makeTask(suggestion.sessionIDs, origin: .auto)
+        }
+        formTasks()
+    }
+
+    func dismiss(_ suggestion: TaskSuggestion) {
+        tasks.dismissed.insert(suggestion.key)
+        formTasks()
+    }
+
+    func newTask(from sessionIDs: [String]) {
+        tasks.makeTask(sessionIDs, origin: .local)
+        formTasks()
+    }
 }

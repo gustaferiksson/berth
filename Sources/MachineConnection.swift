@@ -36,6 +36,8 @@ final class MachineConnection: Identifiable {
     private(set) var home: String?
     private(set) var agents: [Agent]?
     private(set) var launchOptions: RemoteLaunchOptions?
+    var modelCatalogs: [Agent: [HarnessModel]] = [:]
+    @ObservationIgnored var permissionModeCycle: PermissionModeCycle?
     private(set) var sharesFiles = false
     private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []

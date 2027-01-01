@@ -46,6 +46,8 @@ public enum SessionCall: Codable, Sendable {
     case commands(folder: String, agent: Agent)
     /// `[String]`
     case files(folder: String)
+    /// `[HarnessModel]`
+    case models(Agent)
 }
 
 public struct SessionState: Codable, Sendable {
@@ -57,6 +59,7 @@ public struct SessionState: Codable, Sendable {
     public var approval: PendingApproval?
     public var shells: [RemoteTask]?
     public var trackedMode: String?
+    public var permissionModeCycle: PermissionModeCycle?
 
     public init() {}
 }

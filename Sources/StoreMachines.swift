@@ -21,7 +21,8 @@ extension Store {
         repositories.merge(connection.repositories.mapValues { Optional($0) }) { $1 }
         repositoryRoots.merge(connection.roots) { $1 }
         RepositoryRoot.remember(folders(of: connection))
-        summaries = summaries.filter { known[$0.id] == nil } + connection.sessions.values
+        let others = summaries.filter { known[$0.id] == nil }
+        summaries = others + rememberingPullRequests(in: Array(connection.sessions.values), continued: [:], listed: Set(others.map(\.id)).union(connection.sessions.keys))
         followTabs(of: connection)
         if let links = library.links { follow(links, of: connection) }
         applyGroups()
@@ -128,6 +129,10 @@ extension Store {
 
         selectedTabID = id
         recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
+        if let url = pendingIncomingURL {
+            pendingIncomingURL = nil
+            openIncomingURL(url)
+        }
         return id
     }
 

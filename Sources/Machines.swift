@@ -17,6 +17,8 @@ final class Machines {
         }
     }
 
+    /// False until every other Mac has listed its sessions once, when what is saved about an unknown session may still be theirs.
+    var haveListed: Bool { connections.allSatisfy { $0.home != nil } }
     var sessions: [SessionSummary] { connections.flatMap(\.sessions.values) }
     var live: [LiveSession] { connections.flatMap(\.live) }
     var roots: [String: String] { connections.reduce(into: [:]) { $0.merge($1.roots) { $1 } } }

@@ -19,7 +19,7 @@ extension Snapshot {
                 do { try SnapshotDevServer.start() } catch { fail("no dev server: \(error)") }
                 Task { await openAgentPage(store: store) }
             }
-            store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle") }
+            store.fakeLiveSessions = store.activeSessions.filter { $0.title != "On both Macs" }.map { LiveSession(pid: 0, sessionId: $0.id, cwd: $0.cwd, status: "idle", turnError: "The tide server is unreachable") }
             store.fakeLiveLines = Dictionary(store.fakeLiveSessions.map { ($0.sessionId, .doing("Checking the tides")) }) { first, _ in first }
             store.liveLines = store.fakeLiveLines
             store.refreshLive()
@@ -75,6 +75,7 @@ extension Snapshot {
 
         print("session \(session.title), \(MachinePath.display(session.cwd))")
         await check("says what it is doing") { store.liveLines[session.id] == .doing("Checking the tides") }
+        await check("says why its turn failed") { store.liveBySession[session.id]?.turnError == "The tide server is unreachable" }
         await check("lists its terminals") { store.terminals.contains { $0.remote != nil } }
         store.pin(session.id)
         await check("shares a pin") { connection.marks[session.id]?.isPinned == true }
@@ -130,6 +131,10 @@ extension Snapshot {
         await check("ends the terminal there") { connection.state == .connected && connection.tabs.count == 2 }
         await checkMachineBrowser(store: store, session: session.id, connection: connection) { await check($0, $1) }
         await checkMachineAgent(store: store, session: session.id, connection: connection) { await check($0, $1) }
+        connection.disconnect()
+        store.archive(session.id)
+        connection.connect()
+        await check("ends a session marked done while disconnected") { connection.isReady && !connection.tabs.contains { $0.sessionID == session.id } }
         await finish(store)
     }
 

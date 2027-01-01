@@ -30,6 +30,10 @@ final class RemoteSessions {
         case let .files(folder):
             return await encoded(FileCompletion.list(in: folder))
 
+        case let .models(agent):
+            await store.loadModelCatalog(for: agent)
+            return await encoded(store.modelCatalogs[agent])
+
         case .now:
             return await encoded(Date.now)
 
@@ -68,6 +72,7 @@ final class RemoteSessions {
             logs[sessionID] = read.log
             var state = read.state
             state.trackedMode = tab.flatMap { store.trackedMode(of: $0.id) }
+            state.permissionModeCycle = store.permissionModeCycle
             return await encoded(state)
 
         case let .toolOutput(id):
@@ -119,7 +124,7 @@ final class RemoteSessions {
         case .advisorModel:
             return await encoded(Task.detached { [directory = Store.claudeDirectory] in AdvisorModel.load(claudeDirectory: directory, folder: folder) }.value)
 
-        case .commands, .files, .processes, .now, .clear:
+        case .commands, .files, .models, .processes, .now, .clear:
             return nil
         }
     }

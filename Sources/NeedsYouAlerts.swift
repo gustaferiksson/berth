@@ -8,12 +8,12 @@ enum NeedsYouAlerts {
     private static var authorization: Task<Bool, Never>?
     private static var busy: Set<String>?
 
-    static func update(entered: [LiveSession], live: [LiveSession], needsYouCount: Int, store: Store) {
+    static func update(entered: [LiveSession], live: [LiveSession], inBerth: Set<String>, needsYouCount: Int, store: Store) {
         let badge = needsYouCount == 0 ? nil : "\(needsYouCount)"
         if let tile = NSApp?.dockTile, tile.badgeLabel != badge { tile.badgeLabel = badge }
         if logsInsteadOfPosting { print("badge: \(NSApp.dockTile.badgeLabel ?? "nil")") }
         store.remote.push.syncActivities()
-        let turns = NeedsYou.finished(previousBusy: busy, live: live, inBerth: Set(store.tabs.compactMap(\.sessionID)))
+        let turns = NeedsYou.finished(previousBusy: busy, live: live, inBerth: inBerth)
         busy = turns.busy
         let shownSessions = Set(store.tabs.filter { $0.id == store.selectedTabID || store.separateWindows[$0.id] != nil }.compactMap(\.sessionID))
         let isUnattended = { (session: LiveSession) in !(NSApp?.isActive == true && shownSessions.contains(session.sessionId)) }

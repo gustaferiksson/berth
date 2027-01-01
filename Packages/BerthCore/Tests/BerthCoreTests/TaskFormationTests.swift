@@ -36,6 +36,13 @@ struct TaskFormationTests {
         #expect(result.shown[0].origin == .auto)
     }
 
+    @Test func aTaskKeepsSessionsOfAMacThatHasNotListedYet() {
+        let stored = form([session("here", typed: [usage]), session("there", age: 60, typed: [usage])]).state
+        let here = [session("here", typed: [usage])]
+        #expect(TaskFormation.form(stored, sessions: here, keepsUnlisted: true).state == stored)
+        #expect(form(here, from: stored).state.tasks.isEmpty)
+    }
+
     @Test func aClosingReferenceJoinsTheIssueAndASharedPullRequestJoinsTwoSessions() {
         let closing = form([session("a", typed: [usage]), session("b", age: 60, repository: "acme/web", closing: [usage])])
         #expect(closing.shown.map(\.sessionIDs) == [["a", "b"]])

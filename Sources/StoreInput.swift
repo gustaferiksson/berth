@@ -327,8 +327,19 @@ extension Store {
         return .sent
     }
 
-    func loadModelCatalog(for agent: Agent) async {
-        guard let list = agent.harness.modelSwitching?.list, modelCatalogs[agent] == nil else { return }
+    func modelCatalog(of agent: Agent, on connection: MachineConnection?) -> [HarnessModel]? {
+        guard let connection else { return modelCatalogs[agent] }
+
+        return connection.modelCatalogs[agent]
+    }
+
+    func loadModelCatalog(for agent: Agent, on connection: MachineConnection? = nil) async {
+        guard let list = agent.harness.modelSwitching?.list, modelCatalog(of: agent, on: connection) == nil else { return }
+
+        if let connection {
+            connection.modelCatalogs[agent] = await connection.ask(.models(agent), of: "")
+            return
+        }
 
         let models = await list()
         if !models.isEmpty { modelCatalogs[agent] = models }
@@ -338,7 +349,7 @@ extension Store {
         guard let tab = tab(forSession: sessionID), let switching = tab.agent.harness.modelSwitching else { return .refused("Open the session in a tab first, so the model wasn’t changed") }
 
         let name = tab.agent.name
-        let catalog = modelCatalogs[tab.agent] ?? []
+        let catalog = modelCatalog(of: tab.agent, on: tab.remote?.connection) ?? []
         guard catalog.contains(where: { $0.slug == slug }), let action = switching.action(slug, catalog) else { return .refused("\(name) doesn’t list that model, so it wasn’t changed") }
 
         refreshLive()
@@ -556,7 +567,7 @@ extension Store {
         let shownMode = sessionTab.flatMap { conversationModels[$0.id]?.shownPermissionMode ?? trackedMode(of: $0.id) }
         guard let current = shownMode ?? reportedMode else { return .refused("Berth doesn’t know this session’s mode yet, so the key wasn’t sent") }
 
-        let cycle = sessionTab.flatMap { modeTracking(of: $0.id)?.cycle } ?? permissionModeCycle
+        let cycle = sessionTab.flatMap { modeTracking(of: $0.id)?.cycle ?? $0.remote?.connection.permissionModeCycle } ?? permissionModeCycle
         guard let presses = cycle.presses(from: current, to: target) else { return .refused("Berth can’t reach that mode from \(current), so the key wasn’t sent") }
         guard presses > 0 else { return .sent }
 
