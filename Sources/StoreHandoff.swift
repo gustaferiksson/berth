@@ -165,7 +165,7 @@ extension Store {
 
             let lines = tab.input.visibleLines ?? []
             let start = startingSessions[sessionID]
-            if start != nil, ClaudeScreenDialog.declinedFolderTrust(lines) || start?.status == "waiting" && ClaudeScreenDialog.showsCodexCommandCenter(lines) { return close(id) }
+            if start != nil, ClaudeScreenDialog.declinedFolderTrust(lines) { return close(id) }
 
             let question = tab.agent == .claude ? ClaudeScreenDialog.approval(lines: lines) : ClaudeScreenDialog.folderTrustQuestion(lines)
             if ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
@@ -177,7 +177,10 @@ extension Store {
             } else if case .question? = question {
                 deadline = .now + 300
                 if tab.agent == .claude || start?.status != "waiting" { showStart(question, of: sessionID, in: tab.cwd) }
-            } else if start?.status == "waiting", lines.contains(where: { !$0.allSatisfy(\.isWhitespace) }) {
+            } else if start?.status == "waiting", lines.contains(where: { !$0.allSatisfy(\.isWhitespace) }), tab.agent != .codex || CodexRunState(title: tab.label.title) != nil {
+                if tab.agent == .codex { try? await Task.sleep(for: .seconds(1)) } // after No it shows its usual screen before its Command Center
+                if ClaudeScreenDialog.showsCodexCommandCenter(tab.input.visibleLines ?? []) { return close(id) }
+
                 showStart(nil, of: sessionID, in: tab.cwd)
             }
             guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }

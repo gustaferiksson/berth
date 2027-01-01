@@ -38,7 +38,11 @@ extension Store {
 
         guard let opened = tabs.first(where: { $0.id == tabID }), opened.sessionID == nil, opened.agent.harness.claimsNewSession else { return .refused("The session has already started, so the message wasn’t sent. Try again.") }
 
-        return await deliver(text, files: files, to: opened) { refusalWhileWaiting(key) }
+        return await deliver(text, files: files, to: opened) {
+            if let refusal = refusalWhileWaiting(key) { return refusal }
+
+            return opened.agent == .codex && CodexRunState(title: opened.label.title) == nil ? .refused("Codex hasn’t started yet, so the message wasn’t sent") : nil
+        }
     }
 
     private func deliver(_ text: String, files: [URL], to opened: Tab, refusal: () -> InputOutcome?) async -> InputOutcome {
@@ -117,8 +121,8 @@ extension Store {
     }
 
     func submit(_ text: String, files: [URL], to sessionID: String) async -> InputOutcome {
-        if tab(forSession: sessionID) == nil, let cleared = tabs.first(where: { $0.sessionID == nil && $0.cleared?.sessionID == sessionID }) {
-            return await submit(text, files: files, toUnclaimedTab: cleared.id)
+        if let unclaimed = tabs.first(where: { $0.sessionID == nil && ($0.id.uuidString == sessionID || $0.cleared?.sessionID == sessionID && tab(forSession: sessionID) == nil) }) {
+            return await submit(text, files: files, toUnclaimedTab: unclaimed.id)
         }
 
         let sentAt = Date.now
@@ -167,7 +171,7 @@ extension Store {
             if isLockedElsewhere(liveBySession[sessionID]), tab(forSession: sessionID) == nil {
                 return .refused("This session is running in another terminal, so it is read-only here")
             }
-            if selectedProject == nil || tab(forSession: sessionID) == nil { activate(.session(sessionID)) }
+            if sessionsByID[sessionID] != nil, selectedProject == nil || tab(forSession: sessionID) == nil { activate(.session(sessionID)) }
             let deadline = Date.now + 30
             while Date.now < deadline || startingSessions[sessionID] != nil, tab(forSession: sessionID) == nil || !hasStarted(sessionID) {
                 guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return .refused("Message cancelled") }
@@ -295,6 +299,10 @@ extension Store {
             guard let number = Int(key.rawValue.trimmingPrefix("digit")) else { return .refused("This question only takes one of its options") }
 
             lastKeyInput = .now
+            if tab.agent != .claude, number != 1 {
+                close(tab.id)
+                return .sent
+            }
             Task { await choose(number, in: tab.input, of: sessionID, since: waitingSince) }
             return .sent
         }

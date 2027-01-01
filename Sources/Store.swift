@@ -2318,6 +2318,7 @@ final class Store {
 
         restoredTabIDs.insert(id)
         applyConversationView(to: id, agent: agent, saved: showsConversation)
+        Task { await answerStart(in: id, trustsFolder: false) }
     }
 
     func restoreOpenTabs() async {

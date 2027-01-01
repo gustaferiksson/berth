@@ -1374,7 +1374,7 @@ final class RemoteServer {
                 let context = session.flatMap { harness.summaryContext?($0) }
                 let tasks = harness.supports(.backgroundTasks) ? harness.readTasks?(root, url) ?? [] : []
                 let approval = live.flatMap { session -> RemoteApproval? in
-                    guard session.status == "waiting", let call = harness.readApproval?(url)?.remoteCall else { return nil }
+                    guard session.status == "waiting", session.waitingFor != WaitingReason.startQuestion, let call = harness.readApproval?(url)?.remoteCall else { return nil }
 
                     return RemoteApproval(call: call, waitingSince: session.statusUpdatedAt)
                 }
