@@ -11,14 +11,13 @@ final class OverviewLiveActivity {
     private var keptID: String?
     private var lastState: LiveActivityState?
     private var isDismissed = false
-    private var staleAfter = LiveActivityState.staleAfterWithoutPush
     private var heartbeat: Task<Void, Never>?
     private var followed: Set<String> = []
     private var observers: [Task<Void, Never>] = []
     private static let refreshAfter: TimeInterval = 60
-    private let send: (RemoteClientMessage) -> Void
+    private let send: (_ message: (_ isStandby: Bool) -> RemoteClientMessage) -> Void
 
-    init(send: @escaping (RemoteClientMessage) -> Void) {
+    init(send: @escaping (_ message: (_ isStandby: Bool) -> RemoteClientMessage) -> Void) {
         self.send = send
         observers = [
             Task { [weak self] in
@@ -36,7 +35,8 @@ final class OverviewLiveActivity {
     }
 
     func sync(groups: [RemoteGroup], hasPush: Bool) {
-        staleAfter = hasPush ? TimeInterval(LiveActivityState.staleAfter) : LiveActivityState.staleAfterWithoutPush
+        guard !hasPush else { return pause() }
+
         let sessions = Dictionary(groups.flatMap(\.sessions).map { ($0.id, $0) }) { first, _ in first }
         let sources = sessions.values.map { session in
             LiveActivityState.Source(id: session.id, title: session.title, folder: session.folder, status: session.status, waitingFor: session.waitingFor, statusSince: session.status == "busy" ? session.turnStartedAt : nil)
@@ -64,11 +64,10 @@ final class OverviewLiveActivity {
         guard let live else { return start(state) }
 
         startHeartbeat()
-        guard !live.content.state.hasSameContent(as: state) || (live.content.staleDate?.timeIntervalSinceNow ?? 0) < staleAfter - Self.refreshAfter else { return }
+        guard !live.content.state.hasSameContent(as: state) || (live.content.staleDate?.timeIntervalSinceNow ?? 0) < LiveActivityState.staleAfterWithoutPush - Self.refreshAfter else { return }
 
         let id = live.id
-        let staleAfter = staleAfter
-        Task { await Self.update(id: id, to: state, staleAfter: staleAfter) }
+        Task { await Self.update(id: id, to: state) }
     }
 
     func pause() {
@@ -81,25 +80,27 @@ final class OverviewLiveActivity {
 
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
-                guard let interval = self?.staleAfter else { return }
-
-                try? await Task.sleep(for: .seconds(interval / 2))
+                try? await Task.sleep(for: .seconds(LiveActivityState.staleAfterWithoutPush / 2))
                 guard !Task.isCancelled, let self else { return }
                 guard let state = lastState, let id = keptID ?? Self.liveActivities().first?.id else { return pause() }
 
-                await Self.update(id: id, to: state.updated(at: .now), staleAfter: staleAfter)
+                await Self.update(id: id, to: state.updated(at: .now))
             }
         }
     }
 
     func resendTokens() {
-        if let startToken { send(.liveActivityStartToken(token: startToken, isSandbox: RemoteClient.isSandboxBuild)) }
+        if let startToken { register(startToken: startToken) }
         reportUpdateToken()
     }
 
     func start(_ state: LiveActivityState) {
+        for ended in Activity<OverviewActivityAttributes>.activities {
+            let id = ended.id
+            Task { await Self.endNow(id: id) }
+        }
         do {
-            let activity = try Activity.request(attributes: OverviewActivityAttributes(), content: .init(state: state, staleDate: .now + staleAfter), pushType: .token)
+            let activity = try Activity.request(attributes: OverviewActivityAttributes(), content: .init(state: state, staleDate: .now + LiveActivityState.staleAfterWithoutPush), pushType: .token)
             log.info("started \(activity.id, privacy: .public)")
             follow(activity)
             keptID = activity.id
@@ -123,19 +124,20 @@ final class OverviewLiveActivity {
 
     private func register(startToken token: String) {
         startToken = token
-        send(.liveActivityStartToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
+        send { .liveActivityStartToken(token: token, isSandbox: RemoteClient.isSandboxBuild, isStandby: $0) }
     }
 
     private func register(updateToken token: String, of id: String) {
         updateTokens[id] = token
         if keptID == nil { keptID = id }
         if keptID == id { reportUpdateToken() }
+        RemoteMacs.shared.connectInBackground()
     }
 
     private func reportUpdateToken() {
         guard let keptID, let token = updateTokens[keptID] else { return }
 
-        send(.liveActivityUpdateToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
+        send { _ in .liveActivityUpdateToken(token: token, isSandbox: RemoteClient.isSandboxBuild) }
     }
 
     // The Mac pushes updates to one token and starts a new activity when it has none, so at most one activity may exist and its token is the one reported.
@@ -167,7 +169,7 @@ final class OverviewLiveActivity {
             return
         }
         if byUser, (lastState?.active ?? 0) > 0 { isDismissed = true }
-        send(.liveActivityEnded)
+        send { _ in .liveActivityEnded }
     }
 
     // ActivityKit can deadlock when a subscription starts while a token arrives, which must not freeze the main thread.
@@ -198,10 +200,10 @@ final class OverviewLiveActivity {
         await Activity<OverviewActivityAttributes>.activities.first { $0.id == id }?.end(nil, dismissalPolicy: .immediate)
     }
 
-    private nonisolated static func update(id: String, to state: LiveActivityState, staleAfter: TimeInterval) async {
+    private nonisolated static func update(id: String, to state: LiveActivityState) async {
         guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
 
-        await activity.update(.init(state: state.carrying(from: activity.content.state), staleDate: .now + staleAfter))
+        await activity.update(.init(state: state.carrying(from: activity.content.state), staleDate: .now + LiveActivityState.staleAfterWithoutPush))
     }
 
     private nonisolated static func end(id: String, with state: LiveActivityState) async {

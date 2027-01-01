@@ -34,6 +34,7 @@ final class MachineConnection: Identifiable {
     let machine: Machine
     private(set) var state = State.connecting
     private(set) var home: String?
+    private(set) var agents: [Agent]?
     private(set) var sharesFiles = false
     private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []
@@ -47,6 +48,11 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored private(set) var redirects: WKContentRuleList?
     @ObservationIgnored var onTunnel: () -> Void = {}
     @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
+    @ObservationIgnored private(set) var codexUsage: CodexUsage?
+    @ObservationIgnored var onCodexUsage: () -> Void = {}
+    @ObservationIgnored private var standsByForLiveActivity = false
+    @ObservationIgnored var liveActivityClaim: () -> LiveActivityTokens? = { nil }
+    @ObservationIgnored var onLiveActivityTokens: (LiveActivityTokens) -> Void = { _ in }
     @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
@@ -334,6 +340,7 @@ final class MachineConnection: Identifiable {
     private func watch(_ socket: URLSessionWebSocketTask) async {
         while self.socket === socket {
             let sent = ContinuousClock.now
+            if state == .connected, standsByForLiveActivity, let claim = liveActivityClaim() { send(.liveActivityClaim(claim)) }
             socket.sendPing { [weak self] error in
                 guard error == nil else { return }
 
@@ -361,6 +368,8 @@ final class MachineConnection: Identifiable {
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }
+
+            standsByForLiveActivity = features?.contains(RemoteLiveActivityFeature.standbyName) == true
             guard !hasAskedForLibrary else { return }
 
             hasAskedForLibrary = true
@@ -386,6 +395,7 @@ final class MachineConnection: Identifiable {
             watchSimulators()
             if features?.contains(RemoteAccessFeature.name) == true { send(RemoteClientMessage.accessRequests) }
             if features?.contains(RemoteSessionUpdate.feature) == true { send(RemoteClientMessage.sessionUpdates) }
+            if features?.contains(RemoteCodexUsageFeature.name) == true { send(RemoteClientMessage.codexUsage) }
             guard features?.contains(TunnelFrame.feature) == true else { return }
 
             tunnel.isConnected = true
@@ -410,6 +420,13 @@ final class MachineConnection: Identifiable {
 
         case let .accessRequests(requests) where state == .connected:
             onAccessRequests(requests)
+
+        case let .codexUsage(usage):
+            codexUsage = usage
+            onCodexUsage()
+
+        case let .mac(.liveActivityTokens(tokens)):
+            onLiveActivityTokens(tokens)
 
         case let .mac(.answer(id, value)):
             calls.removeValue(forKey: id)?.resume(returning: value)
@@ -455,6 +472,7 @@ final class MachineConnection: Identifiable {
         if library.marksReceived >= marksSent { unconfirmedMarks = [:] }
         marks = library.marks.merging(unconfirmedMarks.filter { listed.contains($0.key) }) { $1 }
         if home != library.home { home = library.home }
+        if agents != library.agents { agents = library.agents }
         let pages = (library.pages ?? []).prefix(RemotePage.maxCount).filter { listed.contains($0.sessionID) && $0.link != nil }
         if self.pages != pages { self.pages = pages }
     }

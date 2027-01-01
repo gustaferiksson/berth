@@ -355,7 +355,7 @@ final class RemoteClient {
     }
 
     func seedDemo() {
-        defer { RemoteMacs.shared.sessionsChanged(of: self, isNew: false) }
+        defer { RemoteMacs.shared.sessionsChanged(of: self) }
         guard mac == Self.demoMacs.first else { return seedSecondDemoMac() }
 
         if UserDefaults.standard.bool(forKey: "snapshotDemoProjects") {
@@ -580,6 +580,7 @@ final class RemoteClient {
                 RemoteEntry(id: "p\(index)", kind: .prompt, text: "Turn \(index): check the feed after the last change and tell me what still jumps.", date: date),
                 RemoteEntry(id: "u\(index)", kind: .toolUse, text: "", toolID: "t\(index)", name: "Bash", command: "swift test --filter FeedTests\(index)", date: date.addingTimeInterval(5)),
                 RemoteEntry(id: "r\(index)", kind: .toolResult, text: "Test run with 12 tests passed", toolID: "t\(index)", name: "Bash", date: date.addingTimeInterval(9)),
+                RemoteEntry(id: "m\(index)", kind: .reply, text: "The tests pass, so the jump comes from the row’s identity.", date: date.addingTimeInterval(12)),
                 RemoteEntry(id: "e\(index)", kind: .toolUse, text: "", toolID: "e\(index)", name: "Edit", filePath: "/Projects/fieldnotes/Sources/Feed/FeedRow.swift", oldText: "let id = index", newText: "let id = entry.id", date: date.addingTimeInterval(20)),
                 RemoteEntry(id: "a\(index)", kind: .reply, text: "\(prose)\n\n- First check\n- Second check\n\n```swift\nlet id = entry.id\n```", date: date.addingTimeInterval(40)),
             ]
@@ -979,9 +980,7 @@ final class RemoteClient {
     }
 
     func loadUsage() {
-        guard features.contains(RemoteUsageFeature.name) else { return }
-
-        send(.usage)
+        if features.contains(RemoteUsageFeature.name) { send(.usage) }
         if features.contains(RemoteCodexUsageFeature.name) { send(.codexUsage) }
         if features.contains(RemoteAntigravityUsageFeature.name) { send(.antigravityUsage) }
     }
@@ -1399,7 +1398,7 @@ final class RemoteClient {
             self.groups = groups
             self.folders = folders
             self.features = features ?? []
-            RemoteMacs.shared.sessionsChanged(of: self, isNew: !previousFeatures.contains(RemoteLiveActivityFeature.name))
+            RemoteMacs.shared.sessionsChanged(of: self)
             if !self.features.contains(RemoteUsageFeature.name) { usage = nil }
             if !self.features.contains(RemoteCodexUsageFeature.name) { codexUsage = nil }
             if !self.features.contains(RemoteAntigravityUsageFeature.name) { antigravityUsage = nil }
@@ -1418,6 +1417,7 @@ final class RemoteClient {
             failures = 0
             loadUsage()
             loadAccessRequests()
+            RemoteMacs.shared.liveActivities.resendTokens()
             sendBlocked()
             if self.features.contains(RemoteSessionUpdate.feature) { send(.sessionUpdates) }
             if self.features.contains(RemotePushFeature.name) { enablePush() }

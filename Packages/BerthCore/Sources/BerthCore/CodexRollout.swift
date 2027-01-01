@@ -184,13 +184,16 @@ public enum CodexRollout {
         }
     }
 
-    public static func mode(of url: URL) -> String? {
+    public static func mode(of url: URL) -> ModeTracking? {
         guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 0,
               let handle = try? FileHandle(forReadingFrom: url)
         else { return nil }
 
         defer { try? handle.close() }
-        return tail(of: handle, size: size)?.last { $0.type == "turn_context" && $0.payload?.collaborationMode?.mode != nil }?.payload?.collaborationMode?.mode
+        guard let turn = tail(of: handle, size: size)?.last(where: { $0.type == "turn_context" && $0.payload?.collaborationMode?.mode != nil })?.payload else { return nil }
+
+        let working = turn.approvalPolicy == "never" ? "dontAsk" : turn.approvalsReviewer == "auto_review" ? "auto" : "default"
+        return ModeTracking(start: turn.collaborationMode?.mode == "plan" ? "plan" : working, cycle: PermissionModeCycle(fixedOrder: [working, "plan"]))
     }
 
     static func turnState(of url: URL) -> (isOpen: Bool, modified: Date, error: String?)? {
@@ -277,6 +280,8 @@ public enum CodexRollout {
             let effort: String?
             let threadSettings: Settings?
             let collaborationMode: CollaborationMode?
+            let approvalPolicy: String?
+            let approvalsReviewer: String?
             let info: CodexRollout.Info?
             let item: CodexTranscript.Item?
             let error: CodexTranscript.Failure?
@@ -284,6 +289,7 @@ public enum CodexRollout {
             enum CodingKeys: String, CodingKey {
                 case type, id, timestamp, cwd, originator, source, git, message, model, effort, info, item, error
                 case threadSource = "thread_source", threadSettings = "thread_settings", collaborationMode = "collaboration_mode"
+                case approvalPolicy = "approval_policy", approvalsReviewer = "approvals_reviewer"
             }
 
             init(from decoder: any Decoder) throws {
@@ -301,6 +307,8 @@ public enum CodexRollout {
                 effort = try? container.decode(String.self, forKey: .effort)
                 threadSettings = try? container.decode(Settings.self, forKey: .threadSettings)
                 collaborationMode = try? container.decode(CollaborationMode.self, forKey: .collaborationMode)
+                approvalPolicy = try? container.decode(String.self, forKey: .approvalPolicy)
+                approvalsReviewer = try? container.decode(String.self, forKey: .approvalsReviewer)
                 info = try? container.decode(CodexRollout.Info.self, forKey: .info)
                 item = try? container.decode(CodexTranscript.Item.self, forKey: .item)
                 error = try? container.decode(CodexTranscript.Failure.self, forKey: .error)

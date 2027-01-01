@@ -29,8 +29,27 @@ struct CodexModelsTests {
             #"{"type":"turn_context","payload":{"cwd":"/atlas","model":"fixture-first"}}"#,
         ]
         try Data(lines.joined(separator: "\n").utf8).write(to: url)
-        #expect(CodexRollout.mode(of: url) == "plan")
-        #expect(Harness.codex.modeTracking?.cycle.next(after: "default") == "plan")
-        #expect(Harness.codex.modeTracking?.cycle.next(after: "plan") == "default")
+        #expect(CodexRollout.mode(of: url)?.start == "plan")
+        #expect(Harness.codex.modeTracking?.cycle.next(after: "auto") == "plan")
+        #expect(Harness.codex.modeTracking?.cycle.next(after: "plan") == "auto")
+    }
+
+    @Test func namesTheModeByWhoApproves() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "rollout-approval-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let modes = [
+            #""approval_policy":"on-request","approvals_reviewer":"auto_review""#: "auto",
+            #""approval_policy":"on-request","approvals_reviewer":"user""#: "default",
+            #""approval_policy":"never""#: "dontAsk",
+        ]
+        for (fields, mode) in modes {
+            try Data(#"{"type":"turn_context","payload":{"cwd":"/atlas","model":"fixture-first",\#(fields),"collaboration_mode":{"mode":"default"}}}"#.utf8).write(to: url)
+            let tracking = try #require(CodexRollout.mode(of: url))
+
+            #expect(tracking.start == mode)
+            #expect(tracking.cycle.next(after: mode) == "plan")
+            #expect(tracking.cycle.next(after: "plan") == mode)
+        }
     }
 }

@@ -438,8 +438,8 @@ final class RemoteServer {
         case let .pushToken(token, isSandbox):
             push.register(token: token, isSandbox: isSandbox)
 
-        case let .liveActivityStartToken(token, isSandbox):
-            push.registerStartToken(token, isSandbox: isSandbox)
+        case let .liveActivityStartToken(token, isSandbox, isStandby):
+            push.registerStartToken(token, isSandbox: isSandbox, isStandby: isStandby == true)
 
         case let .liveActivityUpdateToken(token, isSandbox):
             push.registerUpdateToken(token, isSandbox: isSandbox)
@@ -510,6 +510,9 @@ final class RemoteServer {
 
             case .simulatorAction, .simulatorOpen, .simulatorShown, .simulatorInput, .simulatorClose:
                 simulators.handle(message, from: connection)
+
+            case let .liveActivityClaim(claim):
+                if let newer = push.standBy(for: claim) { send(try? JSONEncoder().encode(RemoteServerMessage.mac(.liveActivityTokens(newer))), to: connection) }
 
             case .marks:
                 clients[id]?.marksReceived += 1
@@ -965,13 +968,10 @@ final class RemoteServer {
     private func updateOptionalFeatures() {
         guard listener != nil else { return }
 
-        let features = if UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey) {
-            [RemoteUsageFeature.name]
-                + (store.isCodexEnabled ? [RemoteCodexUsageFeature.name] : [])
-                + (store.isAntigravityEnabled ? [RemoteAntigravityUsageFeature.name] : [])
-        } else {
-            [String]()
-        }
+        let showsUsage = UserDefaults.standard.bool(forKey: PlanUsageFetch.enabledKey)
+        let features = (showsUsage ? [RemoteUsageFeature.name] : [])
+            + (store.readsCodexUsage ? [RemoteCodexUsageFeature.name] : [])
+            + (showsUsage && store.isAntigravityEnabled ? [RemoteAntigravityUsageFeature.name] : [])
         if features != usageFeatures { usageFeatures = features }
         if push.isConfigured != isPushConfigured { isPushConfigured = push.isConfigured }
         guard RemoteTerminals.isShared != sharesTerminals else { return }
@@ -1070,7 +1070,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name] : []), projects: store.remoteProjects)
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature] + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
     }
 
     #if DEBUG
@@ -1318,6 +1318,7 @@ final class RemoteServer {
         let catalogDirectory = Store.claudeDirectory.appending(path: "cache/model-catalog")
         let modeCycle = store.permissionModeCycle
         let trackedMode = tab.flatMap { store.trackedMode(of: $0.id) }
+        let trackedCycle = tab.flatMap { store.modeTracking(of: $0.id)?.cycle }
         let previous = url == client.transcript ? client.activity : activities[url]?.activity ?? TranscriptActivity(scope: .sinceLastCompaction)
         let previousLogs = url == client.transcript ? client.agentLogs : activities[url]?.logs ?? [:]
         let defersActivity = harness.usesTranscriptActivity && url != client.transcript && activities[url] == nil
@@ -1339,7 +1340,7 @@ final class RemoteServer {
 
                     return RemoteApproval(call: call, waitingSince: session.statusUpdatedAt)
                 }
-                return (chunk, previous, previousLogs, RemoteActivity(tasks: tasks, context: context, approval: approval, permissionMode: trackedMode, permissionModes: trackedMode.flatMap { mode in harness.modeTracking?.cycle.reachable(from: mode) }))
+                return (chunk, previous, previousLogs, RemoteActivity(tasks: tasks, context: context, approval: approval, permissionMode: trackedMode, permissionModes: trackedMode.flatMap { trackedCycle?.reachable(from: $0) }))
             }
 
             let result = TranscriptActivity.report(url, previous: previous, logs: previousLogs, live: live, catalogDirectory: catalogDirectory, modeCycle: modeCycle)
@@ -1464,11 +1465,9 @@ final class RemoteServer {
             store.markUnread(sessionID)
 
         case .archive:
-            let live = store.liveBySession[sessionID]
-            let canClose = BerthServer.isThisProcess && live?.status == "idle" && store.tab(forSession: sessionID) != nil
-            guard live == nil || canClose else {
+            guard !["busy", "waiting"].contains(store.liveBySession[sessionID]?.status) else {
                 let harness = (store.sessionsByID[sessionID]?.agent ?? store.tab(forSession: sessionID)?.agent ?? .claude).harness
-                return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) is still running in this session, so it can’t be marked as done from here")), to: connection)
+                return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(harness.name) is working or waiting for an answer, so the session wasn’t marked as done")), to: connection)
             }
 
             store.archive(sessionID)
@@ -1613,9 +1612,13 @@ final class RemoteServer {
         guard let sessionID else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) hasn’t started the session yet. It may be waiting for an answer on your Mac.")), to: connection) }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.opened(sessionID: sessionID)), to: connection)
-        guard !startsOnFirstMessage, !start.prompt.isEmpty else { return }
+        guard !startsOnFirstMessage else { return }
+        guard start.prompt.isEmpty else { return await submit(start.prompt, attachments: [], in: sessionID, from: connection) }
 
-        await submit(start.prompt, attachments: [], in: sessionID, from: connection)
+        for _ in 0..<50 where store.liveBySession[sessionID] == nil { try? await Task.sleep(for: .milliseconds(200)) }
+        guard store.liveBySession[sessionID] == nil, store.tab(forSession: sessionID) != nil else { return }
+
+        send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) hasn’t started the session yet. It may be waiting for an answer on your Mac.")), to: connection)
     }
 
     private func send(_ data: Data?, to connection: NWConnection, as label: String? = nil) {

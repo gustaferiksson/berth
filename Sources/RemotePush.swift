@@ -12,15 +12,12 @@ final class RemotePush {
     static let mutesKey = "remotePushMutes"
     private static let logsInsteadOfSending = Snapshot.output != nil
 
-    struct Device: Codable, Equatable {
-        let token: String
-        let isSandbox: Bool
-    }
-
-    private(set) var devices: [Device]
+    private(set) var devices: [PushDevice]
     @ObservationIgnored private var mutes: PushMutes
-    @ObservationIgnored private var startDevice: Device?
-    @ObservationIgnored private var updateDevice: Device?
+    @ObservationIgnored private var tokens = LiveActivityTokens()
+    @ObservationIgnored private var isStandby = false
+    @ObservationIgnored private var claimedUntil: Date?
+    @ObservationIgnored private var takeover: Task<Void, Never>?
     @ObservationIgnored private var tracker = LiveActivityTracker()
     @ObservationIgnored private var planner = LiveActivityPushPlanner()
     @ObservationIgnored private var steps: [String: LiveStep] = [:]
@@ -32,7 +29,7 @@ final class RemotePush {
 
     init(store: Store) {
         self.store = store
-        devices = UserDefaults.standard.data(forKey: Self.devicesKey).flatMap { try? JSONDecoder().decode([Device].self, from: $0) } ?? []
+        devices = UserDefaults.standard.data(forKey: Self.devicesKey).flatMap { try? JSONDecoder().decode([PushDevice].self, from: $0) } ?? []
         mutes = UserDefaults.standard.data(forKey: Self.mutesKey).flatMap { try? JSONDecoder().decode(PushMutes.self, from: $0) } ?? PushMutes()
     }
 
@@ -59,25 +56,73 @@ final class RemotePush {
     func register(token: String, isSandbox: Bool) {
         guard APNs.isValidDeviceToken(token) else { return }
 
-        let device = Device(token: token.lowercased(), isSandbox: isSandbox)
+        let device = PushDevice(token: token.lowercased(), isSandbox: isSandbox)
         guard devices.last != device else { return }
 
         devices = Array((devices.filter { $0.token != device.token } + [device]).suffix(APNs.maxDevices))
         save()
     }
 
-    func registerStartToken(_ token: String, isSandbox: Bool) {
+    func registerStartToken(_ token: String, isSandbox: Bool, isStandby: Bool) {
         guard APNs.isValidDeviceToken(token) else { return }
 
-        startDevice = Device(token: token.lowercased(), isSandbox: isSandbox)
+        self.isStandby = isStandby
+        if !isStandby { claimedUntil = nil }
+        let device = PushDevice(token: token.lowercased(), isSandbox: isSandbox)
+        if tokens.start != device {
+            tokens.start = device
+            tokens.changedAt = .now
+        }
         syncActivities()
     }
 
     func registerUpdateToken(_ token: String, isSandbox: Bool) {
         guard APNs.isValidDeviceToken(token) else { return }
 
-        updateDevice = Device(token: token.lowercased(), isSandbox: isSandbox)
+        let device = PushDevice(token: token.lowercased(), isSandbox: isSandbox)
+        if tokens.update != device {
+            tokens.update = device
+            tokens.changedAt = .now
+        }
         planner.updateTokenArrived()
+        syncActivities()
+    }
+
+    private var writesActivity: Bool { claimedUntil.map { $0 < .now } ?? !isStandby }
+
+    var claim: LiveActivityTokens? {
+        guard !isStandby, writesActivity, tokens.start != nil || tokens.update != nil, isConfigured else { return nil }
+
+        return tokens
+    }
+
+    /// Returns this Mac's own tokens when the phone gave it newer ones.
+    func standBy(for claim: LiveActivityTokens) -> LiveActivityTokens? {
+        claimedUntil = .now + LiveActivityTokens.claimLifetime
+        wake?.cancel()
+        wake = nil
+        takeover?.cancel()
+        takeover = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(LiveActivityTokens.claimLifetime + 1))
+            guard !Task.isCancelled else { return }
+
+            self?.syncActivities()
+        }
+        planner.activityEnded()
+        tracker = LiveActivityTracker()
+        guard claim.changedAt < tokens.changedAt else {
+            tokens = claim
+            return nil
+        }
+
+        return tokens
+    }
+
+    func adopt(_ newer: LiveActivityTokens) {
+        guard newer.changedAt > tokens.changedAt else { return }
+
+        if newer.update != tokens.update { planner.activityEnded() }
+        tokens = newer
         syncActivities()
     }
 
@@ -85,15 +130,20 @@ final class RemotePush {
         wake?.cancel()
         wake = nil
         if (planner.lastSent?.active ?? 0) > 0 { isDismissed = true }
-        updateDevice = nil
+        tokens.update = nil
+        tokens.changedAt = .now
         planner.activityEnded()
     }
 
     func syncActivities() {
         wake?.cancel()
         wake = nil
+        guard writesActivity else { return }
+
         let sources = store.liveBySession.compactMap { id, live -> LiveActivityState.Source? in
-            guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote), !MachinePath.isElsewhere(session.cwd) else { return nil }
+            guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote),
+                  !MachinePath.isElsewhere(session.cwd) || store.machines.connection(for: session.cwd)?.state == .connected
+            else { return nil }
 
             let since = live.statusUpdatedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
             return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor, isCompacting: live.isCompacting, statusSince: since, step: steps[id]?.phrase)
@@ -101,7 +151,7 @@ final class RemotePush {
         let busy = Set(sources.filter { $0.status == "busy" }.map(\.id))
         let known = Set(sources.map(\.id))
         steps = steps.filter { known.contains($0.key) }
-        if !Self.logsInsteadOfSending, startDevice != nil || updateDevice != nil {
+        if !Self.logsInsteadOfSending, tokens.start != nil || tokens.update != nil {
             for id in busy where !readingSteps.contains(id) {
                 guard let session = store.sessionsByID[id],
                       let read = session.agent.harness.readTranscript,
@@ -131,8 +181,8 @@ final class RemotePush {
         let state = tracker.state(from: sources, now: now)
         guard let state, state.active > 0 else {
             isDismissed = false
-            if let state, updateDevice != nil {
-                if planner.action(for: state, hasUpdateToken: true, hasStartToken: false, now: now) == .update { updateDevice.map { sendActivity(.update, state, to: $0) } }
+            if let state, let device = tokens.update {
+                if planner.action(for: state, hasUpdateToken: true, hasStartToken: false, now: now) == .update { sendActivity(.update, state, to: device) }
 
                 wake = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(LiveActivityState.doneVisible + 1))
@@ -144,22 +194,23 @@ final class RemotePush {
             }
             let final = state ?? planner.lastSent ?? .init(rows: [], active: 0, attention: 0)
             planner.activityEnded()
-            guard let updateDevice else { return }
+            guard let device = tokens.update else { return }
 
-            sendActivity(.end, final, to: updateDevice)
-            self.updateDevice = nil
+            sendActivity(.end, final, to: device)
+            tokens.update = nil
+            tokens.changedAt = .now
             return
         }
         guard !isDismissed else { return }
 
-        if let action = planner.action(for: state, hasUpdateToken: updateDevice != nil, hasStartToken: startDevice != nil, now: now) {
+        if let action = planner.action(for: state, hasUpdateToken: tokens.update != nil, hasStartToken: tokens.start != nil, now: now) {
             switch action {
-            case .update: updateDevice.map { sendActivity(.update, state, to: $0) }
-            case .start: startDevice.map { sendActivity(.start, state, to: $0) }
+            case .update: tokens.update.map { sendActivity(.update, state, to: $0) }
+            case .start: tokens.start.map { sendActivity(.start, state, to: $0) }
             }
         }
 
-        guard updateDevice != nil, let due = planner.nextDue(now: now) else { return }
+        guard tokens.update != nil, let due = planner.nextDue(now: now) else { return }
 
         let delay = max(1, due.timeIntervalSince(now))
         wake = Task { [weak self] in
@@ -206,7 +257,7 @@ final class RemotePush {
         return outcomes
     }
 
-    private func sendActivity(_ event: LiveActivityEvent, _ state: LiveActivityState, to device: Device) {
+    private func sendActivity(_ event: LiveActivityEvent, _ state: LiveActivityState, to device: PushDevice) {
         if Self.logsInsteadOfSending { print("would push live activity \(event.rawValue) active \(state.active) attention \(state.attention) rows \(state.rows.map { "\($0.title) \($0.phase.rawValue)" })") }
         guard !Self.logsInsteadOfSending, isConfigured else { return }
 
@@ -233,12 +284,12 @@ final class RemotePush {
                 case .unregistered:
                     let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
                     reason = body?["reason"] as? String ?? "Unregistered"
-                    if updateDevice == device {
-                        updateDevice = nil
+                    if tokens.update == device {
+                        tokens.update = nil
                         wake?.cancel()
                         wake = nil
                     }
-                    if startDevice == device { startDevice = nil }
+                    if tokens.start == device { tokens.start = nil }
                 }
             } catch {
                 status = 0
@@ -249,7 +300,7 @@ final class RemotePush {
         }
     }
 
-    private func send(_ alert: PushAlert, sessionID: String, title: String, jwt: String, to device: Device) async -> APNsOutcome {
+    private func send(_ alert: PushAlert, sessionID: String, title: String, jwt: String, to device: PushDevice) async -> APNsOutcome {
         do {
             let request = try APNs.request(deviceToken: device.token, isSandbox: device.isSandbox, jwt: jwt, sessionID: sessionID, title: title, alert: alert)
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -274,7 +325,7 @@ final class RemotePush {
         return value
     }
 
-    private func forget(_ device: Device) {
+    private func forget(_ device: PushDevice) {
         devices.removeAll { $0 == device }
         mutes.forget(device.token)
         save()

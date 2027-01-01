@@ -286,10 +286,11 @@ public enum CodexTranscript {
     static func imageData(_ source: String) -> Data? {
         if source.hasPrefix("data:") { return source.firstIndex(of: ",").flatMap { Data(base64Encoded: String(source[source.index(after: $0)...])) } }
 
-        let size = (try? FileManager.default.attributesOfItem(atPath: source))?[.size] as? Int
-        guard TranscriptImages.isImagePath(source), let size, size <= RemoteImagesFeature.maxSourceBytes else { return nil }
+        let url = URL(string: source).flatMap { $0.isFileURL ? $0 : nil } ?? URL(filePath: source)
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int
+        guard TranscriptImages.isImagePath(url.path), let size, size <= RemoteImagesFeature.maxSourceBytes else { return nil }
 
-        return try? Data(contentsOf: URL(filePath: source))
+        return try? Data(contentsOf: url)
     }
 
     public static func image(id: String, variant: RemoteImageVariant, in transcript: URL, line _: Range<Int>?) -> Data? {
@@ -397,7 +398,8 @@ public enum CodexTranscript {
                 entries.append(notice)
                 continue
             }
-            if record.type == "event_msg", type == "item_completed", item?.type == "ImageView", let path = item?.path {
+            if record.type == "event_msg", type == "item_completed", item?.type == "ImageView", let source = item?.path {
+                let path = URL(string: source).flatMap { $0.isFileURL ? $0.path : nil } ?? source
                 entries.append(RemoteEntry(id: "\(id)-use", kind: .toolUse, text: "", toolID: id, name: "ViewImage", filePath: String(path.prefix(TranscriptTail.maxText)), date: date))
                 entries.append(RemoteEntry(id: "\(id)-result", kind: .toolResult, text: "", toolID: id, date: date, imageRefs: [RemoteImageRef(id: "\(id)#file", bytes: 0)]))
                 continue

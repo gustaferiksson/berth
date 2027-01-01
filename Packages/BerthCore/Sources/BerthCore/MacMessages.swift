@@ -1,5 +1,15 @@
 import Foundation
 
+public struct LiveActivityTokens: Codable, Equatable, Sendable {
+    public static let claimLifetime: TimeInterval = 90
+
+    public var start: PushDevice?
+    public var update: PushDevice?
+    public var changedAt = Date.distantPast
+
+    public init() {}
+}
+
 /// What one Mac's Berth asks another's.
 public enum MacClientMessage: Codable, Sendable {
     case library
@@ -21,6 +31,8 @@ public enum MacClientMessage: Codable, Sendable {
     case request(id: UUID, chunk: Data, isLast: Bool)
     case watch(id: UUID, paths: [String], latency: TimeInterval)
     case unwatch(id: UUID)
+    /// The sender writes the Lock Screen activity, until `LiveActivityTokens.claimLifetime` after its last claim.
+    case liveActivityClaim(LiveActivityTokens)
 }
 
 public enum MacServerMessage: Codable, Sendable {
@@ -37,4 +49,6 @@ public enum MacServerMessage: Codable, Sendable {
     /// Comes before the answer. A nil answer after a part means the part is a `ReviewGitError`.
     case part(id: UUID, data: Data)
     case changed(id: UUID, paths: [String])
+    /// Answers a claim whose tokens are older.
+    case liveActivityTokens(LiveActivityTokens)
 }

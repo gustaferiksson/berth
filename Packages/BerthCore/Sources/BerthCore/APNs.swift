@@ -40,6 +40,16 @@ public enum APNsOutcome: Equatable, Sendable {
     case rejected(String)
 }
 
+public struct PushDevice: Codable, Equatable, Sendable {
+    public let token: String
+    public let isSandbox: Bool
+
+    public init(token: String, isSandbox: Bool) {
+        self.token = token
+        self.isSandbox = isSandbox
+    }
+}
+
 public enum APNs {
     public static let topic = "dev.gustaf.berth.remote"
     public static let maxDevices = 20
@@ -92,7 +102,7 @@ public enum APNs {
 
         case .update: aps["stale-date"] = timestamp + LiveActivityState.staleAfter
 
-        case .end: aps["dismissal-date"] = timestamp + LiveActivityState.dismissAfter
+        case .end: aps["dismissal-date"] = timestamp
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

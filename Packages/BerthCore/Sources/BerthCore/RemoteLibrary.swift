@@ -108,8 +108,10 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
     public let marksReceived: Int
     /// Nil from a Berth that doesn't send them yet.
     public let pages: [RemotePage]?
+    /// The agents a session can start with there. Nil from a Berth that doesn't send them yet.
+    public let agents: [Agent]?
 
-    public init(home: String, sessionIDs: [String], changed: [SessionSummary], live: [LiveSession], compacting: [String], tabs: [RemoteTab], marks: [String: SessionMarks], roots: [String: String], repositories: [String: String], marksReceived: Int = 0, pages: [RemotePage]? = nil) {
+    public init(home: String, sessionIDs: [String], changed: [SessionSummary], live: [LiveSession], compacting: [String], tabs: [RemoteTab], marks: [String: SessionMarks], roots: [String: String], repositories: [String: String], marksReceived: Int = 0, pages: [RemotePage]? = nil, agents: [Agent]? = nil) {
         self.home = home
         self.sessionIDs = sessionIDs
         self.changed = changed
@@ -121,6 +123,7 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
         self.repositories = repositories
         self.marksReceived = marksReceived
         self.pages = pages
+        self.agents = agents
     }
 
     public func located(on machine: String) -> Self {
@@ -147,7 +150,8 @@ public struct RemoteLibrary: Codable, Sendable, Equatable {
             roots: Dictionary(roots.map { (place($0.key), place($0.value)) }) { first, _ in first },
             repositories: Dictionary(repositories.map { (place($0.key), $0.value) }) { first, _ in first },
             marksReceived: marksReceived,
-            pages: pages
+            pages: pages,
+            agents: agents
         )
     }
 }

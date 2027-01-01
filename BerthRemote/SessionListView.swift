@@ -26,7 +26,8 @@ struct SessionListView: View {
     @State private var keyboard = KeyboardTarget<SessionListCommand>()
 
     var body: some View {
-        let offersItems = macs.primary?.features.contains(RemoteItemFeature.name) == true
+        let isPrimaryAway = macs.primary?.state != .connected && macs.clients.contains { $0.state == .connected }
+        let offersItems = isPrimaryAway || macs.primary?.features.contains(RemoteItemFeature.name) == true
         let hasDetail = selection != nil || item != nil || project != nil
         let shownSessionID = item == nil ? selection : nil
         let canStartSession = macs.clients.contains(where: \.canStartSession)
@@ -75,7 +76,6 @@ struct SessionListView: View {
             }
             .sheet(isPresented: $isShowingUsage) {
                 UsageSheet()
-                    .environment(macs.primary)
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
@@ -207,10 +207,9 @@ struct SessionListView: View {
                     }
                 }
             }
-            if !isFiltering, let primary = macs.primary, !primary.usageGroups(at: .now).isEmpty {
+            if !isFiltering, !macs.usageGroups(at: .now).isEmpty {
                 Section {
                     UsageCard { isShowingUsage = true }
-                        .environment(primary)
                 }
             }
             if !isFiltering {
@@ -551,6 +550,7 @@ struct SessionRow: View {
         let agent = (session.agent ?? .legacyClaude).name
         let hasTriage = client.features.contains(RemoteTriageFeature.name)
         let isDone = groupID == RemoteTriageFeature.doneGroupID
+        let canMarkDone = !["busy", "waiting"].contains(session.status)
         let isSnoozed = groupID == RemoteTriageFeature.snoozedGroupID
         let toggleFlag = session.isFlagged == true ? RemoteSessionAction.unflag : .flag
         let isCard = ["attention", "active", "recent:active"].contains(groupID)
@@ -584,7 +584,7 @@ struct SessionRow: View {
             if isDone, hasTriage {
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
                     .tint(.green)
-            } else if session.status == nil {
+            } else if canMarkDone {
                 Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
                     .tint(.green)
             }
@@ -625,7 +625,7 @@ struct SessionRow: View {
             if isDone, hasTriage {
                 Divider()
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
-            } else if session.status == nil {
+            } else if canMarkDone {
                 Divider()
                 Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
             }
@@ -860,7 +860,7 @@ private struct NewSessionSheet: View {
 
     var body: some View {
         let clients = macs.clients.filter(\.canStartSession)
-        if let client = clients.first(where: { $0.mac.id == macID }) ?? clients.first ?? macs.primary {
+        if let client = clients.first(where: { $0.mac.id == macID }) ?? clients.first(where: { $0 === macs.primary }) ?? clients.first ?? macs.primary {
             NewSessionView(macs: clients.map(\.mac), macID: Binding { client.mac.id } set: { macID = $0 })
                 .environment(client)
         }

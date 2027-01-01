@@ -134,7 +134,7 @@ struct UsageBar: View {
             .frame(width: 52, height: 52)
 
             if showsPercentages {
-                HStack(spacing: 8) {
+                HStack(spacing: 4) {
                     ForEach(windows) { window in
                         VStack(spacing: 0) {
                             Text("\(window.usedPercent)%")
@@ -147,11 +147,13 @@ struct UsageBar: View {
                         }
                     }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
         }
         .opacity(group.staleSince == nil ? 1 : 0.5)
         .padding(.vertical, 8)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 2)
         .frame(minWidth: 0, maxWidth: .infinity)
         .glassEffect(.regular, in: .rect(cornerRadius: 14))
         .help(details.help)
