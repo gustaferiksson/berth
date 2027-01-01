@@ -1196,7 +1196,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case subagentTranscript(sessionID: String, taskID: String)
     case stopTask(sessionID: String, taskID: String)
     case pushToken(token: String, isSandbox: Bool)
-    case liveActivityStartToken(token: String, isSandbox: Bool)
+    case liveActivityStartToken(token: String, isSandbox: Bool, isStandby: Bool?)
     case liveActivityUpdateToken(token: String, isSandbox: Bool)
     case liveActivityEnded
     case pushPreferences(token: String, muted: [String])

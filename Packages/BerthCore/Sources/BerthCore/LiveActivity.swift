@@ -2,6 +2,7 @@ import Foundation
 
 public nonisolated enum RemoteLiveActivityFeature {
     public static let name = "liveActivityOverview"
+    public static let standbyName = "liveActivityStandby"
 }
 
 public nonisolated struct LiveActivityState: Codable, Sendable, Hashable {

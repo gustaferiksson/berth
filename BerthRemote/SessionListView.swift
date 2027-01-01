@@ -25,7 +25,8 @@ struct SessionListView: View {
     @State private var keyboard = KeyboardTarget<SessionListCommand>()
 
     var body: some View {
-        let offersItems = macs.primary?.features.contains(RemoteItemFeature.name) == true
+        let isPrimaryAway = macs.primary?.state != .connected && macs.clients.contains { $0.state == .connected }
+        let offersItems = isPrimaryAway || macs.primary?.features.contains(RemoteItemFeature.name) == true
         let hasDetail = selection != nil || item != nil
         let shownSessionID = item == nil ? selection : nil
         let canStartSession = macs.clients.contains(where: \.canStartSession)
@@ -834,7 +835,7 @@ private struct NewSessionSheet: View {
 
     var body: some View {
         let clients = macs.clients.filter(\.canStartSession)
-        if let client = clients.first(where: { $0.mac.id == macID }) ?? clients.first ?? macs.primary {
+        if let client = clients.first(where: { $0.mac.id == macID }) ?? clients.first(where: { $0 === macs.primary }) ?? clients.first ?? macs.primary {
             NewSessionView(macs: clients.map(\.mac), macID: Binding { client.mac.id } set: { macID = $0 })
                 .environment(client)
         }

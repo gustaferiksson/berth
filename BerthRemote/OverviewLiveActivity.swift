@@ -15,9 +15,9 @@ final class OverviewLiveActivity {
     private var followed: Set<String> = []
     private var observers: [Task<Void, Never>] = []
     private static let refreshAfter: TimeInterval = 60
-    private let send: (RemoteClientMessage) -> Void
+    private let send: (_ message: (_ isStandby: Bool) -> RemoteClientMessage) -> Void
 
-    init(send: @escaping (RemoteClientMessage) -> Void) {
+    init(send: @escaping (_ message: (_ isStandby: Bool) -> RemoteClientMessage) -> Void) {
         self.send = send
         observers = [
             Task { [weak self] in
@@ -90,7 +90,7 @@ final class OverviewLiveActivity {
     }
 
     func resendTokens() {
-        if let startToken { send(.liveActivityStartToken(token: startToken, isSandbox: RemoteClient.isSandboxBuild)) }
+        if let startToken { register(startToken: startToken) }
         reportUpdateToken()
     }
 
@@ -124,19 +124,20 @@ final class OverviewLiveActivity {
 
     private func register(startToken token: String) {
         startToken = token
-        send(.liveActivityStartToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
+        send { .liveActivityStartToken(token: token, isSandbox: RemoteClient.isSandboxBuild, isStandby: $0) }
     }
 
     private func register(updateToken token: String, of id: String) {
         updateTokens[id] = token
         if keptID == nil { keptID = id }
         if keptID == id { reportUpdateToken() }
+        RemoteMacs.shared.connectInBackground()
     }
 
     private func reportUpdateToken() {
         guard let keptID, let token = updateTokens[keptID] else { return }
 
-        send(.liveActivityUpdateToken(token: token, isSandbox: RemoteClient.isSandboxBuild))
+        send { _ in .liveActivityUpdateToken(token: token, isSandbox: RemoteClient.isSandboxBuild) }
     }
 
     // The Mac pushes updates to one token and starts a new activity when it has none, so at most one activity may exist and its token is the one reported.
@@ -168,7 +169,7 @@ final class OverviewLiveActivity {
             return
         }
         if byUser, (lastState?.active ?? 0) > 0 { isDismissed = true }
-        send(.liveActivityEnded)
+        send { _ in .liveActivityEnded }
     }
 
     // ActivityKit can deadlock when a subscription starts while a token arrives, which must not freeze the main thread.

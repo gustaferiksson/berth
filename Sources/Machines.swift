@@ -55,6 +55,8 @@ final class Machines {
             store.codexUsageReadAt = .distantPast
             Task { await store.refreshCodexUsage() }
         }
+        connection.liveActivityClaim = { [weak self] in self?.store.remote.push.claim }
+        connection.onLiveActivityTokens = { [weak self] in self?.store.remote.push.adopt($0) }
         connections.append(connection)
         connection.connect()
     }

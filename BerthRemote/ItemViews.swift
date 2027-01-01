@@ -84,7 +84,9 @@ struct ItemBrowser: View {
         }
         .listStyle(.sidebar)
         .overlay {
-            if list == nil || list?.phase == .loading, list?.items.isEmpty ?? true {
+            if client.state != .connected, list?.items.isEmpty ?? true {
+                ContentUnavailableView("\(client.mac.name) Isn’t Connected", systemImage: "desktopcomputer", description: Text("Issues and PRs come from your primary Mac."))
+            } else if list == nil || list?.phase == .loading, list?.items.isEmpty ?? true {
                 ProgressView()
             } else if list?.phase == .failed, list?.items.isEmpty == true {
                 ContentUnavailableView("Couldn’t List Items", systemImage: "exclamationmark.circle", description: Text("Your Mac couldn’t reach GitHub with the GitHub CLI (gh)."))

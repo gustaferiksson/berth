@@ -40,6 +40,16 @@ public enum APNsOutcome: Equatable, Sendable {
     case rejected(String)
 }
 
+public struct PushDevice: Codable, Equatable, Sendable {
+    public let token: String
+    public let isSandbox: Bool
+
+    public init(token: String, isSandbox: Bool) {
+        self.token = token
+        self.isSandbox = isSandbox
+    }
+}
+
 public enum APNs {
     public static let topic = "dev.gustaf.berth.remote"
     public static let maxDevices = 20

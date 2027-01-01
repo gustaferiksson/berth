@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import WidgetKit
 
 struct RemoteMac: Codable, Identifiable, Hashable {
@@ -25,9 +26,17 @@ struct RemoteMac: Codable, Identifiable, Hashable {
 final class RemoteMacs {
     static let shared = RemoteMacs()
     private static let storageKey = "remoteMacs"
+    private static let primaryKey = "primaryMac"
 
     private(set) var clients: [RemoteClient] = []
     private(set) var groups: [RemoteGroup] = []
+    var primaryID = UserDefaults.standard.string(forKey: primaryKey) {
+        didSet {
+            UserDefaults.standard.set(primaryID, forKey: Self.primaryKey)
+            liveActivities.resendTokens()
+        }
+    }
+
     private var owners: [String: RemoteMac.ID] = [:]
     private var openedOn: [String: RemoteMac.ID] = [:]
     var openedSessionID: String?
@@ -35,8 +44,11 @@ final class RemoteMacs {
         didSet { for client in clients { client.sendPushToken() } }
     }
 
-    // A Lock Screen activity has one update token, so only one Mac may push to it.
-    @ObservationIgnored private(set) lazy var liveActivities = OverviewLiveActivity { [weak self] message in self?.clients.first?.send(message) }
+    @ObservationIgnored private(set) lazy var liveActivities = OverviewLiveActivity { [weak self] message in
+        guard let self else { return }
+
+        for client in clients where client === liveActivityMac || client.features.contains(RemoteLiveActivityFeature.standbyName) { client.send(message(client !== liveActivityMac)) }
+    }
 
     private init() {
         let defaults = UserDefaults.standard
@@ -56,7 +68,14 @@ final class RemoteMacs {
     }
 
     /// The Mac for what isn't tied to a session, such as issues.
-    var primary: RemoteClient? { clients.first { $0.state == .connected } ?? clients.first }
+    var primary: RemoteClient? { clients.first { $0.mac.id == primaryID } ?? clients.first }
+
+    // A Lock Screen activity has one update token, so only one Mac may push to it.
+    private var liveActivityMac: RemoteClient? {
+        guard let primary, !primary.features.isEmpty, !primary.features.contains(RemotePushFeature.name) else { return primary }
+
+        return clients.first { $0.features.contains(RemotePushFeature.name) } ?? primary
+    }
 
     func client(for sessionID: String) -> RemoteClient? {
         guard clients.count > 1 else { return clients.first }
@@ -74,7 +93,8 @@ final class RemoteMacs {
 
         clients.append(client)
         save()
-        sessionsChanged(of: client, isNew: true)
+        sessionsChanged(of: client)
+        liveActivities.resendTokens()
         return nil
     }
 
@@ -91,7 +111,7 @@ final class RemoteMacs {
         save()
         merge()
         shareOverview(of: clients.filter { $0.state == .connected })
-        if !clients.isEmpty { liveActivities.resendTokens() }
+        liveActivities.resendTokens()
     }
 
     func resume() {
@@ -101,6 +121,19 @@ final class RemoteMacs {
     func suspend() {
         for client in clients { client.suspend() }
         liveActivities.pause()
+    }
+
+    /// A Mac that starts the Lock Screen activity wakes the app in the background, where it has to hand over the update token.
+    func connectInBackground() {
+        guard UIApplication.shared.applicationState == .background, clients.allSatisfy({ $0.state != .connected }) else { return }
+
+        let work = UIApplication.shared.beginBackgroundTask()
+        resume()
+        Task {
+            try? await Task.sleep(for: .seconds(10))
+            if UIApplication.shared.applicationState == .background { suspend() }
+            UIApplication.shared.endBackgroundTask(work)
+        }
     }
 
     func refresh() async {
@@ -130,10 +163,9 @@ final class RemoteMacs {
         openedSessionID = id
     }
 
-    func sessionsChanged(of client: RemoteClient, isNew: Bool) {
+    func sessionsChanged(of client: RemoteClient) {
         merge()
         shareOverview(of: clients.filter { $0 === client || $0.state == .connected })
-        if isNew, client === clients.first, client.features.contains(RemoteLiveActivityFeature.name) { liveActivities.resendTokens() }
     }
 
     private func save() {
@@ -151,7 +183,7 @@ final class RemoteMacs {
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
         }
         if clients.isEmpty || reachable.contains(where: { $0.features.contains(RemoteLiveActivityFeature.name) }) {
-            liveActivities.sync(groups: shown, hasPush: clients.first?.features.contains(RemotePushFeature.name) == true)
+            liveActivities.sync(groups: shown, hasPush: clients.contains { $0.features.contains(RemotePushFeature.name) })
         }
     }
 
