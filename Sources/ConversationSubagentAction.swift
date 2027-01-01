@@ -21,6 +21,7 @@ struct ConversationAgentButton<Content: View>: View {
     var taskID: String?
     var delegateID: Tab.ID?
     var terminalID: Tab.ID?
+    var cornerRadius = 8.0
     @ViewBuilder let content: () -> Content
 
     @Environment(\.openAgentConversation) private var open
@@ -40,7 +41,7 @@ struct ConversationAgentButton<Content: View>: View {
                 content()
                     .contentShape(.rect)
             }
-            .buttonStyle(PopoverRowButtonStyle())
+            .buttonStyle(PopoverRowButtonStyle(cornerRadius: cornerRadius))
             .focusEffectDisabled(beforeOpen != nil)
             .accessibilityLabel("Open agent conversation for \(title)")
             .help("Open agent conversation")
@@ -57,7 +58,7 @@ struct ConversationAgentButton<Content: View>: View {
                 content()
                     .contentShape(.rect)
             }
-            .buttonStyle(PopoverRowButtonStyle())
+            .buttonStyle(PopoverRowButtonStyle(cornerRadius: cornerRadius))
             .focusEffectDisabled()
             .accessibilityLabel(terminalID == nil ? "Show \(title) in Background Tasks" : "Show terminal \(title)")
             .help(terminalID == nil ? "Show in Background Tasks" : "Show Terminal")
@@ -84,8 +85,10 @@ struct PopoverRowHover: ViewModifier {
 }
 
 struct PopoverRowButtonStyle: ButtonStyle {
+    var cornerRadius = 8.0
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0), in: .rect(cornerRadius: 8))
+            .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0), in: .rect(cornerRadius: cornerRadius))
     }
 }

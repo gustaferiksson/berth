@@ -914,7 +914,7 @@ struct ConversationTaskRow: View {
         let symbol = isStopped ? "stop.circle" : isError ? "xmark.circle" : isAgent ? "person.2" : "terminal"
         let foreground = call.result?.date.flatMap { end in call.use.date.map { end.timeIntervalSince($0) } }.flatMap { $0 > 0 && !call.isAsyncLaunch && isAgent ? $0 : nil }
 
-        ConversationAgentButton(isAgent: isAgent, agentID: call.agentID, toolUseID: call.use.toolID, title: title) {
+        ConversationAgentButton(isAgent: isAgent, agentID: call.agentID, toolUseID: call.use.toolID, title: title, cornerRadius: 16) {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
                     .font(.system(size: 13, weight: .medium))
@@ -942,7 +942,6 @@ struct ConversationTaskRow: View {
             .background(theme.foreground.opacity(0.05), in: .rect(cornerRadius: 16))
             .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.foreground.opacity(0.08)) }
             .accessibilityElement(children: .combine)
-            .padding(.leading, markerWidth)
             .contextMenu {
                 Button("Copy Title") { copyToPasteboard(title) }
                 if let (background, mode) = stoppable { Button(mode.title, systemImage: "stop.fill") { store.stopSubagent(background) } }
@@ -957,6 +956,7 @@ struct ConversationTaskRow: View {
                     .padding(.trailing, 14)
             }
         }
+        .padding(.leading, markerWidth)
     }
 
     private var agentStatus: SessionBackgroundTask.Status? {
