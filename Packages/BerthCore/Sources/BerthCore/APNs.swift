@@ -92,7 +92,7 @@ public enum APNs {
 
         case .update: aps["stale-date"] = timestamp + LiveActivityState.staleAfter
 
-        case .end: aps["dismissal-date"] = timestamp + LiveActivityState.dismissAfter
+        case .end: aps["dismissal-date"] = timestamp
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

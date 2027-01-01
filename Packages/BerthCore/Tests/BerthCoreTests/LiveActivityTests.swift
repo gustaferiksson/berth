@@ -178,7 +178,7 @@ struct LiveActivityTests {
         #expect(update.url?.host() == "api.push.apple.com")
         #expect(updateAPS["stale-date"] as? Int == 1_700_000_000 + LiveActivityState.staleAfter)
         #expect(updateAPS["alert"] == nil && updateAPS["attributes-type"] == nil)
-        #expect(endAPS["dismissal-date"] as? Int == 1_700_000_000 + LiveActivityState.dismissAfter)
+        #expect(endAPS["dismissal-date"] as? Int == 1_700_000_000)
         #expect(endAPS["stale-date"] == nil)
         #expect(throws: URLError.self) { try APNs.liveActivityRequest(deviceToken: "../x", isSandbox: false, jwt: "j", event: .end, state: state, now: now) }
     }
