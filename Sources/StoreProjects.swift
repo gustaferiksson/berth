@@ -61,7 +61,7 @@ extension Store {
             return nil
         }
         guard UserDefaults.standard.bool(forKey: ControlService.enabledKey) else {
-            projectErrors[project.id] = "Turn on Agent Control in Settings to continue."
+            projectErrors[project.id] = BerthServer.isThisProcess ? "Agent Control is off. Run “defaults write dev.gustaf.berth controlEnabled -bool true” on that Mac and restart berth-server." : "Turn on Agent Control in Settings to continue."
             return nil
         }
 
