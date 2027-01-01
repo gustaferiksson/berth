@@ -1606,9 +1606,13 @@ final class RemoteServer {
         guard let sessionID else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) hasn’t started the session yet. It may be waiting for an answer on your Mac.")), to: connection) }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.opened(sessionID: sessionID)), to: connection)
-        guard !startsOnFirstMessage, !start.prompt.isEmpty else { return }
+        guard !startsOnFirstMessage else { return }
+        guard start.prompt.isEmpty else { return await submit(start.prompt, attachments: [], in: sessionID, from: connection) }
 
-        await submit(start.prompt, attachments: [], in: sessionID, from: connection)
+        for _ in 0..<50 where store.liveBySession[sessionID] == nil { try? await Task.sleep(for: .milliseconds(200)) }
+        guard store.liveBySession[sessionID] == nil, store.tab(forSession: sessionID) != nil else { return }
+
+        send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) hasn’t started the session yet. It may be waiting for an answer on your Mac.")), to: connection)
     }
 
     private func send(_ data: Data?, to connection: NWConnection, as label: String? = nil) {

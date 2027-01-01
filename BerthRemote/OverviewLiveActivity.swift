@@ -11,7 +11,6 @@ final class OverviewLiveActivity {
     private var keptID: String?
     private var lastState: LiveActivityState?
     private var isDismissed = false
-    private var staleAfter = LiveActivityState.staleAfterWithoutPush
     private var heartbeat: Task<Void, Never>?
     private var followed: Set<String> = []
     private var observers: [Task<Void, Never>] = []
@@ -36,7 +35,8 @@ final class OverviewLiveActivity {
     }
 
     func sync(groups: [RemoteGroup], hasPush: Bool) {
-        staleAfter = hasPush ? TimeInterval(LiveActivityState.staleAfter) : LiveActivityState.staleAfterWithoutPush
+        guard !hasPush else { return pause() }
+
         let sessions = Dictionary(groups.flatMap(\.sessions).map { ($0.id, $0) }) { first, _ in first }
         let sources = sessions.values.map { session in
             LiveActivityState.Source(id: session.id, title: session.title, folder: session.folder, status: session.status, waitingFor: session.waitingFor, statusSince: session.status == "busy" ? session.turnStartedAt : nil)
@@ -64,11 +64,10 @@ final class OverviewLiveActivity {
         guard let live else { return start(state) }
 
         startHeartbeat()
-        guard !live.content.state.hasSameContent(as: state) || (live.content.staleDate?.timeIntervalSinceNow ?? 0) < staleAfter - Self.refreshAfter else { return }
+        guard !live.content.state.hasSameContent(as: state) || (live.content.staleDate?.timeIntervalSinceNow ?? 0) < LiveActivityState.staleAfterWithoutPush - Self.refreshAfter else { return }
 
         let id = live.id
-        let staleAfter = staleAfter
-        Task { await Self.update(id: id, to: state, staleAfter: staleAfter) }
+        Task { await Self.update(id: id, to: state) }
     }
 
     func pause() {
@@ -81,13 +80,11 @@ final class OverviewLiveActivity {
 
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
-                guard let interval = self?.staleAfter else { return }
-
-                try? await Task.sleep(for: .seconds(interval / 2))
+                try? await Task.sleep(for: .seconds(LiveActivityState.staleAfterWithoutPush / 2))
                 guard !Task.isCancelled, let self else { return }
                 guard let state = lastState, let id = keptID ?? Self.liveActivities().first?.id else { return pause() }
 
-                await Self.update(id: id, to: state.updated(at: .now), staleAfter: staleAfter)
+                await Self.update(id: id, to: state.updated(at: .now))
             }
         }
     }
@@ -98,8 +95,12 @@ final class OverviewLiveActivity {
     }
 
     func start(_ state: LiveActivityState) {
+        for ended in Activity<OverviewActivityAttributes>.activities {
+            let id = ended.id
+            Task { await Self.endNow(id: id) }
+        }
         do {
-            let activity = try Activity.request(attributes: OverviewActivityAttributes(), content: .init(state: state, staleDate: .now + staleAfter), pushType: .token)
+            let activity = try Activity.request(attributes: OverviewActivityAttributes(), content: .init(state: state, staleDate: .now + LiveActivityState.staleAfterWithoutPush), pushType: .token)
             log.info("started \(activity.id, privacy: .public)")
             follow(activity)
             keptID = activity.id
@@ -198,10 +199,10 @@ final class OverviewLiveActivity {
         await Activity<OverviewActivityAttributes>.activities.first { $0.id == id }?.end(nil, dismissalPolicy: .immediate)
     }
 
-    private nonisolated static func update(id: String, to state: LiveActivityState, staleAfter: TimeInterval) async {
+    private nonisolated static func update(id: String, to state: LiveActivityState) async {
         guard let activity = Activity<OverviewActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
 
-        await activity.update(.init(state: state.carrying(from: activity.content.state), staleDate: .now + staleAfter))
+        await activity.update(.init(state: state.carrying(from: activity.content.state), staleDate: .now + LiveActivityState.staleAfterWithoutPush))
     }
 
     private nonisolated static func end(id: String, with state: LiveActivityState) async {

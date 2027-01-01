@@ -93,7 +93,9 @@ final class RemotePush {
         wake?.cancel()
         wake = nil
         let sources = store.liveBySession.compactMap { id, live -> LiveActivityState.Source? in
-            guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote), !MachinePath.isElsewhere(session.cwd) else { return nil }
+            guard let session = store.sessionsByID[id], session.agent.harness.supports(.remote),
+                  !MachinePath.isElsewhere(session.cwd) || store.machines.connection(for: session.cwd)?.state == .connected
+            else { return nil }
 
             let since = live.statusUpdatedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
             return .init(id: id, title: session.title, folder: session.checkout, status: live.status, waitingFor: live.waitingFor, isCompacting: live.isCompacting, statusSince: since, step: steps[id]?.phrase)

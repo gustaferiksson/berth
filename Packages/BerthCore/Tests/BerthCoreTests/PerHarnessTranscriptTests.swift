@@ -66,6 +66,17 @@ struct PerHarnessTranscriptTests {
         #expect(Harness.codex.readImage("missing#0", .thumbnail, url, nil) == nil)
     }
 
+    @Test func codexImagesStoredAsFileURLsLoad() throws {
+        let transcript = try write([#"{"timestamp":"2026-01-02T10:00:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageView","id":"view1","path":"\#(directory.appending(path: "tide chart.png").absoluteString)"}}}"#])
+        let image = directory.appending(path: "tide chart.png")
+        try #require(Data(base64Encoded: Self.png)).write(to: image)
+
+        let entries = try #require(Harness.codex.readTranscript?(transcript, nil, [])).entries
+
+        #expect(entries.compactMap(\.filePath) == [image.path])
+        #expect(Harness.codex.readImage("view1#file", .thumbnail, transcript, nil) != nil)
+    }
+
     private let antigravityLines = [
         #"{"step_index":0,"type":"USER_INPUT","created_at":"2026-01-02T10:00:00Z","content":"<USER_REQUEST>chart the harbour walrus</USER_REQUEST>"}"#,
         #"{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-01-02T10:00:05Z","model":"m","input_tokens":900,"output_tokens":40,"cache_read_tokens":300,"content":"drawing a pelican","tool_calls":[{"name":"write_file","args":{"Path":"/work/atlas/a.swift","Content":"x"}},{"name":"edit_file","args":{"Path":"/work/atlas/b.swift","Target":"a","Replacement":"b"}},{"name":"read_file","args":{"Path":"/work/atlas/c.swift"}}]}"#,
