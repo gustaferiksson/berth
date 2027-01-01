@@ -51,6 +51,7 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
     @ObservationIgnored private(set) var codexUsage: CodexUsage?
     @ObservationIgnored var onCodexUsage: () -> Void = {}
+    @ObservationIgnored var onLost: () -> Void = {}
     @ObservationIgnored private var standsByForLiveActivity = false
     @ObservationIgnored var liveActivityClaim: () -> LiveActivityTokens? = { nil }
     @ObservationIgnored var onLiveActivityTokens: (LiveActivityTokens) -> Void = { _ in }
@@ -498,5 +499,10 @@ final class MachineConnection: Identifiable {
         sharesFiles = false
         for upload in waiting.uploads { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
         for call in waiting.calls { call.resume(returning: nil) }
+        guard !live.isEmpty else { return }
+
+        live = []
+        progress = SessionProgress()
+        onLost()
     }
 }

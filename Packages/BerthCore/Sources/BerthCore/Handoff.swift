@@ -14,11 +14,10 @@ public struct HandoffLink: Codable, Equatable, Sendable {
 
 public enum Handoff {
     public static let budgetBytes = 64 * 1024
-    public static let openTag = "<berth_handoff>"
-    public static let closeTag = "</berth_handoff>"
 
     static let itemBytes = 6 * 1024
-    static let blocks = [(openTag, closeTag), (DelegatePolicy.openTag, DelegatePolicy.closeTag), (DelegatePolicy.resultOpenTag, DelegatePolicy.resultCloseTag)]
+    // Handoffs up to 0.1.482 carried the history inside the first prompt.
+    static let blocks = [("<berth_handoff>", "</berth_handoff>"), (DelegatePolicy.openTag, DelegatePolicy.closeTag), (DelegatePolicy.resultOpenTag, DelegatePolicy.resultCloseTag)]
     static let omittedLines = 40
 
     struct Item {
@@ -31,8 +30,8 @@ public enum Handoff {
         case user, assistant, detail
     }
 
-    public static func prompt(for message: String, turns: [Turn], source: Agent, sessionID: String, transcript: URL?, hasEarlier: Bool = false, budget: Int = budgetBytes) -> String {
-        context(turns: turns, source: source, sessionID: sessionID, transcript: transcript, hasEarlier: hasEarlier, budget: budget) + "\n\n" + message
+    public static func prompt(for message: String, source: Agent, history path: String) -> String {
+        "\(message)\n\nThis continues the \(source.harness.name) conversation in @\(path)"
     }
 
     // A target harness's transcript keeps the whole prompt, so the leading Berth blocks are split off again to show only what the user typed.
@@ -49,18 +48,16 @@ public enum Handoff {
         blocks.contains { title.hasPrefix($0.0) }
     }
 
-    public static func context(turns: [Turn], source: Agent, sessionID: String, transcript: URL?, hasEarlier: Bool = false, budget: Int = budgetBytes) -> String {
+    public static func history(of turns: [Turn], source: Agent, sessionID: String, transcript: URL?, hasEarlier: Bool = false, budget: Int = budgetBytes) -> String {
         let items = items(in: turns)
         let header = [
-            openTag,
-            "The user is continuing a \(source.harness.name) conversation here. The bounded history below is not a summary: it holds the first and latest messages, then as much recent text as fits.",
+            "The user continues this \(source.harness.name) conversation in another agent. The bounded history below is not a summary: it holds the first and latest messages, then as much recent text as fits.",
             "Source harness: \(source.harness.name)",
             "Source session: \(sessionID)",
             transcript.map { "Source transcript: \($0.path)" },
             "Images and attachments were not carried over.",
         ].compactMap(\.self).joined(separator: "\n")
-        let footer = closeTag
-        var remaining = budget - header.utf8.count - footer.utf8.count - 1024
+        var remaining = budget - header.utf8.count - 1024
         var chosen = Set<Int>()
         let mandatory = [items.firstIndex { $0.role == .user }, items.lastIndex { $0.role == .user }, items.lastIndex { $0.role == .assistant }].compactMap(\.self)
         for index in mandatory + items.indices.reversed() where !chosen.contains(index) {
@@ -76,7 +73,7 @@ public enum Handoff {
             "Omitted, read the source transcript for these:",
             ((hasEarlier ? ["- turns before turn 1 were not read"] : []) + omitted.prefix(omittedLines).map { "- \($0)" } + (omitted.count > omittedLines ? ["- and \(omitted.count - omittedLines) more"] : [])).joined(separator: "\n"),
         ]
-        return ([header] + included + omittedBlock + [footer]).joined(separator: "\n\n")
+        return ([header] + included + omittedBlock).joined(separator: "\n\n")
     }
 
     static func items(in turns: [Turn]) -> [Item] {
