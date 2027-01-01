@@ -23,9 +23,15 @@ struct ConversationApprovalTests {
     @Test func questionsAndPlansResolveForEveryInputReason() {
         let question = call("AskUserQuestion", input: #"{"questions":[{"question":"Which?","options":[{"label":"A"},{"label":"B"}]}]}"#)
         let plan = call("ExitPlanMode", input: #"{"plan":"Ship it"}"#)
-        for reason in ["permission prompt", "input needed", "needs input"] {
+        for reason in ["permission prompt", "input needed"] {
             #expect(PendingApproval.resolve(waitingFor: reason, call: question) == .question("Which?", [.init(label: "A", detail: nil), .init(label: "B", detail: nil)]))
             #expect(PendingApproval.resolve(waitingFor: reason, call: plan) == .plan("Ship it"))
+        }
+    }
+
+    @Test func aStartQuestionIsNeverTheOldOpenCall() {
+        for call in [call("ExitPlanMode", input: #"{"plan":"Ship it"}"#), call("Bash", input: "{}", command: "ls")] {
+            #expect(PendingApproval.resolve(waitingFor: WaitingReason.startQuestion, call: call) == .loading)
         }
     }
 

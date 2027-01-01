@@ -41,7 +41,7 @@ struct SessionView: View {
         let agent = session?.agent ?? .legacyClaude
         let entries = client.entries[sessionID]
         let turns = Turn.turns(from: entries ?? [])
-        let isWaitingForApproval = session?.status == "waiting" && session?.waitingFor != "needs input"
+        let isWaitingForApproval = session?.status == "waiting" && session?.waitingFor != WaitingReason.startQuestion
         let queued = session?.status == nil ? [] : client.queued[sessionID] ?? []
         let pending = PendingPrompts.unqueued(client.pending[sessionID] ?? [], queued: queued)
         let activity = client.activity[sessionID]

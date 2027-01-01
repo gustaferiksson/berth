@@ -19,6 +19,37 @@ public enum ClaudeScreenDialog {
         return text.contains(/❯ Yes, I trust this/)
     }
 
+    public static func declinedFolderTrust(_ lines: [String]) -> Bool {
+        lines.joined().filter { !$0.isWhitespace }.contains("didn'tstartbecausethisfolderisn'ttrusted")
+    }
+
+    private static var trustOption: Regex<(Substring, Substring)> { /^\s*(?:❯\s+)?((?:Yes|No), .+?)\s*$/ }
+
+    // The options in this dialog have no numbers
+    private static func folderTrust(in lines: [String]) -> (text: String, options: [(label: String, isSelected: Bool)])? {
+        let dialog = lines.lastIndex { isRule($0, "─") }.map { Array(lines[($0 + 1)...]) } ?? lines
+        let text = unwrapped(dialog)
+        guard text.hasPrefix("Trust "), text.hasSuffix("esc to cancel"), let first = dialog.firstIndex(where: { $0.firstMatch(of: trustOption) != nil }) else { return nil }
+
+        var options: [(label: String, isSelected: Bool)] = []
+        for line in dialog[first...] {
+            let row = line.trimmingCharacters(in: .whitespaces)
+            guard !row.hasPrefix("enter to confirm") else { break }
+
+            if let match = line.firstMatch(of: trustOption) {
+                options.append((String(match.1), row.hasPrefix("❯")))
+            } else if !row.isEmpty {
+                options[options.count - 1].label += " \(row)"
+            }
+        }
+        let paragraphs = dialog[..<first].map { $0.trimmingCharacters(in: .whitespaces) }.split(whereSeparator: \.isEmpty).map { rows in
+            guard rows.first?.hasPrefix("│") != true else { return rows.map { String($0.dropFirst(2)) }.joined().replacing("Opened from", with: "\nOpened from") }
+
+            return rows.joined(separator: rows.first?.hasPrefix("/") == true ? "\n" : " ").replacing(/\s*Learn more$/, with: "")
+        }
+        return (paragraphs.joined(separator: "\n"), options)
+    }
+
     // A narrow terminal breaks a dialog's sentences over several rows
     private static func unwrapped(_ lines: [String]) -> String {
         lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -27,6 +58,7 @@ public enum ClaudeScreenDialog {
     private static var option: Regex<(Substring, Substring, Substring)> { /^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$/ }
 
     public static func approval(lines: [String]) -> PendingApproval {
+        if let trust = folderTrust(in: lines) { return .question(trust.text, trust.options.map { PendingApproval.Option(label: $0.label, detail: nil) }, takesText: false) }
         guard let rule = lines.lastIndex(where: { isRule($0, "─") || isRule($0, "▔") }) else { return .unrepresentable(reason: "screen without a dialog") }
 
         let dialog = Array(lines[(rule + 1)...])
@@ -50,7 +82,9 @@ public enum ClaudeScreenDialog {
     }
 
     public static func selectedOption(lines: [String]) -> Int? {
-        lines.last { $0.contains("❯") }.flatMap { $0.firstMatch(of: option) }.flatMap { Int($0.1) }
+        if let trust = folderTrust(in: lines) { return trust.options.firstIndex(where: \.isSelected).map { $0 + 1 } }
+
+        return lines.last { $0.contains("❯") }.flatMap { $0.firstMatch(of: option) }.flatMap { Int($0.1) }
     }
 
     // Claude draws dialog and box rules from column 0 and indents everything inside, so an indented rule is content

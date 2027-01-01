@@ -63,8 +63,8 @@ extension Store {
         guard openSession(session.agent, cwd: MachinePath.placed(landing.folder, like: place.folder), resuming: newID, checkout: .main, pasting: note, options: options, selectsTab: selectsTab) != nil else { throw ReviewGitError.elsewhere(message: "The session arrived on \(target.name) but couldn’t be opened there.") }
 
         let deadline = Date.now + 90
-        while Date.now < deadline, sessionsByID[newID] == nil || liveBySession[newID] == nil, tab(forSession: newID)?.remote?.problem == nil { try await Task.sleep(for: .milliseconds(500)) }
-        guard sessionsByID[newID] != nil, liveBySession[newID] != nil else {
+        while Date.now < deadline, sessionsByID[newID] == nil || !hasStarted(newID), tab(forSession: newID)?.remote?.problem == nil { try await Task.sleep(for: .milliseconds(500)) }
+        guard sessionsByID[newID] != nil, hasStarted(newID) else {
             let problem = tab(forSession: newID)?.remote?.problem
             throw ReviewGitError.elsewhere(message: ["The session arrived on \(target.name), but \(session.agent.name) didn’t start there. Nothing changed for the old one.", problem].compactMap(\.self).joined(separator: " "))
         }

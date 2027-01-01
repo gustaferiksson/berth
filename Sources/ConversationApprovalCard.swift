@@ -108,6 +108,7 @@ struct ConversationApprovalCard: View {
         case let .question(question, options, takesText):
             Text(verbatim: question)
                 .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 8) {
                 ForEach(options.enumerated(), id: \.offset) { index, option in
                     Button {

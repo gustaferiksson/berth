@@ -143,21 +143,46 @@ extension Store {
         return .refused("The session isn’t ready. Open the terminal to check whether it needs input.")
     }
 
+    func hasStarted(_ sessionID: String) -> Bool {
+        guard let live = liveBySession[sessionID], live.waitingFor != WaitingReason.startQuestion else { return false }
+
+        return live.pid > 0 || live.status != nil
+    }
+
     // Claude asks before it loads a server that is not on the channel allowlist, and Berth's own server never is.
     // It has no launch option that trusts a folder, and that question starts on No.
+    // It writes no session record until both are answered, so Berth reads them off the terminal.
     func answerClaudeStart(in id: Tab.ID, trustsFolder: Bool) async {
-        let deadline = Date.now + 300
-        while Date.now < deadline, let tab = tabs.first(where: { $0.id == id }), tab.sessionID.flatMap({ liveBySession[$0] }) == nil {
+        guard let sessionID = tabs.first(where: { $0.id == id })?.sessionID else { return }
+
+        defer { if startingSessions.removeValue(forKey: sessionID) != nil { refreshLive() } }
+        var deadline = Date.now + 300
+        while Date.now < deadline, let tab = tabs.first(where: { $0.id == id }), !hasStarted(sessionID) {
             let lines = tab.input.visibleLines ?? []
+            if startingSessions[sessionID] != nil, ClaudeScreenDialog.declinedFolderTrust(lines) { return close(id) }
             if ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
                 tab.input.sendKey(TerminalKeyPress(.enter))
-                return
-            }
-            if trustsFolder, let isSelected = ClaudeScreenDialog.selectsFolderTrust(lines) {
+                try? await Task.sleep(for: .seconds(1))
+            } else if trustsFolder, let isSelected = ClaudeScreenDialog.selectsFolderTrust(lines) {
                 tab.input.sendKey(TerminalKeyPress(isSelected ? .enter : .arrowDown))
                 try? await Task.sleep(for: .seconds(1))
+            } else if case let question = ClaudeScreenDialog.approval(lines: lines), case .question = question {
+                deadline = .now + 300
+                showStart(question, of: sessionID, in: tab.cwd)
+            } else if startingSessions[sessionID]?.status == "waiting" {
+                showStart(nil, of: sessionID, in: tab.cwd)
             }
             guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }
         }
+    }
+
+    private func showStart(_ question: PendingApproval?, of sessionID: String, in folder: String) {
+        guard question == nil || startingSessions[sessionID].flatMap(screenApproval) != question else { return }
+
+        let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
+        let live = LiveSession(pid: 0, sessionId: sessionID, cwd: folder, status: question == nil ? nil : "waiting", waitingFor: question == nil ? nil : WaitingReason.startQuestion, statusUpdatedAt: now, startedAt: now)
+        startingSessions[sessionID] = live
+        screenApprovals[sessionID] = question.map { (now, $0) }
+        refreshLive()
     }
 }

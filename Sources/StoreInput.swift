@@ -163,14 +163,15 @@ extension Store {
         refreshLive()
         guard liveBySession[sessionID]?.status != "waiting" else { return .refused("\(harness.name) is waiting for an answer, so the message wasn’t sent") }
 
-        if tab(forSession: sessionID) == nil || liveBySession[sessionID] == nil {
+        if tab(forSession: sessionID) == nil || !hasStarted(sessionID) {
             if isLockedElsewhere(liveBySession[sessionID]), tab(forSession: sessionID) == nil {
                 return .refused("This session is running in another terminal, so it is read-only here")
             }
             if selectedProject == nil || tab(forSession: sessionID) == nil { activate(.session(sessionID)) }
             let deadline = Date.now + 30
-            while Date.now < deadline, tab(forSession: sessionID) == nil || liveBySession[sessionID] == nil {
+            while Date.now < deadline || startingSessions[sessionID] != nil, tab(forSession: sessionID) == nil || !hasStarted(sessionID) {
                 guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return .refused("Message cancelled") }
+                guard sessionsByID[sessionID] != nil || tab(forSession: sessionID) != nil else { return .refused("\(harness.name) was closed, so the message wasn’t sent") }
 
                 refreshLive()
             }
@@ -179,7 +180,7 @@ extension Store {
 
         refreshLive()
         guard !Task.isCancelled else { return .refused("Message cancelled") }
-        guard let tab = tab(forSession: sessionID), liveBySession[sessionID] != nil else { return .refused("\(harness.name) hasn’t started. It may be waiting for an answer in its terminal, such as whether to trust the folder.") }
+        guard let tab = tab(forSession: sessionID), hasStarted(sessionID) else { return .refused("\(harness.name) hasn’t started. It may be waiting for an answer in its terminal, such as whether to trust the folder.") }
 
         return await typeAndSend(text, files: files, in: tab, settlesText: false) { refusalWhileWaiting(sessionID) }
     }
