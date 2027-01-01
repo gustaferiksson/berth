@@ -23,6 +23,7 @@ extension Store {
         RepositoryRoot.remember(folders(of: connection))
         summaries = summaries.filter { known[$0.id] == nil } + connection.sessions.values
         followTabs(of: connection)
+        if let links = library.links { follow(links, of: connection) }
         applyGroups()
         refreshLive()
         setMarks(connection.marks)
@@ -30,6 +31,20 @@ extension Store {
         if sessionTab?.remote?.connection === connection { refreshEditedRepositories() }
         // A new session or branch also needs its task, issue and pull request.
         if known != connection.sessions.mapValues(\.branches) { refresh() }
+    }
+
+    private func follow(_ links: [String: SessionLink], of connection: MachineConnection) {
+        for id in delegateSessionIDs where connection.sessions[id] != nil && links[id]?.isDelegate != true {
+            parentLinks[id] = nil
+            delegateSessionIDs.remove(id)
+        }
+        for (id, link) in links where connection.sessions[id] != nil {
+            if let parent = link.parent, parentLinks[id] != parent { setParentLink(child: id, parent: parent) }
+            if link.isDelegate, !delegateSessionIDs.contains(id) { delegateSessionIDs.insert(id) }
+            if link.isTakenOver, !takenOverSessionIDs.contains(id) { takenOverSessionIDs.insert(id) }
+            if let handoff = link.handoff, handoffLinks[id] != handoff { handoffLinks[id] = handoff }
+        }
+        if !pendingChildJoins.isEmpty { formTasks() }
     }
 
     private func folders(of connection: MachineConnection) -> [String: (root: String, mainCheckout: String?)] {
@@ -72,6 +87,7 @@ extension Store {
 
             browser.rekey(from: BrowserModel.key(of: tabs[index]), to: sessionID)
             tabs[index].sessionID = sessionID
+            finishClaim(of: tabs[index].id, session: sessionID)
         }
 
         let followed = Set(tabs.compactMap { $0.remote?.tabID ?? $0.id })

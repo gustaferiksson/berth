@@ -5,6 +5,13 @@ import Testing
 struct ClaudeScreenDialogTests {
     private let prompt = ["❯ Ask me which lunch to", "  order. 1. Soup is fine.", "", "⏺ Working · 3s…", ""]
 
+    @Test func folderTrustReportsWhetherYesIsSelected() {
+        let question = ["", " Trust this folder?", "", " /Projects/harbor-log", "", " Files here can run code without asking.", ""]
+        #expect(ClaudeScreenDialog.selectsFolderTrust(question + [" ❯ No, exit", "", "   Yes, I trust this folder"]) == false)
+        #expect(ClaudeScreenDialog.selectsFolderTrust(question + ["   No, exit", "", " ❯ Yes, I trust this folder"]) == true)
+        #expect(ClaudeScreenDialog.selectsFolderTrust(prompt) == nil)
+    }
+
     @Test func narrowQuestionKeepsNumberedOptionsAndDropsTheTypeSomethingRow() {
         let screen = prompt + [
             "───────────────────────────",

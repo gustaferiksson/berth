@@ -564,6 +564,7 @@ final class RemoteClient {
                 RemoteEntry(id: "p\(index)", kind: .prompt, text: "Turn \(index): check the feed after the last change and tell me what still jumps.", date: date),
                 RemoteEntry(id: "u\(index)", kind: .toolUse, text: "", toolID: "t\(index)", name: "Bash", command: "swift test --filter FeedTests\(index)", date: date.addingTimeInterval(5)),
                 RemoteEntry(id: "r\(index)", kind: .toolResult, text: "Test run with 12 tests passed", toolID: "t\(index)", name: "Bash", date: date.addingTimeInterval(9)),
+                RemoteEntry(id: "m\(index)", kind: .reply, text: "The tests pass, so the jump comes from the row’s identity.", date: date.addingTimeInterval(12)),
                 RemoteEntry(id: "e\(index)", kind: .toolUse, text: "", toolID: "e\(index)", name: "Edit", filePath: "/Projects/fieldnotes/Sources/Feed/FeedRow.swift", oldText: "let id = index", newText: "let id = entry.id", date: date.addingTimeInterval(20)),
                 RemoteEntry(id: "a\(index)", kind: .reply, text: "\(prose)\n\n- First check\n- Second check\n\n```swift\nlet id = entry.id\n```", date: date.addingTimeInterval(40)),
             ]

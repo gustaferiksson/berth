@@ -11,6 +11,12 @@ public enum ClaudeScreenDialog {
         lines.contains { $0.contains("WARNING: Loading development channels") } && lines.contains { $0.firstMatch(of: /❯\s*1\.\s+I am using this for local development/) != nil }
     }
 
+    public static func selectsFolderTrust(_ lines: [String]) -> Bool? {
+        guard lines.contains(where: { $0.contains("Trust this folder?") }) else { return nil }
+
+        return lines.last { $0.contains("Yes, I trust this folder") }.map { $0.contains("❯") }
+    }
+
     private static var option: Regex<(Substring, Substring, Substring)> { /^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$/ }
 
     public static func approval(lines: [String]) -> PendingApproval {
