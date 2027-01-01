@@ -31,25 +31,23 @@ nonisolated struct SessionScan: Sendable {
     @concurrent func run() async -> Result {
         async let claude = Task.detached { [indexes, enabled] in
             var index = indexes.claude
-            let found = enabled.contains(.claude) ? LaunchTiming.measure("claude") { index.refresh() } : []
+            let found = enabled.contains(.claude) ? index.refresh() : []
             return (index, found)
         }.value
         async let codex = Task.detached { [indexes, enabled] in
             var index = indexes.codex
-            let found = enabled.contains(.codex) ? LaunchTiming.measure("codex") { index.refresh() } : []
+            let found = enabled.contains(.codex) ? index.refresh() : []
             return (index, found)
         }.value
         async let antigravity = Task.detached { [indexes, enabled] in
             var index = indexes.antigravity
-            let found = enabled.contains(.antigravity) ? LaunchTiming.measure("antigravity") { index.refresh() } : []
+            let found = enabled.contains(.antigravity) ? index.refresh() : []
             return (index, found)
         }.value
         let (claudeIndex, claudeFound) = await claude
         let (codexIndex, codexFound) = await codex
         let (antigravityIndex, antigravityFound) = await antigravity
-        return LaunchTiming.measure("resolve") {
-            resolved(claudeFound + codexFound + antigravityFound, indexes: Indexes(claude: claudeIndex, codex: codexIndex, antigravity: antigravityIndex))
-        }
+        return resolved(claudeFound + codexFound + antigravityFound, indexes: Indexes(claude: claudeIndex, codex: codexIndex, antigravity: antigravityIndex))
     }
 
     private func resolved(_ refreshed: [SessionSummary], indexes: Indexes) -> Result {

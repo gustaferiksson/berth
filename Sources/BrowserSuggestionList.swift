@@ -52,11 +52,6 @@ struct BrowserArrowKeys: NSViewRepresentable {
 }
 
 struct BrowserSuggestionList: View {
-    #if DEBUG
-    private(set) static var snapshotItems: [BrowserSuggestions.Item] = []
-    private(set) static var snapshotHighlight: Int?
-    #endif
-
     let items: [BrowserSuggestions.Item]
     let highlight: Int?
     let onPick: (BrowserSuggestions.Item) -> Void
@@ -116,19 +111,5 @@ struct BrowserSuggestionList: View {
         .padding(4)
         .glassEffect(.regular, in: .rect(cornerRadius: 10))
         .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
-        #if DEBUG
-        .onChange(of: items, initial: true) {
-            if Snapshot.browserSuggestionQuery != nil { Self.snapshotItems = items }
-        }
-        .onChange(of: highlight, initial: true) {
-            if Snapshot.browserSuggestionQuery != nil { Self.snapshotHighlight = highlight }
-        }
-        .onDisappear {
-            if Snapshot.browserSuggestionQuery != nil {
-                Self.snapshotItems = []
-                Self.snapshotHighlight = nil
-            }
-        }
-        #endif
     }
 }

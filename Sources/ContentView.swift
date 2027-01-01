@@ -388,7 +388,7 @@ private struct WindowSplit<Sidebar: View, Detail: View>: View {
     var body: some View {
         let _ = leading
         // NavigationSplitView reads the getter right after calling the setter; a value captured in body undoes the change and loops.
-        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility).checkingEcho("column") { $0 == .detailOnly }) {
+        NavigationSplitView(columnVisibility: Binding(get: { leading }, set: setVisibility)) {
             sidebar
         } detail: {
             detail
@@ -518,7 +518,7 @@ private struct PanelInspector<Panel: View>: ViewModifier {
     func body(content: Content) -> some View {
         // swiftlint:disable:next redundant_discardable_let - reads shownPane in body so a panel toggle redraws this modifier
         let _ = isPresented
-        content.inspector(isPresented: Binding(get: { isPresented }, set: setInspector).checkingEcho("inspector") { $0 }) { panel }
+        content.inspector(isPresented: Binding(get: { isPresented }, set: setInspector)) { panel }
     }
 
     private var isPresented: Bool {

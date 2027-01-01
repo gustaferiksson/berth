@@ -5,7 +5,6 @@ import BerthUI
 final class ReviewMinimap: NSView {
     weak var original: ReviewTextView?
     weak var modified: ReviewTextView?
-    private(set) var renders = 0
     private var image: NSImage?
     private var grab: CGFloat?
 
@@ -81,7 +80,6 @@ final class ReviewMinimap: NSView {
         let size = NSSize(width: bounds.width, height: (modified.frame.height * scale).rounded(.up))
         guard let context = CGContext(data: nil, width: Int(size.width * backing), height: Int(size.height * backing), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
 
-        renders += 1
         context.scaleBy(x: backing, y: -backing)
         context.translateBy(x: 0, y: -size.height)
         let rowHeight = modified.rowHeight * scale

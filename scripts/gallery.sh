@@ -50,7 +50,7 @@ screen composer-long-draft .gallery.png ComposerTextView $WIDTH "$CONV -snapshot
 screen composer-attachment .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "type:Compare the export with |dropfile:$FIX/diagram.png|composerprobe:attachment|snap:gallery"
 screen composer-shell .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationShellCompletions YES"
 screen composer-marked .gallery.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus idle" "type:Rename the ledger to |mark:にほんご|composerprobe:marked|snap:gallery"
-screen conversation-working .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus busy"
+screen conversation-working .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus busy" "blankprobe:working"
 screen conversation-approval .gallery.png "" $WIDTH "$CONV -snapshotConversationStatus idle -snapshotConversationPending bash" "type:Then rerun the export tests|focusterminal|status:waiting/permission prompt|wait:1500|focusprobe:approval|snap:gallery"
 screen conversation-questions .conversation.png ComposerTextView $WIDTH "$CONV -snapshotConversationStatus waiting -snapshotConversationPending questions" "toggleview|focusprobe:questions-after-terminal"
 screen conversation-plan .gallery.png "" $WIDTH "$CONV -snapshotConversationStatus busy -snapshotConversationPending plan" "type:Keep the CSV header order|focusterminal|status:waiting/permission prompt|wait:1500|focusprobe:plan|snap:gallery"

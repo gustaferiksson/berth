@@ -92,7 +92,9 @@ struct DocumentTabBar: View {
                     .animation(spring, value: [fadesLeading, fadesTrailing])
                 }
             }
+            #if DEBUG
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Snapshot.recordTabFrame($0, for: "document tab strip") }
+            #endif
             .background { PillTrack().opacity(items.isEmpty ? 0 : 1) }
             .clipShape(.capsule)
             .animation(spring, value: items)
@@ -289,7 +291,9 @@ private struct DocumentTab: View {
             including: item.isMovable ? .all : .none
         )
         .onHover { isHovering = $0 }
+        #if DEBUG
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Snapshot.recordTabFrame($0, for: item.title) }
+        #endif
         .onChange(of: isHovered, initial: true) { _, hovering in
             if let middleClick { NSEvent.removeMonitor(middleClick) }
             middleClick = hovering ? NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp) { [close] event in

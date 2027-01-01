@@ -76,9 +76,7 @@ final class BrowserExtensions: NSObject {
     @ObservationIgnored var grantObservers: [UUID: [any NSObjectProtocol]] = [:]
     @ObservationIgnored weak var popupAnchor: NSView?
     @ObservationIgnored var popup: NSPopover?
-    @ObservationIgnored var grantsForSnapshot = false
     @ObservationIgnored var ports: [ObjectIdentifier: (port: WKWebExtension.MessagePort, host: NativeMessagingHost)] = [:]
-    @ObservationIgnored var nativeHostDirectories: [URL] = []
 
     var persists: Bool { browser?.persistsExtensions == true }
 
@@ -266,10 +264,6 @@ final class BrowserExtensions: NSObject {
             saveEntries()
         }
         observe(context, id: id)
-    }
-
-    func waitForLoads() async {
-        for task in Array(loads.values) { await task.value }
     }
 
     private func unload(_ id: UUID) {

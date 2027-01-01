@@ -28,7 +28,6 @@ final class SimulatorHelperClient {
     private var leader: SimulatorHelperClient?
     private var remote: (connection: MachineConnection, stream: UInt32, decoder: SimulatorVideoDecoder)?
     private var remoteScreen: (points: CGSize, scale: Double)?
-    private(set) var spawnTime: ContinuousClock.Instant?
     var pid: pid_t? { process?.processIdentifier }
     var isRunning: Bool { remote != nil || leader?.isRunning == true || process?.isRunning == true }
 
@@ -62,7 +61,6 @@ final class SimulatorHelperClient {
         guard fcntl(input.fileDescriptor, F_SETFD, FD_CLOEXEC) == 0,
               fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else { return "The helper’s input pipe could not be configured" }
 
-        spawnTime = .now
         do {
             try process.run()
         } catch {

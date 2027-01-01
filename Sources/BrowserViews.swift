@@ -602,7 +602,6 @@ private struct BrowserHeaderTab: View {
         .help(tab.displayTitle)
         .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { newFrame in
             frame.value = newFrame
-            Snapshot.recordTabFrame(newFrame, for: tab.displayTitle)
         }
         .highPriorityGesture(
             DragGesture(minimumDistance: 4, coordinateSpace: .global)
@@ -679,7 +678,6 @@ private struct BrowserHeaderTab: View {
         Button(action: select) {
             HStack(spacing: 5) {
                 BrowserFavicon(tab: tab, fallback: nil)
-                    .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { Snapshot.recordFaviconFrame($0, for: tab.displayTitle) }
                 if showsTitle {
                     Text(tab.displayTitle)
                         .lineLimit(1)
@@ -902,7 +900,6 @@ private struct BrowserAddressField: View {
                 Button { beginEditing("click") } label: {
                     HStack(spacing: 5) {
                         addressIcon
-                            .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { if let tab { Snapshot.recordFaviconFrame($0, for: tab.displayTitle) } }
                         Text(displayAddress)
                             .lineLimit(1)
                     }

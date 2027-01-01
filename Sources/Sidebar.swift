@@ -1227,10 +1227,6 @@ private struct RowChrome: ViewModifier {
     func body(content: Content) -> some View {
         let isSelected = ([item] + hiddenMembers).contains { store.rowState(of: $0).isSelected }
         let isHighlighted = hover.isHovering || Snapshot.forcedHover.contains(hoverID)
-        #if DEBUG
-        // swiftlint:disable:next redundant_discardable_let - counts RowChrome evaluations for -snapshotTaskExpandHover
-        let _ = SnapshotRowHighlightProbe.evaluated(hoverID)
-        #endif
         let showsClose = close != nil && (isHighlighted || isSelected)
         let fill = isSelected ? 0.18 : isHighlighted ? 0.06 : 0
         let endInset = card == .top || card == .bottom ? SidebarRowLayout.cardEndInset : 0
@@ -1261,9 +1257,6 @@ private struct RowChrome: ViewModifier {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Color.secondary)
                             .frame(width: 14, height: 24)
-                            #if DEBUG
-                            .modifier(SnapshotTerminalCloseGeometry(hoverID: hoverID))
-                            #endif
                             .frame(width: 24, alignment: .trailing)
                             .contentShape(.rect)
                     }
@@ -1285,12 +1278,6 @@ private struct RowChrome: ViewModifier {
                         .onDisappear { LayoutAudit.cardFrames[item] = nil }
                 }
             }
-            #if DEBUG
-            .modifier(SnapshotRowHoverProbe(hoverID: hoverID, isHighlighted: isHighlighted, showsClose: showsClose))
-            .modifier(SnapshotRowHeightProbe(item: item, hoverID: hoverID, expected: height + endInset))
-            .modifier(SnapshotRowHighlightProbe(hoverID: hoverID, isHighlighted: isHighlighted))
-            .modifier(SnapshotRowSelectionProbe(item: item, isSelected: isSelected))
-            #endif
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, select)
             .listRowInsets(EdgeInsets(top: 0, leading: Self.listInset, bottom: 0, trailing: 0))

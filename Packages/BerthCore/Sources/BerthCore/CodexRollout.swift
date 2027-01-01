@@ -19,7 +19,6 @@ public enum CodexRollout {
 
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: headBytes)) ?? Data()
-        ScanStats.record(bytesRead: head.count)
         let headRecords = records(in: head, dropFirst: false, dropLast: size > head.count)
         guard let meta = headRecords.first(where: { $0.type == "session_meta" })?.payload, isInteractive(meta),
               let tailRecords = tail(of: handle, size: size)
@@ -89,7 +88,6 @@ public enum CodexRollout {
         var end = max(0, offset)
         var dropping = false
         while let data = try? handle.read(upToCount: limit), !data.isEmpty {
-            ScanStats.record(bytesRead: data.count)
             guard let newline = data.lastIndex(of: UInt8(ascii: "\n")) else {
                 if data.count < limit { break }
                 dropping = true
@@ -176,7 +174,6 @@ public enum CodexRollout {
             guard (try? handle.seek(toOffset: UInt64(offset))) != nil else { return nil }
 
             let data = (try? handle.readToEnd()) ?? Data()
-            ScanStats.record(bytesRead: data.count)
             let found = records(in: data, dropFirst: offset > 0, dropLast: false)
             if offset == 0 || window >= maxTailBytes || found.contains(where: { $0.prompt != nil }) && found.contains(where: { $0.type == "turn_context" }) { return found }
 
@@ -390,7 +387,6 @@ public struct CodexIndex: SessionIndex {
     }
 
     public mutating func refresh() -> [SessionSummary] {
-        ScanStats.record(refreshes: 1)
         if !isLoaded, let cacheURL { entries = ScanCache.load(from: cacheURL) }
         isLoaded = true
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
@@ -413,7 +409,6 @@ public struct CodexIndex: SessionIndex {
         let parsed = ScanCache.parallelMap(stale) { candidate in
             Self.parse(candidate.file, modified: candidate.modified, size: candidate.size, name: candidate.name, cached: previous[candidate.file.path])
         }
-        ScanStats.record(parsed: stale.count, hits: candidates.count - stale.count)
         let next = Dictionary(candidates.filter(isCached).compactMap { candidate in previous[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).map { ($0.file.path, $1) }) { $1 }
         isUnsaved = isUnsaved || next != entries
         entries = next

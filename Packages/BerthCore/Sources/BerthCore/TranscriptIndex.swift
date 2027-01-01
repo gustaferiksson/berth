@@ -29,7 +29,6 @@ public struct TranscriptIndex: SessionIndex {
     }
 
     public mutating func refresh() -> [SessionSummary] {
-        ScanStats.record(refreshes: 1)
         if !isLoaded, let cacheURL { entries = ScanCache.load(from: cacheURL) }
         isLoaded = true
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
@@ -61,7 +60,6 @@ public struct TranscriptIndex: SessionIndex {
             let summary = Transcript.summary(of: candidate.file, after: known, lastOutput: cached?.summary?.lastOutput, createdIssues: cached?.summary?.createdIssues ?? [], issueNumbers: cached?.summary?.issueNumbers ?? [], referencedPullRequests: cached?.summary?.referencedPullRequests ?? [])
             return (Entry(modified: candidate.modified, size: candidate.size, summary: summary ?? cached?.summary), summary == nil ? nil : Transcript.mark(of: candidate.file, size: candidate.size))
         }
-        ScanStats.record(parsed: stale.count, hits: candidates.count - stale.count)
         let next = Dictionary(candidates.filter(isCached).compactMap { candidate in previous[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).map { ($0.file.path, $1.entry) }) { $1 }
         marks = Dictionary(candidates.filter(isCached).compactMap { candidate in marks[candidate.file.path].map { (candidate.file.path, $0) } } + zip(stale, parsed).compactMap { candidate, parsed in parsed.mark.map { (candidate.file.path, $0) } }) { $1 }
         isUnsaved = isUnsaved || next != entries

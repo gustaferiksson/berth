@@ -4,6 +4,12 @@ import BerthCore
 import BerthUI
 
 extension Snapshot {
+    static var tabFrames: [String: CGRect] = [:]
+
+    static func recordTabFrame(_ frame: CGRect, for title: String) {
+        tabFrames[title] = frame
+    }
+
     static let persistsDocumentTabs: Bool = {
         guard UserDefaults.standard.bool(forKey: "snapshotDocumentTabsPersist") else { return false }
         guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil, Bundle.main.bundleIdentifier != "dev.gustaf.berth" else {

@@ -466,7 +466,6 @@ nonisolated enum PullRequestStatus {
     }
 
     private static func runProcess(_ executable: String, arguments: [String], capturesStderr: Bool) -> (stdout: Data, stderr: Data, succeeded: Bool)? {
-        ProcessLaunches.record("gh", arguments)
         let process = Process()
         let pipe = Pipe()
         let stderr = capturesStderr ? Pipe() : nil

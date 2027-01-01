@@ -128,7 +128,7 @@ Activity is the default grouping. Choose Group By ▸ Tasks (`GroupingMode.tasks
 - Session rows in Tasks mode show `TaskRowDetail`: line 1 status avatar, title, the pull request glyph (hidden when the heading shows the shared one, always shown in Needs Attention), age; line 2 only what differs inside the task (repository when members span repositories, branch only without a pull request when branches differ; in Needs Attention it starts with the task name). Sessions started with `berth open-session` or `berth open <path>` use normal rows and ordinary task formation. A session an agent drives keeps its working ring still.
 - A delegated child is never a row, even before its session is claimed (`Store.delegateStates`) and after the user takes it over. Claimed or not, its parent moves to Needs Attention while it waits; a taken-over child is a mini avatar on its parent's row.
 - Needs Attention takes waiting task members too; a task left with no members disappears. Remote lists one group per task, then a Sessions group.
-- Verify with `-snapshotTasksFirst YES -groupingMode tasks -snapshotRowHeights YES` (prints `row heights uniform PASS`) at `-leadingSidebarWidth 240|280|340`.
+- Verify with `-snapshotTasksFirst YES -groupingMode tasks` at `-leadingSidebarWidth 240|280|340`.
 
 The older notes below describe tasks inside the Activity and Repository groups.
 
@@ -253,8 +253,7 @@ Built (slice 1b, review part). Decided from the mock: card `fold`, repos `stack`
 - Without `gh` or an `origin` remote: task from pr-link and typed URLs only.
 - A repo whose folder no longer exists: left out of the stack.
 - Review off: no task card, no repo sections; the sidebar's task rows stay.
-- Snapshots: `-snapshotTasks`, plus `-snapshotTaskIssues "<json>"` for the fixture's closing refs
-  (snapshot mode never calls `gh`).
+- Snapshots: `-snapshotTasks` (snapshot mode never calls `gh`).
 
 ## Build order
 
