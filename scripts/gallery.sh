@@ -62,6 +62,7 @@ screen conversation-narrow .conversation.png ComposerTextView $NARROW "$CONV -sn
 screen sessions-task "" ComposerTextView $WIDTH "$TASKS -reviewEnabled NO"
 screen sessions-busy "" VisibleDropTerminalView $WIDTH "-snapshotBusySidebar YES -snapshotSelectSession busy-web-needs"
 screen terminals "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment terminals"
+screen projects "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects"
 screen issues "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment issues -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen prs "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment prs -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen pr-page "" VisibleDropTerminalView $WIDTH "$REVIEW $PR -snapshotReviewPullRequestDetails YES"

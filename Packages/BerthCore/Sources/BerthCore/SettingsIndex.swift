@@ -27,7 +27,7 @@ public enum SettingsTint: String, Sendable {
 }
 
 public enum SettingID: String, CaseIterable, Sendable {
-    case startsInWorktree, pullRequestPrompt, issuePrompt, issueCheckout
+    case localProjects, startsInWorktree, pullRequestPrompt, issuePrompt, issueCheckout
     case newSessionAgent, claudeEnabled, claudeModel, claudeEffort, codexEnabled, codexModel, codexEffort, antigravityEnabled, antigravityModel
     case opensAtLogin, keepsSessionsRunning, controlEnabled, installBerthCommand, installAgentSkill, claudeChannels, unloadIdleSessions, notifiesWhenNeeded
     case appearanceMode, windowBackground, matchesSidebarBackground, windowTransparency

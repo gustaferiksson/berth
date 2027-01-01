@@ -3,6 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 struct GeneralSettings: View {
+    static let localProjectsKey = "localProjectsEnabled"
     static let unloadIdleKey = "unloadIdleSessionsAfter"
     static var unloadIdleThreshold: TimeInterval {
         UserDefaults.standard.object(forKey: unloadIdleKey) == nil ? 14_400 : UserDefaults.standard.double(forKey: unloadIdleKey)
@@ -32,6 +33,7 @@ struct GeneralSettings: View {
     static let defaultIssuePrompt = "Work on issue #{number} ({url})."
 
     let page: SettingsTab
+    @AppStorage(localProjectsKey) private var localProjects = false
     @AppStorage(NeedsYouAlerts.notifiesKey) private var notifiesWhenNeeded = true
     @AppStorage(unloadIdleKey) private var unloadIdleAfter = 14_400.0
     @AppStorage(worktreeKey) private var startsInWorktree = false
@@ -42,7 +44,10 @@ struct GeneralSettings: View {
 
     var body: some View {
         SettingsForm(page: page) { id in
-            if id == .startsInWorktree {
+            if id == .localProjects {
+                Toggle(isOn: $localProjects) { SettingLabel(id) }
+                    .settingRow(id, key: Self.localProjectsKey)
+            } else if id == .startsInWorktree {
                 Toggle(isOn: $startsInWorktree) { SettingLabel(id) }
                     .settingRow(id, key: Self.worktreeKey)
             } else if id == .pullRequestPrompt {

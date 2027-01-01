@@ -85,7 +85,8 @@ struct Sidebar: View, Equatable {
         let segment = store.sidebarSegment
         let mounted = SidebarSegment.allCases.filter { $0 == segment || mountedSegments.contains($0) }
         ZStack {
-            SessionLists(segments: mounted.filter { $0.itemKind == nil })
+            if segment == .projects { ProjectSidebar() }
+            SessionLists(segments: mounted.filter(\.showsSessions))
                 .equatable()
             // swiftlint:disable:next foreach_inline_transform - at most the four sidebar segments
             ForEach(mounted.filter { $0.itemKind != nil }) { itemSegment in
@@ -108,7 +109,7 @@ struct Sidebar: View, Equatable {
             GlassEffectContainer(spacing: 4) {
                 VStack(spacing: 8) {
                     UsageBar()
-                    if segment.itemKind == nil { SidebarFilterField() }
+                    if segment.showsSessions { SidebarFilterField() }
                 }
             }
             .padding(10)

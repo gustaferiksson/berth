@@ -3,15 +3,17 @@ import BerthUI
 import SwiftUI
 
 struct SidebarSegmentPicker: View {
+    @AppStorage(GeneralSettings.localProjectsKey) private var projectsEnabled = false
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let needsYou = store.sidebarSegment != .sessions && store.needsAttention
-        SegmentedTabs(title: "Sidebar", tabs: SidebarSegment.allCases.map { segment in
-            let badged = segment == .sessions && needsYou
-            return SegmentedTab(value: segment, title: segment.title, symbol: segment.symbol, help: badged ? "A session needs you" : nil, badge: badged ? theme.needsYou : nil)
+        let segments = SidebarSegment.allCases.filter { $0 != .projects || projectsEnabled }
+        SegmentedTabs(title: "Sidebar", tabs: segments.map { segment in
+            let badged = segment == .sessions && needsYou || segment == .projects && store.folderProjects.contains { store.projectNeedsInput($0) }
+            return SegmentedTab(value: segment, title: segment.title, symbol: segment.symbol, help: badged ? (segment == .projects ? "A project needs you" : "A session needs you") : nil, badge: badged ? theme.needsYou : nil)
         }, selection: Binding(get: { store.sidebarSegment }, set: { store.sidebarSegment = $0 }))
             .frame(maxWidth: .infinity)
     }

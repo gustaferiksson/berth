@@ -2,7 +2,7 @@ import BerthCore
 import Foundation
 
 enum SidebarSegment: String, CaseIterable, Identifiable {
-    case sessions, terminals, issues, pullRequests
+    case sessions, terminals, issues, pullRequests, projects
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ enum SidebarSegment: String, CaseIterable, Identifiable {
         switch self {
         case .sessions: "Sessions"
         case .terminals: "Terminals"
+        case .projects: "Projects"
         case .issues: "Issues"
         case .pullRequests: "PRs"
         }
@@ -19,16 +20,19 @@ enum SidebarSegment: String, CaseIterable, Identifiable {
         switch self {
         case .sessions: "bubble.left.and.text.bubble.right"
         case .terminals: "terminal"
+        case .projects: "folder"
         case .issues: "smallcircle.filled.circle"
         case .pullRequests: "arrow.triangle.pull"
         }
     }
 
+    var showsSessions: Bool { self == .sessions || self == .terminals }
+
     var itemKind: ItemKind? {
         switch self {
         case .issues: .issue
         case .pullRequests: .pullRequest
-        case .sessions, .terminals: nil
+        case .sessions, .terminals, .projects: nil
         }
     }
 }

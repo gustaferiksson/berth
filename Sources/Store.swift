@@ -146,6 +146,7 @@ final class Store {
 
     var tabs = UniqueList<Tab>() {
         didSet {
+            bindProjectSessions()
             tabsBySessionID = Dictionary(tabs.compactMap { tab in tab.sessionID.map { ($0, tab) } }) { first, _ in first }
             syncSidebarTabs(from: oldValue)
             requestTabSave()
@@ -514,6 +515,19 @@ final class Store {
 
     @ObservationIgnored var persistsTabs = true
     @ObservationIgnored let itemLists = ItemListsModel(file: Snapshot.output == nil ? Store.itemListFile : nil)
+    var folderProjects: [FolderProject] = [] {
+        didSet {
+            if persistsTabs, let data = try? JSONEncoder().encode(folderProjects) { UserDefaults.standard.set(data, forKey: "folderProjects") }
+        }
+    }
+
+    var selectedProject: UUID?
+    var projectLogs: [String: ProjectLog] = [:]
+    var projectDrafts: [UUID: String] = [:]
+    var sendingProjects: Set<UUID> = []
+    var projectErrors: [UUID: String] = [:]
+    var projectsUnreadable = false
+
     var sidebarSegment: SidebarSegment = UserDefaults.standard.string(forKey: "sidebarSegment").flatMap(SidebarSegment.init(rawValue:)) ?? .sessions {
         didSet { sidebarSegmentDidChange(from: oldValue) }
     }
@@ -719,6 +733,9 @@ final class Store {
     var persistsRepoStatus: Bool { persistsTabs || Snapshot.cachesRepoStatus }
 
     func start(restoringTabs: Bool) {
+        if persistsTabs, let data = UserDefaults.standard.data(forKey: "folderProjects") {
+            do { folderProjects = try JSONDecoder().decode([FolderProject].self, from: data) } catch { projectsUnreadable = true }
+        }
         migrateSidebarLayout()
         repoStatusLoad = Task { await loadRepoStatus() }
         updater.busySessions = { [weak self] in self?.busySessionCount ?? 0 }
