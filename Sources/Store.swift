@@ -2203,11 +2203,11 @@ final class Store {
         customGroups[index].rules.append(FolderRule(path: folder, includesSubfolders: false))
     }
 
-    func moveGroup(from source: Int, to destination: Int) {
+    func moveGroup(_ id: String, before target: String?) {
         let shown = sidebarGroups.map(\.group)
-        guard shown.indices.contains(source), shown[source].custom != nil else { return }
+        guard let source = shown.firstIndex(where: { $0.id == id && $0.custom != nil }) else { return }
 
-        let moved = SessionGrouping.moving(shown, from: source, to: min(max(destination, 0), shown.count))
+        let moved = SessionGrouping.moving(shown, from: source, to: shown.firstIndex { $0.id == target } ?? shown.count)
         guard moved.count == customGroups.count else { return }
 
         customGroups = moved

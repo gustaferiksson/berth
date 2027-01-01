@@ -31,11 +31,11 @@ struct PullRequestPageBody: View {
             switch tab {
             case .summary:
                 ItemDescriptionBox(page: page)
-                ItemTimelineView(entries: page.timeline, density: .full)
+                ItemTimelineView(entries: page.timeline, density: .full, isPullRequest: true)
                 ItemMergeBox(model: model, page: page)
                 ItemPageComposer(model: model, page: page)
 
-            case .timeline: ItemTimelineView(entries: page.timeline, density: .compact)
+            case .timeline: ItemTimelineView(entries: page.timeline, density: .compact, isPullRequest: true)
 
             case .files: files
 
@@ -152,7 +152,8 @@ struct ItemMergeBox: View {
         let (symbol, tint, title): (String, Color, String) = switch page.preview.reviewDecision {
         case .approved: ("checkmark", theme.working, "Changes approved")
         case .changesRequested: ("exclamationmark", theme.closed, "Changes requested")
-        case .reviewRequired, nil: ("eye", .secondary, "Review required")
+        case .reviewRequired: ("eye", .secondary, "Review required")
+        case nil: ("eye", .secondary, "Review")
         }
         let decided = reviewers.filter { $0.state != .requested }.map { "\($0.login) \($0.state.appearance(in: theme).label.lowercased())" }
         let detail = (decided + (requested > 0 ? ["^[\(requested) review](inflect: true) pending"] : [])).joined(separator: ", ")
@@ -241,6 +242,7 @@ struct ItemTimelineView: View {
 
     let entries: [ItemPage.TimelineEntry]
     let density: Density
+    let isPullRequest: Bool
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.itemPageIsNarrow) private var isNarrow
@@ -319,7 +321,7 @@ struct ItemTimelineView: View {
 
     private func badge(for entry: ItemPage.TimelineEntry) -> TimelineBadge {
         switch entry.event {
-        case .closed: TimelineBadge(octicon: entry.reference?.isPullRequest == false ? .issueClosed : .pullRequestClosed, fill: theme.merged)
+        case .closed: TimelineBadge(octicon: isPullRequest ? .pullRequestClosed : .issueClosed, fill: theme.merged)
         case .reopened: TimelineBadge(octicon: .issueOpened, fill: theme.working)
         case .merged: TimelineBadge(octicon: .merge, fill: theme.merged)
         case .labeled, .unlabeled: TimelineBadge(symbol: "tag")

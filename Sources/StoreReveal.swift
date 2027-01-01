@@ -66,14 +66,7 @@ extension Store {
 
     private func revealPullRequest(_ link: PullRequestLink) {
         guard reviewSession != nil else {
-            let plan = opening(of: link)
-            switch plan {
-            case .session, .tab:
-                if let url = RevealTarget.pullRequest(link).url { openPullRequest(link, url: url, opening: plan) }
-
-            case .worktree, .noCheckout:
-                showItem(ItemReference(repository: link.repository, number: link.number, isPullRequest: true))
-            }
+            showItem(ItemReference(repository: link.repository, number: link.number, isPullRequest: true))
             return
         }
 

@@ -229,11 +229,12 @@ final class ConversationSelection {
         let expanded = expansion.keys
         let items = turns().flatMap { turn -> [Item] in
             let prompt = turn.prompt.flatMap { entry -> Item? in
-                guard entry.name != "bash", !entry.text.isEmpty else { return nil }
+                let text = Handoff.message(in: entry.text)
+                guard entry.name != "bash", !text.isEmpty, DelegatePolicy.results(in: entry.text).isEmpty else { return nil }
 
                 let id = "prompt:\(turn.id)"
                 return Item(id: id, turn: turn.id) {
-                    let mentions = PromptMentions.resolve(entry.text, folder: folder, reported: entry.mentions)
+                    let mentions = PromptMentions.resolve(text, folder: folder, reported: entry.mentions)
                     return ConversationPrompt.attributed(mentions, theme: theme, itemID: id, expanded: expanded)
                 }
             }

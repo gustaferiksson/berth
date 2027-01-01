@@ -360,7 +360,11 @@ public enum CodexTranscript {
                 continue
             }
             if record.type == "event_msg" {
-                if type == "task_started" { isTurnOpen = true }
+                if type == "task_started" {
+                    isTurnOpen = true
+                    seenPrompts.removeAll()
+                    seenReplies.removeAll()
+                }
                 if type == "task_complete" || type == "turn_aborted" { isTurnOpen = false }
                 if let message = payload.error?.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty, type == "task_complete" || type == "turn_aborted" {
                     entries.append(RemoteEntry(id: "\(record.timestamp)-error", kind: .reply, text: TranscriptTail.cappedProse(message), isError: true, date: date))

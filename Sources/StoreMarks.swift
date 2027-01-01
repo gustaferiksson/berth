@@ -61,6 +61,7 @@ extension Store {
     func pin(_ sessionID: String) {
         guard !pinnedIDs.contains(sessionID) else { return }
 
+        snoozes[sessionID] = nil
         pinnedIDs.append(sessionID)
         applyGroups()
     }
@@ -70,7 +71,9 @@ extension Store {
         applyGroups()
     }
 
-    func movePin(_ sessionID: String, onto index: Int) {
+    func movePin(_ sessionID: String, onto target: String) {
+        guard let index = pinnedIDs.firstIndex(of: target) else { return }
+
         pinnedIDs = SessionPins.moving(pinnedIDs, sessionID, onto: index)
         applyGroups()
     }
