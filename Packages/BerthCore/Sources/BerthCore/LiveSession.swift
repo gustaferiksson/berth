@@ -24,7 +24,7 @@ public struct LiveSession: Sendable, Hashable, Codable {
     public var turnError: String?
 
     private enum CodingKeys: String, CodingKey {
-        case pid, sessionId, cwd, kind, jobId, status, waitingFor, statusUpdatedAt, startedAt, observesWaiting, version, procStart
+        case pid, sessionId, cwd, kind, jobId, status, waitingFor, statusUpdatedAt, startedAt, observesWaiting, version, procStart, turnError
     }
 
     public init(pid: Int32, sessionId: String, cwd: String, kind: String? = nil, jobId: String? = nil, status: String? = nil, waitingFor: String? = nil, statusUpdatedAt: Double? = nil, startedAt: Double? = nil, observesWaiting: Bool? = nil, version: String? = nil, procStart: String? = nil, turnError: String? = nil) {

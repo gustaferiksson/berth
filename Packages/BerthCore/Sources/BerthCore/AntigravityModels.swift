@@ -1,6 +1,6 @@
 import Foundation
 
-public struct HarnessModel: Sendable, Hashable {
+public struct HarnessModel: Codable, Sendable, Hashable {
     public let slug: String
     public let title: String
 

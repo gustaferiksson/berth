@@ -523,6 +523,7 @@ final class ConversationModel {
     }
 
     var harness: Harness? { store.tabs.first { $0.id == tabID }?.agent.harness }
+    var connection: MachineConnection? { store.tabs.first { $0.id == tabID }?.remote?.connection }
 
     var shownModelSlug: String? {
         guard let picked = pickedModelSlug, picked.date >= context?.date ?? .distantPast else { return nil }
@@ -562,7 +563,7 @@ final class ConversationModel {
             modeRecordsBeforeClicks = permissionModeRecords
         }
         modeClicks += 1
-        pickedMode = store.permissionModeCycle.next(after: shown) ?? pickedMode
+        pickedMode = (connection?.permissionModeCycle ?? store.permissionModeCycle).next(after: shown) ?? pickedMode
         guard case let .refused(message) = store.cycleMode(sessionID) else {
             composerLog.info("mode chip \(shown, privacy: .public) to \(self.pickedMode ?? "unknown", privacy: .public), key sent in \(ContinuousClock.now - start, privacy: .public)")
             return
@@ -772,6 +773,7 @@ final class ConversationModel {
                 if let tasks = read.state.tasks, transcriptTasks != tasks { transcriptTasks = tasks }
                 if let shells = read.state.shells, processShells != shells { processShells = shells }
                 if let mode = read.state.trackedMode { store.seedMode(mode, of: tabID) }
+                if let connection, connection.permissionModeCycle == nil { connection.permissionModeCycle = read.state.permissionModeCycle }
                 if let report = read.state.report { apply(report, of: read.state) }
             }
             if needsRead { refresh() }
@@ -781,7 +783,9 @@ final class ConversationModel {
     private func apply(_ report: RemoteActivity, of state: SessionState) {
         if permissionMode != state.permissionMode { permissionMode = state.permissionMode }
         if modeClicks > 0, state.permissionModeRecords != modeRecordsBeforeClicks {
-            if modeClicks == 1, let from = modeBeforeClicks, let to = state.permissionMode, from != to { store.permissionModeCycle.learn(from: from, to: to) }
+            if modeClicks == 1, let from = modeBeforeClicks, let to = state.permissionMode, from != to {
+                if let connection { connection.permissionModeCycle?.learn(from: from, to: to) } else { store.permissionModeCycle.learn(from: from, to: to) }
+            }
             composerLog.info("mode chip reported \(state.permissionMode ?? "none", privacy: .public) after \(self.modeClicks, privacy: .public) clicks, shown \(self.pickedMode ?? "none", privacy: .public)")
             pickedMode = nil
             modeClicks = 0

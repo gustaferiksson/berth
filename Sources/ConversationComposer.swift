@@ -114,7 +114,7 @@ struct ConversationComposer: View {
                             externalWrites: model.externalWrites,
                             slashPicker: isShell ? nil : slashPicker,
                             filePicker: isShell ? nil : filePicker,
-                            shellCompleter: isShell && completesShell ? shellCompleter : nil,
+                            shellCompleter: isShell && completesShell && !MachinePath.isElsewhere(folder) ? shellCompleter : nil,
                             submit: send,
                             attach: { canAttach ? model.attach($0) : "" },
                             recall: recallQueued,

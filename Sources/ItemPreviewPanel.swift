@@ -512,7 +512,7 @@ extension Store {
         case let .start(repository, prompt, pullRequests):
             let checkout = UserDefaults.standard.string(forKey: GeneralSettings.issueCheckoutKey).flatMap(NewSessionCheckout.init(rawValue:)) ?? .preferred
             guard let folder = localCheckout(of: repository),
-                  let tabID = openSession(launch?.agent ?? Self.defaultAgent, cwd: folder, checkout: checkout, pasting: prompt, options: launch?.options)
+                  let tabID = openSession(launch?.agent, cwd: folder, checkout: checkout, pasting: prompt, options: launch?.options)
             else { return }
 
             #if DEBUG
@@ -544,7 +544,7 @@ extension Store {
         let checkout = UserDefaults.standard.string(forKey: GeneralSettings.issueCheckoutKey).flatMap(NewSessionCheckout.init(rawValue:)) ?? .preferred
 
         guard let folder = localCheckout(of: repository),
-              openSession(launch?.agent ?? Self.defaultAgent, cwd: folder, checkout: checkout, pasting: prompt.isEmpty ? nil : prompt, options: launch?.options) != nil
+              openSession(launch?.agent, cwd: folder, checkout: checkout, pasting: prompt.isEmpty ? nil : prompt, options: launch?.options) != nil
         else { return }
 
         isHarborShown = false

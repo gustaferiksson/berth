@@ -88,7 +88,12 @@ extension Store {
             summaries[index].pullRequests = memory.merged([], of: summaries[index].id)
         }
         pullRequestMemory = memory
-        if isUnlinked { for id in sessionIDs { shownReviewPullRequests[id]?[link] = nil } }
+        if isUnlinked, let url = URL(string: "https://github.com/\(link.repository)/pull/\(link.number)") {
+            for id in sessionIDs {
+                shownReviewPullRequests[id]?[link] = nil
+                sessionsByID[id].flatMap { machines.connection(for: $0.cwd) }?.send(RemoteClientMessage.unlinkPullRequest(sessionID: id, url: url))
+            }
+        }
         taskSessionInputs += 1
         formTasks()
         refreshSharedSidebarPullRequests()
@@ -116,7 +121,7 @@ extension Store {
             session.pullRequests = memory.merged(session.pullRequests, of: session.id)
             return session
         }
-        if !merged.isEmpty { memory.prune(keeping: listed.union(tabs.compactMap(\.sessionID)).union(Agent.allCases.filter { !Self.isEnabled($0) }.flatMap { listedIDs[$0] ?? [] })) }
+        if !merged.isEmpty, machines.haveListed { memory.prune(keeping: listed.union(tabs.compactMap(\.sessionID)).union(Agent.allCases.filter { !Self.isEnabled($0) }.flatMap { listedIDs[$0] ?? [] })) }
         if memory != pullRequestMemory { pullRequestMemory = memory }
         return merged
     }

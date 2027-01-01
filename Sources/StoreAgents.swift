@@ -27,7 +27,7 @@ extension Store {
     }
 
     func launchAgents(on connection: MachineConnection?) -> [Agent] {
-        Self.enabledAgents.filter { connection?.agents?.contains($0) != false }
+        connection?.agents ?? Self.enabledAgents
     }
 
     func defaultAgent(on connection: MachineConnection?) -> Agent {

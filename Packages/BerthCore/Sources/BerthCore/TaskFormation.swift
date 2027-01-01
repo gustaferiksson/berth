@@ -193,15 +193,15 @@ public enum TaskFormation {
     static let maxIssues = 3
     static let genericBranches: Set = ["main", "master", "develop", "dev", "trunk", "wip", "fix", "test", "tmp", "HEAD"]
 
-    public static func form(_ stored: TaskState, sessions: [TaskSession], makeID: () -> String = { "task:\(UUID().uuidString.lowercased())" }) -> (state: TaskState, shown: [StoredTask], suggestions: [TaskSuggestion]) {
+    public static func form(_ stored: TaskState, sessions: [TaskSession], keepsUnlisted: Bool = false, makeID: () -> String = { "task:\(UUID().uuidString.lowercased())" }) -> (state: TaskState, shown: [StoredTask], suggestions: [TaskSuggestion]) {
         var state = stored
         let byID = Dictionary(sessions.map { ($0.id, $0) }) { first, _ in first }
         let ordered = sessions.sorted { ($0.lastPrompt, $1.id) > ($1.lastPrompt, $0.id) }
         for index in state.tasks.indices {
             let task = state.tasks[index]
             let excluded = Set(task.excluded)
-            state.tasks[index].sessionIDs = task.sessionIDs.filter { byID[$0] != nil && !excluded.contains($0) }
-            state.tasks[index].excluded = task.excluded.filter { byID[$0] != nil }
+            state.tasks[index].sessionIDs = task.sessionIDs.filter { (keepsUnlisted || byID[$0] != nil) && !excluded.contains($0) }
+            state.tasks[index].excluded = task.excluded.filter { keepsUnlisted || byID[$0] != nil }
         }
 
         var memberOf = Dictionary(state.tasks.flatMap { task in task.sessionIDs.map { ($0, task.id) } }) { first, _ in first }
@@ -390,16 +390,16 @@ public struct SessionTask: Identifiable, Equatable, Sendable {
 public struct TaskFormationMemo {
     public typealias Result = (state: TaskState, shown: [StoredTask], suggestions: [TaskSuggestion])
 
-    private var last: (tasks: TaskState, version: Int, result: Result)?
+    private var last: (tasks: TaskState, version: Int, keepsUnlisted: Bool, result: Result)?
 
     public init() {}
 
-    public mutating func form(_ tasks: TaskState, sessions: [TaskSession], version: Int) -> Result {
-        if let last, last.version == version, last.tasks == tasks { return last.result }
+    public mutating func form(_ tasks: TaskState, sessions: [TaskSession], version: Int, keepsUnlisted: Bool = false) -> Result {
+        if let last, last.version == version, last.keepsUnlisted == keepsUnlisted, last.tasks == tasks { return last.result }
 
-        let result = TaskFormation.form(tasks, sessions: sessions)
+        let result = TaskFormation.form(tasks, sessions: sessions, keepsUnlisted: keepsUnlisted)
         last = nil
-        if result.state == tasks { last = (tasks, version, result) }
+        if result.state == tasks { last = (tasks, version, keepsUnlisted, result) }
         return result
     }
 }

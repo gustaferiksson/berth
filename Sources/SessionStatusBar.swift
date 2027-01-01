@@ -32,7 +32,7 @@ struct SessionStatusBar: View {
                 }
                 Label(URL(filePath: tab.folder).lastPathComponent, systemImage: "folder")
                     .lineLimit(1)
-                    .help(tab.folder)
+                    .help(MachinePath.display(tab.folder))
                 if let summary {
                     HStack(spacing: 5) {
                         Label(summary.branch, systemImage: "arrow.triangle.branch")
@@ -150,7 +150,7 @@ private struct SessionModelMenu: View {
         Group {
             if harness.supports(.modelEffortMenu), let context {
                 modelMenu(context)
-            } else if harness.modelSwitching != nil, let catalog = store.modelCatalogs[harness.agent] {
+            } else if harness.modelSwitching != nil, let catalog = store.modelCatalog(of: harness.agent, on: model.connection) {
                 switchMenu(catalog)
             } else {
                 readOnlyMenu
@@ -158,7 +158,7 @@ private struct SessionModelMenu: View {
         }
         .accessibilityLabel("Model and effort")
         .popover(isPresented: $showsContext, arrowEdge: .top) { contextPopover }
-        .task { await store.loadModelCatalog(for: harness.agent) }
+        .task { await store.loadModelCatalog(for: harness.agent, on: model.connection) }
     }
 
     private var readOnlyLabel: some View {
@@ -359,7 +359,7 @@ private struct SessionModelMenu: View {
     }
 
     private func modelName(_ model: String) -> String {
-        if let title = store.modelCatalogs[harness.agent]?.first(where: { $0.slug == model })?.title { return title }
+        if let title = store.modelCatalog(of: harness.agent, on: self.model.connection)?.first(where: { $0.slug == model })?.title { return title }
         guard harness.supports(.modelEffortMenu) else { return model }
 
         return ModelName.display(model)

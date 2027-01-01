@@ -812,7 +812,13 @@ final class Store {
             let merged = listedIDs.merging(listed) { _, new in new }
             if merged != listedIDs { listedIDs = merged }
         }
-        let retained = hasScanned ? Set(Agent.allCases.filter { !enabled.contains($0) }.flatMap { listedIDs[$0] ?? [] }) : []
+        let retained: Set<String> = if !hasScanned {
+            []
+        } else if machines.haveListed {
+            Set(Agent.allCases.filter { !enabled.contains($0) }.flatMap { listedIDs[$0] ?? [] })
+        } else {
+            Set(Array(seenAt.keys) + flaggedIDs + archivedAt.keys + snoozes.keys + pinnedIDs).subtracting(summaries.map(\.id))
+        }
         if hasScanned {
             let seen = Dictionary(summaries.map { ($0.id, seenAt[$0.id] ?? .now) }) { first, _ in first }
                 .merging(seenAt.filter { retained.contains($0.key) }) { first, _ in first }
@@ -887,7 +893,7 @@ final class Store {
         let departed = taskSessionMemo.keys.filter { !ids.contains($0) }
         for id in departed { taskSessionMemo[id] = nil }
         if !departed.isEmpty { taskSessionsVersion += 1 }
-        let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession), version: taskSessionsVersion)
+        let result = formation.form(applyingPendingChildJoins(in: visible), sessions: visible.map(taskSession), version: taskSessionsVersion, keepsUnlisted: !machines.haveListed)
         if result.state != tasks { tasks = result.state }
         if result.shown != shownTasks { shownTasks = result.shown }
         let suggestions = Dictionary(result.suggestions.flatMap { suggestion in suggestion.sessionIDs.map { ($0, suggestion) } }) { first, _ in first }
@@ -902,57 +908,6 @@ final class Store {
 
     func task(containing sessionID: String) -> StoredTask? {
         tasksBySessionID[sessionID]
-    }
-
-    func renameTask(_ id: String, to name: String) {
-        tasks.rename(id, to: name)
-        formTasks()
-    }
-
-    func removeFromTask(_ sessionID: String) {
-        guard let task = task(containing: sessionID) else { return }
-
-        tasks.remove(sessionID, from: task.id)
-        formTasks()
-    }
-
-    func openSessionIDs(inTask id: String) -> [String] {
-        (tasks.tasks.first { $0.id == id }?.sessionIDs ?? []).filter { sessionID in activeSessions.contains { $0.id == sessionID } }
-    }
-
-    func markTaskDone(_ id: String) {
-        for sessionID in openSessionIDs(inTask: id) { archive(sessionID) }
-    }
-
-    func markTaskNotDone(containing sessionID: String) {
-        for id in task(containing: sessionID)?.sessionIDs ?? [] where archivedSessions.contains(where: { $0.id == id }) { unarchive(id) }
-    }
-
-    func deleteTask(_ id: String) {
-        guard let task = tasks.tasks.first(where: { $0.id == id }) else { return }
-
-        let keys = Set(summaries.filter { task.sessionIDs.contains($0.id) }.flatMap { taskSession($0).keys })
-        tasks.delete(id, dismissing: keys)
-        formTasks()
-    }
-
-    func accept(_ suggestion: TaskSuggestion) {
-        if let taskID = suggestion.taskID {
-            tasks.join(suggestion.sessionIDs, to: taskID)
-        } else {
-            tasks.makeTask(suggestion.sessionIDs, origin: .auto)
-        }
-        formTasks()
-    }
-
-    func dismiss(_ suggestion: TaskSuggestion) {
-        tasks.dismissed.insert(suggestion.key)
-        formTasks()
-    }
-
-    func newTask(from sessionIDs: [String]) {
-        tasks.makeTask(sessionIDs, origin: .local)
-        formTasks()
     }
 
     var grouping: SessionGrouping {
@@ -1115,7 +1070,7 @@ final class Store {
             .replacing("{url}", with: url.absoluteString)
             .replacing("{repo}", with: key.repository)
 
-        guard let id = openSession(launch?.agent ?? Self.defaultAgent, cwd: folder, checkout: .main, pasting: text.isEmpty ? nil : text, options: launch?.options, selectsTab: selectsTab) else { return false }
+        guard let id = openSession(launch?.agent, cwd: folder, checkout: .main, pasting: text.isEmpty ? nil : text, options: launch?.options, selectsTab: selectsTab) else { return false }
 
         pullRequestTabs[key] = id
         if selectsTab { isHarborShown = false }
@@ -1345,9 +1300,10 @@ final class Store {
             browser.rekey(from: BrowserModel.key(of: tabs[position]), to: session.sessionId)
             tabs[position].sessionID = session.sessionId
         }
-        let needsYou = NeedsYou.update(previous: waitingSessionIDs, live: Array(liveBySession.values), inBerth: Set(tabs.compactMap(\.sessionID)))
+        let inBerth = Set(tabs.compactMap(\.sessionID) + machines.connections.flatMap(\.tabs).compactMap(\.sessionID))
+        let needsYou = NeedsYou.update(previous: waitingSessionIDs, live: Array(liveBySession.values), inBerth: inBerth)
         waitingSessionIDs = needsYou.waiting
-        NeedsYouAlerts.update(entered: needsYou.entered, live: Array(liveBySession.values), needsYouCount: needsYou.needsYou.count, store: self)
+        NeedsYouAlerts.update(entered: needsYou.entered, live: Array(liveBySession.values), inBerth: inBerth, needsYouCount: needsYou.needsYou.count, store: self)
     }
 
     func unloadIdleTabs() {
