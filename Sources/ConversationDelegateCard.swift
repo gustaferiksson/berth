@@ -148,16 +148,19 @@ struct ConversationDelegateCardContent: View {
         let state = expansion?.row("delegate:\(id)")
         let isExpanded = state?.isExpanded == true
         let result = (status == .idle || status == .failed || status == .takenOver || status == .cancelled) && reply?.isEmpty == false ? reply : nil
+        let chevronSpace = result == nil ? 0.0 : 18
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
+            Group {
                 if let open {
-                    Button(action: open) { row }
-                        .buttonStyle(PopoverRowButtonStyle())
+                    Button(action: open) { row.padding(.trailing, chevronSpace) }
+                        .buttonStyle(PopoverRowButtonStyle(cornerRadius: 16))
                         .accessibilityLabel("Open \(harnessName) for \(title), \(status?.label ?? "Started")")
                         .help("Open \(harnessName)")
                 } else {
-                    row
+                    row.padding(.trailing, chevronSpace)
                 }
+            }
+            .overlay(alignment: .trailing) {
                 if result != nil {
                     Button(isExpanded ? "Hide result" : "Show result", systemImage: "chevron.right") {
                         withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { state?.isExpanded.toggle() }
