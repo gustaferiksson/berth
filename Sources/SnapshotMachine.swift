@@ -271,5 +271,42 @@ extension Snapshot {
         ProcessAncestry.hangUpDescendants()
         exit(0)
     }
+
+    private static func probeSimulatorMapping(model: SimulatorModel, device: SimulatorDevice) async -> Bool {
+        let udid = device.udid
+        let outline = { () async -> Data in
+            guard case let .success(text) = await model.runAxe(udid: udid, arguments: ["describe-ui", "--udid", udid]) else { return Data() }
+
+            return Data(text.utf8)
+        }
+        guard let points = model.screenSizes[udid], points.height > 0 else { fail("the helper reported no screen size") }
+
+        await model.loadChrome(for: device)
+        let display = model.chrome(for: device, aspect: points.width / points.height)?.display
+        var passes = 0
+        for scale in SimulatorScale.allCases {
+            await model.sendHome(to: udid)
+            try? await Task.sleep(for: .seconds(2))
+            guard let target = await AXeOutline.frame(ofLabel: "Settings", in: outline()) else {
+                print("MAP \(scale.rawValue) FAIL no Settings icon on the home screen")
+                continue
+            }
+
+            let container = CGSize(width: 700, height: 500)
+            let viewSize = display.flatMap { scale.screenSize(pixels: $0.pixelSize, points: $0.points, hdpi: $0.hdpi, macPointsPerInch: 110, backingScale: 2) } ?? container
+            let factor = min(viewSize.width / points.width, viewSize.height / points.height)
+            let origin = CGPoint(x: (viewSize.width - points.width * factor) / 2, y: (viewSize.height - points.height * factor) / 2)
+            let click = CGPoint(x: origin.x + target.midX * factor, y: origin.y + target.midY * factor)
+            _ = model.touch(.began, at: click, in: viewSize, device: udid)
+            try? await Task.sleep(for: .milliseconds(80))
+            _ = model.touch(.ended, at: click, in: viewSize, device: udid)
+            try? await Task.sleep(for: .seconds(2.5))
+            let opened = await AXeOutline.frame(ofLabel: "Calendar", in: outline()) == nil
+            if opened { passes += 1 }
+            print("MAP \(scale.rawValue) \(opened ? "PASS" : "FAIL") view \(Int(viewSize.width))x\(Int(viewSize.height)) click \(Int(click.x)),\(Int(click.y)) element \(target.midX),\(target.midY)")
+        }
+        await model.sendHome(to: udid)
+        return passes == SimulatorScale.allCases.count
+    }
 }
 #endif

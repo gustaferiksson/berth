@@ -160,12 +160,6 @@ final class ReviewReferencesPeek: NSView, NSOutlineViewDataSource, NSOutlineView
     override var isFlipped: Bool { true }
 
     var title: String { header.stringValue }
-    var previewSelection: String { (preview.string as NSString).substring(with: preview.selectedRange()) }
-    var previewTop: CGFloat { previewScroll.contentView.bounds.minY }
-    var selectedReference: ReviewReference? { selectedRow?.reference }
-    var outline: [String] {
-        groups.map { group in "\(group.title) (\(group.rows.count)): " + group.rows.map { "\($0.reference.location.range.start.line + 1):\($0.reference.location.range.start.character + 1) \($0.line.debugDescription)" }.joined(separator: ", ") }
-    }
 
     override func layout() {
         super.layout()

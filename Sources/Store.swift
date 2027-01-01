@@ -468,7 +468,7 @@ final class Store {
         }
     }
 
-    private(set) var hasScanned = false { didSet { if hasScanned { LaunchTiming.mark("scanDone") } } }
+    private(set) var hasScanned = false
     private(set) var theme = GhosttyTheme(values: GhosttyConfig.appliedValues)
     var pullRequests: [PullRequestBranch: PullRequest?] = Snapshot.fixturePullRequests {
         didSet {
@@ -569,7 +569,7 @@ final class Store {
     @ObservationIgnored private(set) var searchIndexTask: Task<Void, Never>?
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var themeWatcher: FileWatcher?
-    @ObservationIgnored var summaries: [SessionSummary] = [] { didSet { if !summaries.isEmpty { LaunchTiming.mark("firstSessions") } } }
+    @ObservationIgnored var summaries: [SessionSummary] = []
     @ObservationIgnored private(set) var shownTasks: [StoredTask] = [] {
         didSet {
             tasksBySessionID = Dictionary(shownTasks.flatMap { task in task.sessionIDs.map { ($0, task) } }) { first, _ in first }
@@ -712,7 +712,6 @@ final class Store {
     }
 
     #if DEBUG
-    @ObservationIgnored var fakeWaiting: Bool?
     @ObservationIgnored var fakeLiveSessions: [LiveSession] = []
     @ObservationIgnored var fakeLiveLines: [String: LiveLine] = [:]
     @ObservationIgnored var fakeTerminalTasks: [String: [RemoteTask]] = [:]
@@ -736,8 +735,6 @@ final class Store {
         groupingMode = SidebarLayoutMigration.groupingMode(stored: migratedMode)
         defaults.set(SidebarLayoutMigration.version, forKey: "sidebarLayoutVersion")
     }
-
-    var persistsRepoStatus: Bool { persistsTabs || Snapshot.cachesRepoStatus }
 
     func start(restoringTabs: Bool) {
         if persistsTabs, let data = UserDefaults.standard.data(forKey: "folderProjects") {
@@ -1102,7 +1099,7 @@ final class Store {
 
     var opensAreProbed: Bool {
         #if DEBUG
-        Snapshot.launcherKeys != nil || Snapshot.issueQuery != nil || Snapshot.issueInboxQuery != nil || UserDefaults.standard.string(forKey: "snapshotOrphan") != nil || UserDefaults.standard.bool(forKey: "snapshotControl")
+        Snapshot.launcherKeys != nil || Snapshot.issueQuery != nil || Snapshot.issueInboxQuery != nil || UserDefaults.standard.bool(forKey: "snapshotControl")
         #else
         false
         #endif
@@ -1178,7 +1175,6 @@ final class Store {
     }
 
     func refresh() {
-        LaunchTiming.count("refresh")
         isScanQueued = true
         guard refreshTask == nil else { return }
 
@@ -1364,8 +1360,7 @@ final class Store {
 
     private var fakeLive: [LiveSession] {
         #if DEBUG
-        let statuses = fakeWaiting.map { [$0 ? #""status":"waiting","waitingFor":"permission prompt","pid":1"# : #""status":"busy","pid":1"#] }
-            ?? UserDefaults.standard.string(forKey: "snapshotFakeStatusOnly").map { [#""status":"\#($0)","pid":1"#] }
+        let statuses = UserDefaults.standard.string(forKey: "snapshotFakeStatusOnly").map { [#""status":"\#($0)","pid":1"#] }
             ?? (UserDefaults.standard.bool(forKey: "snapshotFakeStatus") ? [#""status":"waiting","waitingFor":"permission prompt","pid":1"#, #""status":"busy","pid":1"#, #""status":"shell","pid":1"#] : []) + (UserDefaults.standard.bool(forKey: "snapshotFakeStatus") && UserDefaults.standard.bool(forKey: "snapshotRemote") ? [#""status":"idle","pid":1"#, #""status":"idle","pid":2"#] : [])
         return fakeLiveSessions + zip(groups.first { !$0.sessions.isEmpty }?.sessions ?? [], statuses).compactMap { session, status in
             let json = #"{"sessionId":"\#(session.id)","cwd":"\#(session.cwd)","startedAt":0,"statusUpdatedAt":\#(Int((Date.now.timeIntervalSince1970 - 95) * 1000)),\#(status)}"#

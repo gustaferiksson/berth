@@ -282,16 +282,8 @@ private struct SimulatorFrameButton: View {
     @State private var isHovered = false
     @State private var release: (@MainActor () async -> Void)?
 
-    #if DEBUG
-    @State private var isSnapshotPressed = false
-    #endif
-
     var body: some View {
-        #if DEBUG
-        let pressed = release != nil || isSnapshotPressed
-        #else
         let pressed = release != nil
-        #endif
         let rect = (isHovered || pressed ? layer.rolloverRect : layer.normalRect).applying(CGAffineTransform(scaleX: scale, y: scale))
         let down = pressed ? layer.down : nil
         ZStack(alignment: .topLeading) {
@@ -334,16 +326,6 @@ private struct SimulatorFrameButton: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        #if DEBUG
-        .onAppear {
-            if Snapshot.simulatorPressName == layer.input.name {
-                Snapshot.simulatorPressHandlers[layer.input.name] = probePress
-            }
-        }
-        .onDisappear {
-            Snapshot.simulatorPressHandlers[layer.input.name] = nil
-        }
-        #endif
     }
 
     private func startPress() {
@@ -356,24 +338,10 @@ private struct SimulatorFrameButton: View {
         }
     }
 
-    @discardableResult
-    private func endPress() -> Task<Void, Never>? {
-        guard let release else { return nil }
+    private func endPress() {
+        guard let release else { return }
 
         self.release = nil
-        return Task { await release() }
+        Task { await release() }
     }
-
-    #if DEBUG
-    private func probePress() async {
-        let page = layer.input.usagePage.map(String.init) ?? "unknown"
-        let usage = layer.input.usage.map(String.init) ?? "unknown"
-        print("simulator snapshot press \(layer.input.name) usagePage \(page) usage \(usage) interactive \(backend != nil)")
-        guard backend != nil else { return }
-
-        startPress()
-        isSnapshotPressed = true
-        await endPress()?.value
-    }
-    #endif
 }

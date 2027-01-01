@@ -10,7 +10,6 @@ extension AntigravityTranscript {
         let newline = UInt8(ascii: "\n")
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), offset < data.count, let last = data.lastIndex(of: newline), last >= offset else { return ([], offset) }
 
-        ScanStats.record(bytesRead: last + 1 - offset)
         let matching = data[offset...last].split(separator: newline).filter { line in keys.contains { line.range(of: $0) != nil } }
         return (matching.map { Data($0) }, last + 1)
     }

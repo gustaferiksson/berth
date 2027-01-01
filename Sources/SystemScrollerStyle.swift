@@ -8,10 +8,6 @@ final class SystemScrollerStyle: NSObject {
     private(set) var isLegacy = false
     var onChange: (() -> Void)?
 
-    #if DEBUG
-    var styleDescription: String { isLegacy ? "legacy" : "overlay" }
-    #endif
-
     override init() {
         super.init()
         let matching = [kHIDUsage_GD_Mouse, kHIDUsage_GD_Pointer].map { usage in

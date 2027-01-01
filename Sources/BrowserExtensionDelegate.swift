@@ -167,7 +167,7 @@ extension BrowserExtensions: WKWebExtensionControllerDelegate {
     }
 
     private func launchHost(named name: String?, for context: WKWebExtensionContext) throws -> NativeMessagingHost {
-        guard let name, let found = NativeHostManifest.find(named: name, extraDirectories: nativeHostDirectories) else {
+        guard let name, let found = NativeHostManifest.find(named: name) else {
             throw BrowserExtensionError("No native messaging host named \(name ?? "default") is installed.")
         }
 

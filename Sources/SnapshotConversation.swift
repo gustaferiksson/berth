@@ -16,9 +16,6 @@ enum ConversationProbe {
     static var scrollToTop: (() -> Void)?
     static var scrollToLatest: (() -> Void)?
     static var pausesAutoLoad = false
-    static var clickAgent: (() -> Void)?
-    static var expandTasks: (() -> Void)?
-    static var taskRows: [String: CGRect] = [:]
 }
 
 extension Snapshot {
@@ -60,7 +57,6 @@ extension Snapshot {
     private static let delegateTitles = ["Recount the invoice totals", "Check the export in the browser", "Review the CSV column docs"]
 
     private nonisolated(unsafe) static var tineStub: TineStubServer?
-    private nonisolated(unsafe) static var processShell: Process?
     private static var usesCodexConversation: Bool {
         showsCodexApproval || showsCodexTasks || UserDefaults.standard.string(forKey: "snapshotConversationAgent") == "codex"
     }
@@ -234,7 +230,6 @@ extension Snapshot {
         process.executableURL = URL(filePath: "/bin/zsh")
         process.arguments = ["-c", "true && eval 'sleep 120 | cat' < /dev/null && pwd -P >| /private/tmp/berth-fixture-cwd"]
         try? process.run()
-        processShell = process
     }
 
     private static func spawnProcessShell(in root: URL) {
@@ -249,7 +244,6 @@ extension Snapshot {
         process.arguments = ["-c", "bash \(script.path) && pwd -P"]
         process.standardOutput = try? FileHandle(forWritingTo: output)
         try? process.run()
-        processShell = process
     }
 
     private static func seedWorktreeFixture(_ lines: [String]) -> [String] {
@@ -1059,7 +1053,7 @@ extension Snapshot {
     }
 
     private static func queuedRecords(base: (String, TimeInterval, [String: Any]) -> [String: Any]) -> [[String: Any]] {
-        guard let text = UserDefaults.standard.string(forKey: "snapshotConversationQueued") ?? UserDefaults.standard.string(forKey: "snapshotConversationQueuedShellRemount") else { return [] }
+        guard let text = UserDefaults.standard.string(forKey: "snapshotConversationQueued") else { return [] }
 
         return [base("queue-operation", 1, [:]).merging(["operation": "enqueue", "content": text]) { $1 }]
     }
@@ -1578,8 +1572,6 @@ extension Snapshot {
                 let completer = conversationComposer?.shellCompleter
                 print("shellprobe \(argument) popup \(completer?.isShowing ?? false) rows \(completer?.rows.map(\.item.name) ?? []) field \(conversationComposer?.string.debugDescription ?? "unavailable")")
 
-            case "taskstop": if await !probeTaskStop() { passed = false }
-
             case "composerprobe":
                 print("composerprobe \(argument) field \(conversationComposer?.string.debugDescription ?? "unavailable") draft \(store.conversationModels[tab.id]?.draft.text.debugDescription ?? "-")")
                 if let textView = conversationComposer, let clip = textView.enclosingScrollView?.contentView {
@@ -1617,7 +1609,11 @@ extension Snapshot {
                     try? await Task.sleep(for: .milliseconds(Int(parts[1]) ?? 40))
                 }
 
-            default: break
+            case "wait": break
+
+            default:
+                print("step \(name) FAIL unknown step")
+                passed = false
             }
             try? await Task.sleep(for: .milliseconds(name == "wait" ? Int(argument) ?? 500 : name == "burst" || steps.dropFirst(index + 1).first?.hasPrefix("burst:") == true ? 0 : 700))
             state()
@@ -1801,7 +1797,6 @@ extension Snapshot {
         }
         store.refreshLive()
         seedDelegates(store: store)
-        await markStaleSessions(store: store, window: window, output: output)
         guard let tab = store.tabs.first(where: { $0.id == store.selectedTabID }) else { exit(1) }
 
         let surface = { (label: String) in
@@ -1849,15 +1844,6 @@ extension Snapshot {
             store.conversationModels[tab.id]?.show(pending: "!\(command)", sentAt: .now)
             try? await Task.sleep(for: .seconds(1))
         }
-        if UserDefaults.standard.string(forKey: "snapshotConversationQueuedShellRemount") != nil, let model = store.conversationModels[tab.id] {
-            let command = UserDefaults.standard.string(forKey: "snapshotConversationQueuedShellRemount") ?? ""
-            model.show(pending: "!\(command)", sentAt: .now)
-            try? await Task.sleep(for: .seconds(1))
-            model.stop()
-            model.start()
-            try? await Task.sleep(for: .seconds(1))
-            print("queued shell rows \(model.queued.count { PendingPrompts.queuedShellCommand($0, pending: model.pending) != nil }) of \(model.queued.count) queued")
-        }
         if UserDefaults.standard.bool(forKey: "snapshotConversationOverlappingShells") {
             store.conversationModels[tab.id]?.show(pending: "!rm -rf ~/Library/Caches/org.swift.swiftpm ~/.cache/huggingface", sentAt: .now.addingTimeInterval(-7))
             try? await Task.sleep(for: .seconds(1))
@@ -1884,21 +1870,6 @@ extension Snapshot {
                 print("  turn \(turn.prompt?.text.prefix(30) ?? "no prompt") | duration \(turn.duration.map { $0.formatted() } ?? "-") | changes \(turn.fileChanges.map { "\($0.files) files +\($0.added ?? 0) -\($0.removed ?? 0)" } ?? "none") | \(parts.joined(separator: ", "))")
             }
             for task in model.tasks { print("  running \(task.kind) \(task.title) \(task.agentType ?? "")") }
-            if UserDefaults.standard.bool(forKey: "snapshotConversationWaiting") {
-                let wait = model.backgroundWait(with: store.liveBySession[conversationSession])
-                let expected = UserDefaults.standard.bool(forKey: "snapshotConversationScriptAgents") ? "3 agents and 2 shells" : "1 agent and 2 shells"
-                print("status line \(wait?.title ?? "Working") probe \(wait?.tasks == expected ? "PASS" : "FAIL")")
-            }
-            if UserDefaults.standard.bool(forKey: "snapshotConversationStopProcessShell"), let shell = processShell, let id = model.processShellIDs.first {
-                let before = model.tasks.count
-                print("stop process shell \(id): rows \(before), running \(shell.isRunning)")
-                model.stopProcessShell(id)
-                let deadline = Date.now + 6
-                while shell.isRunning || model.processShellIDs.contains(id), Date.now < deadline {
-                    try? await Task.sleep(for: .milliseconds(100))
-                }
-                print("stopped process shell \(id): rows \(model.tasks.count), running \(shell.isRunning), signal \(shell.terminationReason == .uncaughtSignal)")
-            }
         }
         if UserDefaults.standard.string(forKey: "snapshotConversationOpenTask") != nil {
             let taskPaneDeadline = Date.now + 3
@@ -1921,7 +1892,6 @@ extension Snapshot {
         }
         probeDelegates(store: store, tab: tab)
         await showDelegate(tab: tab, store: store)
-        if UserDefaults.standard.bool(forKey: "snapshotConversationSubagentTab") { await probeSubagentTab(store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotAgentChrome") { await driveAgentChrome(mode, store: store, tab: tab, save: save) }
         if let mode = UserDefaults.standard.string(forKey: "snapshotHandoff") { await driveHandoff(mode, store: store, tab: tab, save: save) }
         await settleExpectedResponder(in: window)
@@ -1933,9 +1903,6 @@ extension Snapshot {
             ConversationProbe.scrollToTurnBottom?(id)
             try? await Task.sleep(for: .seconds(1))
             save(".scrolled.png")
-        }
-        if let query = UserDefaults.standard.string(forKey: "snapshotConversationFind") {
-            await driveConversationFind(query, store: store, save: save)
         }
         if probesSeparateWindow { await captureSeparateWindow(store: store, window: window, output: output) }
         if UserDefaults.standard.bool(forKey: "snapshotConversationCursor") {

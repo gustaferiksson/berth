@@ -7,7 +7,7 @@ extension Store {
     static let hostsDirectory = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.gustaf.berth").appending(path: "hosts").path
 
     #if DEBUG
-    private static let isHostingAllowed = (Snapshot.output == nil && SettingsSnapshot.output == nil) || UserDefaults.standard.string(forKey: "snapshotHost") != nil || UserDefaults.standard.string(forKey: "snapshotTerminalResize") == "hosted" || UserDefaults.standard.string(forKey: "snapshotMachine") == "server"
+    private static let isHostingAllowed = (Snapshot.output == nil && SettingsSnapshot.output == nil) || UserDefaults.standard.string(forKey: "snapshotHost") != nil || UserDefaults.standard.string(forKey: "snapshotMachine") == "server"
     #else
     private static let isHostingAllowed = true
     #endif

@@ -3,7 +3,7 @@ import Foundation
 
 extension Store {
     func refreshPullRequests() {
-        guard !Snapshot.fixturesPullRequests, !isFetchingPullRequests else { return }
+        guard Snapshot.output == nil, !isFetchingPullRequests else { return }
 
         #if DEBUG
         guard !Snapshot.usesBusySidebar else { return }
@@ -54,7 +54,7 @@ extension Store {
     }
 
     func loadRepoStatus() async {
-        guard persistsRepoStatus else { return }
+        guard persistsTabs else { return }
 
         let stored = await Task.detached { StatusCache.load(from: Self.repoStatusFile) }.value
         statusCache.summaries.merge(stored.summaries) { current, _ in current }
@@ -76,7 +76,7 @@ extension Store {
     }
 
     private func saveRepoStatus() {
-        guard persistsRepoStatus, repoStatusSave == nil else { return }
+        guard persistsTabs, repoStatusSave == nil else { return }
 
         repoStatusSave = Task {
             guard await (try? Task.sleep(for: .seconds(60))) != nil else { return }
