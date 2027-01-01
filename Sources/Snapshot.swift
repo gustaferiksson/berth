@@ -725,7 +725,7 @@ enum Snapshot {
             try? FileManager.default.removeItem(atPath: NSTemporaryDirectory() + "berth-shell-starts")
             let cwd = store.activeSessions.first?.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path
             store.openShell(cwd: cwd)
-            store.openShell(cwd: cwd, command: "/bin/zsh -c 'printf \"\\033]2;npm run dev\\007\"; echo VITE ready; sleep 600'")
+            store.openShell(cwd: cwd, command: "/bin/zsh -c 'printf \"\\033]2;npm run dev\\007\"; echo VITE ready; echo started >> \(NSTemporaryDirectory())berth-shell-starts; sleep 600'")
         }
         if UserDefaults.standard.bool(forKey: "snapshotClaudeTab") {
             store.openShell(cwd: store.activeSessions.first?.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path)
@@ -1312,6 +1312,7 @@ enum Snapshot {
             method_setImplementation(class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow))!, imp_implementationWithBlock(keyWindow))
             method_setImplementation(class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow))!, imp_implementationWithBlock(isKey))
             store.activate(.tab(shell.id))
+            try? await Task.sleep(for: .seconds(2))
             _ = shell.terminal.paste(text: "printf 'alpha\\nbeta\\nalpha\\n'")
             _ = shell.terminal.sendKey(.enter)
             try? await Task.sleep(for: .seconds(1))
