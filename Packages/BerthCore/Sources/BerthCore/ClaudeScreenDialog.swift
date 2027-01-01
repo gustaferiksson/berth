@@ -20,16 +20,30 @@ public enum ClaudeScreenDialog {
     }
 
     public static func declinedFolderTrust(_ lines: [String]) -> Bool {
-        lines.joined().filter { !$0.isWhitespace }.contains("didn'tstartbecausethisfolderisn'ttrusted")
+        let text = lines.joined().filter { !$0.isWhitespace }
+        return text.contains("didn'tstartbecausethisfolderisn'ttrusted") || text.contains("Processexited.Pressanykeytoclosetheterminal.")
     }
 
-    private static var trustOption: Regex<(Substring, Substring)> { /^\s*(?:❯\s+)?((?:Yes|No), .+?)\s*$/ }
+    public static func showsCodexCommandCenter(_ lines: [String]) -> Bool {
+        lines.first { !$0.allSatisfy(\.isWhitespace) }?.contains(/^\s*(Agent c|C)ommand [cC]enter\s/) == true
+    }
 
-    // The options in this dialog have no numbers
+    public static func folderTrustQuestion(_ lines: [String]) -> PendingApproval? {
+        folderTrust(in: lines).map { .question($0.text, $0.options.map { PendingApproval.Option(label: $0.label, detail: nil) }, takesText: false) }
+    }
+
+    private static var trustOption: Regex<(Substring, Substring)> { /^\s*(?:[❯›>]\s+)?(?:\d\.\s+)?((?:Yes|No), .+?|Trust and continue|Back to .+?)\s*$/ }
+
+    // Claude's dialog starts below a rule, Codex's and Antigravity's with a heading
     private static func folderTrust(in lines: [String]) -> (text: String, options: [(label: String, isSelected: Bool)])? {
-        let dialog = lines.lastIndex { isRule($0, "─") }.map { Array(lines[($0 + 1)...]) } ?? lines
+        let heading = lines.lastIndex { ["Folder access", "Accessing workspace:"].contains($0.trimmingCharacters(in: .whitespaces)) }
+        let dialog = Array(lines[(heading ?? lines.lastIndex { isRule($0, "─") }.map { $0 + 1 } ?? 0)...])
+        let optionRows = dialog.indices.filter { dialog[$0].firstMatch(of: trustOption) != nil }
+        guard let first = optionRows.first, let last = optionRows.last else { return nil }
+
         let text = unwrapped(dialog)
-        guard text.hasPrefix("Trust "), text.hasSuffix("esc to cancel"), let first = dialog.firstIndex(where: { $0.firstMatch(of: trustOption) != nil }) else { return nil }
+        // Another Mac can size the terminal wider than this screen, which garbles the footer, so its words are not checked
+        guard heading == nil ? text.hasPrefix("Trust ") && text.hasSuffix("esc to cancel") : first < last && dialog[(last + 1)...].count(where: { !$0.allSatisfy(\.isWhitespace) }) <= 3 else { return nil }
 
         var options: [(label: String, isSelected: Bool)] = []
         for line in dialog[first...] {
@@ -37,15 +51,15 @@ public enum ClaudeScreenDialog {
             guard !row.hasPrefix("enter to confirm") else { break }
 
             if let match = line.firstMatch(of: trustOption) {
-                options.append((String(match.1), row.hasPrefix("❯")))
-            } else if !row.isEmpty {
+                options.append((match.1.hasPrefix("Back to ") ? "No, exit" : String(match.1), row.contains(/^[❯›>]/)))
+            } else if heading == nil, !row.isEmpty {
                 options[options.count - 1].label += " \(row)"
             }
         }
         let paragraphs = dialog[..<first].map { $0.trimmingCharacters(in: .whitespaces) }.split(whereSeparator: \.isEmpty).map { rows in
             guard rows.first?.hasPrefix("│") != true else { return rows.map { String($0.dropFirst(2)) }.joined().replacing("Opened from", with: "\nOpened from") }
 
-            return rows.joined(separator: rows.first?.hasPrefix("/") == true ? "\n" : " ").replacing(/\s*Learn more$/, with: "")
+            return rows.joined(separator: rows.first?.hasPrefix("/") == true || rows.first == "Folder access" ? "\n" : " ").replacing(/\s*Learn more$/, with: "")
         }
         return (paragraphs.joined(separator: "\n"), options)
     }
@@ -58,7 +72,7 @@ public enum ClaudeScreenDialog {
     private static var option: Regex<(Substring, Substring, Substring)> { /^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$/ }
 
     public static func approval(lines: [String]) -> PendingApproval {
-        if let trust = folderTrust(in: lines) { return .question(trust.text, trust.options.map { PendingApproval.Option(label: $0.label, detail: nil) }, takesText: false) }
+        if let trust = folderTrustQuestion(lines) { return trust }
         guard let rule = lines.lastIndex(where: { isRule($0, "─") || isRule($0, "▔") }) else { return .unrepresentable(reason: "screen without a dialog") }
 
         let dialog = Array(lines[(rule + 1)...])

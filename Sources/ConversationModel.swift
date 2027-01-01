@@ -203,7 +203,7 @@ final class ConversationModel {
 
     func approval(for live: LiveSession?, harness: Harness) -> PendingApproval? {
         guard let live, live.status == "waiting" else { return nil }
-        guard harness.readApproval != nil else {
+        guard harness.readApproval != nil, live.waitingFor != WaitingReason.startQuestion else {
             let call = turns.last?.openCall
             let resolved = PendingApproval.resolve(waitingFor: live.waitingFor, call: call)
             return resolved == .loading || call?.use.name == "REPL" ? store.screenApproval(for: live) ?? .loading : resolved
@@ -591,15 +591,14 @@ final class ConversationModel {
     }
 
     func answer(_ key: RemoteKey, waitingFor: String?, since: Double?) {
-        guard let sessionID, case let .refused(message) = store.press(key, in: sessionID, answering: waitingFor, since: since) else { return }
+        guard case let .refused(message) = store.press(key, in: sessionID ?? tabID.uuidString, answering: waitingFor, since: since) else { return }
 
         notice = message
     }
 
     func answer(_ steps: [RemoteQuestion.Step], waitingFor: String?, since: Double?) async {
         for step in steps {
-            guard let sessionID else { return }
-
+            let sessionID = sessionID ?? tabID.uuidString
             let outcome = switch step {
             case let .key(key): store.press(key, in: sessionID, answering: waitingFor, since: since)
             case let .text(text): store.pasteAnswer(text, in: sessionID, answering: waitingFor, since: since)

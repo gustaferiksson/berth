@@ -800,7 +800,7 @@ private struct TabItem: View {
                     TabRow(tab: tab)
                         .help(MachinePath.display(tab.folder))
                 } else if let tab {
-                    TabRow(tab: tab, status: tab.sessionID.flatMap { store.rowState(of: .session($0)).status }, watch: watch, waitingChildren: waitingDelegates)
+                    TabRow(tab: tab, status: store.rowState(of: .session(BrowserModel.key(of: tab))).status, watch: watch, waitingChildren: waitingDelegates)
                 }
             }
             .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: card == nil ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.cardHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, card: card))

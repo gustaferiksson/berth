@@ -171,9 +171,9 @@ struct SessionListView: View {
         .onGeometryChange(for: Bool.self) { [sizeClass] in sizeClass == .regular && $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing < 780 } action: { isListOverlaid = $0 }
         .onChange(of: isListOverlaid) { columnVisibility = isListOverlaid == true && hasDetail ? .detailOnly : .all }
         .onChange(of: [selection, sessionClient?.mac.id], initial: true) {
+            for client in macs.clients where selection == nil || sessionClient != nil && client !== sessionClient { client.unsubscribe() }
             guard let selection, let sessionClient else { return }
 
-            for client in macs.clients where client !== sessionClient { client.unsubscribe() }
             sessionClient.subscribe(to: selection)
             sessionClient.send(.session(sessionID: selection, action: .markRead))
             sessionClient.loadBrowserTabs(sessionID: selection)

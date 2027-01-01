@@ -147,7 +147,7 @@ final class Store {
     var tabs = UniqueList<Tab>() {
         didSet {
             bindProjectSessions()
-            tabsBySessionID = Dictionary(tabs.compactMap { tab in tab.sessionID.map { ($0, tab) } }) { first, _ in first }
+            tabsBySessionID = Dictionary(tabs.filter { $0.kind == .claude }.map { (BrowserModel.key(of: $0), $0) }) { first, _ in first }
             syncSidebarTabs(from: oldValue)
             requestTabSave()
             requestReviewModelPreparation()
@@ -1265,7 +1265,7 @@ final class Store {
             } : []
             return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs))
         } + startingSessions.values
-        let byID = compactions.marking(Dictionary(live.map { ($0.sessionId, $0) }) { first, _ in first }) { index.url(ofSession: $0) }.mapValues { live in
+        let byID = compactions.marking(Dictionary(live.map { ($0.sessionId, $0) }) { $0.pid == 0 && $1.waitingFor == WaitingReason.startQuestion ? $1 : $0 }) { index.url(ofSession: $0) }.mapValues { live in
             let summary = sessionsByID[live.sessionId]
             var live = live
             if live.turnError == nil, live.activity == .idle { live.turnError = summary?.turnError }
@@ -1314,7 +1314,7 @@ final class Store {
             rekey(from: BrowserModel.key(of: tabs[position]), to: session.sessionId)
             tabs[position].sessionID = session.sessionId
         }
-        let inBerth = Set(tabs.compactMap(\.sessionID) + machines.connections.flatMap(\.tabs).compactMap(\.sessionID))
+        let inBerth = Set(tabs.map(BrowserModel.key) + machines.connections.flatMap(\.tabs).map { $0.sessionID ?? $0.id.uuidString })
         let needsYou = NeedsYou.update(previous: waitingSessionIDs, live: Array(liveBySession.values), inBerth: inBerth)
         waitingSessionIDs = needsYou.waiting
         NeedsYouAlerts.update(entered: needsYou.entered, live: Array(liveBySession.values), inBerth: inBerth, needsYouCount: needsYou.needsYou.count, store: self)
@@ -1384,7 +1384,9 @@ final class Store {
             tabID = id
 
         case let .session(id):
-            guard let session = (activeSessions + archivedSessions).first(where: { $0.id == id }) else { return false }
+            guard let session = (activeSessions + archivedSessions).first(where: { $0.id == id }) else {
+                return tab(forSession: id).map { activate(.tab($0.id), selectsTab: selectsTab) } ?? false
+            }
 
             if archivedAt[id] != nil { unarchive(id) }
             // The projects watcher keeps a live session's entry current; only a missing one needs a fresh read before the checks below.
@@ -2102,7 +2104,7 @@ final class Store {
             tabs.append(Tab(id: id, kind: .claude, cwd: cwd, sessionID: session, agent: agent, terminal: surface.view, host: surface.host, isHosted: launch.isHosted))
         }
         applyConversationView(to: id, agent: agent, saved: existing.map { conversationTabIDs.contains($0) })
-        if agent == .claude, start != .attach { Task { await answerClaudeStart(in: id, trustsFolder: options.trustsFolder) } }
+        if start != .attach { Task { await answerStart(in: id, trustsFolder: options.trustsFolder) } }
         if selectsTab {
             selectedTabID = id
             recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
@@ -2331,6 +2333,7 @@ final class Store {
 
         restoredTabIDs.insert(id)
         applyConversationView(to: id, agent: agent, saved: showsConversation)
+        Task { await answerStart(in: id, trustsFolder: false) }
     }
 
     func restoreOpenTabs() async {

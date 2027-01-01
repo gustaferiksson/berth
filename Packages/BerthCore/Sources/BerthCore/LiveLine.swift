@@ -8,7 +8,7 @@ public extension RecentEntries {
             return LiveStep(entries: entries).phrase.map(LiveLine.doing)
 
         case let .needsInput(reason):
-            if let readApproval = harness.readApproval {
+            if let readApproval = harness.readApproval, reason != WaitingReason.startQuestion {
                 return .waitsFor(LiveLine.request(reason, approval: readApproval(url)))
             }
 

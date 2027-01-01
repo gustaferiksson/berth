@@ -55,7 +55,7 @@ struct ConversationView: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let harness = tab.agent.harness
-        let live = isShown ? tab.sessionID.flatMap { store.liveBySession[$0] } : shownLive.value
+        let live = isShown ? store.liveBySession[BrowserModel.key(of: tab)] : shownLive.value
         let isWorking = model.isWorking(with: live)
         let isBusy = isWorking || !model.queued.isEmpty
         let waitingFor: String?? = if case let .needsInput(reason)? = live?.activity { .some(reason) } else { nil }
@@ -95,7 +95,7 @@ struct ConversationView: View {
             }
             .onChange(of: unresolvedWait, initial: true) {
                 detailObservation = unresolvedWait.map { (wait: $0, date: Date.now) }
-                if harness.readApproval == nil, unresolvedWait != nil, let live { store.readScreenApproval(for: live) }
+                if unresolvedWait != nil, let live, harness.readApproval == nil || live.waitingFor == WaitingReason.startQuestion { store.readScreenApproval(for: live) }
             }
             .task(id: detailObservedAt) {
                 guard let detailObservedAt else { return }

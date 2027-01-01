@@ -24,6 +24,28 @@ struct ClaudeScreenDialogTests {
         }
     }
 
+    @Test func codexAndAntigravityFolderTrustStartsOnYes() {
+        let codex = ["", "  Folder access", "  /Projects/harbor-log", "", "  Trust this folder? Codex can read,", "  edit, and run files here.", "", "› 1. Trust and continue", "  2. Back to Agent Command Center", "", "  enter continue · esc back · ⌃c quit", ""]
+        let antigravity = ["~ agy", "Accessing workspace:", "", "/Projects/harbor-log", "", "Do you trust the contents of this", "project?", "", "> Yes, I trust this folder", "  No, exit", "", "  ↑/↓ navigate · enter confirm", "            auto · Gemini Carbon · medium"]
+        let dialogs = [
+            (codex, "Folder access\n/Projects/harbor-log\nTrust this folder? Codex can read, edit, and run files here.", ["Trust and continue", "No, exit"]),
+            (antigravity, "Accessing workspace:\n/Projects/harbor-log\nDo you trust the contents of this project?", ["Yes, I trust this folder", "No, exit"]),
+        ]
+        for (screen, text, options) in dialogs {
+            #expect(ClaudeScreenDialog.folderTrustQuestion(screen) == .question(text, options.map { .init(label: $0, detail: nil) }, takesText: false))
+            #expect(ClaudeScreenDialog.selectedOption(lines: screen) == 1)
+            let moved = screen.map { $0.hasPrefix("›") || $0.hasPrefix(">") ? " " + $0.dropFirst() : $0.replacing("  2. Back", with: "› 2. Back").replacing("  No, exit", with: "> No, exit") }
+            #expect(ClaudeScreenDialog.selectedOption(lines: moved) == 2)
+            #expect(!ClaudeScreenDialog.declinedFolderTrust(moved) && !ClaudeScreenDialog.showsCodexCommandCenter(moved))
+            #expect(ClaudeScreenDialog.folderTrustQuestion(screen + ["", "later", "output", "follows"]) == nil)
+        }
+        let garbled = antigravity.dropLast(3) + ["                                       a", "uto · Carbon · highter confirm"]
+        #expect(ClaudeScreenDialog.folderTrustQuestion(Array(garbled)) == ClaudeScreenDialog.folderTrustQuestion(antigravity))
+        #expect(ClaudeScreenDialog.showsCodexCommandCenter(["  Command Center  by Project  ⌃g", "   All 10   Needs you 0"]))
+        #expect(ClaudeScreenDialog.showsCodexCommandCenter(["", "  Agent command center  Group: Project"]))
+        #expect(ClaudeScreenDialog.declinedFolderTrust(["Last login: Sat Jan  2", "", "Process exited. Press any key to close t", "he terminal."]))
+    }
+
     @Test func folderTrustReportsWhetherYesIsSelected() {
         let question = ["", " Trust this folder?", "", " /Projects/harbor-log", "", " Files here can run code without asking.", ""]
         #expect(ClaudeScreenDialog.selectsFolderTrust(question + [" ❯ No, exit", "", "   Yes, I trust this folder"]) == false)

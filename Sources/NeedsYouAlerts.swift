@@ -56,7 +56,7 @@ enum NeedsYouAlerts {
     }
 
     private static func isShown(_ sessionID: String, store: Store) -> Bool {
-        NSApp?.isActive == true && store.tabs.contains { $0.sessionID == sessionID && ($0.id == store.selectedTabID && store.selectedProject == nil || store.separateWindows[$0.id] != nil) }
+        NSApp?.isActive == true && store.tabs.contains { BrowserModel.key(of: $0) == sessionID && ($0.id == store.selectedTabID && store.selectedProject == nil || store.separateWindows[$0.id] != nil) }
     }
 
     private static func alert(_ alert: PushAlert, for session: LiveSession, store: Store) {

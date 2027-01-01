@@ -123,14 +123,17 @@ extension Store {
     }
 
     func sendWhenReady(_ prompt: String, to id: Tab.ID, waiting seconds: TimeInterval, sends: Bool = true) async -> InputOutcome {
-        let deadline = Date.now + seconds
+        var deadline = Date.now + seconds
         while let tab = tabs.first(where: { $0.id == id }) {
             guard !Task.isCancelled else { return .refused("Message cancelled") }
+
+            let start = tab.sessionID == nil ? liveBySession[id.uuidString] : nil
+            if start != nil { deadline = .now + seconds }
 
             if sends, let sessionID = tab.sessionID {
                 return await submit(prompt, files: [], to: sessionID)
             }
-            if tab.agent == .codex, CodexRunState(title: tab.label.title) == .ready {
+            if tab.agent == .codex, start?.status != "waiting", CodexRunState(title: tab.label.title) == .ready {
                 tab.input.paste(text: prompt)
                 guard sends else { return .sent }
                 guard await (try? Task.sleep(for: .milliseconds(300))) != nil else { return .refused("Message cancelled") }
@@ -151,25 +154,33 @@ extension Store {
 
     // Claude asks before it loads a server that is not on the channel allowlist, and Berth's own server never is.
     // It has no launch option that trusts a folder, and that question starts on No.
-    // It writes no session record until both are answered, so Berth reads them off the terminal.
-    func answerClaudeStart(in id: Tab.ID, trustsFolder: Bool) async {
-        guard let sessionID = tabs.first(where: { $0.id == id })?.sessionID else { return }
+    // No agent writes a session record until its questions are answered, so Berth reads them off the terminal.
+    func answerStart(in id: Tab.ID, trustsFolder: Bool) async {
+        guard let sessionID = tabs.first(where: { $0.id == id }).map(BrowserModel.key) else { return }
 
         defer { if startingSessions.removeValue(forKey: sessionID) != nil { refreshLive() } }
         var deadline = Date.now + 300
-        while Date.now < deadline, let tab = tabs.first(where: { $0.id == id }), !hasStarted(sessionID) {
+        while Date.now < deadline, let tab = tabs.first(where: { $0.id == id }), BrowserModel.key(of: tab) == sessionID {
+            guard tab.agent == .claude ? !hasStarted(sessionID) : startingSessions[sessionID] != nil || CodexRunState(title: tab.label.title) == nil else { return }
+
             let lines = tab.input.visibleLines ?? []
-            if startingSessions[sessionID] != nil, ClaudeScreenDialog.declinedFolderTrust(lines) { return close(id) }
+            let start = startingSessions[sessionID]
+            if start != nil, ClaudeScreenDialog.declinedFolderTrust(lines) { return close(id) }
+
+            let question = tab.agent == .claude ? ClaudeScreenDialog.approval(lines: lines) : ClaudeScreenDialog.folderTrustQuestion(lines)
             if ClaudeScreenDialog.asksToLoadDevelopmentChannels(lines) {
                 tab.input.sendKey(TerminalKeyPress(.enter))
                 try? await Task.sleep(for: .seconds(1))
             } else if trustsFolder, let isSelected = ClaudeScreenDialog.selectsFolderTrust(lines) {
                 tab.input.sendKey(TerminalKeyPress(isSelected ? .enter : .arrowDown))
                 try? await Task.sleep(for: .seconds(1))
-            } else if case let question = ClaudeScreenDialog.approval(lines: lines), case .question = question {
+            } else if case .question? = question {
                 deadline = .now + 300
-                showStart(question, of: sessionID, in: tab.cwd)
-            } else if startingSessions[sessionID]?.status == "waiting" {
+                if tab.agent == .claude || start?.status != "waiting" { showStart(question, of: sessionID, in: tab.cwd) }
+            } else if start?.status == "waiting", lines.contains(where: { !$0.allSatisfy(\.isWhitespace) }), tab.agent != .codex || CodexRunState(title: tab.label.title) != nil {
+                if tab.agent == .codex { try? await Task.sleep(for: .seconds(1)) } // after No it shows its usual screen before its Command Center
+                if ClaudeScreenDialog.showsCodexCommandCenter(tab.input.visibleLines ?? []) { return close(id) }
+
                 showStart(nil, of: sessionID, in: tab.cwd)
             }
             guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return }

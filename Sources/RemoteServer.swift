@@ -1062,9 +1062,11 @@ final class RemoteServer {
         func sections(_ group: SidebarLayout.Group) -> [RemoteGroup] {
             let starting = group.tabIDs.compactMap { tabID -> RemoteSession? in
                 guard let tab = tabs[tabID], tab.kind == .claude, tab.remote == nil, tab.agent.harness.supports(.remote),
-                      let id = tab.sessionID, store.sessionsByID[id] == nil else { return nil }
+                      case let id = BrowserModel.key(of: tab), store.sessionsByID[id] == nil else { return nil }
 
                 let live = store.liveBySession[id]
+                guard tab.sessionID != nil || live != nil else { return nil }
+
                 return RemoteSession(id: id, title: store.handoffLinks[id]?.title ?? "New Session", folder: tab.cwd, branch: nil, lastActivity: tab.opened, status: live?.status, waitingFor: live?.waitingFor, waitingSince: live?.status == "waiting" ? live?.statusUpdatedAt : nil, isOpen: true, isLocked: false, agent: RemoteAgent(harness: tab.agent.harness, models: store.modelCatalogs[tab.agent]), pullRequestWatch: store.pullRequestWatch(for: id), isPinned: pinned.contains(id), isCompacting: live?.isCompacting == true ? true : nil, turnError: live?.turnError, question: live?.question)
             }
             if group.source.kind == .tasks {
@@ -1320,6 +1322,11 @@ final class RemoteServer {
 
     private func streamTranscript(to id: ObjectIdentifier) async {
         guard let client = clients[id], let sessionID = client.sessionID else { return }
+
+        if let claimed = store.tabs.first(where: { $0.id.uuidString == sessionID })?.sessionID {
+            clients[id]?.sessionID = nil
+            return send(try? JSONEncoder().encode(RemoteServerMessage.opened(sessionID: claimed)), to: client.connection)
+        }
         guard client.readingSessionID != sessionID else {
             clients[id]?.needsRead = true
             return
@@ -1368,7 +1375,7 @@ final class RemoteServer {
                 let context = session.flatMap { harness.summaryContext?($0) }
                 let tasks = harness.supports(.backgroundTasks) ? harness.readTasks?(root, url) ?? [] : []
                 let approval = live.flatMap { session -> RemoteApproval? in
-                    guard session.status == "waiting", let call = harness.readApproval?(url)?.remoteCall else { return nil }
+                    guard session.status == "waiting", session.waitingFor != WaitingReason.startQuestion, let call = harness.readApproval?(url)?.remoteCall else { return nil }
 
                     return RemoteApproval(call: call, waitingSince: session.statusUpdatedAt)
                 }
@@ -1682,13 +1689,10 @@ final class RemoteServer {
         let options = start.model == nil && start.effort == nil ? nil : LaunchOptions(model: start.model, effort: start.effort)
         guard let tabID = store.openSession(agent, cwd: folder, checkout: checkout, pasting: launchPrompt, options: options) else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "The folder is missing")), to: connection) }
 
-        if startsOnFirstMessage, !sendsOnLaunch { await store.deliver(start.prompt, to: tabID) }
-        var sessionID = store.tabs.first { $0.id == tabID }?.sessionID
-        for _ in 0..<50 where sessionID == nil {
-            try? await Task.sleep(for: .milliseconds(200))
-            sessionID = store.tabs.first { $0.id == tabID }?.sessionID
-        }
-        guard let sessionID else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) hasn’t started the session yet. It may be waiting for an answer on your Mac.")), to: connection) }
+        if startsOnFirstMessage, !sendsOnLaunch { Task { await store.deliver(start.prompt, to: tabID) } }
+        let deadline = Date.now + (sendsOnLaunch ? 10 : 70)
+        while let tab = store.tabs.first(where: { $0.id == tabID }), tab.sessionID == nil, store.liveBySession[tabID.uuidString] == nil, Date.now < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+        guard let tab = store.tabs.first(where: { $0.id == tabID }), case let sessionID = BrowserModel.key(of: tab), tab.sessionID != nil || store.liveBySession[sessionID] != nil else { return send(try? JSONEncoder().encode(RemoteServerMessage.notice(message: "\(agent.name) hasn’t started the session yet. It may be waiting for an answer on your Mac.")), to: connection) }
 
         send(try? JSONEncoder().encode(RemoteServerMessage.opened(sessionID: sessionID)), to: connection)
         guard !startsOnFirstMessage else { return }
