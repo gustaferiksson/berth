@@ -66,6 +66,7 @@ screen projects "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES
 screen project-other-mac "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects -snapshotMachineProject open"
 screen project-other-mac-away "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects -snapshotMachineProject away"
 screen project-new "" "" 440 "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects -snapshotNewProject YES"
+screen session-move "" "" 440 "$TASKS -reviewEnabled NO -snapshotMoveSession YES"
 screen issues "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment issues -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen prs "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment prs -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen pr-page "" VisibleDropTerminalView $WIDTH "$REVIEW $PR -snapshotReviewPullRequestDetails YES"

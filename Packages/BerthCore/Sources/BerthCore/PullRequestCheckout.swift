@@ -91,7 +91,7 @@ public enum PullRequestCheckout {
         return entries
     }
 
-    private static func listedWorktrees(in root: String) async throws -> [(path: String, branch: String?, head: String?)] {
+    static func listedWorktrees(in root: String) async throws -> [(path: String, branch: String?, head: String?)] {
         let entries = try await worktrees(porcelain: line(["worktree", "list", "--porcelain"], in: root)).map { (path: MachinePath.placed($0.path, like: root), branch: $0.branch, head: $0.head) }
         // The main checkout comes first. A bare repository has no head.
         guard MachinePath.isElsewhere(root), let main = entries.first, main.head != nil else { return entries }

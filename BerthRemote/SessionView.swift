@@ -34,6 +34,7 @@ struct SessionView: View {
     @State private var isShowingContext = UserDefaults.standard.bool(forKey: "snapshotContext")
     @State private var isShowingPullRequest = UserDefaults.standard.bool(forKey: "snapshotPullRequest")
     @State private var isShowingChanges = UserDefaults.standard.bool(forKey: "snapshotChanges")
+    @State private var moveTarget: RemoteClient?
 
     var body: some View {
         let session = client.groups.lazy.flatMap(\.sessions).first { $0.id == sessionID }
@@ -164,13 +165,15 @@ struct SessionView: View {
         .sheet(isPresented: $isShowingChanges) {
             ChangesSheet(sessionID: sessionID)
         }
+        .modifier(MoveConfirmation(sessionID: sessionID, target: $moveTarget))
         .navigationTitle(session?.title ?? "Session")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .subtitle) {
                 let repo = Text(verbatim: session.map { URL(filePath: $0.folder).lastPathComponent } ?? "").foregroundStyle(.tertiary)
                 let branch = Text(verbatim: session?.branch ?? "").foregroundStyle(Color(SyntaxPalette.branch))
-                Text("\(repo) \(branch)")
+                let moving = macs.moving[sessionID].map { Text("Moving to \($0.target.mac.name)…") }
+                (moving ?? Text("\(repo) \(branch)"))
                     .font(.footnote)
                     .monospaced()
             }
@@ -234,6 +237,7 @@ struct SessionView: View {
                     }
                     Section {
                         Button("Open on \(macs.clients.count > 1 ? client.mac.name : "Mac")", systemImage: "macbook", action: openOnMac)
+                        MoveButtons(sessionID: sessionID, target: $moveTarget)
                         Button("Mark as Unread", systemImage: "circle.fill", action: markUnread)
                     }
                 }

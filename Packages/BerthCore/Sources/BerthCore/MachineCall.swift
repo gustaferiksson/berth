@@ -17,6 +17,9 @@ public enum MachineCall: Codable, Sendable {
     case trash(path: String)
     case move(from: String, to: String)
     case edits(sessionID: String)
+    case pack(SessionMove.Departure)
+    case packed(id: String, offset: Int)
+    case unpack(SessionMove.Arrival)
 
     private var paths: [String] {
         switch self {
@@ -27,7 +30,9 @@ public enum MachineCall: Codable, Sendable {
         case let .kinds(paths): paths
         case let .trash(path): [path]
         case let .move(from, to): [from, to]
-        case .edits: []
+        case let .pack(departure): [departure.folder, departure.transcript]
+        case let .unpack(arrival): [arrival.folder, arrival.file]
+        case .edits, .packed: []
         }
     }
 
@@ -59,6 +64,12 @@ public enum MachineCall: Codable, Sendable {
         case let .trash(path): return try await encoder.encode(MachineFiles.trash(path))
 
         case let .edits(sessionID): return try await encoder.encode(edits(sessionID))
+
+        case let .pack(departure): return try await encoder.encode(SessionMove.pack(departure, on: nil))
+
+        case let .packed(id, offset): return try await onBlockingThread { try SessionMove.chunk(of: id, from: offset) }
+
+        case let .unpack(arrival): return try await encoder.encode(SessionMove.unpack(arrival, on: nil))
 
         case let .save(text, path, root, base):
             try await ReviewGit.save(text, to: path, in: root, replacing: base)

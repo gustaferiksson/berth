@@ -220,6 +220,7 @@ final class RemoteClient {
     private(set) var taskDetails: [String: RemoteTaskDetail] = [:]
     private(set) var subagentTranscripts: [String: [RemoteEntry]] = [:]
     private(set) var features: [String] = []
+    private(set) var moveMacs: [RemoteMoveMac] = []
     private(set) var slashCommands: [String: [SlashCommand]] = [:]
     private(set) var fileMatches: [String: [String]] = [:]
     private var requestedFileQueries: [String: String] = [:]
@@ -257,7 +258,7 @@ final class RemoteClient {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var sessionsReceived = 0
-    @ObservationIgnored private var subscribedSessionID: String?
+    @ObservationIgnored private(set) var subscribedSessionID: String?
     @ObservationIgnored private var connectStartedAt = ContinuousClock.now
     @ObservationIgnored private var changesRequestedAt: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var openTiming: (sessionID: String, tappedAt: ContinuousClock.Instant, hasResponse: Bool)?
@@ -1486,6 +1487,9 @@ final class RemoteClient {
             sendBlocked()
             if self.features.contains(RemoteSessionUpdate.feature) { send(.sessionUpdates) }
             if self.features.contains(RemotePushFeature.name) { enablePush() }
+            moveMacs = []
+            if self.features.contains(RemoteMoveMac.feature) { send(.moveMacs) }
+            RemoteMacs.shared.moving = RemoteMacs.shared.moving.filter { $0.value.asked !== self }
             loadingEarlier = []
             if let subscribedSessionID {
                 log.notice("open \(subscribedSessionID, privacy: .public) request sent after connecting, \(self.openTiming.map { Int((ContinuousClock.now - $0.tappedAt) / .milliseconds(1)) } ?? 0) ms after tap")
@@ -1516,6 +1520,13 @@ final class RemoteClient {
 
         case let .opened(sessionID):
             RemoteMacs.shared.opened(sessionID, on: self)
+
+        case let .moveMacs(macs):
+            moveMacs = macs
+
+        case let .sessionMoved(from, to, error):
+            if let error { notice = error }
+            RemoteMacs.shared.finishMove(of: from, as: to)
 
         case let .accessRequests(requests):
             accessRequests = requests

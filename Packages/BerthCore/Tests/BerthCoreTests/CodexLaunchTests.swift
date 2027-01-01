@@ -10,7 +10,7 @@ struct CodexLaunchTests {
     @Test func addsOptionsBeforeTheResumeSubcommand() {
         let options = LaunchOptions(model: "fixture_v1.2", effort: "high")
         #expect(CodexLaunch.command(.new, options) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture_v1.2 -c model_reasoning_effort=high ${BERTH_CODEX_TRUST:+-c} ${BERTH_CODEX_TRUST:+"$BERTH_CODEX_TRUST"} || exec /bin/zsh -il'"#)
-        #expect(CodexLaunch.command(.resume, options) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture_v1.2 -c model_reasoning_effort=high resume "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)
+        #expect(CodexLaunch.command(.resume, options) == #"/bin/zsh -ilc 'codex -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false -m fixture_v1.2 -c model_reasoning_effort=high ${BERTH_CODEX_TRUST:+-c} ${BERTH_CODEX_TRUST:+"$BERTH_CODEX_TRUST"} resume "$BERTH_SESSION_ID" ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
     }
 
     @Test func dropsInvalidOptionValuesIndependently() {
@@ -28,7 +28,7 @@ struct CodexLaunchTests {
     @Test func trustsOnlyTheDelegateFolderThroughAPerLaunchOverride() {
         #expect(CodexLaunch.trustingOverride(for: "/private/tmp/fixture folder", start: .new) == #"projects={ "/private/tmp/fixture folder" = { trust_level = "trusted" } }"#)
         #expect(CodexLaunch.trustingOverride(for: "/private/tmp/fixture", start: .newInWorktree) == #"projects={ {{ worktree_path | tojson }} = { trust_level = "trusted" } }"#)
-        #expect(!CodexLaunch.command(.resume, LaunchOptions()).contains("BERTH_CODEX_TRUST"))
+        #expect(!CodexLaunch.command(.attach, LaunchOptions()).contains("BERTH_CODEX_TRUST"))
     }
 
     @Test func namesEveryWorktreeAfterItsOwnShell() {

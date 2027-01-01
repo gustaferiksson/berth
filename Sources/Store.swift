@@ -247,6 +247,7 @@ final class Store {
     var subagentStopFailure: String?
     var confirmingTurnStop: SessionBackgroundTask?
     var confirmingUnload: PendingUnload?
+    var confirmingMove: PendingMove?
     @ObservationIgnored var stoppedChildren = Set<String>()
     private(set) var preparingPullRequests = Snapshot.fixturePreparingPullRequests
     @ObservationIgnored private var pullRequestPreparation: Task<Void, Never>?
@@ -2060,13 +2061,13 @@ final class Store {
         }
 
         var environment = (session.map { [ClaudeLaunch.sessionVariable: attachID ?? $0] } ?? [:]).merging(mcp) { current, _ in current }
-        if let variable = harness.launchPromptVariable, let prompt, start == .new || start == .newInWorktree {
+        if let variable = start == .resume ? AntigravityLaunch.promptVariable : harness.launchPromptVariable, let prompt, start != .attach {
             environment[variable] = prompt
         }
-        if agent == .antigravity, options.trustsFolder, start == .new || start == .newInWorktree {
+        if agent == .antigravity, options.trustsFolder, start != .attach {
             environment[AntigravityLaunch.settingsVariable] = AntigravityLaunch.trustingSettings(for: cwd, start: start)
         }
-        if agent == .codex, options.trustsFolder, start == .new || start == .newInWorktree {
+        if agent == .codex, options.trustsFolder, start != .attach {
             environment[CodexLaunch.trustVariable] = CodexLaunch.trustingOverride(for: cwd, start: start)
         }
         #if DEBUG
@@ -2089,7 +2090,7 @@ final class Store {
             selectedTabID = id
             recentTabIDs = [id] + recentTabIDs.filter { $0 != id }
         }
-        if let prompt, session != nil || harness.launchPromptVariable == nil {
+        if let prompt, start != .resume, session != nil || harness.launchPromptVariable == nil {
             if let tab = tabs.first(where: { $0.id == id }), showsConversation(tab) {
                 draftPrompt(prompt, in: id)
             } else if let session {

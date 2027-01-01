@@ -9,6 +9,9 @@ struct ClaudeScreenDialogTests {
         let question = ["", " Trust this folder?", "", " /Projects/harbor-log", "", " Files here can run code without asking.", ""]
         #expect(ClaudeScreenDialog.selectsFolderTrust(question + [" ❯ No, exit", "", "   Yes, I trust this folder"]) == false)
         #expect(ClaudeScreenDialog.selectsFolderTrust(question + ["   No, exit", "", " ❯ Yes, I trust this folder"]) == true)
+        let worktree = [" Trust this repository?", "", " │ /Projects/harbor-log", " │ Opened from /Projects/harbor-log.worktrees/tides", "", " Files here can run code without asking."]
+        #expect(ClaudeScreenDialog.selectsFolderTrust(worktree + [" ❯ No, exit", "   Yes, I trust this repository"]) == false)
+        #expect(ClaudeScreenDialog.selectsFolderTrust(worktree + ["   No, exit", " ❯ Yes, I trust this repository"]) == true)
         #expect(ClaudeScreenDialog.selectsFolderTrust(prompt) == nil)
     }
 

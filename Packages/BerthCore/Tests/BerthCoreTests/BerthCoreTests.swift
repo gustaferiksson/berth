@@ -807,7 +807,7 @@ struct ClaudeLaunchTests {
     }
 
     @Test func resumeTakesTheSessionID() {
-        #expect(ClaudeLaunch.command(.resume) == #"/bin/zsh -ilc 'claude --resume "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)
+        #expect(ClaudeLaunch.command(.resume) == #"/bin/zsh -ilc 'claude --resume "$BERTH_SESSION_ID" ${BERTH_PROMPT:+"$BERTH_PROMPT"} || exec /bin/zsh -il'"#)
     }
 
     @Test func worktreeStartLetsClaudeNameTheWorktree() {

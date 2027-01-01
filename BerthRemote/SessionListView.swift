@@ -562,7 +562,9 @@ struct SessionRow: View {
     let didAct: (RemoteSessionAction) -> Void
 
     @Environment(RemoteClient.self) private var client
+    @Environment(RemoteMacs.self) private var macs
     @State private var isShowingPullRequest = false
+    @State private var moveTarget: RemoteClient?
 
     var body: some View {
         let toggleRead = session.isUnread == true ? RemoteSessionAction.markRead : .markUnread
@@ -576,7 +578,7 @@ struct SessionRow: View {
         let isCard = ["attention", "active", "recent:active"].contains(groupID)
 
         Button(action: open) {
-            SessionRowLabel(session: session, macName: macName, isAway: isAway, isChild: isChild)
+            SessionRowLabel(session: session, macName: macName, movingTo: macs.moving[session.id]?.target.mac.name, isAway: isAway, isChild: isChild)
                 .contentShape(.rect)
                 .hoverEffect()
         }
@@ -614,8 +616,10 @@ struct SessionRow: View {
         .sheet(isPresented: $isShowingPullRequest) {
             PullRequestSheet(sessionID: session.id)
         }
+        .modifier(MoveConfirmation(sessionID: session.id, target: $moveTarget))
         .contextMenu {
             Button("Open on \(macName ?? "Mac")", systemImage: "macbook") { perform(.show) }
+            MoveButtons(sessionID: session.id, target: $moveTarget)
             Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
             Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
             if hasTriage {
@@ -699,6 +703,7 @@ private struct SessionPreview: View {
 private struct SessionRowLabel: View {
     let session: RemoteSession
     let macName: String?
+    let movingTo: String?
     let isAway: Bool
     let isChild: Bool
 
@@ -709,7 +714,8 @@ private struct SessionRowLabel: View {
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
         let repo = Text(verbatim: URL(filePath: session.folder).lastPathComponent).foregroundStyle(.tertiary)
         let delegates = session.waitingChildren.flatMap { $0 > 0 ? Text("^[\($0) delegate](inflect: true) waiting for you").foregroundStyle(Color.orange) : nil }
-        let detail = session.line.map { Text(verbatim: $0).foregroundStyle(session.needsYou ? Color.orange : Color.secondary) }
+        let detail = movingTo.map { Text("Moving to \($0)…").foregroundStyle(Color.secondary) }
+            ?? session.line.map { Text(verbatim: $0).foregroundStyle(session.needsYou ? Color.orange : Color.secondary) }
             ?? delegates
             ?? session.branch.map { Text(verbatim: $0).foregroundStyle(Color(SyntaxPalette.branch)) }
 

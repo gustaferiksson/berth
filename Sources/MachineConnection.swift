@@ -39,6 +39,7 @@ final class MachineConnection: Identifiable {
     var modelCatalogs: [Agent: [HarnessModel]] = [:]
     @ObservationIgnored var permissionModeCycle: PermissionModeCycle?
     private(set) var sharesFiles = false
+    private(set) var takesMoves = false
     private(set) var sharesSimulators = false
     private(set) var pages: [RemotePage] = []
     private(set) var projects: [RemoteProject] = []
@@ -205,7 +206,7 @@ final class MachineConnection: Identifiable {
     }
 
     /// Copies a file to the other Mac and returns the path it got there.
-    func upload(_ file: URL) async throws -> String {
+    func upload(_ file: URL, onProgress: (Double) -> Void = { _ in }) async throws -> String {
         guard let socket, state == .connected else { throw UploadFailure(message: "\(machine.name) is not connected.") }
 
         let id = UUID().uuidString
@@ -225,6 +226,8 @@ final class MachineConnection: Identifiable {
             }
 
             try await socket.send(.string(String(decoding: message, as: UTF8.self)))
+            try Task.checkCancellation()
+            onProgress(Double(offset + chunk.count) / Double(size))
         }
         throw UploadFailure(message: "\(file.lastPathComponent) could not be read.")
     }
@@ -403,6 +406,7 @@ final class MachineConnection: Identifiable {
             hasAskedForLibrary = true
             failures = 0
             sharesFiles = features?.contains(MachineCall.feature) == true
+            takesMoves = features?.contains(SessionMove.feature) == true
             state = .connected
             answersCalls = features?.contains(SessionCall.feature) == true
             send(.library)
@@ -527,6 +531,7 @@ final class MachineConnection: Identifiable {
         calls = [:]
         projectRequests = [:]
         sharesFiles = false
+        takesMoves = false
         for upload in waiting.uploads { upload.resume(throwing: UploadFailure(message: "The connection to \(machine.name) was lost.")) }
         for call in waiting.calls { call.resume(returning: nil) }
         for request in waiting.projects { request.resume(returning: "The connection to \(machine.name) was lost. Check the project there before you try again.") }

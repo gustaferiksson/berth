@@ -85,8 +85,10 @@ public struct RemoteTerminalStart: Codable, Sendable, Equatable {
     public let effort: String?
     public let startsInPlan: Bool
     public let trustsFolder: Bool
+    /// The session to resume, or nil for a new one.
+    public let sessionID: String?
 
-    public init(id: UUID, folder: String, agent: Agent? = nil, parentSessionID: String? = nil, command: String? = nil, checkout: RemoteCheckout? = nil, prompt: String? = nil, model: String? = nil, effort: String? = nil, startsInPlan: Bool = false, trustsFolder: Bool = false) {
+    public init(id: UUID, folder: String, agent: Agent? = nil, parentSessionID: String? = nil, command: String? = nil, checkout: RemoteCheckout? = nil, prompt: String? = nil, model: String? = nil, effort: String? = nil, startsInPlan: Bool = false, trustsFolder: Bool = false, sessionID: String? = nil) {
         self.id = id
         self.folder = folder
         self.agent = agent
@@ -98,6 +100,7 @@ public struct RemoteTerminalStart: Codable, Sendable, Equatable {
         self.effort = effort
         self.startsInPlan = startsInPlan
         self.trustsFolder = trustsFolder
+        self.sessionID = sessionID
     }
 }
 
