@@ -56,7 +56,7 @@ struct ConnectView: View {
                 }
             }
             .onAppear {
-                guard !isSheet, let client = macs.clients.first else { return }
+                guard !isSheet, let client = macs.primary else { return }
 
                 address = client.mac.url.absoluteString
                 token = client.savedToken ?? ""

@@ -157,6 +157,7 @@ struct SessionListView: View {
         .onChange(of: [selection, sessionClient?.mac.id], initial: true) {
             guard let selection, let sessionClient else { return }
 
+            for client in macs.clients where client !== sessionClient { client.unsubscribe() }
             sessionClient.subscribe(to: selection)
             sessionClient.send(.session(sessionID: selection, action: .markRead))
             sessionClient.loadBrowserTabs(sessionID: selection)

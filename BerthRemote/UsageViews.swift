@@ -10,7 +10,8 @@ enum UsageMeterStyle: String {
 
 extension RemoteMacs {
     func usageGroups(at now: Date) -> [UsageGroup] {
-        let claude = clients.first { $0.state == .connected && $0.usage != nil } ?? clients.first { $0.usage != nil }
+        let ordered = [primary].compactMap(\.self) + clients
+        let claude = ordered.first { $0.state == .connected && $0.usage != nil } ?? ordered.first { $0.usage != nil }
         let codex = clients.compactMap(\.codexUsage).max { $0.recordedAt < $1.recordedAt }
         let antigravity = clients.compactMap(\.antigravityUsage).max { $0.recordedAt < $1.recordedAt }
         return UsageGroup.groups(claude: claude?.usage, codex: codex, antigravity: antigravity, at: now)
