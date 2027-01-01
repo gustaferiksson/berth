@@ -45,14 +45,14 @@ final class SessionMoveTests {
         try await git(base, "clone", "--quiet", here.path, there.path)
     }
 
-    private func move(from source: URL, subfolder: String = "", to target: URL) async throws -> (folder: URL, work: SessionMove.Work) {
+    private func move(from source: URL, subfolder: String = "", to target: URL) async throws -> (folder: URL, work: SessionMove.Work, keepsBranch: Bool) {
         let id = UUID().uuidString.lowercased()
         let bundle = base.appending(path: "\(id).bundle")
         let found = try #require(await MovedWork.checkout(of: source.path, among: [base.path, target.path]))
         #expect(found.path == target.path)
         let work = try await MovedWork.pack(in: source.appending(path: subfolder).path, without: found.commits, as: id, into: bundle)
-        let folder = try await MovedWork.place(work, from: bundle, in: target.path, as: id)
-        return (URL(filePath: folder), work)
+        let landing = try await MovedWork.place(work, from: bundle, in: target.path, as: id)
+        return (URL(filePath: landing.folder), work, landing.keepsBranch)
     }
 
     @Test func workGoesToTheOtherMacAndComesBackIntoTheSameBranch() async throws {
@@ -67,9 +67,10 @@ final class SessionMoveTests {
         try write("secret\n", to: here.appending(path: ".env"))
         let status = try await git(here, "status", "--short")
 
-        let (folder, work) = try await move(from: here, subfolder: "docs", to: there)
+        let (folder, work, keepsBranch) = try await move(from: here, subfolder: "docs", to: there)
         let worktree = folder.deletingLastPathComponent()
         #expect(folder.path == base.appending(path: "there/tides.worktrees/feature-tides/docs").path)
+        #expect(keepsBranch)
         #expect(try await git(worktree, "status", "--short") == status)
         #expect(try await git(worktree, "log", "--format=%s") == "second\nfirst")
         #expect(try await git(worktree, "branch", "--show-current") == "feature/tides")
@@ -96,8 +97,9 @@ final class SessionMoveTests {
         try write("mine\n", to: here.appending(path: "docs/a.txt"))
         try write("theirs\n", to: there.appending(path: "docs/a.txt"))
 
-        let folder = try await move(from: here, to: there).folder
+        let (folder, _, keepsBranch) = try await move(from: here, to: there)
         let branch = try await git(folder, "branch", "--show-current")
+        #expect(!keepsBranch)
         #expect(branch.wholeMatch(of: /main-[0-9a-f]{8}/) != nil)
         #expect(try read(folder.appending(path: "docs/a.txt")) == "mine\n")
         #expect(try read(there.appending(path: "docs/a.txt")) == "theirs\n")
@@ -119,6 +121,75 @@ final class SessionMoveTests {
         #expect(try await git(there, "log", "-1", "--format=%s", "feature/tides") == "theirs")
     }
 
+    /// The branch is checked out in `there` and hasn't changed since it was moved out to `here`.
+    private func moveOut() async throws {
+        try await makeClones()
+        try await git(there, "checkout", "--quiet", "-b", "feature/tides")
+        try write("there\n", to: there.appending(path: "docs/a.txt"))
+        let (folder, work, _) = try await move(from: there, to: here)
+        try await MovedWork.markMoved(work, in: there.path)
+        try await git(folder, "commit", "--quiet", "--all", "-m", "second")
+    }
+
+    private var movedOut: URL { base.appending(path: "here/tides.worktrees/feature-tides") }
+
+    @Test func anIgnoredFileIsNeverOverwritten() async throws {
+        try await moveOut()
+        try write("theirs\n", to: there.appending(path: ".env"))
+        try write("mine\n", to: movedOut.appending(path: ".env"))
+        try await git(movedOut, "add", "--force", ".env")
+
+        let (folder, _, keepsBranch) = try await move(from: movedOut, to: there)
+        #expect(!keepsBranch)
+        #expect(try read(there.appending(path: ".env")) == "theirs\n")
+        #expect(try read(there.appending(path: "docs/a.txt")) == "there\n")
+        #expect(try read(folder.appending(path: ".env")) == "mine\n")
+    }
+
+    @Test func whatIsOnlyStagedIsNeverDropped() async throws {
+        try await moveOut()
+        try write("staged\n", to: there.appending(path: "docs/a.txt"))
+        try await git(there, "add", ".")
+        try write("there\n", to: there.appending(path: "docs/a.txt"))
+
+        #expect(try await !move(from: movedOut, to: there).keepsBranch)
+        #expect(try await git(there, "show", ":docs/a.txt") == "staged")
+    }
+
+    @Test func aMergeInProgressStaysWhereItIs() async throws {
+        try await makeClones()
+        try await git(here, "checkout", "--quiet", "-b", "other")
+        try write("other\n", to: here.appending(path: "docs/a.txt"))
+        try await git(here, "commit", "--quiet", "--all", "-m", "other")
+        try await git(here, "checkout", "--quiet", "main")
+        try write("main\n", to: here.appending(path: "docs/a.txt"))
+        try await git(here, "commit", "--quiet", "--all", "-m", "main")
+        _ = try? await git(here, "merge", "other")
+        let status = try await git(here, "status", "--short")
+
+        await #expect(throws: ReviewGitError.elsewhere(message: "A merge or rebase is in progress. Finish it, then move the session.")) { _ = try await self.move(from: self.here, to: self.there) }
+        #expect(try await git(here, "status", "--short") == status)
+        #expect(try await git(here, "for-each-ref", "refs/berth").isEmpty)
+    }
+
+    @Test func aCheckoutIsRestoredWhenItsFilesCannotBeWritten() async throws {
+        try await moveOut()
+        try write("kept\n", to: there.appending(path: "notes.txt"))
+        let (_, work, _) = try await move(from: there, to: here)
+        try await MovedWork.markMoved(work, in: there.path)
+        try await git(there, "config", "filter.broken.smudge", "false")
+        try await git(there, "config", "filter.broken.required", "true")
+        try write("*.bin filter=broken\n", to: movedOut.appending(path: ".gitattributes"))
+        try write("data\n", to: movedOut.appending(path: "a.bin"))
+        let status = try await git(there, "status", "--short")
+
+        await #expect(throws: (any Error).self) { _ = try await self.move(from: self.movedOut, to: self.there) }
+        let after = try await git(there, "status", "--short")
+        #expect(after == status)
+        #expect(try read(there.appending(path: "notes.txt")) == "kept\n")
+        #expect(try read(there.appending(path: "docs/a.txt")) == "there\n")
+    }
+
     private func moveConversation(_ agent: Agent, transcript: URL) async throws -> String {
         let package = try await SessionMove.pack(SessionMove.Departure(agent: agent, sessionID: old, newID: new, transcript: transcript.path, folder: here.path, knownCommits: nil), home: oldHome)
         let file = base.appending(path: "arrived.tgz")
@@ -130,7 +201,7 @@ final class SessionMoveTests {
         try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
         let folder = try await SessionMove.unpack(SessionMove.Arrival(agent: agent, id: new, file: file.path, previousFolder: here.path, folder: there.path, work: nil), home: newHome)
         #expect(!FileManager.default.fileExists(atPath: file.path))
-        return folder
+        return folder.folder
     }
 
     @Test func claudeConversationIsFoundInItsNewFolder() async throws {

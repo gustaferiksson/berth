@@ -248,6 +248,7 @@ final class Store {
     var confirmingTurnStop: SessionBackgroundTask?
     var confirmingUnload: PendingUnload?
     var confirmingMove: PendingMove?
+    @ObservationIgnored var movingSessionIDs: Set<String> = []
     @ObservationIgnored var stoppedChildren = Set<String>()
     private(set) var preparingPullRequests = Snapshot.fixturePreparingPullRequests
     @ObservationIgnored private var pullRequestPreparation: Task<Void, Never>?

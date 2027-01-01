@@ -55,14 +55,19 @@ public enum SessionMove {
         }
     }
 
+    /// Where the session goes on, and whether its branch kept its name there.
+    public struct Landing: Codable, Sendable {
+        public let folder: String
+        public let keepsBranch: Bool
+    }
+
     public static func pack(_ departure: Departure, on machine: String?) async throws -> Package {
         if let machine { return try await MachineLink.value(.pack(departure), on: machine) }
 
         return try await pack(departure, home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
-    /// Returns the folder the session goes on in.
-    public static func unpack(_ arrival: Arrival, on machine: String?) async throws -> String {
+    public static func unpack(_ arrival: Arrival, on machine: String?) async throws -> Landing {
         if let machine { return try await MachineLink.value(.unpack(arrival), on: machine) }
 
         return try await unpack(arrival, home: FileManager.default.homeDirectoryForCurrentUser)
@@ -117,7 +122,7 @@ public enum SessionMove {
         return Package(id: departure.newID, size: size, work: work)
     }
 
-    static func unpack(_ arrival: Arrival, home: URL) async throws -> String {
+    static func unpack(_ arrival: Arrival, home: URL) async throws -> Landing {
         let file = URL(filePath: arrival.file)
         let stage = try archive(of: arrival.id).deletingPathExtension().appendingPathExtension("in")
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
@@ -126,14 +131,14 @@ public enum SessionMove {
             try? FileManager.default.removeItem(at: file)
         }
         _ = try await ReviewGit.git(["-xzf", file.path, "-C", stage.path], in: stage.path, executable: "/usr/bin/tar")
-        let folder = if let work = arrival.work {
+        let landing = if let work = arrival.work {
             try await MovedWork.place(work, from: stage.appending(path: MovedWork.bundleName), in: arrival.folder, as: arrival.id)
         } else {
-            arrival.folder
+            Landing(folder: arrival.folder, keepsBranch: true)
         }
-        let canonical = try URL(filePath: folder, directoryHint: .isDirectory).resourceValues(forKeys: [.canonicalPathKey]).canonicalPath ?? folder
+        let canonical = try URL(filePath: landing.folder, directoryHint: .isDirectory).resourceValues(forKeys: [.canonicalPathKey]).canonicalPath ?? landing.folder
         try await onBlockingThread { try SessionFiles(agent: arrival.agent, home: home).install(arrival, from: stage, cwd: canonical) }
-        return canonical
+        return Landing(folder: canonical, keepsBranch: landing.keepsBranch)
     }
 
     private static func archive(of id: String) throws -> URL {
