@@ -227,13 +227,13 @@ struct LiveActivityTests {
     }
 
     @Test func tokenMessagesRoundTrip() throws {
-        let start = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityStartToken(token: token, isSandbox: true)))
+        let start = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityStartToken(token: token, isSandbox: true, isStandby: true)))
         let update = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityUpdateToken(token: token, isSandbox: false)))
         let end = try JSONDecoder().decode(RemoteClientMessage.self, from: JSONEncoder().encode(RemoteClientMessage.liveActivityEnded))
 
-        guard case let .liveActivityStartToken(startToken, startSandbox) = start, case let .liveActivityUpdateToken(updateToken, updateSandbox) = update, case .liveActivityEnded = end else { throw CancellationError() }
+        guard case let .liveActivityStartToken(startToken, startSandbox, isStandby) = start, case let .liveActivityUpdateToken(updateToken, updateSandbox) = update, case .liveActivityEnded = end else { throw CancellationError() }
 
-        #expect(startToken == token && startSandbox && updateToken == token && !updateSandbox)
+        #expect(startToken == token && startSandbox && isStandby == true && updateToken == token && !updateSandbox)
     }
 
     @Test func timestampDoesNotChangeContentAndOldPayloadsDecode() throws {

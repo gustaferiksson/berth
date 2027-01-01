@@ -82,7 +82,7 @@ berth-server setup
 
 `setup` starts it in the background and prints a QR code for Berth Remote and a link for Berth. The Mac needs Tailscale, the `claude` CLI and automatic login (System Settings > Users & Groups), because it starts at login and Claude's own login is in the keychain. Open a new folder once with `claude` over SSH, or start it from another Mac, to answer Claude's question about trusting it.
 
-`berth-server status` shows whether it is running and reachable. For alerts on the phone, run `berth-server setup --push-key AuthKey_XXXXXXXXXX.p8`. `brew upgrade` restarts it with the new version, and sessions keep running.
+`berth-server status` shows whether it is running and reachable. For alerts on the phone, run `berth-server setup --push-key AuthKey_XXXXXXXXXX.p8`. With the key it also keeps the Lock Screen activity going while your primary Mac is off. `brew upgrade` restarts it with the new version, and sessions keep running.
 
 <details>
 <summary><b>Building from source</b></summary>

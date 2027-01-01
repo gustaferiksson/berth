@@ -102,6 +102,15 @@ struct SettingsView: View {
                     }
                     Button("Add Mac", systemImage: "plus") { isAddingMac = true }
                 }
+                if macs.clients.count > 1 {
+                    Section {
+                        Picker("Primary Mac", selection: Binding { macs.primary?.mac.id } set: { macs.primaryID = $0 }) {
+                            ForEach(macs.clients, id: \.mac.id) { Text($0.mac.name).tag(Optional($0.mac.id)) }
+                        }
+                    } footer: {
+                        Text("Issues and PRs come from this Mac. It also updates the Lock Screen activity, and another Mac that can send notifications takes over while it is off.")
+                    }
+                }
                 if macs.clients.contains(where: { $0.features.contains(RemotePushPreferencesFeature.name) }) {
                     Section {
                         Toggle("Needs your input", isOn: $notifiesNeedsYou)

@@ -349,7 +349,7 @@ final class RemoteClient {
     }
 
     func seedDemo() {
-        defer { RemoteMacs.shared.sessionsChanged(of: self, isNew: false) }
+        defer { RemoteMacs.shared.sessionsChanged(of: self) }
         guard mac == Self.demoMacs.first else { return seedSecondDemoMac() }
 
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
@@ -1353,7 +1353,7 @@ final class RemoteClient {
             self.groups = groups
             self.folders = folders
             self.features = features ?? []
-            RemoteMacs.shared.sessionsChanged(of: self, isNew: !previousFeatures.contains(RemoteLiveActivityFeature.name))
+            RemoteMacs.shared.sessionsChanged(of: self)
             if !self.features.contains(RemoteUsageFeature.name) { usage = nil }
             if !self.features.contains(RemoteCodexUsageFeature.name) { codexUsage = nil }
             if !self.features.contains(RemoteAntigravityUsageFeature.name) { antigravityUsage = nil }
@@ -1372,6 +1372,7 @@ final class RemoteClient {
             failures = 0
             loadUsage()
             loadAccessRequests()
+            RemoteMacs.shared.liveActivities.resendTokens()
             sendBlocked()
             if self.features.contains(RemoteSessionUpdate.feature) { send(.sessionUpdates) }
             if self.features.contains(RemotePushFeature.name) { enablePush() }

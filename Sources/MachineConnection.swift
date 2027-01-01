@@ -49,6 +49,9 @@ final class MachineConnection: Identifiable {
     @ObservationIgnored var onAccessRequests: ([RemoteAccessRequest]) -> Void = { _ in }
     @ObservationIgnored private(set) var codexUsage: CodexUsage?
     @ObservationIgnored var onCodexUsage: () -> Void = {}
+    @ObservationIgnored private var standsByForLiveActivity = false
+    @ObservationIgnored var liveActivityClaim: () -> LiveActivityTokens? = { nil }
+    @ObservationIgnored var onLiveActivityTokens: (LiveActivityTokens) -> Void = { _ in }
     @ObservationIgnored private(set) var progress = SessionProgress()
     @ObservationIgnored private let token: () async -> String?
     @ObservationIgnored private let onLibrary: (RemoteLibrary, MachineConnection) -> Void
@@ -336,6 +339,7 @@ final class MachineConnection: Identifiable {
     private func watch(_ socket: URLSessionWebSocketTask) async {
         while self.socket === socket {
             let sent = ContinuousClock.now
+            if state == .connected, standsByForLiveActivity, let claim = liveActivityClaim() { send(.liveActivityClaim(claim)) }
             socket.sendPing { [weak self] error in
                 guard error == nil else { return }
 
@@ -363,6 +367,8 @@ final class MachineConnection: Identifiable {
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
             }
+
+            standsByForLiveActivity = features?.contains(RemoteLiveActivityFeature.standbyName) == true
             guard !hasAskedForLibrary else { return }
 
             hasAskedForLibrary = true
@@ -417,6 +423,9 @@ final class MachineConnection: Identifiable {
         case let .codexUsage(usage):
             codexUsage = usage
             onCodexUsage()
+
+        case let .mac(.liveActivityTokens(tokens)):
+            onLiveActivityTokens(tokens)
 
         case let .mac(.answer(id, value)):
             calls.removeValue(forKey: id)?.resume(returning: value)
