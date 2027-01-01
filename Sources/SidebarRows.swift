@@ -362,12 +362,9 @@ struct TabRow: View {
             HStack(spacing: 6) {
                 StatusSlot(mark: tab.kind == .shell ? .symbol("apple.terminal") : .harness(tab.agent.harness), state: state, isUnread: false, isOpen: true, isControlled: store.controlledTabs.contains(tab.id), breathingPhase: breathingPhase(for: "\(tab.id)"))
                 RowTitle(title: tab.title(terminalTitle: tab.label.title, sessionTitle: store.sessionTitle(of: tab)))
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let machine = tab.remote?.connection.machine.name { RowGlyph(symbol: "desktopcomputer", title: "On \(machine)") }
-                if let watch, state == nil {
-                    Spacer(minLength: 0)
-                    RowGlyph(symbol: "eye", title: watch.title)
-                }
+                Spacer(minLength: 0)
+                if let watch, state == nil { RowGlyph(symbol: "eye", title: watch.title) }
             }
             .frame(height: SidebarRowLayout.titleLineHeight)
             Text(verbatim: URL(filePath: tab.folder).lastPathComponent)
@@ -377,6 +374,7 @@ struct TabRow: View {
                 .padding(.leading, StatusSlot.width + 6)
                 .frame(height: SidebarRowLayout.extraLineHeight)
         }
+        .padding(.trailing, tab.kind == .shell ? 18 : 0)
         .frame(height: SidebarRowLayout.twoLineHeight)
         .accessibilityValue(tab.agent.harness.isOptIn ? tab.agent.harness.name : "")
     }
