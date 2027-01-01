@@ -191,7 +191,7 @@ struct AntigravityTests {
             #expect(Harness.antigravity.command(start, LaunchOptions(model: "two words; echo fixture")) == plain)
         }
         for start in [LaunchStart.resume, .attach] {
-            #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" || exec /bin/zsh -il'"#)
+            #expect(Harness.antigravity.command(start, options) == #"/bin/zsh -ilc 'agy --conversation "$BERTH_SESSION_ID" ${BERTH_AGY_SETTINGS:+--settings} ${BERTH_AGY_SETTINGS:+"$BERTH_AGY_SETTINGS"} || exec /bin/zsh -il'"#)
         }
     }
 

@@ -62,11 +62,36 @@ nonisolated struct ReviewPullRequestStack: Sendable {
 }
 
 nonisolated enum PullRequestStatus {
-    #if DEBUG
-    private static let gh = (ProcessInfo.processInfo.environment["BERTH_GH"].map { [$0] } ?? []).first { FileManager.default.isExecutableFile(atPath: $0) } ?? ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"].first { FileManager.default.isExecutableFile(atPath: $0) }
-    #else
-    private static let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"].first { FileManager.default.isExecutableFile(atPath: $0) }
-    #endif
+    private static let gh: String? = {
+        #if DEBUG
+        if let path = ProcessInfo.processInfo.environment["BERTH_GH"], FileManager.default.isExecutableFile(atPath: path) { return path }
+
+        #endif
+        let paths = [sessionShellPath(), "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"].compactMap(\.self)
+        return paths.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }()
+
+    /// The gh that sessions find. Berth's own PATH lacks Homebrew and the user's folders.
+    private static func sessionShellPath() -> String? {
+        let process = Process()
+        let pipe = Pipe()
+        let finished = DispatchSemaphore(value: 0)
+        process.executableURL = URL(filePath: "/bin/zsh")
+        process.arguments = ["-ilc", "whence -p gh || echo"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { _ in finished.signal() }
+        guard (try? process.run()) != nil else { return nil }
+        guard finished.wait(timeout: .now() + 10) == .success else {
+            // An interactive zsh ignores SIGTERM.
+            kill(process.processIdentifier, SIGKILL)
+            return nil
+        }
+
+        // Something the profile started may keep the pipe open, so this can't wait for its end.
+        return String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self).split(whereSeparator: \.isNewline).last.map(String.init)
+    }
 
     enum ProjectFailure: Error {
         case noCLI, needsScope, failed
