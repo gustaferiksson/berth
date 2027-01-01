@@ -223,7 +223,7 @@ final class RemotePush {
 
     func notify(_ alert: PushAlert, sessionID: String, title: String) {
         if Self.logsInsteadOfSending { print("would push \(sessionID): \(title) | \(alert.body)") }
-        guard !Self.logsInsteadOfSending, isConfigured, !devices.isEmpty else { return }
+        guard !Self.logsInsteadOfSending, isConfigured, !devices.isEmpty, UserDefaults.standard.bool(forKey: RemoteServer.enabledKey) else { return }
 
         Task { _ = await deliver(alert, sessionID: sessionID, title: title) }
     }
@@ -323,6 +323,14 @@ final class RemotePush {
 
         cachedJWT = (value, identity, .now)
         return value
+    }
+
+    func forgetDevices() {
+        devices = []
+        mutes = PushMutes()
+        tokens = LiveActivityTokens()
+        endActivity()
+        save()
     }
 
     private func forget(_ device: PushDevice) {
