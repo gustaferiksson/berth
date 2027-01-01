@@ -368,6 +368,7 @@ final class MachineConnection: Identifiable {
         case let .sessions(_, _, features, _):
             guard features?.contains(RemoteLibrary.feature) == true else {
                 hasAskedForLibrary = false
+                hasLibrary = false
                 dropOpenWork()
                 state = .refused("Turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on \(machine.name).")
                 return
