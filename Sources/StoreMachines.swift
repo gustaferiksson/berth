@@ -108,11 +108,11 @@ extension Store {
         guard let connection = machines.connection(for: cwd) else { return nil }
 
         let id = UUID()
-        let chosen = options ?? LaunchChoice(agent: agent).options
+        let chosen = options ?? LaunchChoice(agent: agent, on: connection).options
         let place: RemoteCheckout = switch checkout {
         case .main: .main
         case .worktree: .worktree
-        case .preferred: UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey) ? .worktree : .main
+        case .preferred: connection.launchOptions?.startsInWorktree ?? UserDefaults.standard.bool(forKey: GeneralSettings.worktreeKey) ? .worktree : .main
         }
         let start: RemoteTerminalStart? = if sessionID == nil {
             RemoteTerminalStart(id: id, folder: MachinePath.split(cwd)?.path ?? cwd, agent: agent, checkout: place, prompt: prompt, model: chosen.model, effort: chosen.effort, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder)

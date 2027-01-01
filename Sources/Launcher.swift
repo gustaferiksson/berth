@@ -28,11 +28,12 @@ struct Launcher: View {
 
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
-    @AppStorage(GeneralSettings.worktreeKey) private var startsInWorktree = false
+    @AppStorage(GeneralSettings.worktreeKey) private var startsInWorktreeHere = false
     @AppStorage(ProjectsModel.allowsEditingKey) private var allowsProjectEditing = false
     @State private var query: String
     @State private var highlighted = 0
     @State private var actionsAnchor = NSView()
+    @State private var machine: String?
     @State private var folders: [Folder] = []
     @State private var matches: [Folder] = []
     @State private var hasKnownFolders = false
@@ -65,8 +66,12 @@ struct Launcher: View {
 
     private var launch: LaunchChoice { store.launcherLaunch }
 
+    private var connection: MachineConnection? { store.machines.connections.first { $0.machine.name == machine } }
+
+    private var startsInWorktree: Bool { connection?.launchOptions?.startsInWorktree ?? startsInWorktreeHere }
+
     private var otherAgents: [Agent] {
-        Store.enabledAgents.filter { $0 != launch.agent }
+        store.launchAgents(on: connection).filter { $0 != launch.agent }
     }
 
     private func startsWorktree(_ link: PullRequestLink) -> Bool {
@@ -250,6 +255,7 @@ struct Launcher: View {
             if nextScope != nil {
                 HStack(spacing: 8) {
                     LauncherScopePicker(scopes: scopes, selection: mode, previousSelection: previousScope, select: switchScope)
+                        .layoutPriority(2)
                     Spacer()
                     if let role = store.launcherRole, mode == .pullRequests, issue == nil {
                         Button { store.launcherRole = nil } label: {
@@ -265,22 +271,11 @@ struct Launcher: View {
                         .help("Show all pull requests")
                     }
                     if mode == .projects, issue == nil { mineChip }
+                    if mode == .newSession, !store.machines.connections.isEmpty { machineMenu }
                     if startsSession(pullRequest: pullRequest, issue: issueRow, linked: linked.map(\.pullRequest)) {
-                        LaunchChip(choice: Binding(get: { store.launcherLaunch }, set: { store.launcherLaunch = $0 }), agents: Store.enabledAgents, store: store)
+                        LaunchChip(choice: Binding(get: { store.launcherLaunch }, set: { store.launcherLaunch = $0 }), agents: store.launchAgents(on: connection), store: store, connection: connection)
                     }
-                    if mode == .newSession {
-                        Button { isBrowsing = true } label: {
-                            Label("Browse…", systemImage: "folder")
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 10)
-                                .frame(height: 24)
-                                .background(theme.foreground.opacity(0.09), in: .capsule)
-                                .contentShape(.capsule)
-                        }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut("o")
-                        .help("Choose a folder (⌘O)")
-                    }
+                    if mode == .newSession, machine == nil { browseButton }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
@@ -517,8 +512,12 @@ struct Launcher: View {
     }
 
     private func folderActions(_ folder: Folder?) -> [LauncherAction] {
-        let browse = LauncherAction(title: "Browse for Folder", symbol: "folder", key: "⌘O") { isBrowsing = true }
-        guard let folder else { return [browse] }
+        let browse = machine == nil ? [LauncherAction(title: "Browse for Folder", symbol: "folder", key: "⌘O") { isBrowsing = true }] : []
+        let machines = store.machines.connections.isEmpty ? [] : [nil] + store.machines.connections.map { Optional($0.machine.name) }
+        let places = browse + machines.filter { $0 != machine }.map { name in
+            LauncherAction(title: "Show Folders on \(name ?? "This Mac")", symbol: "desktopcomputer") { machine = name }
+        }
+        guard let folder else { return places }
 
         var actions = [
             LauncherAction(title: "Start Session", symbol: "plus") { start(in: folder.path) },
@@ -535,8 +534,7 @@ struct Launcher: View {
             actions.append(LauncherAction(title: "Start with \(other.name)", symbol: "person", key: index == 0 ? "⌥⇧↩" : nil) { start(other, in: folder.path) })
         }
         actions.append(LauncherAction(title: "Copy Path", symbol: "document.on.document") { copy(MachinePath.unwrapped(folder.path)) })
-        actions.append(browse)
-        return actions
+        return actions + places
     }
 
     private func pullRequestActions(_ link: PullRequestLink, url: URL, primary: LauncherAction?) -> [LauncherAction] {
@@ -574,11 +572,13 @@ struct Launcher: View {
 
     private func folderList(_ matches: [Folder]) -> some View {
         LauncherResultList(contentHeight: $resultsHeight, maxHeight: 380) {
-            if matches.isEmpty {
+            if let connection, connection.state != .connected {
+                LauncherMessage(symbol: "desktopcomputer", title: "\(connection.machine.name) isn’t connected")
+            } else if matches.isEmpty {
                 LauncherMessage(
                     symbol: "folder",
-                    title: folders.isEmpty ? "No session folders yet" : "No matching folders",
-                    detail: folders.isEmpty ? "Type a path or browse." : nil
+                    title: query.allSatisfy(\.isWhitespace) ? "No session folders yet" : "No matching folders",
+                    detail: query.allSatisfy(\.isWhitespace) ? "Type a path or browse." : nil
                 )
             } else {
                 LauncherSectionHeader(query.allSatisfy(\.isWhitespace) ? "Recent Folders" : "Folders")
@@ -769,7 +769,7 @@ struct Launcher: View {
     private func probeTypedFolder() async {
         guard mode == .newSession else { return }
 
-        let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+        let typed = typedPath
         guard typed.hasPrefix("/") else {
             if typedFolderPath != nil {
                 typedFolderPath = nil
@@ -778,11 +778,11 @@ struct Launcher: View {
             return
         }
 
-        let existing = await Task.detached { () -> String? in
-            var isDirectory: ObjCBool = false
-            return assertingOffMain { FileManager.default.fileExists(atPath: typed, isDirectory: &isDirectory) } && isDirectory.boolValue ? URL(filePath: typed).standardizedFileURL.path : nil
-        }.value
+        let path = placed(typed)
+        let isFolder = await (try? MachineFiles.kinds(of: [path]))?.first?.isFolder == true
         guard !Task.isCancelled else { return }
+
+        let existing = isFolder ? path : nil
 
         if typedFolderPath != existing {
             typedFolderPath = existing
@@ -790,13 +790,29 @@ struct Launcher: View {
         }
     }
 
+    private var typedPath: String {
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        guard let home = connection?.home, typed.hasPrefix("~") else { return (typed as NSString).expandingTildeInPath }
+
+        return MachinePath.unwrapped(home) + typed.dropFirst()
+    }
+
+    private func placed(_ typed: String) -> String {
+        let path = URL(filePath: typed).standardizedFileURL.path
+        return machine.map { MachinePath.wrapped(path, on: $0) } ?? path
+    }
+
     private func rankedFolders() -> [Folder] {
-        let typed = (query.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
-        let scored: [(index: Int, score: Int, folder: Folder)] = folders.enumerated().compactMap { index, folder in
-            FuzzyMatch.score(typed, name: URL(filePath: folder.path).lastPathComponent, path: folder.path).map { (index, $0, folder) }
+        guard connection?.state ?? .connected == .connected else { return [] }
+
+        let typed = typedPath
+        let here = folders.filter { MachinePath.split($0.path)?.machine == machine }
+        let scored: [(index: Int, score: Int, folder: Folder)] = here.enumerated().compactMap { index, folder in
+            let path = MachinePath.unwrapped(folder.path)
+            return FuzzyMatch.score(typed, name: URL(filePath: path).lastPathComponent, path: path).map { (index, $0, folder) }
         }
         let ranked: [Folder] = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }.map(\.folder)
-        let path = URL(filePath: typed).standardizedFileURL.path
+        let path = placed(typed)
         let typedFolder = typed.hasPrefix("/") && typedFolderPath == path && !folders.contains { $0.path == path } ? [Folder(path: path, sessions: 0, lastActivity: nil)] : []
         return Array((typedFolder + ranked).prefix(Self.visibleMatches))
     }
@@ -805,8 +821,8 @@ struct Launcher: View {
         LauncherRowFrame(
             symbol: "folder.fill",
             tint: .secondary,
-            title: URL(filePath: folder.path).lastPathComponent,
-            secondary: [MachinePath.display(folder.path)],
+            title: URL(filePath: MachinePath.unwrapped(folder.path)).lastPathComponent,
+            secondary: [MachinePath.abbreviated(folder.path)],
             isHighlighted: isHighlighted,
             monospacedSecondary: true
         ) {
@@ -1045,6 +1061,67 @@ struct Launcher: View {
         if scope != mode { previousScope = mode }
         store.launcherQuery = query
         store.launcherMode = scope
+    }
+
+    private var browseButton: some View {
+        Button { isBrowsing = true } label: {
+            ViewThatFits(in: .horizontal) {
+                Label("Browse…", systemImage: "folder").fixedSize()
+                Image(systemName: "folder").accessibilityLabel("Browse…")
+            }
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(theme.foreground.opacity(0.09), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .layoutPriority(1)
+        .buttonStyle(.plain)
+        .keyboardShortcut("o")
+        .help("Choose a folder (⌘O)")
+    }
+
+    private var machineMenu: some View {
+        Menu {
+            Picker("Mac", selection: $machine) {
+                Text("This Mac").tag(String?.none)
+                ForEach(store.machines.connections) { Text($0.machine.name).tag(Optional($0.machine.name)) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "desktopcomputer")
+                    .accessibilityHidden(true)
+                Text(machine ?? "This Mac")
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(theme.foreground.opacity(0.09), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .focusable(false)
+        .help("Mac for the new session")
+        .accessibilityLabel("Mac")
+        .accessibilityValue(machine ?? "This Mac")
+        .onAppear { machine = MachinePath.split(store.currentCwd)?.machine }
+        .onChange(of: connection?.state) { matches = rankedFolders() }
+        .onChange(of: machine) {
+            highlighted = 0
+            store.launcherLaunch = LaunchChoice(agent: store.defaultAgent(on: connection), on: connection)
+            connection?.send(RemoteClientMessage.launchOptions)
+            matches = rankedFolders()
+        }
+        .task(id: machine) { await probeTypedFolder() }
     }
 
     private var mineChip: some View {
