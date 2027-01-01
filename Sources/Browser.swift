@@ -944,7 +944,7 @@ final class BrowserModel: NSObject, WKDownloadDelegate {
     }
 
     func rekey(from old: String, to new: String) {
-        guard old != new, let moved = sessionTabs.removeValue(forKey: old) else { return }
+        guard let moved = sessionTabs.removeValue(forKey: old) else { return }
 
         sessionTabs[new, default: []] += moved
         selectedIDs[new] = selectedIDs.removeValue(forKey: old) ?? selectedIDs[new]

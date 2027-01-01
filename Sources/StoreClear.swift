@@ -18,7 +18,16 @@ extension Store {
         var tab = tabs[index]
         tab.sessionID = nil
         tab.cleared = (sessionID, date)
-        browser.rekey(from: sessionID, to: id.uuidString)
+        rekey(from: sessionID, to: id.uuidString)
         tabs[index] = tab
+    }
+
+    /// Pages, the simulator and their access answers follow a tab whose session changes.
+    func rekey(from old: String, to new: String) {
+        guard old != new else { return }
+
+        browser.rekey(from: old, to: new)
+        browser.access.rekey(from: old, to: new)
+        localSimulator.rekey(from: old, to: new)
     }
 }

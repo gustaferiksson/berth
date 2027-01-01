@@ -381,6 +381,10 @@ extension ControlService {
     }
 
     private func settled(_ id: Tab.ID, within seconds: Double) async -> ControlDelegate {
+        // The watcher would send the parent the same result as a message.
+        delegateWatchers[id]?.cancel()
+        defer { watch(id) }
+
         let deadline = Date.now.addingTimeInterval(seconds)
         while true {
             var result = await snapshot(of: id)

@@ -94,6 +94,8 @@ public enum ControlInstall {
 
     private static let hookSignature = #"[ -z "$BERTH_TAB_ID" ] ||"#
 
+    private static let antigravityHookSignature = #"[ -z "$BERTH_TAB_ID" ]"#
+
     private static let antigravityHookName = "berth"
 
     private static func hooks(for agent: Agent) -> [(String, String)] {
@@ -166,7 +168,7 @@ public enum ControlInstall {
     }
 
     private static func refreshedAntigravityHook(in existing: Data) -> Data? {
-        guard var root = try? antigravityRoot(of: existing), let current = root[antigravityHookName] as? [String: Any], let handlers = current["SessionStart"] as? [[String: Any]], handlers.contains(where: { ($0["command"] as? String)?.hasPrefix(hookSignature) == true }), !isAntigravityHook(current) else { return nil }
+        guard var root = try? antigravityRoot(of: existing), let current = root[antigravityHookName] as? [String: Any], let handlers = current["SessionStart"] as? [[String: Any]], handlers.contains(where: { ($0["command"] as? String)?.hasPrefix(antigravityHookSignature) == true }), !isAntigravityHook(current) else { return nil }
 
         root[antigravityHookName] = antigravityEntry
         return try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])

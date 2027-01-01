@@ -410,6 +410,11 @@ final class SimulatorModel {
         transitions[device.udid] ?? device.state
     }
 
+    func rekey(from old: String, to new: String) {
+        ownership.rekey(from: old, to: new)
+        access.rekey(from: old, to: new)
+    }
+
     func selectedDevice(for session: String) -> SimulatorDevice? {
         ownership.sessionDevice(for: session).flatMap { udid in devices.first { $0.udid == udid } }
     }

@@ -12,6 +12,23 @@ struct ClaudeScreenDialogTests {
         #expect(ClaudeScreenDialog.selectsFolderTrust(prompt) == nil)
     }
 
+    @Test func narrowStartQuestionsAreRecognised() {
+        let channels = [
+            "  WARNING: Loading development",
+            "  channels",
+            "",
+            "  Channels: server:berth",
+            "",
+            "  ❯ 1. I am using this for local",
+            "       development",
+            "    2. Exit",
+        ]
+        #expect(ClaudeScreenDialog.asksToLoadDevelopmentChannels(channels))
+        #expect(!ClaudeScreenDialog.asksToLoadDevelopmentChannels(prompt))
+        #expect(ClaudeScreenDialog.selectsFolderTrust([" Trust this", " folder?", " ❯ No, exit", "   Yes, I trust", "   this folder"]) == false)
+        #expect(ClaudeScreenDialog.selectsFolderTrust([" Trust this", " folder?", "   No, exit", " ❯ Yes, I trust", "   this folder"]) == true)
+    }
+
     @Test func narrowQuestionKeepsNumberedOptionsAndDropsTheTypeSomethingRow() {
         let screen = prompt + [
             "───────────────────────────",

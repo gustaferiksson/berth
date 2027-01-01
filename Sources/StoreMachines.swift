@@ -97,7 +97,7 @@ extension Store {
             if tab.isShell, tabs[index].cwd != tab.folder { tabs[index].cwd = tab.folder }
             guard let sessionID = tab.sessionID, tabs[index].sessionID != sessionID, tabs[index].cleared?.sessionID != sessionID else { continue }
 
-            browser.rekey(from: BrowserModel.key(of: tabs[index]), to: sessionID)
+            rekey(from: BrowserModel.key(of: tabs[index]), to: sessionID)
             tabs[index].sessionID = sessionID
             finishClaim(of: tabs[index].id, session: sessionID)
         }
