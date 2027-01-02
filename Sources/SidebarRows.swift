@@ -74,7 +74,7 @@ struct SessionRow: View {
         let own = row.status
         if case .needsYou = own { return own }
         if waitingChildren > 0 { return .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") }
-        return project?.question.map { .needsYou($0) } ?? own
+        return project?.question.map { .needsYou($0, isQuestion: true) } ?? own
     }
 
     private func taskContent(_ presentation: TaskPresentation) -> some View {
@@ -250,7 +250,7 @@ struct TaskRow: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let states = isExpanded ? [] : memberIDs.filter { !store.isDelegate($0) }.compactMap { waitingDelegateCounts[.session($0)] == nil ? store.rowState(of: .session($0)).status : .needsYou("a delegate is waiting") }
-        let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
+        let state = states.first { if case .needsYou(_, isQuestion: false) = $0 { true } else { false } } ?? states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
         let isUnread = !isExpanded && state == nil && memberIDs.contains { store.rowState(of: .session($0)).isUnread }
         let pullRequest = store.rowState(of: .task(task.id)).sharedPullRequest
         let repositories = TaskRowDetail.repositoryNames(of: task.sessions, repositoryRoots: store.repositoryRoots)

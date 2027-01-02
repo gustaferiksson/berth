@@ -44,7 +44,7 @@ enum NeedsYouAlerts {
                 let session = store.liveBySession[finished.sessionId] ?? finished
                 guard askedThisTurn.remove(session.sessionId) == nil, session.status != "busy", session.status != "waiting", session.turnError == nil else { continue }
 
-                alert(session.question == nil ? .finished : .needsYou, for: session, store: store)
+                alert(session.question == nil ? .finished : .question, for: session, store: store)
             }
         }
     }
@@ -66,12 +66,12 @@ enum NeedsYouAlerts {
         let project = URL(filePath: summary?.checkout ?? session.cwd).lastPathComponent
         let harness = (store.tab(forSession: session.sessionId)?.agent ?? summary?.agent ?? .claude).harness
         if harness.supports(.remote), !MachinePath.isElsewhere(session.cwd) { store.remote.push.notify(alert, sessionID: session.sessionId, title: summary?.title ?? project) }
-        guard alert == .needsYou else { return }
+        guard alert != .finished else { return }
 
         let content = UNMutableNotificationContent()
         content.title = summary?.title ?? project
-        content.subtitle = summary == nil ? "" : project
-        content.body = session.waitingFor ?? session.needsYouReason ?? ""
+        content.subtitle = summary == nil ? alert.body : "\(alert.body) in \(project)"
+        content.body = session.waitingFor.map { LiveLine.request($0) } ?? session.needsYouReason ?? ""
         content.userInfo = ["sessionID": session.sessionId]
         notify(content, id: session.sessionId)
     }
@@ -80,10 +80,11 @@ enum NeedsYouAlerts {
         guard NSApp?.isActive != true || store.sessionProject?.id != project.id else { return }
 
         if case let .here(here) = project, here.agent.harness.supports(.remote), let session = here.sessions.last {
-            store.remote.push.notify(.needsYou, sessionID: session, title: here.name)
+            store.remote.push.notify(.question, sessionID: session, title: here.name)
         }
         let content = UNMutableNotificationContent()
         content.title = project.name
+        content.subtitle = PushAlert.question.body
         content.body = question
         content.userInfo = ["projectID": project.id.uuidString]
         notify(content, id: project.id.uuidString)

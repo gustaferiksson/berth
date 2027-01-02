@@ -78,7 +78,7 @@ struct StartingProjectRow: View {
     let isOpen: Bool
 
     var body: some View {
-        let status = state ?? project.question.map { .needsYou($0) }
+        let status = state ?? project.question.map { .needsYou($0, isQuestion: true) }
         let text = liveText(state: state, line: nil, wait: nil, recap: nil) ?? project.question ?? project.progress ?? project.folder
         let tone: LiveLineText.Tone = if case .needsYou = status { .needsYou } else { .settled }
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
