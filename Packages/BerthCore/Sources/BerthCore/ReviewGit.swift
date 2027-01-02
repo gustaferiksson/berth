@@ -630,10 +630,12 @@ public enum ReviewGit {
 
         let errorHandle = errors.fileHandleForReading
         let errorData = OSAllocatedUnfairLock(initialState: Data())
-        let errorRead = DispatchGroup()
-        DispatchQueue.global(qos: .userInitiated).async(group: errorRead) {
+        let errorRead = DispatchSemaphore(value: 0)
+        // The global queue can be out of threads for longer than the wait below.
+        Thread.detachNewThread {
             let data = errorHandle.readDataToEndOfFile()
             errorData.withLock { $0 = data }
+            errorRead.signal()
         }
 
         let data = output.fileHandleForReading.readDataToEndOfFile()
