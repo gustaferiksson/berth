@@ -40,4 +40,5 @@ struct SidebarSecondLine: RawRepresentable, Equatable {
 
 extension EnvironmentValues {
     @Entry var sidebarSecondLine = SidebarSecondLine()
+    @Entry var waitingDelegateCounts: [SidebarItem: Int] = [:]
 }

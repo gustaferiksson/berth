@@ -40,11 +40,6 @@ extension Store {
         Array(Set(repositories.values.compactMap(\.self)))
     }
 
-    var needsAttention: Bool {
-        let layout = sidebarLayout
-        return !layout.attentionIDs.isEmpty || !layout.attentionTabIDs.isEmpty
-    }
-
     func sidebarSegmentDidChange(from previous: SidebarSegment) {
         guard sidebarSegment != previous else { return }
 

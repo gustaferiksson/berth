@@ -11,7 +11,6 @@ struct SidebarLayoutTests {
     }
 
     private struct Sidebar {
-        let attention: [String]
         let active: [GroupEntry]
         let pinned: [String]
         let groups: [(id: String, entries: [GroupEntry])]
@@ -23,7 +22,6 @@ struct SidebarLayoutTests {
         mode: GroupingMode,
         customGroups: [CustomGroup] = [],
         roots: [String: String] = [:],
-        waiting: Set<String> = [],
         live: Set<String> = []
     ) -> Sidebar {
         let sessions = [
@@ -40,13 +38,11 @@ struct SidebarLayoutTests {
         let snooze = SessionSnooze.split(archive.active, snoozes: ["snoozed": .until(now.addingTimeInterval(3600))], waiting: [], now: now)
         let pins = SessionPins.split(snooze.awake, pinned: ["pinned"])
         let grouping = SessionGrouping(mode: mode, customGroups: customGroups, repositoryRoots: roots, now: now, calendar: calendar)
-        let liveSessions = Dictionary(uniqueKeysWithValues: live.map { ($0, LiveSession(pid: 1, sessionId: $0, cwd: "/", status: waiting.contains($0) ? "waiting" : "busy")) })
+        let liveSessions = Dictionary(uniqueKeysWithValues: live.map { ($0, LiveSession(pid: 1, sessionId: $0, cwd: "/", status: "busy")) })
         let active = grouping.active(pins.rest, live: liveSessions)
         let liveIDs = Set(active.map(\.id))
         let groups = grouping.groups(pins.rest).map { ($0.id, SessionTask.entries(of: $0.sessions, tasks: [task], liveIDs: liveIDs)) }
-        let standalone = active.map(\.id).filter { id in waiting.contains(id) && task.sessions.allSatisfy { $0.id != id } }
         return Sidebar(
-            attention: standalone,
             active: SessionTask.activeEntries(of: active, tasks: [task]),
             pinned: pins.pinned.map(\.id),
             groups: groups.filter { !$0.1.isEmpty || $0.0.hasPrefix("custom:") },
@@ -74,9 +70,8 @@ struct SidebarLayoutTests {
 
     @Test func liveSessionsLeaveTheListsInBothModes() {
         for mode in [GroupingMode.flat, .repository] {
-            let layout = sidebar(mode: mode, waiting: ["solo"], live: ["web", "solo"])
+            let layout = sidebar(mode: mode, live: ["web", "solo"])
             #expect(layout.active == [.task("task:one"), .session("solo")])
-            #expect(layout.attention == ["solo"])
             #expect(layout.groups.flatMap(\.entries).isEmpty)
         }
     }

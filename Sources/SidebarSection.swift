@@ -34,9 +34,9 @@ struct SidebarSection<Content: View, Header: View>: View {
 }
 
 extension SidebarSection where Header == SidebarSectionHeader<EmptyView, EmptyView> {
-    init(title: String, help: String, count: Int? = nil, tint: Color? = nil, files: [ReviewFile]? = nil, anchor: String? = nil, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
+    init(title: String, help: String, count: Int? = nil, files: [ReviewFile]? = nil, anchor: String? = nil, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
         self.init(isExpanded: isExpanded, anchor: anchor, content: content) { expansion in
-            SidebarSectionHeader<EmptyView, EmptyView>(title: title, help: help, count: count, tint: tint, files: files, isExpanded: expansion, accessory: nil, replacementTitle: nil)
+            SidebarSectionHeader<EmptyView, EmptyView>(title: title, help: help, count: count, files: files, isExpanded: expansion, accessory: nil, replacementTitle: nil)
         }
     }
 }
@@ -45,7 +45,6 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
     let title: String
     let help: String
     let count: Int?
-    var tint: Color?
     var files: [ReviewFile]?
     var symbol: String?
     @Binding var isExpanded: Bool
@@ -120,7 +119,7 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
             .animation(.easeOut(duration: 0.12), value: showsAccessory)
         }
         .font(.subheadline.weight(.semibold))
-        .foregroundStyle(tint ?? Color.secondary)
+        .foregroundStyle(Color.secondary)
         .frame(minHeight: 20)
         .padding(.trailing, files == nil ? SidebarRowLayout.horizontalInset - Self.listTrailingInset : 1.5)
         .contentShape([.interaction, .dragPreview], .rect(cornerRadius: 6))
@@ -129,7 +128,7 @@ struct SidebarSectionHeader<Accessory: View, ReplacementTitle: View>: View {
 }
 
 extension SidebarSectionHeader where ReplacementTitle == EmptyView {
-    init(title: String, help: String, count: Int? = nil, tint: Color? = nil, isExpanded: Binding<Bool>, @ViewBuilder accessory: () -> Accessory) {
-        self.init(title: title, help: help, count: count, tint: tint, isExpanded: isExpanded, accessory: accessory(), replacementTitle: nil)
+    init(title: String, help: String, count: Int? = nil, isExpanded: Binding<Bool>, @ViewBuilder accessory: () -> Accessory) {
+        self.init(title: title, help: help, count: count, isExpanded: isExpanded, accessory: accessory(), replacementTitle: nil)
     }
 }

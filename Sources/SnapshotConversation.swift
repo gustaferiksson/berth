@@ -748,12 +748,11 @@ extension Snapshot {
         print("delegate child top-level \(store.delegateStates.count == 3 && !topLevel.contains(where: children.contains) ? "PASS" : "FAIL") (\(topLevel.count) top-level tab rows, \(grouping))")
         let waiting = children.filter { store.delegateStates[$0]?.status == .waiting }
         let listed = store.sidebarOrderedTabs.map(\.id)
-        let isHidden = !listed.contains(where: children.contains) && !layout.attentionTabIDs.contains(where: children.contains)
-        print("delegate child hidden \(isHidden ? "PASS" : "FAIL") (none of \(children.count) children in \(listed.count) ordered tabs or Needs Attention, \(grouping))")
+        let isHidden = !listed.contains(where: children.contains)
+        print("delegate child hidden \(isHidden ? "PASS" : "FAIL") (none of \(children.count) children in \(listed.count) ordered tabs, \(grouping))")
         let codexWaits = !showsDelegateTrust || waiting.contains(delegateTabs[0].id) && store.delegateStates[delegateTabs[0].id]?.pendingQuestion != nil
         let owner = tab.sessionID.map(SidebarItem.session) ?? .tab(tab.id)
-        let inAttention = !waiting.isEmpty && codexWaits && layout.waitingDelegateCounts[owner] == waiting.count
-            && tab.sessionID.map(layout.attentionIDs.contains) == true && layout.attentionTabIDs.isEmpty
+        let inAttention = !waiting.isEmpty && codexWaits && layout.waitingDelegateCounts == [owner: waiting.count] && listed.contains(tab.id)
         print("delegate parent needs attention \(inAttention ? "PASS" : "FAIL") (\(waiting.count) waiting children, \(grouping))")
         let turns = store.conversationModels[tab.id]?.turns ?? []
         let calls = turns.flatMap(\.parts).flatMap { part -> [ToolCall] in

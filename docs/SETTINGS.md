@@ -23,7 +23,7 @@ Changes apply to a running Berth without a relaunch, except where the table says
 | `localProjectsEnabled` | `-bool` | `false` | Show Projects in the sidebar for folder-based orchestration across repositories. |
 | `sidebarPosition` | `-string` | `left` | `left` or `right`. |
 | `sidebarFinishedMembers` | `-string` | `show` | What a sidebar task does with idle or finished members: `show`, `dim` or `hide` (an old `count` falls back to `show`). |
-| `sidebarHistoryLine` | `-string` | `off` | Second line on history rows (custom group, repository and day sections, Snoozed, Done), and the project and branch before the live line on Needs Attention and Active cards: `off`, or a comma-separated list of `project`, `branch` and `activity` (Settings > Sidebar > Second Line). The older single value `projectAndBranch` still reads as `project,branch`. |
+| `sidebarHistoryLine` | `-string` | `off` | Second line on history rows (custom group, repository and day sections, Snoozed, Done), and the project and branch before the live line on Active cards: `off`, or a comma-separated list of `project`, `branch` and `activity` (Settings > Sidebar > Second Line). The older single value `projectAndBranch` still reads as `project,branch`. |
 | `groupingMode` | `-string` | `flat` | `flat` (Activity), `tasks`, or `repository`. Older `project` reads as `repository` and `recent` as `flat`. Read at launch; Settings > Sidebar and View ▸ Group By change it live. |
 | `reviewEnabled` | `-bool` | `false` | Turn on Review (⇧⌘R). |
 | `languageServersEnabled` | `-bool` | `false` | Run language servers in Review. Needs `reviewEnabled`. |

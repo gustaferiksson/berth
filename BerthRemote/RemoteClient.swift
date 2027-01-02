@@ -745,7 +745,7 @@ final class RemoteClient {
         let atlasAPI = "/Projects/atlas-api"
         let yesterday = Calendar.current.startOfDay(for: now).addingTimeInterval(-12 * 3600)
         let waitingSince = now.addingTimeInterval(-46)
-        let attention = [
+        let waiting = [
             RemoteSession(id: "demo-waiting", title: "Repair the import checks", folder: fieldnotes, branch: "fix/import-checks", lastActivity: waitingSince, status: "waiting", waitingFor: "permission", waitingSince: waitingSince.timeIntervalSince1970, isOpen: true, isLocked: false, pullRequest: RemotePullRequest(number: 142, state: "Open", url: pullRequests.appending(path: "fieldnotes/pull/142"), checks: "failed")),
         ]
         let working = [
@@ -784,8 +784,7 @@ final class RemoteClient {
             RemoteSession(id: "demo-done", title: "Ship the harbor log export", folder: harborLog, branch: "feature/export", lastActivity: yesterday, status: nil, waitingFor: nil, waitingSince: nil, isOpen: false, isLocked: false, pullRequest: RemotePullRequest(number: 25, state: "Merged", url: pullRequests.appending(path: "harbor-log/pull/25")), isFlagged: true),
         ]
         return [
-            RemoteGroup(id: "attention", title: "Needs You", sessions: attention),
-            RemoteGroup(id: "working", title: "Working", sessions: working),
+            RemoteGroup(id: "active", title: "Active", sessions: waiting + working),
             RemoteGroup(id: "unread", title: "Unread", sessions: unread),
             RemoteGroup(id: "pinned", title: "Pinned", sessions: pinned),
             RemoteGroup(id: "recent:today", title: "Today", sessions: today, isCollapsed: false, visibleCount: 6),
