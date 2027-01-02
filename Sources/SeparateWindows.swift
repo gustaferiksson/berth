@@ -12,6 +12,7 @@ extension Store {
         let id: Tab.ID? = switch item {
         case let .tab(id): id
         case let .session(id): tab(forSession: id)?.id
+        case let .project(id): listedProjects.first { $0.id == id }.flatMap(tab(of:))?.id
         case .task: mainTabID
         }
         guard let tab = tabs.first(where: { $0.id == id && $0.parentTabID == nil }) else { return }

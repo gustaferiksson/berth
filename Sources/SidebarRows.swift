@@ -35,6 +35,7 @@ struct SessionRow: View {
     var takenOver: [TakenOverDelegate] = []
     let showsLockedNotice: Bool
     var style = Style.list
+    var project: ProjectRowContent?
     @Environment(Store.self) private var store
     @Environment(\.ghosttyTheme) private var theme
     @Environment(\.showsRowActions) private var showsActions
@@ -72,7 +73,8 @@ struct SessionRow: View {
     private var state: RowState? {
         let own = row.status
         if case .needsYou = own { return own }
-        return waitingChildren > 0 ? .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") : own
+        if waitingChildren > 0 { return .needsYou(waitingChildren == 1 ? "a delegate is waiting" : "\(waitingChildren) delegates are waiting") }
+        return project?.question.map { .needsYou($0) } ?? own
     }
 
     private func taskContent(_ presentation: TaskPresentation) -> some View {
@@ -97,20 +99,21 @@ struct SessionRow: View {
     }
 
     private var liveLine: LiveLineText {
-        let prefix = SecondLinePrefix(project: secondLine.showsProject ? projectName : nil, branch: secondLine.showsBranch ? session.branch : nil)
+        let prefix = project == nil ? SecondLinePrefix(project: secondLine.showsProject ? projectName : nil, branch: secondLine.showsBranch ? session.branch : nil) : SecondLinePrefix()
         let own = row.status
-        let text = liveText(state: own, line: row.line, wait: row.wait, recap: session.recap)
+        let text = liveText(state: own, line: row.line, wait: row.wait, recap: session.recap) ?? project?.progress
         if case .needsYou = own { return LiveLineText(prefix: prefix, text: text, tone: .needsYou) }
-        if case .needsYou = state { return LiveLineText(prefix: prefix, text: waitingChildrenText(waitingChildren), tone: .needsYou) }
+        if waitingChildren > 0 { return LiveLineText(prefix: prefix, text: waitingChildrenText(waitingChildren), tone: .needsYou) }
+        if let question = project?.question { return LiveLineText(prefix: prefix, text: question, tone: .needsYou) }
         if own == .compacting || own == .working || own == .waitingOnTasks {
             return LiveLineText(prefix: prefix, text: text, tone: .working, phase: breathingPhase(for: "\(session.id)"))
         }
-        return LiveLineText(prefix: text == nil && prefix.isEmpty ? SecondLinePrefix(project: projectName, branch: session.branch) : prefix, text: text, tone: .settled)
+        return LiveLineText(prefix: text == nil && prefix.isEmpty && project == nil ? SecondLinePrefix(project: projectName, branch: session.branch) : prefix, text: text, tone: .settled)
     }
 
     private var titleLine: some View {
         HStack(spacing: Self.columnSpacing) {
-            StatusSlot(mark: .harness(session.agent.harness), state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness, breathingPhase: breathingPhase(for: "\(session.id)"))
+            StatusSlot(mark: project == nil ? .harness(session.agent.harness) : ProjectRowContent.mark, state: state, isUnread: isUnread, isOpen: isOpen, isControlled: isControlled, handoffSource: handoff?.source.harness, breathingPhase: breathingPhase(for: "\(session.id)"))
             titleContent
             Spacer(minLength: 0)
             flagsAndContext
@@ -138,8 +141,8 @@ struct SessionRow: View {
 
     private var titleContent: some View {
         HStack(spacing: Self.columnSpacing) {
-            RowTitle(title: session.title, isUnread: isUnread, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
-            if let suggestion {
+            RowTitle(title: project?.name ?? session.title, isUnread: isUnread, help: issue.map { "Issue \($0.repository)#\(String($0.number))" })
+            if let suggestion, project == nil {
                 RowGlyph(symbol: "sparkle", title: suggestion)
             }
         }
@@ -182,7 +185,8 @@ struct SessionRow: View {
     }
 
     private var ageAndActions: some View {
-        ZStack(alignment: .trailing) {
+        let showsActions = showsActions && project == nil
+        return ZStack(alignment: .trailing) {
             Text(age(since: session.lastPrompt))
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
@@ -380,7 +384,7 @@ struct TabRow: View {
     }
 }
 
-private struct LiveLineText: View {
+struct LiveLineText: View {
     enum Tone {
         case needsYou, working, settled
     }
@@ -412,7 +416,7 @@ private struct LiveLineText: View {
     }
 }
 
-private struct SecondLinePrefix {
+struct SecondLinePrefix {
     var project: String?
     var branch: String?
 
@@ -454,7 +458,7 @@ private struct SecondLineText: View {
     }
 }
 
-private struct RowTitle: View {
+struct RowTitle: View {
     let title: String
     var isUnread = false
     var help: String?

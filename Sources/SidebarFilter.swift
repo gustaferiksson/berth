@@ -148,10 +148,10 @@ extension Store {
         activate(.tab(candidates[(current + offset + candidates.count) % candidates.count].id))
     }
 
-    var sidebarLayout: SidebarLayout { sidebarLayout(filter: sidebarFilter, status: sidebarStatus) }
+    var sidebarLayout: SidebarLayout { sidebarLayout(filter: sidebarFilter, status: sidebarStatus, showsProjects: showsProjects) }
 
     var sidebarOrderedTabs: [Tab] {
-        let layout = sidebarLayout(filter: "", status: .all)
+        let layout = sidebarLayout(filter: "", status: .all, showsProjects: localProjectsEnabled)
         let tabsByID = Dictionary(tabs.map { ($0.id, $0) }) { first, _ in first }
         let groupTabs = { (group: SidebarLayout.Group) -> [Tab] in
             group.tabIDs.compactMap { tabsByID[$0] } + group.entries.flatMap { entry in
@@ -162,16 +162,19 @@ extension Store {
             }.compactMap(self.tab(forSession:))
         }
         return layout.terminalIDs.compactMap { tabsByID[$0] } + layout.attentionTabIDs.compactMap { tabsByID[$0] } + layout.attentionIDs.compactMap(tab(forSession:))
-            + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap(tab(forSession:))
+            + (layout.showsProjects ? listedProjects.compactMap(tab(of:)) : []) + (layout.active.map(groupTabs) ?? []) + layout.pinnedIDs.compactMap(tab(forSession:))
             + layout.groups.flatMap(groupTabs)
     }
 
-    func sidebarLayout(filter: String, status: SidebarStatus) -> SidebarLayout {
+    func sidebarLayout(filter: String, status: SidebarStatus, showsProjects: Bool = false) -> SidebarLayout {
         let words = filter.split(whereSeparator: \.isWhitespace).map(String.init)
         let waiting = waitingDelegateCounts
         let matches = { (fields: [String]) in words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } } }
         let handoffSources = words.isEmpty ? Set(handoffLinks.compactMap { sessionsByID[$0.key] == nil ? nil : $0.value.sessionID }) : []
-        let includesSession = { (id: String) in !self.isDelegate(id) && !handoffSources.contains(id) }
+        let projects = showsProjects ? listedProjects : []
+        let projectSessions = Set(projects.compactMap(\.sessionID))
+        let projectTabs = Set(projects.compactMap { tab(of: $0)?.id })
+        let includesSession = { (id: String) in !self.isDelegate(id) && !handoffSources.contains(id) && !projectSessions.contains(id) }
         let matchesSessionStatus = { (session: SessionSummary) in
             includesSession(session.id) && self.matchesStatus(status, session, waitingDelegates: waiting[.session(session.id), default: 0])
         }
@@ -182,6 +185,7 @@ extension Store {
         let matchesTab = { (tab: Tab) in
             (status == .all || status == .needsYou && waiting[.tab(tab.id)] != nil)
                 && !self.isDelegate(tab.sessionID, tabID: tab.id)
+                && !projectTabs.contains(tab.id)
                 && (words.isEmpty || matches([tab.title(terminalTitle: tab.terminal.title, sessionTitle: self.sessionTitle(of: tab)), URL(filePath: tab.folder).lastPathComponent]))
         }
         let sources = sidebarSources(waiting: waiting)
@@ -250,6 +254,8 @@ extension Store {
             attentionIDs: attentionIDs,
             attentionTabIDs: attentionTabIDs,
             waitingDelegateCounts: waiting,
+            showsProjects: showsProjects,
+            projectIDs: projects.map(\.id),
             pinnedIDs: pinnedIDs,
             active: sidebarGroups.first { $0.source.kind == .active },
             groups: sidebarGroups.filter { $0.source.kind != .active },

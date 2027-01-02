@@ -57,7 +57,9 @@ struct SnapshotTasksFirst {
             session("d2", "Check the approval sheet at narrow widths", "berth", "toolbar-overlap", 5, agent: .codex),
             session("l1", "Tidy the zsh startup time", "dotfiles", "main", 2880),
             session("l2", "Migrate Terraform state to S3", "infra", "state-migrate", 12),
-        ]
+        ] + (UserDefaults.standard.string(forKey: "snapshotSegment") == "projects" ? [
+            SessionSummary(id: Snapshot.conversationSession, cwd: Snapshot.conversationFolder, title: "Coordinate the billing export", lastActivity: now - 120),
+        ] : [])
 
         let requests: [(repo: String, branch: String, number: Int, title: String, checks: PullRequestChecks.State)] = [
             ("berth-remote", "live-activity", 131, "Polish the Live Activity", .running),

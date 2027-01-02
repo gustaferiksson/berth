@@ -2,31 +2,6 @@ import BerthCore
 import Foundation
 
 extension Store {
-    func refreshProjectLogs() {
-        guard persistsTabs, localProjectsEnabled else { return }
-
-        for project in folderProjects {
-            for session in project.sessions {
-                let date = sessionsByID[session]?.lastActivity ?? .distantPast
-                guard projectReadDates[session] != date, let url = sessionIndex(for: project.agent).url(ofSession: session) else { continue }
-
-                projectReadDates[session] = date
-                let previous = projectLogs[session] ?? ProjectLog()
-                let read = Task.detached(priority: .utility) { previous.updating(from: url, agent: project.agent) }
-                Task {
-                    let updated = await read.value
-                    guard projectReadDates[session] == date else { return }
-                    guard let updated else {
-                        projectReadDates[session] = nil
-                        return
-                    }
-
-                    projectLogs[session] = updated
-                }
-            }
-        }
-    }
-
     func bindProjectSessions() {
         for index in folderProjects.indices {
             let project = folderProjects[index]

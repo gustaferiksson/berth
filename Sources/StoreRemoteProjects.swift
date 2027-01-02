@@ -135,18 +135,12 @@ extension Store {
             guard !sendingProjects.contains(project.id) else { return "A message is still being sent." }
 
             folderProjects.removeAll { $0.id == project.id }
-            for session in project.sessions {
-                projectReadDates[session] = nil
-                projectLogs[session] = nil
-            }
 
         case let .elsewhere(project, connection):
             if let error = await connection.askAboutProject({ .removeProject(request: $0, project: project.id) }) { return error }
         }
 
-        projectDrafts[project.id] = nil
         projectErrors[project.id] = nil
-        if selectedProject == project.id { selectedProject = listedProjects.first?.id }
         return nil
     }
 }

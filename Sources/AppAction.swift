@@ -782,6 +782,8 @@ enum AppAction: Hashable {
             store.multiSelectedSessions.map(\.id)
         } else if case let .session(id)? = item {
             [id]
+        } else if case let .project(id)? = item, [.copySessionID, .flagCurrentSession, .unflagCurrentSession, .markSessionRead, .stopWatchingSession].contains(self) {
+            store.listedProjects.first { $0.id == id }?.sessionID.map { [$0] } ?? []
         } else if store.launcherMode == .palette, case let .tab(id)? = item, let sessionID = store.tabs.first(where: { $0.id == id })?.sessionID {
             [sessionID]
         } else {
@@ -826,6 +828,7 @@ enum AppAction: Hashable {
         switch sidebarItem(in: store) {
         case let .session(id): return store.tab(forSession: id).map { [$0] } ?? []
         case let .tab(id): return store.tabs.filter { $0.id == id && $0.kind == .claude }
+        case let .project(id): return store.listedProjects.first { $0.id == id }.flatMap(store.tab(of:)).map { [$0] } ?? []
         default: return []
         }
     }

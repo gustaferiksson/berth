@@ -108,7 +108,7 @@ final class FilesModel {
 
         let root = root
         searching = Task {
-            let files: [String] = if let allFiles { allFiles } else { await (try? ReviewGit.files(in: root)) ?? [] }
+            let files: [String] = if let allFiles { allFiles } else if let tracked = try? await ReviewGit.files(in: root) { tracked } else { await FileCompletion.list(in: root) }
             guard !Task.isCancelled else { return }
 
             allFiles = files

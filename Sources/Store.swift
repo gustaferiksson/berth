@@ -80,6 +80,7 @@ enum SidebarItem: Hashable {
     case tab(Tab.ID)
     case session(String)
     case task(String)
+    case project(UUID)
 }
 
 enum NewSessionCheckout: String, CaseIterable {
@@ -177,7 +178,6 @@ final class Store {
 
     var selectedTabID: Tab.ID? {
         didSet {
-            if selectedTabID != oldValue { selectedProject = nil }
             if let oldValue { tabTouches[oldValue] = .now }
             if let oldValue, let sessionID = tabs.first(where: { $0.id == oldValue })?.sessionID { seenAt[sessionID] = .now }
             if let selected = tabs.first(where: { $0.id == selectedTabID }), let parent = selected.parentTabID { paneTerminalIDs[parent] = selected.id }
@@ -522,18 +522,14 @@ final class Store {
     var folderProjects: [FolderProject] = [] {
         didSet {
             if persistsTabs, let data = try? JSONEncoder().encode(folderProjects) { UserDefaults.standard.set(data, forKey: "folderProjects") }
-            refreshProjectLogs()
         }
     }
 
-    var localProjectsEnabled = UserDefaults.standard.bool(forKey: GeneralSettings.localProjectsKey) {
-        didSet { refreshProjectLogs() }
+    var localProjectsEnabled = UserDefaults.standard.bool(forKey: GeneralSettings.localProjectsKey)
+    var projectsWithShownTasks = Set((UserDefaults.standard.stringArray(forKey: "projectsWithShownTasks") ?? []).compactMap(UUID.init(uuidString:))) {
+        didSet { scheduleDefaultsSave(for: "projectsWithShownTasks") { self.projectsWithShownTasks.map(\.uuidString).sorted() } }
     }
 
-    @ObservationIgnored var projectReadDates: [String: Date] = [:]
-    var selectedProject: UUID? { didSet { if oldValue != selectedProject { syncSidebarRows() } } }
-    var projectLogs: [String: ProjectLog] = [:]
-    var projectDrafts: [UUID: String] = [:]
     var sendingProjects: Set<UUID> = []
     var projectErrors: [UUID: String] = [:]
     var projectsUnreadable = false
@@ -849,7 +845,6 @@ final class Store {
         let byID = archivedChanged || activeChanged ? Dictionary((split.active + split.archived).map { ($0.id, $0) }) { first, _ in first } : sessionsByID
         if archivedChanged || activeChanged {
             sessionsByID = byID
-            refreshProjectLogs()
             syncSidebarRows()
             refreshLauncherFolders()
         }
@@ -1347,6 +1342,7 @@ final class Store {
     }
 
     func sessionTitle(of tab: Tab) -> String? {
+        if localProjectsEnabled, let project = project(ofTab: tab) { return project.name }
         guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title ?? delegateStates[tab.id]?.title }
 
         let title = archivedSessions.contains { $0.id == id } ? nil : rowState(of: .session(id)).session?.title
@@ -1375,6 +1371,10 @@ final class Store {
 
         if case let .task(id) = item, let task = sessionTasks.first(where: { $0.id == id }) {
             return activate(.session(task.sessions[0].id), selectsTab: selectsTab)
+        }
+        if case let .project(id) = item, let project = listedProjects.first(where: { $0.id == id }) {
+            open(project)
+            return true
         }
         let tabID: Tab.ID
         switch item {
