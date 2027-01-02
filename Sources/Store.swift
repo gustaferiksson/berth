@@ -530,8 +530,7 @@ final class Store {
         didSet { scheduleDefaultsSave(for: "projectsWithShownTasks") { self.projectsWithShownTasks.map(\.uuidString).sorted() } }
     }
 
-    var sendingProjects: Set<UUID> = []
-    var projectErrors: [UUID: String] = [:]
+    var projectFailure: String?
     var projectsUnreadable = false
 
     var sidebarSegment: SidebarSegment = UserDefaults.standard.string(forKey: "sidebarSegment").flatMap(SidebarSegment.init(rawValue:)) ?? .sessions {
@@ -1432,7 +1431,7 @@ final class Store {
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
     }
 
-    private func end(orphan live: LiveSession) async -> Bool {
+    func end(orphan live: LiveSession) async -> Bool {
         if let facts = ProcessAncestry.facts(of: live.pid), OrphanedSessions.ids(live: [live], processes: [live.pid: facts]).contains(live.sessionId) {
             _ = await ProcessAncestry.end(live.pid)
         }
@@ -2046,7 +2045,7 @@ final class Store {
     }
 
     @discardableResult
-    func openSession(_ agent: Agent? = nil, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil) -> Tab.ID? {
+    func openSession(_ agent: Agent? = nil, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil, orchestrating project: FolderProject.ID? = nil) -> Tab.ID? {
         let agent = agent ?? defaultAgent(on: machines.connection(for: cwd))
         if MachinePath.isElsewhere(cwd) {
             return openRemoteSession(agent, cwd: cwd, resuming: sessionID, checkout: checkout, pasting: prompt, options: options, selectsTab: selectsTab)
@@ -2064,9 +2063,11 @@ final class Store {
             .new
         }
         let id = existing ?? UUID()
-        let mcp = control.mcpEnvironment(for: agent)
+        let orchestrated = localProjectsEnabled ? folderProjects.firstIndex { $0.id == project || $0.tabID == id || session != nil && $0.sessions.last == session } : nil
+        let mcp = control.mcpEnvironment(for: agent, needsChannels: orchestrated != nil)
+        let instructions = UserDefaults.standard.bool(forKey: ControlService.enabledKey) ? orchestrated.map { folderProjects[$0].instructions } : nil
         let chosen = options ?? LaunchChoice(agent: agent).options
-        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder || folderProjects.contains { $0.folder == cwd && $0.agent == agent })
+        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder || folderProjects.contains { $0.folder == cwd && $0.agent == agent }, hasInstructions: instructions != nil)
         #if DEBUG
         if opensAreProbed {
             probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))
@@ -2083,6 +2084,7 @@ final class Store {
         if let variable = start == .resume ? AntigravityLaunch.promptVariable : harness.launchPromptVariable, let prompt, start != .attach {
             environment[variable] = prompt
         }
+        if let instructions, start != .attach { environment[harness.instructionsVariable] = instructions }
         if agent == .antigravity, options.trustsFolder {
             environment[AntigravityLaunch.settingsVariable] = AntigravityLaunch.trustingSettings(for: cwd, start: start)
         }
@@ -2098,6 +2100,7 @@ final class Store {
         #endif
         let launch = hostLaunch(command, id: id)
         let surface = terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }
+        if let orchestrated { folderProjects[orchestrated].tabID = id }
         if let index = tabs.firstIndex(where: { $0.id == existing }) {
             tabs[index] = tabs[index].relaunched(in: surface.view, host: surface.host, isHosted: launch.isHosted, sessionID: session)
         } else {

@@ -16,12 +16,14 @@ public struct LaunchOptions: Sendable {
     public let berthChannels: Bool
     public let startsInPlan: Bool
     public let trustsFolder: Bool
+    public let hasInstructions: Bool
 
-    public init(model: String? = nil, effort: String? = nil, berthMCP: Bool = false, berthChannels: Bool = false, startsInPlan: Bool = false, trustsFolder: Bool = false) {
+    public init(model: String? = nil, effort: String? = nil, berthMCP: Bool = false, berthChannels: Bool = false, startsInPlan: Bool = false, trustsFolder: Bool = false, hasInstructions: Bool = false) {
         self.berthMCP = berthMCP
         self.berthChannels = berthChannels
         self.startsInPlan = startsInPlan
         self.trustsFolder = trustsFolder
+        self.hasInstructions = hasInstructions
         let validValue = /[A-Za-z0-9._-]+/
         self.model = model.flatMap { $0.wholeMatch(of: validValue) == nil ? nil : $0 }
         self.effort = effort.flatMap { $0.wholeMatch(of: validValue) == nil ? nil : $0 }
@@ -107,6 +109,7 @@ public struct Harness: Sendable {
     public let liveTitleState: @Sendable (String) -> String?
     public let command: @Sendable (LaunchStart, LaunchOptions) -> String
     public let launchPromptVariable: String?
+    public let instructionsVariable: String
     public let claim: Claim?
     public let readTranscript: ReadTranscript?
     let readLiveTranscript: ReadTranscript
@@ -150,6 +153,7 @@ public struct Harness: Sendable {
         liveTitleState: { _ in nil },
         command: ClaudeLaunch.command,
         launchPromptVariable: nil,
+        instructionsVariable: ClaudeLaunch.instructionsVariable,
         claim: nil,
         readTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
         readLiveTranscript: { TranscriptTail.read($0, after: $1, queue: $2) },
@@ -183,6 +187,7 @@ public struct Harness: Sendable {
         liveTitleState: { CodexRunState(title: $0)?.rawValue },
         command: CodexLaunch.command,
         launchPromptVariable: nil,
+        instructionsVariable: CodexLaunch.instructionsVariable,
         claim: { CodexLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: CodexTranscript.read,
         readLiveTranscript: { CodexTranscript.read($0, after: $1, queue: $2, tools: .live) },
@@ -216,6 +221,7 @@ public struct Harness: Sendable {
         liveTitleState: { _ in nil },
         command: AntigravityLaunch.command,
         launchPromptVariable: AntigravityLaunch.promptVariable,
+        instructionsVariable: AntigravityLaunch.instructionsVariable,
         claim: { AntigravityLaunch.claim(for: $0, cwd: $1, in: $2, excluding: $3) },
         readTranscript: AntigravityTranscript.read,
         readLiveTranscript: { AntigravityTranscript.read($0, after: $1, queue: $2, failures: []) },

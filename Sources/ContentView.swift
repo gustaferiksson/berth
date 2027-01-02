@@ -260,6 +260,7 @@ private struct WindowLayout: View, Equatable {
         } message: { folder in
             Text("\(MachinePath.display(folder)) no longer exists, so the agent can’t start there.")
         }
+        .modifier(ProjectFailureAlert(store: store))
     }
 }
 
@@ -504,6 +505,17 @@ private struct SplitWidthSettled: View {
 }
 
 // Reads the shown pane in its own modifier so a panel toggle doesn't re-evaluate WindowLayout and re-root every column.
+private struct ProjectFailureAlert: ViewModifier {
+    let store: Store
+
+    func body(content: Content) -> some View {
+        content.alert("Couldn’t Open Project", isPresented: Binding(get: { store.projectFailure != nil }, set: { if !$0 { store.projectFailure = nil } }), presenting: store.projectFailure) { _ in
+        } message: { message in
+            Text(message)
+        }
+    }
+}
+
 private struct PanelInspector<Panel: View>: ViewModifier {
     let showsSessions: (@MainActor () -> Bool)?
     let showsItems: Bool

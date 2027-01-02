@@ -9,10 +9,12 @@ public struct MCPServer: Sendable {
     private let identity: (socket: String, token: String, tab: String)?
     private let send: Send
     private let hasChannels: Bool
+    private let projectInstructions: String?
 
     public init(environment: [String: String], send: Send? = nil) {
         // Claude evaluates no feature flags under these, and channels are one
         hasChannels = environment[ControlEnvironment.channels] == "1" && !["DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].contains { !["", "0", "false"].contains(environment[$0]?.lowercased() ?? "") }
+        projectInstructions = environment[CodexLaunch.instructionsVariable]
         if let socket = environment[ControlEnvironment.socket], let token = environment[ControlEnvironment.token], let tab = environment[ControlEnvironment.tab] {
             identity = (socket, token, tab)
             self.send = send ?? { try ControlClient.send($0, socketPath: socket) }
@@ -73,7 +75,8 @@ public struct MCPServer: Sendable {
 
         switch message.method {
         case "initialize":
-            let instructions = message.params?.clientInfo?.name == Self.claudeClient && hasChannels ? DelegatePolicy.channelInstructions : nil
+            let isClaude = message.params?.clientInfo?.name == Self.claudeClient
+            let instructions = isClaude ? hasChannels ? DelegatePolicy.channelInstructions : nil : projectInstructions
             return Self.json(Reply(id: id, result: InitializeResult(protocolVersion: message.params?.protocolVersion ?? Self.fallbackProtocol, instructions: instructions)))
 
         case "ping":
@@ -373,7 +376,7 @@ public struct MCPServer: Sendable {
     private static let projectTools = [
         Tool(
             name: "project_update_task",
-            description: "Adds or updates one task in this Berth project's task list, which the user sees on their Mac and iPhone. Call it when a task starts and whenever its status, title or pull requests change. Omitted fields keep their value. Returns the whole task list.",
+            description: "Adds or updates one task in this Berth project's task list, which the user sees on their Mac and iPhone. Call it when a task starts and whenever its status, title or pull requests change. Omitted fields keep their value. Returns the whole task list with the state and checks of every pull request.",
             inputSchema: JSONSchema(properties: [
                 "key": .init(type: "string", description: "The task's stable key, at most 64 characters without spaces. Reuse it for every update. A delegate uses the key it was given"),
                 "status": .init(type: "string", description: "Required for a new task", enumeration: ["todo", "doing", "blocked", "done"]),

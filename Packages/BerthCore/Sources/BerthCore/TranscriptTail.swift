@@ -155,7 +155,7 @@ public enum TranscriptTail {
 
             if type == "attachment" {
                 if let attachment = object["attachment"] as? [String: Any], attachment["type"] as? String == "diagnostics" { return diagnostics(in: attachment, id: uuid, date: date) }
-                if let attachment = object["attachment"] as? [String: Any], let wake = channelWake(attachment["prompt"] as? String, origin: attachment["origin"]) { return [prompt(id: uuid, text: wake, date: date, blocks: [])] }
+                if let attachment = object["attachment"] as? [String: Any], let event = channelEvent(attachment["prompt"] as? String, origin: attachment["origin"], id: uuid, date: date) { return [event] }
 
                 guard (try? decoder.decode(Record.self, from: Data(line)))?.isQueuedPrompt == true, let attachment = object["attachment"] as? [String: Any] else { return [] }
 
@@ -167,7 +167,7 @@ public enum TranscriptTail {
             guard type == "user" || type == "assistant", let message = object["message"] as? [String: Any] else { return [] }
 
             let blocks = message["content"] as? [[String: Any]] ?? []
-            if type == "user", let wake = channelWake(message["content"] as? String, origin: object["origin"]) { return [prompt(id: uuid, text: wake, date: date, blocks: [])] }
+            if type == "user", let event = channelEvent(message["content"] as? String, origin: object["origin"], id: uuid, date: date) { return [event] }
 
             if type == "user", let record = try? decoder.decode(Record.self, from: Data(line)), let typed = record.message?.content.first(where: { $0.type == "text" }) {
                 let raw = typed.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -429,12 +429,13 @@ public enum TranscriptTail {
         [(thumbnailPixels, 0.85), (thumbnailPixels, 0.6), (640, 0.5)].lazy.compactMap { TranscriptImages.jpeg(data, maxPixel: $0.0, quality: $0.1) }.first { $0.count <= maxThumbnailBytes }
     }
 
-    static func channelWake(_ content: String?, origin: Any?) -> String? {
+    private static func channelEvent(_ content: String?, origin: Any?, id: String, date: Date?) -> RemoteEntry? {
         guard (origin as? [String: Any])?["kind"] as? String == "channel",
-              let inner = content?.firstMatch(of: /(?s)^\s*<channel source="[^"]*"[^>]*>\s*(.*?)\s*<\/channel>\s*$/)?.1,
-              inner.hasPrefix(DelegatePolicy.resultOpenTag) else { return nil }
+              let inner = content?.firstMatch(of: /(?s)^\s*<channel source="[^"]*"[^>]*>\s*(.*?)\s*<\/channel>\s*$/).map({ String($0.1) }) else { return nil }
 
-        return String(inner)
+        if let news = PullRequestNews.caption(of: inner) { return RemoteEntry(id: id, kind: .toolResult, text: news, name: "notice", command: PullRequestNews.noticeCommand, date: date) }
+
+        return inner.hasPrefix(DelegatePolicy.resultOpenTag) ? prompt(id: id, text: inner, date: date, blocks: []) : nil
     }
 
     static func prompt(id: String, text: String, date: Date?, blocks: [[String: Any]]) -> RemoteEntry {

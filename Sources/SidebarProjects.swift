@@ -4,15 +4,6 @@ import SwiftUI
 
 extension Store {
     var showsProjects: Bool { localProjectsEnabled && sidebarFilter.isEmpty && sidebarStatus == .all }
-
-    func project(ofTab tab: Tab) -> ListedProject? {
-        listedProjects.first { self.tab(of: $0)?.id == tab.id }
-    }
-
-    func tab(of project: ListedProject) -> Tab? {
-        let bound: Tab? = if case let .here(project) = project { tabs.first { $0.id == project.tabID } } else { nil }
-        return bound ?? project.sessionID.flatMap(tab(forSession:))
-    }
 }
 
 struct ProjectRowContent {
