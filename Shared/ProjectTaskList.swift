@@ -11,29 +11,31 @@ struct ProjectTaskList<PullRequestRow: View>: View {
     var body: some View {
         let open = tasks.filter { $0.state != .done }
         let done = tasks.filter { $0.state == .done }
-        List {
-            if !decisions.isEmpty {
-                Section("Needs You") {
-                    ForEach(decisions.indices, id: \.self) { index in Text(decisions[index]).textSelection(.enabled) }
-                }
-            }
-            Section("Tasks") {
-                if tasks.isEmpty {
-                    Text("Tasks appear here as the orchestrator reports them.")
-                        .foregroundStyle(.secondary)
-                } else if open.isEmpty {
-                    Label("All tasks complete", systemImage: "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(open) { row($0) }
-            }
-            if !done.isEmpty {
-                Section("Completed (\(done.count))") {
-                    ForEach(done) { row($0) }
+
+        if !decisions.isEmpty {
+            Section("Needs You") {
+                ForEach(decisions.indices, id: \.self) { index in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text(decisions[index])
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 4)
                 }
             }
         }
-        .scrollContentBackground(.hidden)
+        if !open.isEmpty {
+            Section("Tasks") {
+                ForEach(open) { row($0) }
+            }
+        }
+        if !done.isEmpty {
+            Section("Completed (\(done.count))") {
+                ForEach(done) { row($0) }
+            }
+        }
     }
 
     private func row(_ task: ProjectTask) -> some View {

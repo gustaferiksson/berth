@@ -28,6 +28,9 @@ extension RemoteClient {
         case .itemScopes:
             return .itemScopes(Self.demoScopes)
 
+        case .subscribe("demo-new"):
+            return .transcript(sessionID: "demo-new", entries: [], isContinuation: false, queued: nil, dequeued: nil, activity: nil, earlierStart: nil)
+
         case .startItem:
             return .notice(message: "Started")
 
@@ -67,6 +70,33 @@ extension RemoteClient {
         default:
             return nil
         }
+    }
+
+    func answerDemoProject(_ message: RemoteClientMessage) -> Bool {
+        let (request, changed): (UUID, [RemoteProject]) = switch message {
+        case let .createProject(request, folder, agent):
+            (request, projects + [RemoteProject(id: UUID(), name: URL(filePath: folder).lastPathComponent, sessionID: agent == "claude" ? "demo-new" : nil, decisions: [], tasks: [], waiting: false, folder: folder, agent: agent)])
+
+        case let .projectPrompt(id, request, _):
+            (request, projects.map { $0.id == id ? RemoteProject(id: id, name: $0.name, sessionID: "demo-new", decisions: [], tasks: [], waiting: false, folder: $0.folder, agent: $0.agent) : $0 })
+
+        case let .removeProject(request, id):
+            (request, projects.filter { $0.id != id })
+
+        default:
+            (UUID(), projects)
+        }
+        guard changed != projects else { return false }
+
+        let startsLater = if case .projectPrompt = message { true } else { false }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if startsLater { demoApply(.projectResult(request: request, error: nil)) }
+            try? await Task.sleep(for: .seconds(startsLater ? 3 : 0))
+            demoApply(.sessions(groups: groups, folders: folders, features: features, projects: changed))
+            if !startsLater { demoApply(.projectResult(request: request, error: nil)) }
+        }
+        return true
     }
 
     private static func demoItemPage(repository: String, number: Int) -> RemoteItemPage? {

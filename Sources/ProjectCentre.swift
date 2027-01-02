@@ -200,7 +200,7 @@ struct ProjectCentre: View {
             HStack(spacing: 8) {
                 ItemCard { ProjectBriefing(project: project, showsTasks: $showsTasks).id(project.id) }
                 if showsTasks {
-                    ItemCard { ProjectTaskList(tasks: store.tasks(of: project)) { ProjectPullRequestRow(pullRequest: $0) } }
+                    ItemCard { List { ProjectTaskList(tasks: store.tasks(of: project)) { ProjectPullRequestRow(pullRequest: $0) } } }
                         .frame(width: 250)
                 }
             }
