@@ -808,7 +808,7 @@ final class Store {
     }
 
     func applyGroups() {
-        let summaries = grouping.visible(summaries)
+        let summaries = visibleSummaries
         let enabled = Agent.allCases.filter(Self.isEnabled)
         if hasScanned {
             let idsByAgent = Dictionary(grouping: summaries, by: \.agent).mapValues { Set($0.map(\.id)) }
@@ -894,7 +894,7 @@ final class Store {
     func formTasks() {
         guard hasScanned else { return }
 
-        let visible = grouping.visible(summaries)
+        let visible = visibleSummaries
         let ids = Set(visible.map(\.id))
         let departed = taskSessionMemo.keys.filter { !ids.contains($0) }
         for id in departed { taskSessionMemo[id] = nil }
@@ -914,6 +914,15 @@ final class Store {
 
     func task(containing sessionID: String) -> StoredTask? {
         tasksBySessionID[sessionID]
+    }
+
+    private var visibleSummaries: [SessionSummary] {
+        grouping.visible(summaries).filter { !isTest($0.id, in: $0.cwd) }
+    }
+
+    /// Agents test in temporary folders, so a session there is listed only while a tab here has it or its folder open.
+    private func isTest(_ session: String, in folder: String) -> Bool {
+        MachinePath.isTemporary(folder) && Snapshot.output == nil && !grouping.showsHeadless && !tabs.contains { $0.sessionID == session || $0.cwd == folder }
     }
 
     var grouping: SessionGrouping {
@@ -1261,7 +1270,7 @@ final class Store {
                 let transcript = sessionIndex(for: tab.agent).url(ofSession: sessionID)
                 return LiveProbe.Tab(sessionID: sessionID, cwd: tab.cwd, terminalTitle: tab.label.title, opened: tab.opened, transcript: transcript, interruptedAt: interruptedAt[sessionID])
             } : []
-            return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs))
+            return harness.readLive(LiveProbe(directory: agentDirectory(for: harness.agent), tabs: openTabs)).filter { !isTest($0.sessionId, in: $0.cwd) }
         } + startingSessions.values
         let byID = compactions.marking(Dictionary(live.map { ($0.sessionId, $0) }) { $0.pid == 0 && $1.waitingFor == WaitingReason.startQuestion ? $1 : $0 }) { index.url(ofSession: $0) }.mapValues { live in
             let summary = sessionsByID[live.sessionId]
