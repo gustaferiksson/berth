@@ -13,11 +13,6 @@ extension Store {
         let bound: Tab? = if case let .here(project) = project { tabs.first { $0.id == project.tabID } } else { nil }
         return bound ?? project.sessionID.flatMap(tab(forSession:))
     }
-
-    func waitingDelegates(of project: ListedProject, in layout: SidebarLayout) -> Int {
-        let owners = [project.sessionID.map(SidebarItem.session), tab(of: project).map { .tab($0.id) }]
-        return owners.compactMap(\.self).compactMap { layout.waitingDelegateCounts[$0] }.reduce(0, +)
-    }
 }
 
 struct ProjectRowContent {
@@ -38,7 +33,6 @@ struct ProjectRowContent {
 }
 
 struct ProjectsSection: View {
-    let layout: SidebarLayout
     @Binding var isExpanded: Bool
     @Environment(Store.self) private var store
     @State private var removing: ListedProject?
@@ -52,7 +46,6 @@ struct ProjectsSection: View {
                 SessionItem(
                     id: project.sessionID ?? project.id.uuidString,
                     place: .project,
-                    waitingDelegates: store.waitingDelegates(of: project, in: layout),
                     card: .whole,
                     project: project,
                     removeProject: isLocked ? nil : { removing = project }

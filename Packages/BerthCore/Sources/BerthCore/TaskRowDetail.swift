@@ -1,16 +1,14 @@
 import Foundation
 
 public struct TaskRowDetail: Equatable, Sendable {
-    public let taskTitle: String?
     public let repository: String?
     public let agent: Agent?
     public let branch: String?
 
-    public init(session: SessionSummary, peers: [SessionSummary], repositoryRoots: [String: String], hasPullRequest: Bool, taskTitle: String?, isInNeedsAttention: Bool) {
+    public init(session: SessionSummary, peers: [SessionSummary], repositoryRoots: [String: String], hasPullRequest: Bool) {
         let isLoose = peers.isEmpty
         let repositories = Self.repositoryNames(of: [session] + peers, repositoryRoots: repositoryRoots)
-        self.taskTitle = isInNeedsAttention && !isLoose ? taskTitle : nil
-        repository = isInNeedsAttention || isLoose || repositories.count > 1 ? repositories.first : nil
+        repository = isLoose || repositories.count > 1 ? repositories.first : nil
         agent = session.agent == .claude ? nil : session.agent
         let showsBranch = isLoose ? session.branch != "main" : Set(peers.map(\.branch)).count > 1
         branch = !hasPullRequest && showsBranch ? session.branch : nil

@@ -238,7 +238,7 @@ struct SessionView: View {
                     Section {
                         Button("Open on \(macs.clients.count > 1 ? client.mac.name : "Mac")", systemImage: "macbook", action: openOnMac)
                         MoveButtons(sessionID: sessionID, target: $moveTarget)
-                        if session?.question != nil { Button("Remove from Needs Attention", systemImage: "xmark.circle") { client.send(.session(sessionID: sessionID, action: .dismissQuestion)) } }
+                        if session?.question != nil { Button("Dismiss Question", systemImage: "xmark.circle") { client.send(.session(sessionID: sessionID, action: .dismissQuestion)) } }
                         Button("Mark as Unread", systemImage: "circle.fill", action: markUnread)
                     }
                 }

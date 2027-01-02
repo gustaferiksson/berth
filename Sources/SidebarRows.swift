@@ -66,7 +66,7 @@ struct SessionRow: View {
     }
 
     private var loosePresentation: TaskPresentation {
-        let detail = TaskRowDetail(session: session, peers: [], repositoryRoots: store.repositoryRoots, hasPullRequest: pullRequest != nil, taskTitle: nil, isInNeedsAttention: false)
+        let detail = TaskRowDetail(session: session, peers: [], repositoryRoots: store.repositoryRoots, hasPullRequest: pullRequest != nil)
         return TaskPresentation(detail: detail, showsPullRequest: true)
     }
 
@@ -81,7 +81,7 @@ struct SessionRow: View {
         let detail = presentation.detail
         return VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             titleLine
-            SecondLineText(prefix: SecondLinePrefix(project: detail.repository, branch: detail.branch), text: detail.taskTitle ?? (taskPresentation == nil ? session.recap : nil), tint: .secondary)
+            SecondLineText(prefix: SecondLinePrefix(project: detail.repository, branch: detail.branch), text: needsYouText ?? (taskPresentation == nil ? session.recap : nil), tint: needsYouText == nil ? .secondary : theme.needsYou)
                 .font(.caption)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, StatusSlot.width + Self.columnSpacing)
@@ -98,13 +98,16 @@ struct SessionRow: View {
         }
     }
 
+    private var needsYouText: String? {
+        if case .needsYou = row.status { return liveText(state: row.status, line: row.line, wait: row.wait, recap: session.recap) }
+        return waitingChildren > 0 ? waitingChildrenText(waitingChildren) : project?.question
+    }
+
     private var liveLine: LiveLineText {
         let prefix = project == nil ? SecondLinePrefix(project: secondLine.showsProject ? projectName : nil, branch: secondLine.showsBranch ? session.branch : nil) : SecondLinePrefix()
+        if case .needsYou = state { return LiveLineText(prefix: prefix, text: needsYouText, tone: .needsYou) }
         let own = row.status
         let text = liveText(state: own, line: row.line, wait: row.wait, recap: session.recap) ?? project?.progress
-        if case .needsYou = own { return LiveLineText(prefix: prefix, text: text, tone: .needsYou) }
-        if waitingChildren > 0 { return LiveLineText(prefix: prefix, text: waitingChildrenText(waitingChildren), tone: .needsYou) }
-        if let question = project?.question { return LiveLineText(prefix: prefix, text: question, tone: .needsYou) }
         if own == .compacting || own == .working || own == .waitingOnTasks {
             return LiveLineText(prefix: prefix, text: text, tone: .working, phase: breathingPhase(for: "\(session.id)"))
         }
@@ -242,10 +245,11 @@ struct TaskRow: View {
     var isOneLine = false
     var isCard = false
     @Environment(Store.self) private var store
+    @Environment(\.waitingDelegateCounts) private var waitingDelegateCounts
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let states = isExpanded ? [] : memberIDs.filter { !store.isDelegate($0) }.compactMap { store.rowState(of: .session($0)).status }
+        let states = isExpanded ? [] : memberIDs.filter { !store.isDelegate($0) }.compactMap { waitingDelegateCounts[.session($0)] == nil ? store.rowState(of: .session($0)).status : .needsYou("a delegate is waiting") }
         let state = states.first { if case .needsYou = $0 { true } else { false } } ?? states.first { $0 == .working || $0 == .compacting || $0 == .waitingOnTasks } ?? states.first
         let isUnread = !isExpanded && state == nil && memberIDs.contains { store.rowState(of: .session($0)).isUnread }
         let pullRequest = store.rowState(of: .task(task.id)).sharedPullRequest

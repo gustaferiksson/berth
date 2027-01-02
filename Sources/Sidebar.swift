@@ -44,8 +44,6 @@ struct SidebarLayout: Equatable {
     }
 
     let terminalIDs: [Tab.ID]
-    let attentionIDs: [String]
-    let attentionTabIDs: [Tab.ID]
     let waitingDelegateCounts: [SidebarItem: Int]
     let showsProjects: Bool
     let projectIDs: [UUID]
@@ -64,7 +62,7 @@ extension Store {
     func setGroupsExpanded(_ expanded: Bool) {
         guard persistsTabs else { return }
 
-        let current = Set(sidebarGroups.filter { $0.group.kind != .tasks }.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID, Sidebar.projectsID] + (sidebarActive.map { [$0.group.id] } ?? []))
+        let current = Set(sidebarGroups.filter { $0.group.kind != .tasks }.map(\.group.id) + [Sidebar.terminalsID, Sidebar.projectsID] + (sidebarActive.map { [$0.group.id] } ?? []))
         let others = (UserDefaults.standard.string(forKey: "collapsedGroups") ?? "").split(separator: "\n").map(String.init).filter { !current.contains($0) }
         let listed = expanded ? [] : current.sorted()
         UserDefaults.standard.set((others + listed).joined(separator: "\n"), forKey: "collapsedGroups")
@@ -76,7 +74,6 @@ struct Sidebar: View, Equatable {
     @State private var mountedSegments: Set<SidebarSegment> = []
 
     static let terminalsID = "terminals"
-    static let attentionID = "attention"
     static let projectsID = "projects"
     static let pinnedID = "pinned"
 
@@ -237,7 +234,6 @@ private struct SidebarList: View, Equatable {
     let layout: SidebarLayout
     let segment: SidebarSegment
     @Environment(Store.self) private var store
-    @Environment(\.ghosttyTheme) private var theme
     @AppStorage("collapsedGroups") private var collapsedGroups = ""
     @AppStorage("collapsedTasks") private var collapsedTasks = ""
     @AppStorage(FinishedMembers.key) private var finishedMembers = FinishedMembers.show
@@ -316,10 +312,7 @@ private struct SidebarList: View, Equatable {
     private var items: [SidebarItem] {
         guard segment == .sessions else { return (isCollapsed(Sidebar.terminalsID) ? [] : layout.terminalIDs).map(SidebarItem.tab) }
 
-        let isAttentionCollapsed = isCollapsed(Sidebar.attentionID)
-        return (isAttentionCollapsed ? [] : layout.attentionTabIDs).map(SidebarItem.tab)
-            + (isAttentionCollapsed ? [] : layout.attentionIDs).map(SidebarItem.session)
-            + (isCollapsed(Sidebar.projectsID) ? [] : layout.projectIDs).map(SidebarItem.project)
+        return (isCollapsed(Sidebar.projectsID) ? [] : layout.projectIDs).map(SidebarItem.project)
             + activeItems
             + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
             + groups.filter { $0.isHeaderless || !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).map(\.item) }
@@ -334,20 +327,8 @@ private struct SidebarList: View, Equatable {
             if segment == .terminals {
                 terminalsSection
             }
-            if segment == .sessions, !layout.attentionIDs.isEmpty || !layout.attentionTabIDs.isEmpty {
-                SidebarSection(title: "Needs Attention", help: "Waiting for you", count: layout.attentionTabIDs.count + layout.attentionIDs.count, tint: theme.needsYou, isExpanded: expansion(of: Sidebar.attentionID)) {
-                    ForEach(layout.attentionTabIDs, id: \.self) { id in
-                        TabItem(id: id, waitingDelegates: layout.waitingDelegateCounts[.tab(id), default: 0], card: .whole)
-                            .id(SidebarItem.tab(id))
-                    }
-                    ForEach(layout.attentionIDs, id: \.self) { id in
-                        SessionItem(id: id, place: .attention, waitingDelegates: layout.waitingDelegateCounts[.session(id), default: 0], card: .whole)
-                            .id(SidebarItem.session(id))
-                    }
-                }
-            }
             if segment == .sessions, layout.showsProjects {
-                ProjectsSection(layout: layout, isExpanded: expansion(of: Sidebar.projectsID))
+                ProjectsSection(isExpanded: expansion(of: Sidebar.projectsID))
             }
             if segment == .sessions, let active {
                 section(active, at: 0, in: [])
@@ -391,6 +372,7 @@ private struct SidebarList: View, Equatable {
         }
         .environment(\.sidebarRowSize, .small)
         .environment(\.sidebarSecondLine, secondLine)
+        .environment(\.waitingDelegateCounts, layout.waitingDelegateCounts)
         .environment(\.sidebarSelection, SidebarSelection(items: items, isFocused: $isFocused))
         .modifier(FocusableWhenShown(segment: segment, isFocused: $isFocused))
         .focusEffectDisabled()
@@ -521,14 +503,6 @@ private struct SidebarList: View, Equatable {
         let item = store.sidebarCursor ?? store.selection
         if layout.terminalIDs.contains(where: { .tab($0) == item }) {
             expansion(of: Sidebar.terminalsID).wrappedValue = expanded
-            return .handled
-        }
-        if case let .session(id) = item, layout.attentionIDs.contains(id) {
-            expansion(of: Sidebar.attentionID).wrappedValue = expanded
-            return .handled
-        }
-        if case let .tab(id) = item, layout.attentionTabIDs.contains(id) {
-            expansion(of: Sidebar.attentionID).wrappedValue = expanded
             return .handled
         }
         if case let .session(id) = item, layout.pinnedIDs.contains(id) {
@@ -795,9 +769,9 @@ private struct SidebarList: View, Equatable {
 
 private struct TabItem: View {
     let id: Tab.ID
-    var waitingDelegates = 0
     var card: CardSegment?
     @Environment(Store.self) private var store
+    @Environment(\.waitingDelegateCounts) private var waitingDelegateCounts
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
@@ -809,7 +783,7 @@ private struct TabItem: View {
                     TabRow(tab: tab)
                         .help(MachinePath.display(tab.folder))
                 } else if let tab {
-                    TabRow(tab: tab, status: store.rowState(of: .session(BrowserModel.key(of: tab))).status, watch: watch, waitingChildren: waitingDelegates)
+                    TabRow(tab: tab, status: store.rowState(of: .session(BrowserModel.key(of: tab))).status, watch: watch, waitingChildren: waitingDelegateCounts[.tab(id), default: 0])
                 }
             }
             .modifier(RowChrome(item: .tab(id), hoverID: id.uuidString, height: card == nil ? SidebarRowLayout.twoLineHeight : SidebarRowLayout.cardHeight, close: tab?.kind == .shell ? { store.close(id) } : nil, card: card))
@@ -839,7 +813,6 @@ private struct TabItem: View {
 
 struct SessionItem: View {
     enum Place: Equatable {
-        case attention
         case project
         case pinned
         case group
@@ -854,11 +827,11 @@ struct SessionItem: View {
     let place: Place
     var isDimmed = false
     var isTaskMember = false
-    var waitingDelegates = 0
     var card: CardSegment?
     var project: ListedProject?
     var removeProject: (() -> Void)?
     @Environment(Store.self) private var store
+    @Environment(\.waitingDelegateCounts) private var waitingDelegateCounts
     @Environment(\.sidebarSecondLine) private var secondLine
 
     var body: some View {
@@ -900,7 +873,7 @@ struct SessionItem: View {
                         isHistory: isHistory,
                         handoff: store.handoffLinks[id],
                         taskPresentation: presentation,
-                        waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
+                        waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegateCounts[.session(id)] ?? projectTab.flatMap { waitingDelegateCounts[.tab($0)] } ?? 0),
                         takenOver: store.takenOverDelegates(of: id),
                         showsLockedNotice: store.lockedSessionID == id,
                         style: card == nil ? .list : card == .whole ? .card : .cardMember,
@@ -942,9 +915,7 @@ struct SessionItem: View {
             session: session,
             peers: members.count > 1 ? members : [],
             repositoryRoots: store.repositoryRoots,
-            hasPullRequest: hasPullRequest,
-            taskTitle: place == .attention ? taskRow?.heading?.title ?? task.map(store.title(of:)) : nil,
-            isInNeedsAttention: place == .attention
+            hasPullRequest: hasPullRequest
         )
         return SessionRow.TaskPresentation(
             detail: detail,
@@ -1024,7 +995,7 @@ private struct SessionItemMenu: View {
         } else if place != .project {
             Button("Pin") { store.pin(id) }
         }
-        if store.rowState(of: .session(id)).live?.question != nil { Button("Remove from Needs Attention") { store.dismissQuestion(id) } }
+        if store.rowState(of: .session(id)).live?.question != nil { Button("Dismiss Question") { store.dismissQuestion(id) } }
         if store.isUnread(session) {
             Button("Mark as Read") { store.markRead(id) }
         } else if store.selection != item {
@@ -1097,7 +1068,7 @@ struct MultiSelectionMenu: View {
             ("Close ^[\(terminals.count) Terminal](inflect: true)", terminals.count, { for tab in terminals { store.close(tab.id) } }),
             ("Pin ^[\(unpinned.count) Session](inflect: true)", unpinned.count, { for session in unpinned { store.pin(session.id) } }),
             ("Unpin ^[\(pinned.count) Session](inflect: true)", pinned.count, { for session in pinned { store.unpin(session.id) } }),
-            ("Remove ^[\(asking.count) Session](inflect: true) from Needs Attention", asking.count, { for session in asking { store.dismissQuestion(session.id) } }),
+            ("Dismiss ^[\(asking.count) Question](inflect: true)", asking.count, { for session in asking { store.dismissQuestion(session.id) } }),
             ("Mark ^[\(unread.count) Session](inflect: true) as Read", unread.count, { for session in unread { store.markRead(session.id) } }),
             ("Mark ^[\(read.count) Session](inflect: true) as Unread", read.count, { for session in read { store.markUnread(session.id) } }),
             ("Flag ^[\(unflagged.count) Session](inflect: true)", unflagged.count, { for session in unflagged { store.flag(session.id) } }),
