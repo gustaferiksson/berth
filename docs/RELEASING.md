@@ -24,7 +24,7 @@ git tag v0.2.0  →  push  →  [release.yml]
 
 The IPA and install page job runs even when the shared workflow's cask bump fails (the run stays red); `gustaferiksson/macos-release` retries the cask push up to 5 times.
 
-The Mac build and the IPA job restore main CI's `.build` cache (`mac-Release-*`, `ios-Release-*`) and never save one, so a release compiles only what changed since the last green main commit.
+The Mac build and the IPA job restore main CI's `.build` cache (`mac-Release-*`, `ios-Release-*`) and never save one, so tag after main's CI is green: the release then signs that build instead of compiling it again. The Xcode compilation cache is off in CI, because a restored build without it recompiles the app.
 
 Local builds share caches across worktrees and clones: `build.sh` keeps SwiftPM checkouts and the Xcode compilation cache (CAS) in `~/Library/Caches/dev.gustaf.berth.build` (override with `BERTH_BUILD_CACHE`). Package resolution takes a lock there, so concurrent builds are safe. A second copy builds in about 48 s against 93 s for the first. Delete the directory to start cold. `build.sh` caps the CAS at 8 GB (`COMPILATION_CACHE_LIMIT_SIZE`), and the project hooks in `.claude/settings.json` run `scripts/clean-agent-builds.sh` to delete an agent worktree's build output when its subagent stops, and anything idle for 6 hours (plus a CAS over 10 GB) at session start, after `wt step prune` removes clean worktrees older than a day whose branch is integrated into `main`.
 
