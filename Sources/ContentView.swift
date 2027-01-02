@@ -504,7 +504,6 @@ private struct SplitWidthSettled: View {
     }
 }
 
-// Reads the shown pane in its own modifier so a panel toggle doesn't re-evaluate WindowLayout and re-root every column.
 private struct ProjectFailureAlert: ViewModifier {
     let store: Store
 
@@ -516,6 +515,7 @@ private struct ProjectFailureAlert: ViewModifier {
     }
 }
 
+// Reads the shown pane in its own modifier so a panel toggle doesn't re-evaluate WindowLayout and re-root every column.
 private struct PanelInspector<Panel: View>: ViewModifier {
     let showsSessions: (@MainActor () -> Bool)?
     let showsItems: Bool
