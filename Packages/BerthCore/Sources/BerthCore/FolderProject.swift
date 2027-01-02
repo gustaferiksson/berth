@@ -19,6 +19,11 @@ public struct ProjectRefusal: Error, Equatable {
 }
 
 public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
+    private struct SentNews: Codable, Equatable {
+        let line: String
+        let date: Date
+    }
+
     public let id: UUID
     public let folder: String
     public let agent: Agent
@@ -27,9 +32,19 @@ public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
     public private(set) var tasks: [ProjectTask] = []
     public private(set) var decisions: [String] = []
     /// The last thing the orchestrator was told about each pull request, by URL.
-    public var pullRequestMarks: [String: String] = [:]
+    public private(set) var pullRequestMarks: [String: String] = [:]
+    /// The news last sent about each pull request, by URL, until the transcript shows that it arrived.
+    private var sentNews: [String: SentNews] = [:]
 
     public var name: String { URL(filePath: folder).lastPathComponent }
+
+    /// Antigravity's hook puts it between quotes in JSON, so it holds no quotes, backslashes or line breaks.
+    public var instructions: String {
+        let results = agent.harness.supports(.channelEvents)
+            ? "Berth sends you a channel event when the checks of an open task’s pull request finish, or when it merges or closes, so end your turn instead of waiting for them."
+            : "Every reply of project_update_task gives the current state and checks of each pull request, and Berth does not wake you for them, so don’t wait for them: end your turn and look again when you next work. Berth does not message you when a delegate finishes either, whatever the delegate tools say, so call delegate_wait until each one has before you end your turn."
+        return "You are the orchestrator of this folder, which may hold several repositories. Berth, the app that runs this session, keeps it as the one place where the user hands you work for the folder and reads your replies. Next to them it shows your tasks and open questions. Track each request as a task of its own with project_update_task: one stable key per task, reused for every update, a short title that names the repository, and every pull request attached. Delegate independent work when you can, give each delegate the key of its task so that it can update it, pass findings between agents, and follow dependencies through to verification. Keep a task open until its pull request has merged. \(results) Keep every decision you need from the user in project_set_questions, each with the question, its consequence and your recommendation. Each call replaces the list, so repeat the ones still open and clear them once they are answered."
+    }
 
     public init(id: UUID = UUID(), folder: String, agent: Agent, tabID: UUID? = nil, sessions: [String] = []) {
         self.id = id
@@ -49,11 +64,12 @@ public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
         tasks = try container.decodeIfPresent([ProjectTask].self, forKey: .tasks) ?? []
         decisions = try container.decodeIfPresent([String].self, forKey: .decisions) ?? []
         pullRequestMarks = try container.decodeIfPresent([String: String].self, forKey: .pullRequestMarks) ?? [:]
+        sentNews = try container.decodeIfPresent([String: SentNews].self, forKey: .sentNews) ?? [:]
     }
 
-    public func pullRequestNews(_ status: (PullRequestLink) -> (state: PullRequestState, checks: PullRequestChecks.State?, head: String?)?) -> (news: [String], marks: [String: String]) {
-        var news: [String] = []
-        var marks = pullRequestMarks
+    /// Returns what the orchestrator has not been told yet, in a session that holds `entries`.
+    public mutating func pullRequestNews(receivedIn entries: [RemoteEntry] = [], _ status: (PullRequestLink) -> (state: PullRequestState, checks: PullRequestChecks.State?, head: String?)?) -> [PullRequestNews] {
+        var news: [PullRequestNews] = []
         for task in tasks where task.state != .done {
             for pullRequest in task.pullRequests ?? [] {
                 let url = pullRequest.url.absoluteString
@@ -67,13 +83,34 @@ public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
                 default: nil
                 }
                 // A new commit whose checks end the same way is news too.
-                let mark = event.map { "\($0) \(head ?? "")" } ?? ""
-                let known = marks.updateValue(mark, forKey: url)
+                let item = event.map { PullRequestNews(url: url, event: $0, head: head ?? "", task: task.id) }
+                let known = pullRequestMarks[url]
                 let wasAlreadySettled = known == nil && [.merged, .closed].contains(state)
-                if let event, mark != known, !wasAlreadySettled { news.append("\(url) (task \(task.id)): \(event)") }
+                let sent = sentNews[url]
+                if let item, item.mark != known, !wasAlreadySettled, sent?.line != item.line || sent.map({ item.hasArrived(in: entries, since: $0.date) }) != true {
+                    news.append(item)
+                } else {
+                    pullRequestMarks[url] = item?.mark ?? ""
+                    sentNews[url] = nil
+                }
             }
         }
-        return (news, marks)
+        return news
+    }
+
+    public func hasSent(_ news: PullRequestNews, since date: Date = .distantPast) -> Bool {
+        sentNews[news.url].map { $0.line == news.line && $0.date >= date } == true
+    }
+
+    public mutating func markSent(_ news: [PullRequestNews], at date: Date) {
+        for item in news { sentNews[item.url] = SentNews(line: item.line, date: date) }
+    }
+
+    public mutating func markTold(_ news: [PullRequestNews]) {
+        for item in news {
+            pullRequestMarks[item.url] = item.mark
+            sentNews[item.url] = nil
+        }
     }
 
     public mutating func updateTask(_ update: ControlProjectTask) throws(ProjectRefusal) {

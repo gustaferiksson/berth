@@ -30,6 +30,17 @@ extension Snapshot {
         return true
     }
 
+    @MainActor
+    static func prepareNewProject(store: Store) async {
+        store.refreshLauncherFolders()
+        await store.launcherFoldersTask?.value
+        let here = ["/Users/avi/Repos/Atlas/api", "/Users/avi/Repos/Atlas/maps", "/Users/avi/Repos/Atlas/web", "/Users/avi/Repos/Commerce/billing", "/Users/avi/Repos/Commerce/web", "/Users/avi/Notes", "/Users/avi/Repos/Atlas/web/.build/one", "/private/tmp/e2e/trial"]
+        let there = ["/Users/avi/Repos/Research/papers", "/Users/avi/Repos/Research/models", "/Users/avi/Repos/Platform/infra", "/Users/avi"]
+        let paths = here + store.machines.connections.flatMap { connection in there.map { MachinePath.wrapped($0, on: connection.machine.name) } }
+        store.launcherFolders = paths.enumerated().map { index, path in Launcher.Folder(path: path, sessions: index % 4 + 1, lastActivity: .now - Double(index) * 5400) }
+        store.launcherMode = .newProject
+    }
+
     static func launchModelFixture(for agent: Agent) -> [LaunchModel] {
         switch agent {
         case .claude: [LaunchModel(slug: "opus", title: "Opus", efforts: ClaudeLaunch.efforts), LaunchModel(slug: "sonnet", title: "Sonnet", efforts: ClaudeLaunch.efforts), LaunchModel(slug: "haiku", title: "Haiku", efforts: ClaudeLaunch.efforts)]

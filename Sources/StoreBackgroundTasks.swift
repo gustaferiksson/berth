@@ -202,9 +202,39 @@ extension Store {
     func selectedBackgroundTask(in tasks: [SessionBackgroundTask]) -> SessionBackgroundTask? {
         let selected = sessionTab.flatMap { selectedBackgroundTaskIDs[$0.id] }
         if let selected, let task = tasks.first(where: { selected == $0.id || selected == $0.toolUseID }) { return task }
+        guard sessionProject == nil else { return nil }
 
         let groups = BackgroundTaskGroups(tasks)
         return groups.running.first ?? groups.finished.first
+    }
+
+    var sessionProject: ListedProject? {
+        localProjectsEnabled ? sessionTab.flatMap(project(ofTab:)) : nil
+    }
+
+    var showsPaneColumn: Bool {
+        guard let shownPane, sessionProject != nil else { return shownPane != nil }
+
+        return switch shownPane {
+        case .tasks: selectedBackgroundTask(in: tasksForPane) != nil
+        case .changes: primaryReviewModel?.changes != nil || reviewModel?.selectedDocument != nil
+        default: true
+        }
+    }
+
+    var projectsWithFirstTask: [UUID: Tab.ID] {
+        guard localProjectsEnabled else { return [:] }
+
+        let projects = listedProjects.filter { !projectsWithShownTasks.contains($0.id) && !tasks(of: $0).isEmpty }
+        return Dictionary(uniqueKeysWithValues: projects.compactMap { project in tab(of: project).map { (project.id, $0.id) } })
+    }
+
+    func showFirstTasks() {
+        let tabs = projectsWithFirstTask
+        guard !tabs.isEmpty else { return }
+
+        projectsWithShownTasks.formUnion(tabs.keys)
+        for tab in tabs.values where sessionPanes[tab] == nil { sessionPanes[tab] = .tasks }
     }
 
     func showTasksPane(selecting taskID: String? = nil) {

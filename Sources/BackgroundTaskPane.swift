@@ -13,10 +13,14 @@ struct BackgroundTaskSidebar: View {
     var body: some View {
         let tasks = store.tasksForPane
         let groups = BackgroundTaskGroups(tasks)
+        let project = store.sessionProject
         let selection = Binding(get: { store.selectedBackgroundTask(in: tasks)?.id }, set: { id in
-            if let tab = store.sessionTab, let id { store.selectedBackgroundTaskIDs[tab.id] = id }
+            if let tab = store.sessionTab, id != nil || project != nil { store.selectedBackgroundTaskIDs[tab.id] = id }
         })
         List(selection: selection) {
+            if let project {
+                ProjectTaskSections(questions: store.questions(of: project), tasks: store.tasks(of: project))
+            }
             if !groups.running.isEmpty {
                 SidebarSection(title: "Running", help: "Show or hide running tasks", count: groups.running.count, isExpanded: $showsRunning) {
                     rows(groups.running, selected: selection.wrappedValue)
@@ -29,7 +33,12 @@ struct BackgroundTaskSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .accessibilityLabel("Background Tasks")
+        .overlay {
+            if let project, tasks.isEmpty, store.tasks(of: project).isEmpty, store.questions(of: project).isEmpty {
+                ContentUnavailableView("No Tasks", systemImage: AppAction.showTasksPane.symbol, description: Text("The work in \(project.name) appears here."))
+            }
+        }
+        .accessibilityLabel(project == nil ? "Background Tasks" : "Tasks")
     }
 
     private func rows(_ tasks: [SessionBackgroundTask], selected: String?) -> some View {
@@ -38,6 +47,121 @@ struct BackgroundTaskSidebar: View {
                 .listRowSeparator(.hidden)
                 .tag(task.id)
         }
+    }
+}
+
+private struct ProjectTaskSections: View {
+    let questions: [String]
+    let tasks: [ProjectTask]
+    @Environment(\.ghosttyTheme) private var theme
+    @State private var showsQuestions = true
+    @State private var showsOpen = true
+    @State private var showsCompleted = false
+
+    var body: some View {
+        let open = tasks.filter { $0.state != .done }
+        let completed = tasks.filter { $0.state == .done }
+        if !questions.isEmpty {
+            SidebarSection(title: "Needs You", help: "Show or hide open questions", count: questions.count, isExpanded: $showsQuestions) {
+                ForEach(questions, id: \.self) { question in
+                    HStack(alignment: .top, spacing: 9) {
+                        TaskTile(symbol: "questionmark", tint: theme.needsYou)
+                        Text(verbatim: question)
+                            .font(.subheadline)
+                            .foregroundStyle(theme.foreground)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(minHeight: 25)
+                    }
+                    .padding(.vertical, 5)
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled()
+                }
+            }
+        }
+        if !open.isEmpty {
+            SidebarSection(title: "Tasks", help: "Show or hide open tasks", count: open.count, isExpanded: $showsOpen) { rows(open) }
+        }
+        if !completed.isEmpty {
+            SidebarSection(title: "Completed", help: "Show or hide completed tasks", count: completed.count, isExpanded: $showsCompleted) { rows(completed) }
+        }
+    }
+
+    private func rows(_ tasks: [ProjectTask]) -> some View {
+        ForEach(tasks) { task in
+            ProjectTaskRow(task: task)
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+        }
+    }
+}
+
+private struct ProjectTaskRow: View {
+    let task: ProjectTask
+    @Environment(\.ghosttyTheme) private var theme
+
+    var body: some View {
+        let (symbol, status, tint): (String, String, Color) = switch task.state {
+        case .todo: ("circle", "To Do", .secondary)
+        case .doing: ("circle.dotted", "In Progress", theme.working)
+        case .blocked: ("pause", "Blocked", theme.needsYou)
+        case .done: ("checkmark", "Completed", .secondary)
+        }
+        HStack(alignment: .top, spacing: 9) {
+            TaskTile(symbol: symbol, tint: tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: task.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(theme.foreground)
+                    .lineLimit(3)
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(theme.secondary)
+                ForEach(task.pullRequests ?? [], id: \.url) { ProjectPullRequestRow(pullRequest: $0) }
+            }
+        }
+        .padding(.vertical, 5)
+    }
+}
+
+private struct ProjectPullRequestRow: View {
+    let pullRequest: RemotePullRequest
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if let link = PullRequestLink.parse(pullRequest.url.absoluteString) {
+            let reported = PullRequestState(rawValue: pullRequest.state).map { state in
+                PullRequest(number: link.number, url: pullRequest.url, title: "", state: state, checks: pullRequest.checks.flatMap(PullRequestChecks.State.init(rawValue:)))
+            }
+            HStack(spacing: 6) {
+                if let known = store.linkedPullRequests[link] ?? reported {
+                    PullRequestTag(pullRequest: known)
+                } else {
+                    Button("#\(String(link.number))") { store.reveal(.pullRequest(link)) }
+                        .buttonStyle(.plain)
+                        .font(.caption.monospaced())
+                }
+                Text(link.repository.split(separator: "/").last ?? "")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+private struct TaskTile: View {
+    let symbol: String
+    var tint = Color.secondary
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(tint)
+            .frame(width: 25, height: 25)
+            .background(.primary.opacity(0.07), in: .rect(cornerRadius: 6))
+            .accessibilityHidden(true)
     }
 }
 
@@ -62,12 +186,7 @@ private struct BackgroundTaskRow: View {
         }
         let showsStop = isShell && canStop && (isHovering || isSelected)
         HStack(spacing: 9) {
-            Image(systemName: task.symbol)
-                .font(.callout.weight(.medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 25, height: 25)
-                .background(.primary.opacity(0.07), in: .rect(cornerRadius: 6))
-                .accessibilityHidden(true)
+            TaskTile(symbol: task.symbol)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: task.title)
                     .font(.subheadline.weight(.medium))
@@ -264,6 +383,11 @@ private struct BackgroundTaskDetail: View {
                 } else if task.kind != .terminal {
                     action("Copy Output", symbol: "document.on.document") { copyToPasteboard(output) }
                         .disabled(output.isEmpty)
+                }
+            }
+            if store.sessionProject != nil {
+                action("Close", symbol: "xmark") {
+                    if let tab = store.sessionTab { store.selectedBackgroundTaskIDs[tab.id] = nil }
                 }
             }
         }

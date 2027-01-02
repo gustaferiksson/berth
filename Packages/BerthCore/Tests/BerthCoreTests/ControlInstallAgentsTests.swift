@@ -30,6 +30,12 @@ struct ControlInstallAgentsTests {
         let message = try #require((steps.first?["systemMessage"] as? [String: Any])?["systemMessage"] as? String)
 
         #expect(message.contains("tab tab-1"))
+
+        let project = FolderProject(folder: "/repos/shop", agent: .antigravity)
+        let told = try await Self.run(ControlInstall.antigravityHookCommand, tab: "tab-1", instructions: project.instructions)
+        let toldOutput = try #require(JSONSerialization.jsonObject(with: Data(told.utf8)) as? [String: Any])
+        let toldSteps = try #require(toldOutput["injectSteps"] as? [[String: Any]])
+        #expect((toldSteps.first?["systemMessage"] as? [String: Any])?["systemMessage"] as? String == message + " " + project.instructions)
         #expect(try await Self.run(ControlInstall.antigravityHookCommand, tab: nil) == "{}")
     }
 
@@ -51,12 +57,12 @@ struct ControlInstallAgentsTests {
         #expect(try ControlInstall.hasHook(in: Data(contentsOf: hooksFile), agent: .antigravity))
     }
 
-    private static func run(_ command: String, tab: String?) async throws -> String {
+    private static func run(_ command: String, tab: String?, instructions: String? = nil) async throws -> String {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(filePath: "/bin/sh")
         process.arguments = ["-c", command]
-        process.environment = tab.map { ["BERTH_TAB_ID": $0] } ?? [:]
+        process.environment = ["BERTH_TAB_ID": tab, AntigravityLaunch.instructionsVariable: instructions].compactMapValues(\.self)
         process.standardOutput = pipe
         let (exits, exited) = AsyncStream<Void>.makeStream()
         process.terminationHandler = { _ in exited.finish() }

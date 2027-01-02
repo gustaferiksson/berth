@@ -3,6 +3,7 @@ import Foundation
 public enum AntigravityLaunch {
     public static let promptVariable = "BERTH_PROMPT"
     public static let settingsVariable = "BERTH_AGY_SETTINGS"
+    public static let instructionsVariable = "BERTH_AGY_INSTRUCTIONS"
 
     public static func command(_ start: LaunchStart, _ options: LaunchOptions) -> String {
         let prompt = " ${\(promptVariable):+-i} ${\(promptVariable):+\"$\(promptVariable)\"}"

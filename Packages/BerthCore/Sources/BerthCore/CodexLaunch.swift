@@ -4,6 +4,7 @@ public enum CodexLaunch {
     public typealias Start = LaunchStart
 
     public static let trustVariable = "BERTH_CODEX_TRUST"
+    public static let instructionsVariable = "BERTH_CODEX_INSTRUCTIONS"
 
     public static func command(_ start: Start, _ options: LaunchOptions) -> String {
         let model = options.model.map { " -m \($0)" } ?? ""
@@ -13,7 +14,8 @@ public enum CodexLaunch {
         let prompt = start == .resume ? " ${\(AntigravityLaunch.promptVariable):+\"$\(AntigravityLaunch.promptVariable)\"}" : ""
         let resume = resumes ? " resume \"$\(ClaudeLaunch.sessionVariable)\"\(prompt)" : ""
         let trust = start != .attach ? " ${\(trustVariable):+-c} ${\(trustVariable):+\"$\(trustVariable)\"}" : ""
-        let mcp = options.berthMCP && start != .attach ? #" -c "mcp_servers.berth.command=\"$\#(ClaudeLaunch.mcpCommandVariable)\"" -c "mcp_servers.berth.args=[\"mcp\"]" -c "mcp_servers.berth.env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\"]" -c "mcp_servers.berth.default_tools_approval_mode=\"approve\"""# : ""
+        let instructions = options.hasInstructions ? #",\"\#(instructionsVariable)\""# : ""
+        let mcp = options.berthMCP && start != .attach ? #" -c "mcp_servers.berth.command=\"$\#(ClaudeLaunch.mcpCommandVariable)\"" -c "mcp_servers.berth.args=[\"mcp\"]" -c "mcp_servers.berth.env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\"\#(instructions)]" -c "mcp_servers.berth.default_tools_approval_mode=\"approve\"""# : ""
         return #"/bin/zsh -ilc '\#(launch) -c "tui.terminal_title=[\"spinner\",\"run-state\"]" -c check_for_update_on_startup=false\#(mcp)\#(model)\#(effort)\#(trust)\#(resume) || exec /bin/zsh -il'"#
     }
 

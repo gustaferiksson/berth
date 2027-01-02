@@ -41,6 +41,7 @@ final class RemoteMacs {
     private var openedOn: [String: RemoteMac.ID] = [:]
     var openedSessionID: String?
     var moving: [String: RemoteMove] = [:]
+    var startingProject: RemoteProject.ID?
     @ObservationIgnored var pushToken: String? {
         didSet { for client in clients { client.sendPushToken() } }
     }
@@ -81,7 +82,8 @@ final class RemoteMacs {
     func client(for sessionID: String) -> RemoteClient? {
         guard clients.count > 1 else { return clients.first }
 
-        let mac = owners[sessionID] ?? openedOn[sessionID]
+        // A project's new session isn't in the groups before it has a transcript.
+        let mac = owners[sessionID] ?? openedOn[sessionID] ?? clients.first { $0.projects.contains { $0.sessionID == sessionID } }?.mac.id
         return clients.first { $0.mac.id == mac }
     }
 

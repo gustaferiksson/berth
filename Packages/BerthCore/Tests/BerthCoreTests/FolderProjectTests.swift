@@ -101,11 +101,14 @@ struct FolderProjectTests {
     }
 
     @Test func theOrchestratorHearsOnceAboutEachPullRequestResult() throws {
+        let sent = Date(timeIntervalSince1970: 1000)
         var project = try project()
         func news(_ state: PullRequestState, _ checks: PullRequestChecks.State?, _ head: String) -> [String] {
-            let (news, marks) = project.pullRequestNews { _ in (state, checks, head) }
-            project.pullRequestMarks = marks
-            return news.map { String($0.split(separator: ": ").last ?? "") }
+            let news = project.pullRequestNews { _ in (state, checks, head) }
+            project.markSent(news, at: sent)
+            let arrived = RemoteEntry(id: "1", kind: .toolResult, text: "acme/billing#42 \(news.first?.event ?? "")", name: "notice", command: "pull-request", date: sent + 1)
+            #expect(project.pullRequestNews(receivedIn: [arrived]) { _ in (state, checks, head) }.isEmpty)
+            return news.map(\.event)
         }
 
         #expect(news(.open, .running, "a").isEmpty)
@@ -122,5 +125,29 @@ struct FolderProjectTests {
 
         try project.updateTask(ControlProjectTask(key: "api", status: "done", pullRequests: ["https://github.com/acme/billing/pull/44"]))
         #expect(news(.open, .failed, "d").isEmpty)
+    }
+
+    @Test func newsCountsAsToldOnlyOnceTheTranscriptShowsIt() throws {
+        let sent = Date(timeIntervalSince1970: 1000)
+        let status = { (_: PullRequestLink) in (state: PullRequestState.open, checks: PullRequestChecks.State?.some(.failed), head: String?.some("a")) }
+        func entry(_ text: String, at date: Date) -> RemoteEntry { RemoteEntry(id: "1", kind: .toolResult, text: text, name: "notice", command: "pull-request", date: date) }
+        var project = try project()
+
+        let news = project.pullRequestNews(status)
+        #expect(news.map(\.event) == ["checks failed"])
+        #expect(news.allSatisfy { !project.hasSent($0) })
+
+        project.markSent(news, at: sent)
+        project = try JSONDecoder().decode(FolderProject.self, from: JSONEncoder().encode(project))
+        #expect(project.pullRequestNews { _ in nil }.isEmpty)
+        #expect(project.pullRequestNews(receivedIn: [entry("acme/billing#42 checks failed", at: sent - 1), entry("bigacme/billing#42 checks failed", at: sent + 1)], status) == news)
+        #expect(news.allSatisfy { project.hasSent($0) && !project.hasSent($0, since: sent + 1) })
+
+        #expect(project.pullRequestNews(receivedIn: [entry("acme/web#7 merged, acme/billing#42 checks failed", at: sent + 1)], status).isEmpty)
+        #expect(project.pullRequestNews(status).isEmpty)
+    }
+
+    @Test(arguments: Agent.allCases) func instructionsFitInsideTheAntigravityHooksJSON(agent: Agent) {
+        #expect(!FolderProject(folder: "/repos/shop", agent: agent).instructions.contains { "\"\\\n\r\t".contains($0) })
     }
 }

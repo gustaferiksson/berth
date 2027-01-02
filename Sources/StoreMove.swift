@@ -21,7 +21,7 @@ enum MoveStep: Equatable {
 
 extension Store {
     func moveTargets(for sessionID: String) -> [MoveTarget] {
-        guard let session = sessionsByID[sessionID], !delegateSessionIDs.contains(sessionID) || takenOverSessionIDs.contains(sessionID) else { return [] }
+        guard let session = sessionsByID[sessionID], !delegateSessionIDs.contains(sessionID) || takenOverSessionIDs.contains(sessionID), project(ofSession: sessionID) == nil else { return [] }
 
         let source = machines.connection(for: session.cwd)
         guard source?.takesMoves ?? !MachinePath.isElsewhere(session.cwd) else { return [] }

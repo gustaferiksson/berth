@@ -147,6 +147,7 @@ public enum DelegatePolicy {
     public static let backgroundWorkNote = "The delegate went idle \(Int(backgroundWorkSeconds / 60)) minutes ago with background work still running. Berth sends another result if it continues."
     public static let wakeNote = "Berth sent this result of your delegate_task call. The user did not type it. Continue from this result."
     public static let channelInstructions = "Berth sends the result of each delegate_task call you made as a <channel source=\"berth\"> event holding a <berth_delegate_result> JSON block. Berth sends it, not the user. Read it and continue the work you delegated."
+    static let closedChannelInstructions = "Channel events are off in this session, so Berth can’t tell you when a delegate or the checks of a pull request finish. Call delegate_wait until each delegate has finished before you end your turn, and read the state of pull requests in the reply of project_update_task."
     public static let userStoppedNote = "The user stopped this delegate. It will not report back. Files it changed are still there. Do not restart it or redo its work without asking the user."
     public static let userInterruptedNote = "The user interrupted this delegate's turn. Its session is still open. Ask the user before sending it more work or redoing its work."
 

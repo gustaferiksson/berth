@@ -10,6 +10,12 @@ Settings > Agents picks the agent ⌘N starts (`newSessionAgent`, `Store.default
 
 With Settings > General `startsInWorktree` on, a new session (launcher, group +, drop, remote) in a folder inside a git repo starts as `claude --session-id "$BERTH_SESSION_ID" -w` (`ClaudeLaunch.Start.newInWorktree`; Claude names the worktree and branch). ⌥↩ starts in the main checkout. Actions offers the opposite checkout of the stored preference where available. The launcher's promoted folder is the selected tab's checkout.
 
+## New Project
+
+With Projects on, the + in the sidebar's Projects header, File ▸ New Project… and the palette open `LauncherMode.newProject`: the New Session panel with its folder rows, keys, Browse and agent chip (agent only, a project stores no model). One list holds the folders of this Mac and of every connected Mac with `changesProjects`, the others marked with their name. `RemoteProjectFeature.suggestedFolders` picks them from the known repositories: parents of several first, then the repositories by last use, then parents of one. Folders that are projects already come last and open that project. A typed path is offered for every Mac that has it. The chip follows the highlighted row's Mac and keeps the chosen agent when that Mac has it.
+
+Return creates the project (`Store.createProject`, or `createProject` over the connection) and opens it with `Store.open(_:)`. Progress and errors show under the list, and closing the launcher meanwhile leaves the new project in the sidebar without opening it.
+
 ## Open Pull Request
 
 `.pullRequests` (File ▸ Open Pull Request…, the palette, ⇥ or a leading `#` in ⌘N, the toolbar capsule) lists open PRs where my review is requested, mine and assigned to me (`PullRequestInbox`: one `gh api graphql` call with three aliased `search`es of at most 50, deduplicated in that order), sectioned Review Requested, Mine, Assigned; with an empty query, Mine and Assigned PRs not updated in 30 days hide behind a count. Fetched off main at launch, on activation, in the 5 min poll and when the scope opens, at most once a minute, keeping old results on failure, never in snapshot mode.

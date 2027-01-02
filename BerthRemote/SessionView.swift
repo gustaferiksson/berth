@@ -26,6 +26,7 @@ struct SessionView: View {
     @Environment(RemoteMacs.self) private var macs
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var scroller = TranscriptScroller()
     @ScaledMetric(relativeTo: .subheadline) private var scrollButtonHeight: CGFloat = 36
@@ -37,7 +38,11 @@ struct SessionView: View {
     @State private var moveTarget: RemoteClient?
 
     var body: some View {
-        let session = client.groups.lazy.flatMap(\.sessions).first { $0.id == sessionID }
+        let listed = client.groups.lazy.flatMap(\.sessions).first { $0.id == sessionID }
+        let project = client.projects.first { $0.sessionID == sessionID }
+        let session = listed ?? project?.unlistedSession
+        let title = project?.name ?? session?.title ?? "Session"
+        let repository = project == nil ? session.map { "\(URL(filePath: $0.folder).lastPathComponent) " } : nil
         let agent = session?.agent ?? .legacyClaude
         let entries = client.entries[sessionID]
         let turns = Turn.turns(from: entries ?? [])
@@ -45,6 +50,8 @@ struct SessionView: View {
         let queued = session?.status == nil ? [] : client.queued[sessionID] ?? []
         let pending = PendingPrompts.unqueued(client.pending[sessionID] ?? [], queued: queued)
         let activity = client.activity[sessionID]
+        let hasChanges = client.features.contains(RemoteChangesFeature.name)
+        let hasChangesInMenu = hasChanges && project != nil && horizontalSizeClass == .compact
         let headerAction = HeaderAction(pullRequest: session?.pullRequest, context: activity?.context)
         let rows = rows(turns: turns, session: session, isWaitingForApproval: isWaitingForApproval, queued: queued, pending: pending)
 
@@ -86,7 +93,7 @@ struct SessionView: View {
                 if entries == nil {
                     ProgressView()
                 } else {
-                    ContentUnavailableView("No Messages Yet", systemImage: "text.bubble", description: Text("Messages appear here once \(agent.name) starts."))
+                    ContentUnavailableView("No Messages Yet", systemImage: "text.bubble", description: Text(project == nil ? "Messages appear here once \(agent.name) starts." : "Send \(agent.name) a message to start."))
                 }
             }
         }
@@ -166,14 +173,14 @@ struct SessionView: View {
             ChangesSheet(sessionID: sessionID)
         }
         .modifier(MoveConfirmation(sessionID: sessionID, target: $moveTarget))
-        .navigationTitle(session?.title ?? "Session")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .subtitle) {
-                let repo = Text(verbatim: session.map { URL(filePath: $0.folder).lastPathComponent } ?? "").foregroundStyle(.tertiary)
+                let repo = Text(verbatim: repository ?? "").foregroundStyle(.tertiary)
                 let branch = Text(verbatim: session?.branch ?? "").foregroundStyle(Color(SyntaxPalette.branch))
                 let moving = macs.moving[sessionID].map { Text("Moving to \($0.target.mac.name)…") }
-                (moving ?? Text("\(repo) \(branch)"))
+                (moving ?? Text("\(repo)\(branch)"))
                     .font(.footnote)
                     .monospaced()
             }
@@ -213,7 +220,10 @@ struct SessionView: View {
                     }
                 }
                 .animation(.smooth(duration: 0.2), value: headerAction?.kind)
-                if client.features.contains(RemoteChangesFeature.name) {
+                if let project {
+                    ProjectTasksButton(questions: project.decisions.count) { isShowingRunning = true }
+                }
+                if hasChanges, !hasChangesInMenu {
                     Button("Changes", systemImage: "arrow.triangle.branch") { isShowingChanges = true }
                 }
                 Menu("Session Actions", systemImage: "ellipsis") {
@@ -221,10 +231,13 @@ struct SessionView: View {
                         if let pullRequest = session?.pullRequest {
                             Button { openPullRequest(pullRequest) } label: { Label("Pull Request #\(String(pullRequest.number))", image: Octicon.pullRequest.assetName()) }
                         }
+                        if hasChangesInMenu {
+                            Button("Changes", systemImage: "arrow.triangle.branch") { isShowingChanges = true }
+                        }
                         if activity?.context != nil {
                             Button("Context", systemImage: "chart.pie") { isShowingContext = true }
                         }
-                        if let tasks = activity?.tasks, !tasks.isEmpty {
+                        if project == nil, let tasks = activity?.tasks, !tasks.isEmpty {
                             Button("Running Tasks", systemImage: "list.bullet.rectangle") { isShowingRunning = true }
                         }
                     }
@@ -237,10 +250,11 @@ struct SessionView: View {
                     }
                     Section {
                         Button("Open on \(macs.clients.count > 1 ? client.mac.name : "Mac")", systemImage: "macbook", action: openOnMac)
-                        MoveButtons(sessionID: sessionID, target: $moveTarget)
+                        if project == nil { MoveButtons(sessionID: sessionID, target: $moveTarget) }
                         if session?.question != nil { Button("Dismiss Question", systemImage: "xmark.circle") { client.send(.session(sessionID: sessionID, action: .dismissQuestion)) } }
                         Button("Mark as Unread", systemImage: "circle.fill", action: markUnread)
                     }
+                    .disabled(project != nil && listed == nil)
                 }
             }
         }
@@ -299,6 +313,25 @@ struct SessionView: View {
 
     private func markUnread() {
         client.send(.session(sessionID: sessionID, action: .markUnread))
+    }
+}
+
+private struct ProjectTasksButton: View {
+    let questions: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "checklist")
+                if questions > 0 {
+                    Text(questions, format: .number)
+                        .font(.footnote.weight(.medium).monospacedDigit())
+                }
+            }
+            .foregroundStyle(questions > 0 ? Color.orange : .primary)
+        }
+        .accessibilityLabel(questions > 0 ? "Tasks, needs you" : "Tasks")
     }
 }
 

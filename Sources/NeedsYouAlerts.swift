@@ -56,7 +56,7 @@ enum NeedsYouAlerts {
     }
 
     private static func isShown(_ sessionID: String, store: Store) -> Bool {
-        NSApp?.isActive == true && store.tabs.contains { BrowserModel.key(of: $0) == sessionID && ($0.id == store.selectedTabID && store.selectedProject == nil || store.separateWindows[$0.id] != nil) }
+        NSApp?.isActive == true && store.tabs.contains { BrowserModel.key(of: $0) == sessionID && ($0.id == store.selectedTabID || store.separateWindows[$0.id] != nil) }
     }
 
     private static func alert(_ alert: PushAlert, for session: LiveSession, store: Store) {
@@ -77,7 +77,7 @@ enum NeedsYouAlerts {
     }
 
     private static func alert(_ question: String, in project: ListedProject, store: Store) {
-        guard NSApp?.isActive != true || store.selectedProject != project.id else { return }
+        guard NSApp?.isActive != true || store.sessionProject?.id != project.id else { return }
 
         if case let .here(here) = project, here.agent.harness.supports(.remote), let session = here.sessions.last {
             store.remote.push.notify(.question, sessionID: session, title: here.name)
@@ -126,6 +126,6 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         NSApp.activate()
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
         await store.waitForScan()
-        if let session { store.reveal(.session(session)) } else if let project { store.select(project: project) }
+        if let session { store.reveal(.session(session)) } else if let project { store.activate(.project(project)) }
     }
 }

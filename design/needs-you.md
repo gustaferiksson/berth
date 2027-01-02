@@ -32,7 +32,7 @@ An agent often ends its turn with a question instead of a dialog, and its live s
 
 ## Project questions
 
-`project_set_questions` alerts on the phone and the Mac when it adds a question, also while the orchestrator still works. That turn then ends without an alert of its own. Every Mac that lists the project posts its own notification, and only the project's own Mac pushes to the phone.
+`project_set_questions` alerts on the phone and the Mac when it adds a question, also while the orchestrator still works. That turn then ends without an alert of its own. Every Mac that lists the project posts its own notification, and only the project's own Mac pushes to the phone. A question is answered in the orchestrator's session, and stays until the orchestrator replaces its list.
 
 ## Remaining paths to the terminal for a representable Claude request
 
