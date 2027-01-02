@@ -4,7 +4,7 @@ import GhosttyTerminal
 import SwiftUI
 
 enum AppAction: Hashable {
-    case commandPalette, filterSidebar, newSession, pullRequests, showPullRequestInReview, searchSessions, newTerminal, newTerminalForSession, switchTerminal, findInTerminal, clearTerminal, archiveCurrentSession, flagCurrentSession, unflagCurrentSession
+    case commandPalette, filterSidebar, newSession, newProject, pullRequests, showPullRequestInReview, searchSessions, newTerminal, newTerminalForSession, switchTerminal, findInTerminal, clearTerminal, archiveCurrentSession, flagCurrentSession, unflagCurrentSession
     case groupBy(GroupingMode)
     case simulatorScale(SimulatorScale)
     case homeButton, lockDevice, siriButton, saveSimulatorScreenshot, toggleSimulatorAppearance
@@ -22,7 +22,7 @@ enum AppAction: Hashable {
     case continueIn(Agent)
     case moveTo(MoveTarget)
 
-    private static let launcherActions: [Self] = [.filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
+    private static let launcherActions: [Self] = [.filterSidebar, .newSession, .newProject, .pullRequests, .showPullRequestInReview, .searchSessions, .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession]
     private static let workspaceActions: [Self] = [.newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .openInSeparateWindow, .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .openPreview, .showSideBySide, .showInline, .wrapLines, .showRenderedMarkdown, .showMarkdownSource, .showClaudeBelow, .showClaudeBeside, .showConversation, .showTerminal, .save, .settings, .checkForUpdates, .reopenStaleSessions]
     private static let groupingActions = GroupingMode.allCases.map(Self.groupBy)
     private static let reviewNavigationActions: [Self] = [.goBack, .goForward, .previousChange, .nextChange]
@@ -40,6 +40,7 @@ enum AppAction: Hashable {
         case .commandPalette: "Command Palette…"
         case .filterSidebar: "Filter Sidebar"
         case .newSession: "New Session…"
+        case .newProject: "New Project…"
         case .pullRequests: "Open Pull Request…"
         case .showPullRequestInReview: "Show Pull Request in Review…"
         case .searchSessions: "Search Sessions…"
@@ -163,6 +164,7 @@ enum AppAction: Hashable {
     var keywords: String {
         switch self {
         case .newSession: "claude start folder"
+        case .newProject: "orchestrator agent start folder repositories"
         case .pullRequests: "github pr review requested mine assigned checkout worktree"
         case .showPullRequestInReview: "github pr diff changes current tab"
         case .filterSidebar: "search sessions tasks terminals narrow"
@@ -262,6 +264,7 @@ enum AppAction: Hashable {
         case .commandPalette: "command"
         case .filterSidebar: "line.3.horizontal.decrease"
         case .newSession: "plus.bubble"
+        case .newProject: "plus.rectangle.on.folder"
         case .pullRequests, .showPullRequestInReview: "arrow.triangle.pull"
         case .searchSessions: "magnifyingglass"
         case .newTerminal, .newTerminalForSession: "plus.rectangle"
@@ -472,6 +475,8 @@ enum AppAction: Hashable {
 
     func isAvailable(in store: Store) -> Bool {
         switch self {
+        case .newProject: store.localProjectsEnabled && !store.projectsUnreadable
+
         case .showPullRequestInReview: UserDefaults.standard.bool(forKey: GeneralSettings.reviewKey) && store.selectedSessionID != nil
 
         case .newTerminalForSession: store.launcherMode == .palette && store.paletteContext == .session ? !sessionTabs(in: store).isEmpty && store.multiSelection.isEmpty : store.sessionTab != nil
@@ -574,6 +579,8 @@ enum AppAction: Hashable {
             store.sidebarFilterFocusRequests += 1
 
         case .newSession: store.launcherMode = .newSession
+
+        case .newProject: if isAvailable(in: store) { store.launcherMode = .newProject }
 
         case .pullRequests: store.launcherMode = .pullRequests
 

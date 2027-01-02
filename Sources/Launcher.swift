@@ -7,11 +7,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum LauncherMode {
-    case newSession, search, palette, pullRequests, showPullRequestInReview, issues, projects
+    case newSession, newProject, search, palette, pullRequests, showPullRequestInReview, issues, projects
+
+    var listsFolders: Bool { self == .newSession || self == .newProject }
 
     var hasItemActions: Bool {
         switch self {
-        case .newSession, .pullRequests, .showPullRequestInReview, .issues, .projects: true
+        case .newSession, .newProject, .pullRequests, .showPullRequestInReview, .issues, .projects: true
         case .search, .palette: false
         }
     }
@@ -37,7 +39,9 @@ struct Launcher: View {
     @State private var folders: [Folder] = []
     @State private var matches: [Folder] = []
     @State private var hasKnownFolders = false
-    @State private var typedFolderPath: String?
+    @State private var typedFolderPaths: Set<String> = []
+    @State private var creatingProject: String?
+    @State private var newProjectFailure: String?
     @State private var hits: [SearchHit] = []
     @State private var searchedQuery = ""
     @State private var resultsHeight = 0.0
@@ -66,7 +70,15 @@ struct Launcher: View {
 
     private var launch: LaunchChoice { store.launcherLaunch }
 
-    private var connection: MachineConnection? { store.machines.connections.first { $0.machine.name == machine } }
+    private var highlightedFolder: Folder? { matches.indices.contains(highlighted) ? matches[highlighted] : nil }
+
+    private var connection: MachineConnection? {
+        mode == .newProject ? highlightedFolder.flatMap { store.machines.connection(for: $0.path) } : store.machines.connections.first { $0.machine.name == machine }
+    }
+
+    private var folderMacs: [MachineConnection?] {
+        mode == .newProject ? [nil] + store.machines.connections.filter { $0.state == .connected && $0.changesProjects } : [connection].filter { $0?.state ?? .connected == .connected }
+    }
 
     private var startsInWorktree: Bool { connection?.launchOptions?.startsInWorktree ?? startsInWorktreeHere }
 
@@ -82,6 +94,8 @@ struct Launcher: View {
 
     private func startsSession(pullRequest: InboxPullRequest?, issue: InboxIssue?, linked: [LinkedPullRequest]) -> Bool {
         if mode == .newSession { return true }
+
+        if mode == .newProject { return store.launchAgents(on: connection).count > 1 && highlightedFolder.flatMap { project(at: $0.path) } == nil }
 
         if issueReference != nil { return linked.isEmpty || linked.contains { startsWorktree($0.link) } }
 
@@ -183,7 +197,7 @@ struct Launcher: View {
 
     private var scopeGlyph: LauncherGlyph {
         switch mode {
-        case .newSession: "folder"
+        case .newSession, .newProject: "folder"
         case .pullRequests, .showPullRequestInReview: .octicon(.pullRequest)
         case .issues: .octicon(.issueOpened)
         case .projects: "checklist"
@@ -194,8 +208,7 @@ struct Launcher: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let matches = mode == .newSession ? matches : []
-        let target = matches.indices.contains(highlighted) ? matches[highlighted] : nil
+        let target = highlightedFolder
         let issue = issueReference
         let linked = ((try? issueResult?.get()) ?? []).map { (pullRequest: $0, opening: store.opening(of: $0.link)) }
         let ranked = rankedPullRequests
@@ -204,7 +217,7 @@ struct Launcher: View {
         let issueRow = issues.issues.indices.contains(highlighted) ? issues.issues[highlighted] : nil
         let primary = mode.hasItemActions ? primaryAction(folder: target, pullRequest: pullRequest, issue: issueRow, openable: linked.count { $0.opening.isOpenable }) : nil
         let count = switch mode {
-        case .newSession: matches.count
+        case .newSession, .newProject: matches.count
         case .pullRequests, .showPullRequestInReview: pastedPullRequest == nil ? ranked.pullRequests.count : 1
         case .issues: issues.issues.count
         case .search: hits.count
@@ -212,7 +225,7 @@ struct Launcher: View {
         default: 0
         }
         LauncherPanel(searchGlyph: mode.hasItemActions ? nil : scopeGlyph) {
-            LauncherQueryField(text: $query, prompt: [LauncherMode.newSession: "Search folders or type a path", .pullRequests: "Search pull requests or paste an issue", .showPullRequestInReview: "Search pull requests or paste a PR URL", .issues: "Search or paste an issue", .projects: "Search project items"][mode] ?? "Search all sessions") { key in
+            LauncherQueryField(text: $query, prompt: [LauncherMode.newSession: "Search folders or type a path", .newProject: "Folder for the project", .pullRequests: "Search pull requests or paste an issue", .showPullRequestInReview: "Search pull requests or paste a PR URL", .issues: "Search or paste an issue", .projects: "Search project items"][mode] ?? "Search all sessions") { key in
                 switch key {
                 case .down: return move(by: 1, in: count)
                 case .up: return move(by: -1, in: count)
@@ -240,7 +253,8 @@ struct Launcher: View {
             .onChange(of: query) {
                 highlighted = 0
                 selectedIssue = nil
-                self.matches = rankedFolders()
+                newProjectFailure = nil
+                matches = rankedFolders()
                 #if DEBUG
                 store.probeLauncherQuery = query
                 #endif
@@ -252,10 +266,17 @@ struct Launcher: View {
             }
         } results: {
             if mode.hasItemActions { Divider() }
-            if nextScope != nil {
+            if nextScope != nil || mode == .newProject {
                 HStack(spacing: 8) {
-                    LauncherScopePicker(scopes: scopes, selection: mode, previousSelection: previousScope, select: switchScope)
-                        .layoutPriority(2)
+                    if mode == .newProject {
+                        Text("New Project")
+                            .font(.subheadline.weight(.medium))
+                            .frame(height: 32)
+                            .accessibilityAddTraits(.isHeader)
+                    } else {
+                        LauncherScopePicker(scopes: scopes, selection: mode, previousSelection: previousScope, select: switchScope)
+                            .layoutPriority(2)
+                    }
                     Spacer()
                     if let role = store.launcherRole, mode == .pullRequests, issue == nil {
                         Button { store.launcherRole = nil } label: {
@@ -273,9 +294,9 @@ struct Launcher: View {
                     if mode == .projects, issue == nil { mineChip }
                     if mode == .newSession, !store.machines.connections.isEmpty { machineMenu }
                     if startsSession(pullRequest: pullRequest, issue: issueRow, linked: linked.map(\.pullRequest)) {
-                        LaunchChip(choice: Binding(get: { store.launcherLaunch }, set: { store.launcherLaunch = $0 }), agents: store.launchAgents(on: connection), store: store, connection: connection)
+                        LaunchChip(choice: Binding(get: { store.launcherLaunch }, set: { store.launcherLaunch = $0 }), agents: store.launchAgents(on: connection), store: store, connection: connection, choosesModel: mode != .newProject)
                     }
-                    if mode == .newSession, machine == nil { browseButton }
+                    if mode.listsFolders, machine == nil { browseButton }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
@@ -289,7 +310,7 @@ struct Launcher: View {
             }
             if !mode.hasItemActions { Divider() }
             VStack(spacing: 0) {
-                if mode == .newSession {
+                if mode.listsFolders {
                     folderList(matches)
                 } else {
                     results(pullRequests: ranked, issues: issues, issue: issue, linked: linked)
@@ -299,6 +320,7 @@ struct Launcher: View {
                     checkoutNotice(repository: pullRequest.repository, url: pullRequest.url)
                 }
                 if mode == .projects { projectNotices }
+                if mode == .newProject { newProjectNotice }
             }
         } footer: {
             if mode.hasItemActions {
@@ -327,6 +349,7 @@ struct Launcher: View {
             Task { showActionMenu() }
         }
         .onChange(of: highlighted) {
+            newProjectFailure = nil
             #if DEBUG
             Snapshot.launcherSelection = highlighted
             #endif
@@ -350,19 +373,30 @@ struct Launcher: View {
             if showsPullRequests || mode == .issues || mode == .projects { store.refreshLocalClones() }
         }
         .onChange(of: store.launcherFolders, initial: true) {
-            guard mode == .newSession, !hasKnownFolders else { return }
+            guard mode.listsFolders, !hasKnownFolders else { return }
 
             let known = store.launcherFolders
             hasKnownFolders = !known.isEmpty
+            if mode == .newProject {
+                folders = projectFolders(from: known)
+                matches = rankedFolders()
+                return
+            }
             let current = store.checkout(of: store.currentCwd)
             let isPromoted = current != FileManager.default.homeDirectoryForCurrentUser.path
                 && (known.contains { $0.path == current } || store.existingPaths.contains(current))
             let promoted = isPromoted ? [known.first { $0.path == current } ?? Folder(path: current, sessions: 0, lastActivity: nil)] : []
             folders = promoted + known.filter { $0.path != promoted.first?.path }
-            self.matches = rankedFolders()
+            matches = rankedFolders()
+        }
+        .onChange(of: folderMacs.map { $0?.machine.name }) { matches = rankedFolders() }
+        .onChange(of: connection?.machine.name) {
+            guard mode == .newProject, !store.launchAgents(on: connection).contains(launch.agent) else { return }
+
+            store.launcherLaunch = LaunchChoice(agent: store.defaultAgent(on: connection), on: connection)
         }
         .task(id: mode == .newSession ? store.currentCwd : nil) { await probeCurrentFolder() }
-        .task(id: mode == .newSession ? query : "") { await probeTypedFolder() }
+        .task(id: mode.listsFolders ? query : "") { await probeTypedFolders() }
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { return }
@@ -407,7 +441,7 @@ struct Launcher: View {
     }
 
     private func commandFooter(primary: LauncherAction?, folder: Folder?, pullRequest: InboxPullRequest?, issue: InboxIssue?) -> some View {
-        let scopeTitle = scopes.first { $0.mode == mode }?.title ?? "Show in Review"
+        let scopeTitle = mode == .newProject ? "Folders" : scopes.first { $0.mode == mode }?.title ?? "Show in Review"
         let issueTitle = selectedIssue?.title ?? issueReference.map { "\($0.repository) #\($0.number)" } ?? issue?.title
         let pullRequestTitle = pullRequest?.title ?? pastedPullRequest.map { "\($0.repository) #\($0.number)" }
         let title = folder.map { URL(filePath: $0.path).lastPathComponent } ?? issueTitle ?? pullRequestTitle ?? highlightedProject?.title ?? scopeTitle
@@ -421,6 +455,10 @@ struct Launcher: View {
     }
 
     private func primaryAction(folder: Folder?, pullRequest: InboxPullRequest?, issue: InboxIssue?, openable: Int) -> LauncherAction? {
+        if mode == .newProject {
+            let title = creatingProject != nil ? "Creating…" : folder.flatMap { project(at: $0.path) } == nil ? "Create Project" : "Open Project"
+            return LauncherAction(title: title, symbol: "plus", isEnabled: folder != nil && creatingProject == nil, perform: submit)
+        }
         if mode == .newSession {
             let agent = otherAgents.isEmpty ? "" : " \(launch.agent.name)"
             let name = folder.map { " in \(URL(filePath: $0.path).lastPathComponent)" } ?? ""
@@ -472,9 +510,8 @@ struct Launcher: View {
     }
 
     private var currentActions: [LauncherAction] {
-        let matches = mode == .newSession ? matches : []
         let pullRequests = rankedPullRequests.pullRequests
-        let folder = matches.indices.contains(highlighted) ? matches[highlighted] : nil
+        let folder = highlightedFolder
         let pullRequest = pullRequests.indices.contains(highlighted) ? pullRequests[highlighted] : nil
         let linked = (try? issueResult?.get()) ?? []
         let openable = linked.count { store.opening(of: $0.link).isOpenable }
@@ -485,6 +522,10 @@ struct Launcher: View {
     private func itemActions(primary: LauncherAction?, folder: Folder?, pullRequest: InboxPullRequest?, issue: InboxIssue?) -> [LauncherAction] {
         if mode == .newSession { return folderActions(folder) }
 
+        if mode == .newProject {
+            let copyPath = folder.map { folder in LauncherAction(title: "Copy Path", symbol: "document.on.document") { copy(MachinePath.unwrapped(folder.path)) } }
+            return [primary, copyPath, browseAction].compactMap(\.self)
+        }
         if let reference = issueReference {
             return [primary].compactMap(\.self) + linkActions(selectedIssue?.url ?? reference.url, openKey: "⌥↩")
         }
@@ -511,8 +552,12 @@ struct Launcher: View {
         return []
     }
 
+    private var browseAction: LauncherAction {
+        LauncherAction(title: "Browse for Folder", symbol: "folder", key: "⌘O") { isBrowsing = true }
+    }
+
     private func folderActions(_ folder: Folder?) -> [LauncherAction] {
-        let browse = machine == nil ? [LauncherAction(title: "Browse for Folder", symbol: "folder", key: "⌘O") { isBrowsing = true }] : []
+        let browse = machine == nil ? [browseAction] : []
         let machines = store.machines.connections.isEmpty ? [] : [nil] + store.machines.connections.map { Optional($0.machine.name) }
         let places = browse + machines.filter { $0 != machine }.map { name in
             LauncherAction(title: "Show Folders on \(name ?? "This Mac")", symbol: "desktopcomputer") { machine = name }
@@ -581,7 +626,7 @@ struct Launcher: View {
                     detail: query.allSatisfy(\.isWhitespace) ? "Type a path or browse." : nil
                 )
             } else {
-                LauncherSectionHeader(query.allSatisfy(\.isWhitespace) ? "Recent Folders" : "Folders")
+                LauncherSectionHeader(query.allSatisfy(\.isWhitespace) ? mode == .newProject ? "Suggested Folders" : "Recent Folders" : "Folders")
                 ForEach(Array(matches.enumerated()), id: \.element) { index, folder in
                     folderRow(folder, isHighlighted: index == highlighted)
                         .onTapGesture { start(in: folder.path) }
@@ -766,55 +811,61 @@ struct Launcher: View {
         matches = rankedFolders()
     }
 
-    private func probeTypedFolder() async {
-        guard mode == .newSession else { return }
+    private func probeTypedFolders() async {
+        guard mode.listsFolders else { return }
 
-        let typed = typedPath
-        guard typed.hasPrefix("/") else {
-            if typedFolderPath != nil {
-                typedFolderPath = nil
-                matches = rankedFolders()
-            }
-            return
-        }
+        for path in typedPaths where await (try? MachineFiles.kinds(of: [path]))?.first?.isFolder == true {
+            guard !Task.isCancelled else { return }
 
-        let path = placed(typed)
-        let isFolder = await (try? MachineFiles.kinds(of: [path]))?.first?.isFolder == true
-        guard !Task.isCancelled else { return }
-
-        let existing = isFolder ? path : nil
-
-        if typedFolderPath != existing {
-            typedFolderPath = existing
+            typedFolderPaths.insert(path)
             matches = rankedFolders()
         }
     }
 
-    private var typedPath: String {
+    private func expandedQuery(on connection: MachineConnection?) -> String {
         let typed = query.trimmingCharacters(in: .whitespaces)
         guard let home = connection?.home, typed.hasPrefix("~") else { return (typed as NSString).expandingTildeInPath }
 
         return MachinePath.unwrapped(home) + typed.dropFirst()
     }
 
-    private func placed(_ typed: String) -> String {
-        let path = URL(filePath: typed).standardizedFileURL.path
-        return machine.map { MachinePath.wrapped(path, on: $0) } ?? path
+    private var typedPaths: [String] {
+        folderMacs.compactMap { connection in
+            let typed = expandedQuery(on: connection)
+            guard typed.hasPrefix("/") else { return nil }
+
+            let path = URL(filePath: typed).standardizedFileURL.path
+            return connection.map { MachinePath.wrapped(path, on: $0.machine.name) } ?? path
+        }
     }
 
     private func rankedFolders() -> [Folder] {
-        guard connection?.state ?? .connected == .connected else { return [] }
-
-        let typed = typedPath
-        let here = folders.filter { MachinePath.split($0.path)?.machine == machine }
-        let scored: [(index: Int, score: Int, folder: Folder)] = here.enumerated().compactMap { index, folder in
+        let queries = Dictionary(folderMacs.map { ($0?.machine.name, expandedQuery(on: $0)) }) { first, _ in first }
+        let scored = folders.enumerated().compactMap { index, folder -> (rank: (Int, Int, Int), folder: Folder)? in
             let path = MachinePath.unwrapped(folder.path)
-            return FuzzyMatch.score(typed, name: URL(filePath: path).lastPathComponent, path: path).map { (index, $0, folder) }
+            guard let query = queries[MachinePath.split(folder.path)?.machine], let score = FuzzyMatch.score(query, name: URL(filePath: path).lastPathComponent, path: path) else { return nil }
+
+            return ((-score, mode == .newProject && project(at: folder.path) != nil ? 1 : 0, index), folder)
         }
-        let ranked: [Folder] = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }.map(\.folder)
-        let path = placed(typed)
-        let typedFolder = typed.hasPrefix("/") && typedFolderPath == path && !folders.contains { $0.path == path } ? [Folder(path: path, sessions: 0, lastActivity: nil)] : []
-        return Array((typedFolder + ranked).prefix(Self.visibleMatches))
+        let typed = typedPaths.filter(typedFolderPaths.contains).map { path in folders.first { $0.path == path } ?? Folder(path: path, sessions: 0, lastActivity: nil) }
+        let ranked = scored.sorted { $0.rank < $1.rank }.map(\.folder).filter { !typed.contains($0) }
+        return Array((typed + ranked).prefix(Self.visibleMatches))
+    }
+
+    private func projectFolders(from known: [Folder]) -> [Folder] {
+        RemoteProjectFeature.suggestedFolders(from: known.map { store.repositoryRoots[$0.path] ?? $0.path }).map { path in
+            let held = known.filter { $0.path == path || $0.path.hasPrefix(path + "/") }
+            return Folder(path: path, sessions: held.reduce(0) { $0 + $1.sessions }, lastActivity: held.compactMap(\.lastActivity).max())
+        }
+    }
+
+    private func project(at path: String) -> ListedProject? {
+        store.listedProjects.first { project in
+            switch project {
+            case let .here(project): project.folder == path
+            case let .elsewhere(project, connection): project.folder.map { MachinePath.wrapped($0, on: connection.machine.name) } == path
+            }
+        }
     }
 
     private func folderRow(_ folder: Folder, isHighlighted: Bool) -> some View {
@@ -826,13 +877,18 @@ struct Launcher: View {
             isHighlighted: isHighlighted,
             monospacedSecondary: true
         ) {
-            if let activity = folder.lastActivity {
-                HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if mode == .newProject, let machine = MachinePath.split(folder.path)?.machine {
+                    LauncherRowDetail(machine, symbol: "desktopcomputer")
+                }
+                if mode == .newProject, project(at: folder.path) != nil {
+                    LauncherRowDetail("Project")
+                } else if let activity = folder.lastActivity {
                     LauncherRowDetail("\(folder.sessions) \(folder.sessions == 1 ? "session" : "sessions")")
                     LauncherRowDetail(age(since: activity))
+                } else {
+                    LauncherRowDetail("New folder")
                 }
-            } else {
-                LauncherRowDetail("New folder")
             }
         }
     }
@@ -978,16 +1034,15 @@ struct Launcher: View {
             }
             return true
         }
-        let matches = matches
-        guard mode == .newSession, matches.indices.contains(highlighted) else { return false }
+        guard mode == .newSession, let folder = highlightedFolder else { return false }
 
         if modifiers.contains(.shift) {
             guard let other = otherAgents.first else { return false }
 
-            start(other, in: matches[highlighted].path)
+            start(other, in: folder.path)
             return true
         }
-        start(in: matches[highlighted].path, checkout: .main)
+        start(in: folder.path, checkout: .main)
         return true
     }
 
@@ -1026,8 +1081,7 @@ struct Launcher: View {
             if hits.indices.contains(highlighted) { open(hits[highlighted]) }
             return
         }
-        let matches = matches
-        if matches.indices.contains(highlighted) { start(in: matches[highlighted].path) }
+        if let folder = highlightedFolder { start(in: folder.path) }
     }
 
     private func search() async {
@@ -1114,14 +1168,13 @@ struct Launcher: View {
         .accessibilityLabel("Mac")
         .accessibilityValue(machine ?? "This Mac")
         .onAppear { machine = MachinePath.split(store.currentCwd)?.machine }
-        .onChange(of: connection?.state) { matches = rankedFolders() }
         .onChange(of: machine) {
             highlighted = 0
             store.launcherLaunch = LaunchChoice(agent: store.defaultAgent(on: connection), on: connection)
             connection?.send(RemoteClientMessage.launchOptions)
             matches = rankedFolders()
         }
-        .task(id: machine) { await probeTypedFolder() }
+        .task(id: machine) { await probeTypedFolders() }
     }
 
     private var mineChip: some View {
@@ -1137,6 +1190,26 @@ struct Launcher: View {
         .buttonStyle(.plain)
         .accessibilityValue(mineOnly ? "On" : "Off")
         .help("Show only items assigned to you")
+    }
+
+    @ViewBuilder private var newProjectNotice: some View {
+        if creatingProject != nil || newProjectFailure != nil {
+            Divider()
+            HStack(spacing: 8) {
+                if creatingProject != nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+                }
+                Text(newProjectFailure ?? "Creating the project on \(creatingProject.flatMap(MachinePath.split)?.machine ?? "this Mac")…")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     @ViewBuilder private var projectNotices: some View {
@@ -1282,12 +1355,51 @@ struct Launcher: View {
         store.openExternalLink(url)
     }
 
+    private func openProject(in path: String) {
+        guard creatingProject == nil else { return }
+
+        if let project = project(at: path) {
+            store.launcherMode = nil
+            store.open(project)
+            return
+        }
+
+        creatingProject = path
+        newProjectFailure = nil
+        Task {
+            let created = await createProject(in: path)
+            creatingProject = nil
+            switch created {
+            case let .success(id):
+                guard store.launcherMode == .newProject else { return }
+
+                store.launcherMode = nil
+                if let project = store.listedProjects.first(where: { $0.id == id }) { store.open(project) }
+
+            case let .failure(failure): newProjectFailure = failure.message
+            }
+        }
+    }
+
+    private func createProject(in path: String) async -> Result<UUID?, ProjectFailure> {
+        guard let connection = store.machines.connection(for: path) else { return await store.createProject(in: path, agent: launch.agent).map(Optional.some) }
+
+        let folder = MachinePath.unwrapped(path)
+        let existing = Set(connection.projects.map(\.id))
+        let agent = launch.agent.rawValue
+        if let error = await connection.askAboutProject({ .createProject(request: $0, folder: folder, agent: agent) }) { return .failure(ProjectFailure(message: error)) }
+
+        return .success((connection.projects.first { !existing.contains($0.id) } ?? connection.projects.first { $0.folder == folder })?.id)
+    }
+
     private func start(_ agent: Agent, in path: String) {
         store.openSession(agent, cwd: path)
         store.launcherMode = nil
     }
 
     private func start(in path: String, checkout: NewSessionCheckout = .preferred) {
+        if mode == .newProject { return openProject(in: path) }
+
         store.openSession(launch.agent, cwd: path, checkout: checkout, options: launch.options)
         store.launcherMode = nil
     }

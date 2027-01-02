@@ -196,7 +196,7 @@ extension AppAction {
              .toggleIgnoredFiles, .clearFilesFilter, .openSelectedFile, .revealSelectedFile, .openFileInDefaultApp, .copyFilePath, .copyRelativeFilePath:
             performInReviewBrowserOrFiles(on: store)
 
-        case .commandPalette, .filterSidebar, .newSession, .pullRequests, .showPullRequestInReview, .searchSessions,
+        case .commandPalette, .filterSidebar, .newSession, .newProject, .pullRequests, .showPullRequestInReview, .searchSessions,
              .newTerminal, .newTerminalForSession, .switchTerminal, .findInTerminal, .clearTerminal, .archiveCurrentSession, .flagCurrentSession, .unflagCurrentSession,
              .groupBy, .newGroup, .collapseAllGroups, .expandAllGroups, .showStats, .harbor, .openInSeparateWindow,
              .showChanges, .hideChanges, .showChangesPane, .showFilesPane, .showTasksPane, .showBrowser, .showSimulator, .toggleDeviceFrame, .simulatorScale,

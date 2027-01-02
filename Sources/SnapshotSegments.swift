@@ -55,8 +55,6 @@ extension Snapshot {
         ], waiting: false, folder: "/Users/avi/Repos/Platform", agent: "claude")
         connection.apply(.sessions(groups: [], folders: [], features: [RemoteLibrary.feature, RemoteProjectFeature.name], projects: [project]))
         connection.apply(.launchOptions(RemoteLaunchOptions(agents: [RemoteLaunchAgent(id: "claude", name: "Claude", asset: "HarnessClaude", worktreeFolders: [])], defaultAgent: "claude", startsInWorktree: false)))
-        await store.launcherFoldersTask?.value
-        store.launcherFolders = ["/Users/avi", "/Users/avi/Repos/Platform/infra", "/Users/avi/Repos/Platform/alerts", "/Users/avi/Repos/Commerce/billing"].map { Launcher.Folder(path: MachinePath.wrapped($0, on: connection.machine.name), sessions: 1, lastActivity: nil) }
         connection.apply(.mac(.library(RemoteLibrary(home: "/Users/avi", sessionIDs: [], changed: [], live: [], compacting: [], tabs: [], marks: [:], roots: [:], repositories: [:]))))
         switch UserDefaults.standard.string(forKey: "snapshotMachineProject") {
         case "open": store.selectedProject = project.id

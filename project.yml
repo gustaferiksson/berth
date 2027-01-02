@@ -191,6 +191,7 @@ targets:
       - path: BerthRemote
         excludes: [Widget/**]
       - path: Packages/BerthCore/Sources/BerthCore/RemoteProtocol.swift
+      - path: Packages/BerthCore/Sources/BerthCore/MachinePath.swift
       - path: Packages/BerthCore/Sources/BerthCore/WidgetSnapshot.swift
       - path: Packages/BerthCore/Sources/BerthCore/WidgetSnapshot+Groups.swift
       - path: Packages/BerthCore/Sources/BerthCore/LiveActivity.swift
