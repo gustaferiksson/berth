@@ -32,6 +32,7 @@ struct LaunchChip: View {
     let agents: [Agent]
     let store: Store
     var connection: MachineConnection?
+    var choosesModel = true
 
     private var models: [LaunchModel] { store.launchModels(of: choice.agent, on: connection) }
 
@@ -41,7 +42,7 @@ struct LaunchChip: View {
 
     var body: some View {
         Menu {
-            LaunchChoiceMenu(choice: $choice, agents: agents, models: models, connection: connection)
+            LaunchChoiceMenu(choice: $choice, agents: agents, models: models, connection: connection, choosesModel: choosesModel)
         } label: {
             HStack(spacing: 5) {
                 Image(choice.agent.harness.asset)
@@ -50,12 +51,14 @@ struct LaunchChip: View {
                     .frame(width: 12, height: 12)
                     .accessibilityHidden(true)
                 if agents.count > 1 { Text(choice.agent.name) }
-                Text(verbatim: modelTitle)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if !choice.effort.isEmpty {
-                    Text(verbatim: choice.effort.capitalized)
-                        .foregroundStyle(.tertiary)
+                if choosesModel {
+                    Text(verbatim: modelTitle)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if !choice.effort.isEmpty {
+                        Text(verbatim: choice.effort.capitalized)
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 Image(systemName: "chevron.up.chevron.down")
                     .imageScale(.small)
@@ -73,11 +76,11 @@ struct LaunchChip: View {
         .buttonStyle(.plain)
         .fixedSize()
         .focusable(false)
-        .help("Agent and model for the new session")
-        .accessibilityLabel("Agent and model")
-        .accessibilityValue("\(choice.agent.name), \(modelTitle)\(choice.effort.isEmpty ? "" : ", \(choice.effort) effort")")
+        .help(choosesModel ? "Agent and model for the new session" : "Agent for the new project")
+        .accessibilityLabel(choosesModel ? "Agent and model" : "Agent")
+        .accessibilityValue(choosesModel ? "\(choice.agent.name), \(modelTitle)\(choice.effort.isEmpty ? "" : ", \(choice.effort) effort")" : choice.agent.name)
         .task(id: choice.agent) {
-            guard connection == nil else { return }
+            guard connection == nil, choosesModel else { return }
 
             await store.loadLaunchModels(choice.agent)
             choice.settle(with: store.launchModels[choice.agent] ?? [])
@@ -90,6 +93,7 @@ struct LaunchChoiceMenu: View {
     let agents: [Agent]
     let models: [LaunchModel]
     let connection: MachineConnection?
+    let choosesModel: Bool
 
     var body: some View {
         if agents.count > 1 {
@@ -97,24 +101,26 @@ struct LaunchChoiceMenu: View {
                 ForEach(agents, id: \.self) { Text($0.name).tag($0) }
             }
             .pickerStyle(.inline)
-            Divider()
         }
-        Picker("Model", selection: $choice.model) {
-            Text("Default").tag("")
-            ForEach(models, id: \.slug) { Text($0.title).tag($0.slug) }
-        }
-        .pickerStyle(.inline)
-        if models.isEmpty {
-            Text("\(choice.agent.name) didn’t list its models, so it starts with its default")
-        } else if choice.efforts(in: models).isEmpty {
-            Text("Reasoning effort is part of each \(choice.agent.name) model")
-        } else {
-            Divider()
-            Picker("Reasoning effort", selection: $choice.effort) {
+        if choosesModel {
+            if agents.count > 1 { Divider() }
+            Picker("Model", selection: $choice.model) {
                 Text("Default").tag("")
-                ForEach(choice.efforts(in: models), id: \.self) { Text($0.capitalized).tag($0) }
+                ForEach(models, id: \.slug) { Text($0.title).tag($0.slug) }
             }
             .pickerStyle(.inline)
+            if models.isEmpty {
+                Text("\(choice.agent.name) didn’t list its models, so it starts with its default")
+            } else if choice.efforts(in: models).isEmpty {
+                Text("Reasoning effort is part of each \(choice.agent.name) model")
+            } else {
+                Divider()
+                Picker("Reasoning effort", selection: $choice.effort) {
+                    Text("Default").tag("")
+                    ForEach(choice.efforts(in: models), id: \.self) { Text($0.capitalized).tag($0) }
+                }
+                .pickerStyle(.inline)
+            }
         }
     }
 }

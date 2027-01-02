@@ -585,7 +585,7 @@ enum Snapshot {
     }
 
     #if DEBUG
-    static let launcherQuery: String = issueQuery ?? UserDefaults.standard.string(forKey: "snapshotLauncher") ?? UserDefaults.standard.string(forKey: "snapshotSearch") ?? UserDefaults.standard.string(forKey: "snapshotPalette") ?? UserDefaults.standard.string(forKey: "snapshotPullRequests") ?? issueInboxQuery ?? ""
+    static let launcherQuery: String = issueQuery ?? UserDefaults.standard.string(forKey: "snapshotLauncher") ?? UserDefaults.standard.string(forKey: "snapshotNewProject") ?? UserDefaults.standard.string(forKey: "snapshotSearch") ?? UserDefaults.standard.string(forKey: "snapshotPalette") ?? UserDefaults.standard.string(forKey: "snapshotPullRequests") ?? issueInboxQuery ?? ""
     #else
     static let launcherQuery = ""
 
@@ -848,6 +848,7 @@ enum Snapshot {
             store.updater.showPendingRestart(version: version, deadline: .now + 18)
         }
         if UserDefaults.standard.string(forKey: "snapshotLauncher") != nil { store.launcherMode = .newSession }
+        if UserDefaults.standard.string(forKey: "snapshotNewProject") != nil { await prepareNewProject(store: store) }
         if UserDefaults.standard.string(forKey: "snapshotSearch") != nil { store.launcherMode = .search }
         if let query = UserDefaults.standard.string(forKey: "snapshotPullRequests") {
             let ranked = PullRequestInbox.rank(query, in: store.inbox ?? [], now: .now)
@@ -902,20 +903,16 @@ enum Snapshot {
         let servers = LanguageServerEntry.configured(UserDefaults.standard.string(forKey: LanguageServerEntry.storageKey))
         let editedServer = UserDefaults.standard.string(forKey: "snapshotEditServer").map { id in servers.first { $0.id == id } ?? LanguageServerEntry(name: "", command: "") }
         let showsStats = UserDefaults.standard.bool(forKey: "snapshotStats")
-        let newProject = UserDefaults.standard.bool(forKey: "snapshotNewProject") ? store.machines.connections.first.flatMap { connection in
-            connection.launchOptions?.agents.first.map { MachineProjectSheet(connection: connection, agent: $0) }
-        } : nil
         let move = UserDefaults.standard.bool(forKey: "snapshotMoveSession") ? store.activeSessions.first.map { MoveSessionSheet(pending: PendingMove(sessionID: $0.id, target: MoveTarget(machine: "Mac mini"))) } : nil
         let root = editedGroup.map { AnyView(GroupEditor(group: $0).environment(\.ghosttyTheme, store.theme).preferredColorScheme(store.theme.isDark ? .dark : .light)) }
             ?? editedServer.map { AnyView(LanguageServerEditor(server: $0, servers: .constant(servers)).preferredColorScheme(store.theme.isDark ? .dark : .light)) }
-            ?? newProject.map { AnyView($0.preferredColorScheme(store.theme.isDark ? .dark : .light)) }
             ?? move.map { AnyView($0.preferredColorScheme(store.theme.isDark ? .dark : .light)) } ?? AnyView(showsStats ? AnyView(StatsView()) : AnyView(ContentView()))
         // swiftlint:disable:next hosting_without_sizing_options - the offscreen window is sized by setContentSize
         let hosting = NSHostingController(rootView: root.environment(store).environment(\.openURL, store.linkOpeningAction))
         hosting.sceneBridgingOptions = .all
         let window = UnconstrainedWindow(contentViewController: hosting)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        let contentSize = editedGroup != nil || editedServer != nil || newProject != nil || move != nil ? hosting.view.fittingSize : showsStats ? NSSize(width: 960, height: 800) : reviewFolder != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") ? NSSize(width: UserDefaults.standard.object(forKey: "snapshotReviewWidth") == nil ? 1600 : UserDefaults.standard.double(forKey: "snapshotReviewWidth"), height: 900) : NSSize(width: 1200, height: 760)
+        let contentSize = editedGroup != nil || editedServer != nil || move != nil ? hosting.view.fittingSize : showsStats ? NSSize(width: 960, height: 800) : reviewFolder != nil || UserDefaults.standard.bool(forKey: "snapshotTasksReview") ? NSSize(width: UserDefaults.standard.object(forKey: "snapshotReviewWidth") == nil ? 1600 : UserDefaults.standard.double(forKey: "snapshotReviewWidth"), height: 900) : NSSize(width: 1200, height: 760)
         let windowWidth = UserDefaults.standard.double(forKey: "snapshotWindowWidth")
         let windowHeight = UserDefaults.standard.double(forKey: "snapshotWindowHeight")
         window.setContentSize(NSSize(width: windowWidth > 0 ? windowWidth : contentSize.width, height: windowHeight > 0 ? windowHeight : contentSize.height))

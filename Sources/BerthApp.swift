@@ -77,7 +77,7 @@ struct BerthApp: App {
                 AppAction.checkForUpdates.menuButton(appDelegate.store)
             }
             CommandGroup(after: .newItem) {
-                let newItems: [AppAction] = [.newSession, .pullRequests, .showPullRequestInReview, .searchSessions] + (appDelegate.store.isBrowserShown ? [.newBrowserTab] : []) + [.newTerminal, .newTerminalForSession, .newGroup]
+                let newItems: [AppAction] = [.newSession] + (appDelegate.store.localProjectsEnabled ? [.newProject] : []) + [.pullRequests, .showPullRequestInReview, .searchSessions] + (appDelegate.store.isBrowserShown ? [.newBrowserTab] : []) + [.newTerminal, .newTerminalForSession, .newGroup]
                 ForEach(newItems, id: \.self) { action in
                     action.menuButton(appDelegate.store)
                         .disabled(!action.isAvailable(in: appDelegate.store))
