@@ -1094,14 +1094,13 @@ final class RemoteServer {
             let visibleCount = starting.count + entries.prefix(group.visibleLimit).reduce(0) { $0 + $1.count }
             return [RemoteGroup(id: group.id, title: group.source.title, sessions: allSessions, visibleCount: visibleCount < allSessions.count ? visibleCount : nil)]
         }
-        let attention = RemoteGroup(id: Sidebar.attentionID, title: "Needs Attention", sessions: sessions(layout.attentionIDs))
         let active = layout.active.map(sections) ?? []
         let pinnedGroup = RemoteGroup(id: Sidebar.pinnedID, title: "Pinned", sessions: sessions(layout.pinnedIDs))
         let hidden = [
             RemoteGroup(id: RemoteTriageFeature.snoozedGroupID, title: "Snoozed", sessions: sessions(layout.snoozedIDs), isCollapsed: true),
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
-        let groups = [attention] + active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
+        let groups = active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
         return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature, RemoteMoveMac.feature] + (store.localProjectsEnabled ? [RemoteProjectFeature.name] : []) + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, SessionMove.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
     }
 

@@ -509,9 +509,7 @@ extension Snapshot {
             session: session,
             peers: members.count > 1 ? members : [],
             repositoryRoots: store.repositoryRoots,
-            hasPullRequest: hasPullRequest,
-            taskTitle: nil,
-            isInNeedsAttention: false
+            hasPullRequest: hasPullRequest
         )
         let showsPullRequest = !hasPullRequest || task.flatMap { store.sharedSidebarPullRequests[$0.id] } == nil
         let morePullRequests = max(store.currentPullRequests(of: session, in: task, pullRequests: pullRequests).count - 1, 0)

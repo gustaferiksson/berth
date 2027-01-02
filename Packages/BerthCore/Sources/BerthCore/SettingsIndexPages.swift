@@ -49,7 +49,7 @@ extension SettingsIndex {
         SettingSection("Tasks", footer: "A task lists the sessions that are working, need you, are unread or open. The others are idle or finished.", [
             .row(.finishedMembers, "Finished members", "Show, dim or hide idle and finished sessions in a task", keywords: ["task", "idle", "done", "dim", "hide"], key: "sidebarFinishedMembers"),
         ]),
-        SettingSection("Second Line", footer: "Rows in projects, Today, This Week, Older, Snoozed and Done get a second line with what you turn on, in this order. Needs Attention and Active cards always show what the session is doing or its last activity, with the project and branch before it when they are on.", [
+        SettingSection("Second Line", footer: "Rows in projects, Today, This Week, Older, Snoozed and Done get a second line with what you turn on, in this order. Active cards always show what the session is doing or its last activity, with the project and branch before it when they are on.", [
             .row(.secondLineProject, "Project", "Show the project folder under session titles", keywords: ["second line", "extra row line", "repository", "folder", "row"], key: "sidebarHistoryLine"),
             .row(.secondLineBranch, "Branch", "Show the git branch under session titles", keywords: ["second line", "extra row line", "git", "row"], key: "sidebarHistoryLine"),
             .row(.secondLineActivity, "Last activity", "Show the session’s recap or last reply under session titles", keywords: ["second line", "extra row line", "recap", "live activity", "history", "row"], key: "sidebarHistoryLine"),

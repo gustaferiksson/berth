@@ -147,11 +147,11 @@ struct SnapshotTasksFirst {
 
     private func listed(_ layout: SidebarLayout) -> Set<String> {
         let entries = ((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.entries)
-        return Set(entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs } + layout.attentionIDs + layout.pinnedIDs + layout.archivedIDs + layout.snoozedIDs)
+        return Set(entries.flatMap { $0.memberIDs.isEmpty ? [$0.id] : $0.memberIDs } + layout.pinnedIDs + layout.archivedIDs + layout.snoozedIDs)
     }
 
     private func tabRows(_ layout: SidebarLayout) -> Set<Tab.ID> {
-        Set(((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.tabIDs) + layout.attentionTabIDs + layout.terminalIDs)
+        Set(((layout.active.map { [$0] } ?? []) + layout.groups).flatMap(\.tabIDs) + layout.terminalIDs)
     }
 
     private func proveDelegateSidebar(store: Store, child: Tab, unclaimed: Tab.ID) {
@@ -166,9 +166,9 @@ struct SnapshotTasksFirst {
                 store.parentLinks["c3"] == "c1" && listed(layout).contains("c3") && !store.runningChildren(of: "c1").contains("c3")
             )
             let needsYou = store.sidebarLayout(filter: "", status: .needsYou)
-            check("\(grouping.rawValue) depth-two waits promote the root", [layout, needsYou].allSatisfy { layout in
-                layout.attentionIDs.contains("b1") && layout.waitingDelegateCounts[.session("b1")] == 2
-                    && !layout.attentionIDs.contains("d2") && !layout.attentionTabIDs.contains(unclaimed)
+            check("\(grouping.rawValue) depth-two waits mark the root", [layout, needsYou].allSatisfy { layout in
+                listed(layout).contains("b1") && layout.waitingDelegateCounts[.session("b1")] == 2
+                    && !listed(layout).contains("d2") && !tabRows(layout).contains(unclaimed)
             })
             let working = store.sidebarLayout(filter: "", status: .working)
             check("\(grouping.rawValue) the old open-session link still matches Working", listed(working).contains("c3"))
@@ -184,7 +184,7 @@ struct SnapshotTasksFirst {
             store.fakeLiveSessions.removeAll { $0.sessionId == legacy.id }
             store.fakeLiveSessions.append(LiveSession(pid: 0, sessionId: legacy.id, cwd: legacy.cwd, status: "waiting"))
             store.refreshLive()
-            check("the old open-session link waits on its own row", store.sidebarLayout.attentionIDs.contains(legacy.id)
+            check("the old open-session link waits on its own row", listed(store.sidebarLayout(filter: "", status: .needsYou)).contains(legacy.id)
                 && store.waitingChildCount(of: "c1", waitingDelegates: 0) == 0)
         }
         check("a text filter never finds delegates", !listed(store.sidebarLayout(filter: "Antigravity browser", status: .all)).contains("b4")

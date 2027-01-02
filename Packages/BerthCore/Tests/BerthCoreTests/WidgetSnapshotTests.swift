@@ -10,7 +10,7 @@ struct WidgetSnapshotTests {
     @Test func snapshotKeepsOnlyWaitingSessionsOnceEach() {
         let pinned = session("a", "Fix the import checks", status: "waiting")
         let groups = [
-            RemoteGroup(id: "attention", title: "Needs Attention", sessions: [pinned, session("b", "Rebuild the index", status: "busy")]),
+            RemoteGroup(id: "active", title: "Active", sessions: [pinned, session("b", "Rebuild the index", status: "busy")]),
             RemoteGroup(id: "pinned", title: "Pinned", sessions: [pinned, session("c", "Trim the logs", status: "waiting"), session("d", "Idle one", status: "idle")]),
         ]
 

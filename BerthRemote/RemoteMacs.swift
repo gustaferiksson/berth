@@ -221,7 +221,7 @@ final class RemoteMacs {
     }
 
     private static func rank(of group: RemoteGroup) -> Int {
-        let first = ["attention", "active", "working", "unread", "pinned"]
+        let first = ["active", "working", "unread", "pinned"]
         if let rank = first.firstIndex(of: group.id) { return rank }
 
         switch group.id {

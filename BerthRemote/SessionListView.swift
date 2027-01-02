@@ -280,7 +280,7 @@ struct SessionListView: View {
                 } header: {
                     Group {
                         if !isFiltering {
-                            SessionSectionHeader(title: group.title, count: count, needsAttention: group.id == "attention", isExpanded: expansion)
+                            SessionSectionHeader(title: group.title, count: count, isExpanded: expansion)
                         } else {
                             Text(group.title)
                                 .font(.subheadline.weight(.semibold))
@@ -461,7 +461,6 @@ private enum SessionStatusFilter: CaseIterable, Identifiable {
 private struct SessionSectionHeader: View {
     let title: String
     let count: Int
-    let needsAttention: Bool
     @Binding var isExpanded: Bool
 
     @ScaledMetric(relativeTo: .subheadline) private var chevronWidth = 14.0
@@ -478,7 +477,7 @@ private struct SessionSectionHeader: View {
                     .frame(width: chevronWidth)
                     .accessibilityHidden(true)
                 Text(title)
-                    .foregroundStyle(needsAttention ? Color.orange : Color.secondary)
+                    .foregroundStyle(Color.secondary)
                 Spacer(minLength: 0)
                 if !isExpanded {
                     Text(count, format: .number)
@@ -575,7 +574,7 @@ struct SessionRow: View {
         let canMarkDone = !["busy", "waiting"].contains(session.status)
         let isSnoozed = groupID == RemoteTriageFeature.snoozedGroupID
         let toggleFlag = session.isFlagged == true ? RemoteSessionAction.unflag : .flag
-        let isCard = ["attention", "active", "recent:active"].contains(groupID)
+        let isCard = ["active", "recent:active"].contains(groupID)
 
         Button(action: open) {
             SessionRowLabel(session: session, macName: macName, movingTo: macs.moving[session.id]?.target.mac.name, isAway: isAway, isChild: isChild)
@@ -620,7 +619,7 @@ struct SessionRow: View {
         .contextMenu {
             Button("Open on \(macName ?? "Mac")", systemImage: "macbook") { perform(.show) }
             MoveButtons(sessionID: session.id, target: $moveTarget)
-            if session.question != nil { Button("Remove from Needs Attention", systemImage: "xmark.circle") { perform(.dismissQuestion) } }
+            if session.question != nil { Button("Dismiss Question", systemImage: "xmark.circle") { perform(.dismissQuestion) } }
             Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
             Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
             if hasTriage {
