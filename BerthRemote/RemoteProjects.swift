@@ -6,12 +6,28 @@ struct ListedProject: Identifiable {
     let project: RemoteProject
     let client: RemoteClient
     let session: RemoteSession
+    let isListed: Bool
 
     var id: RemoteSession.ID { session.id }
+
+    /// A session that isn't listed refuses prompts until the Mac has opened it.
+    var needsOpening: Bool {
+        !isListed || !session.isOpen && !session.isLocked && client.state == .connected && client.features.contains(RemoteProjectFeature.openName)
+    }
 }
 
 extension RemoteProject {
     var needsYou: Bool { waiting || !decisions.isEmpty }
+
+    /// Stands in for a session without a message, which the Mac doesn't list.
+    var unlistedSession: RemoteSession {
+        let remoteAgent = switch agent {
+        case "codex": RemoteAgent(name: "Codex", asset: "HarnessCodex", canChangeSettings: false, canAttach: true, canRunBash: true)
+        case "antigravity": RemoteAgent(name: "Antigravity", asset: "HarnessAntigravity", canChangeSettings: false, canAttach: true, canRunBash: true)
+        default: RemoteAgent.legacyClaude
+        }
+        return RemoteSession(id: sessionID ?? id.uuidString, title: name, folder: folder ?? "", branch: nil, lastActivity: .distantPast, status: nil, waitingFor: nil, waitingSince: nil, isOpen: false, isLocked: false, agent: remoteAgent)
+    }
 }
 
 extension RemoteMacs {
@@ -20,8 +36,7 @@ extension RemoteMacs {
         return clients.flatMap { client in
             client.projects.map { project in
                 let session = client.groups.lazy.flatMap(\.sessions).first { $0.id == project.sessionID }
-                let unlisted = RemoteSession(id: project.sessionID ?? project.id.uuidString, title: project.name, folder: project.folder ?? "", branch: nil, lastActivity: .now, status: nil, waitingFor: nil, waitingSince: nil, isOpen: project.sessionID != nil, isLocked: false)
-                return ListedProject(project: project, client: client, session: session ?? unlisted)
+                return ListedProject(project: project, client: client, session: session ?? project.unlistedSession, isListed: session != nil)
             }
         }
         .filter { seen.insert($0.id).inserted }

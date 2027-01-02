@@ -359,7 +359,7 @@ final class RemoteClient {
         }
         launchOptions = RemoteLaunchOptions(agents: [RemoteLaunchAgent(id: "claude", name: "Claude", asset: "HarnessClaude", worktreeFolders: [])], defaultAgent: "claude", startsInWorktree: false)
         groups = [
-            RemoteGroup(id: "working", title: "Working", sessions: [
+            RemoteGroup(id: "active", title: "Active", sessions: [
                 RemoteSession(id: "mini-busy", title: "Run the nightly import", folder: "/Projects/lighthouse", branch: "feature/nightly-import", lastActivity: now.addingTimeInterval(-60), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-60)),
             ]),
             RemoteGroup(id: "recent:today", title: "Today", sessions: [
@@ -391,7 +391,7 @@ final class RemoteClient {
 
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
         features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
-        if Self.showsDemoProjects { features += [RemoteProjectFeature.name, RemoteChangesFeature.name] }
+        if Self.showsDemoProjects { features += [RemoteProjectFeature.name, RemoteProjectFeature.openName, RemoteChangesFeature.name] }
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
             features.append(RemoteBrowserHandoffFeature.name)
             browserTabs["demo"] = [RemoteBrowserTab(id: "tab1", title: "Sign in to Acme", url: "https://example.com/login")]
@@ -1267,6 +1267,18 @@ final class RemoteClient {
         if kept.isEmpty || kept != prompts { pending[sessionID] = kept.isEmpty ? nil : kept }
     }
 
+    /// Codex and Antigravity name a project's session at its first message. Until then it has the id of its tab.
+    private func continueSession(_ old: String, as new: String) {
+        if let draft = draftTexts.removeValue(forKey: old) { draftTexts[new] = draft }
+        if let attachments = draftAttachments.removeValue(forKey: old) { draftAttachments[new] = attachments }
+        if entries[old]?.isEmpty != false, let prompts = pending.removeValue(forKey: old) {
+            pending[new] = prompts
+            pendingAttachments[new] = pendingAttachments.removeValue(forKey: old)
+            reconcilePending(in: new)
+        }
+        if subscribedSessionID == old { RemoteMacs.shared.opened(new, on: self) }
+    }
+
     private func promptEntries(in sessionID: String) -> [RemoteEntry] {
         (entries[sessionID] ?? []).compactMap { entry in
             guard entry.kind == .prompt else { return nil }
@@ -1429,6 +1441,7 @@ final class RemoteClient {
             projectRequests.removeValue(forKey: request)?.resume(returning: error)
 
         case let .sessions(groups, folders, features, projects):
+            let previousProjects = self.projects
             self.projects = projects ?? []
             let previousFeatures = self.features
             sessionsReceived += 1
@@ -1436,6 +1449,11 @@ final class RemoteClient {
             self.folders = folders
             self.features = features ?? []
             RemoteMacs.shared.sessionsChanged(of: self)
+            for project in self.projects {
+                guard let new = project.sessionID, let old = previousProjects.first(where: { $0.id == project.id })?.sessionID, old != new else { continue }
+
+                continueSession(old, as: new)
+            }
             if !self.features.contains(RemoteUsageFeature.name) { usage = nil }
             if !self.features.contains(RemoteCodexUsageFeature.name) { codexUsage = nil }
             if !self.features.contains(RemoteAntigravityUsageFeature.name) { antigravityUsage = nil }
