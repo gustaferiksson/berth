@@ -531,6 +531,7 @@ final class Store {
     }
 
     var projectFailure: String?
+    @ObservationIgnored var projectsOpenedForNews: [FolderProject.ID: [PullRequestNews]] = [:]
     var projectsUnreadable = false
 
     var sidebarSegment: SidebarSegment = UserDefaults.standard.string(forKey: "sidebarSegment").flatMap(SidebarSegment.init(rawValue:)) ?? .sessions {
@@ -1200,6 +1201,9 @@ final class Store {
         if pins != pinnedIDs { pinnedIDs = pins }
         let flags = Set(flaggedIDs.map { continued[$0] ?? $0 })
         if flags != flaggedIDs { flaggedIDs = flags }
+        for index in folderProjects.indices {
+            if let target = folderProjects[index].sessions.last.flatMap({ continued[$0] }) { folderProjects[index].sessions.append(target) }
+        }
         var followed = tasks
         followed.continuing(continued)
         if followed != tasks { tasks = followed }

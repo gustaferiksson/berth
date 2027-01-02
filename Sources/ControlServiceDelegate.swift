@@ -41,7 +41,6 @@ extension ControlService {
     private static let backgroundRecheck = 5.0
     private static let channelPoll = 25.0
     private static let channelFallback = 20.0
-    private static let startedNote = "Running in the background. Berth sends you its result as a message when it finishes, so do not poll with delegate_status or delegate_wait: keep working, or end your turn."
 
     func handleDelegate(_ request: ControlRequest, for caller: Tab.ID) async -> ControlResponse {
         guard let parent = browserSession(for: caller) else { return .failure("Only an agent session can delegate") }
@@ -150,7 +149,7 @@ extension ControlService {
             deliverInitialPrompt(to: id)
             watch(id)
         }
-        guard options.waits == true else { return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .starting, harness: agent.rawValue, title: title, note: Self.startedNote)) }
+        guard options.waits == true else { return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .starting, harness: agent.rawValue, title: title, note: startedNote(for: parent.id))) }
 
         return await ControlResponse(delegate: settled(id, within: DelegatePolicy.waitSeconds(request.timeout)))
     }
@@ -390,7 +389,8 @@ extension ControlService {
             var result = await snapshot(of: id)
             if result.status.isSettled { return result }
             guard Date.now < deadline else {
-                result.note = "Still \(result.status.rawValue) after \(Int(seconds)) s. It keeps running and Berth messages you when it finishes, so do not poll."
+                let next = delegates[id].map { sendsResults(to: $0.parent) } == false ? "does not message you when it finishes, so call delegate_wait again" : "messages you when it finishes, so do not poll"
+                result.note = "Still \(result.status.rawValue) after \(Int(seconds)) s. It keeps running and Berth \(next)."
                 return result
             }
 
@@ -417,7 +417,7 @@ extension ControlService {
         delegates[id]?.sentAt = sentAt
         saveDelegates()
         watch(id)
-        return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .working, harness: delegates[id]?.agent.rawValue ?? "", title: delegates[id]?.title, note: Self.startedNote))
+        return ControlResponse(delegate: ControlDelegate(delegateId: Self.shortID(id), status: .working, harness: delegates[id]?.agent.rawValue ?? "", title: delegates[id]?.title, note: delegates[id].map { startedNote(for: $0.parent) }))
     }
 
     private func takeoverResult(for id: Tab.ID) -> ControlDelegate? {
@@ -560,8 +560,23 @@ extension ControlService {
         watchWakes(to: parent)
     }
 
+    private func startedNote(for parent: Tab.ID) -> String {
+        sendsResults(to: parent)
+            ? "Running in the background. Berth sends you its result as a message when it finishes, so do not poll with delegate_status or delegate_wait: keep working, or end your turn."
+            : "Running in the background. Berth does not message you when it finishes, so call delegate_wait until it has before you end your turn."
+    }
+
+    /// Berth never types into a project's orchestrator, so its results wait there until a channel or a tool call takes them.
+    private func sendsResults(to parent: Tab.ID) -> Bool {
+        !store.isOrchestrator(parent) || isChannelOpen(to: parent)
+    }
+
+    private func isChannelOpen(to parent: Tab.ID) -> Bool {
+        channelPolls[parent].map { Date.now.timeIntervalSince($0) < Self.channelPoll + 5 } == true
+    }
+
     func watchWakes(to parent: Tab.ID) {
-        guard wakeDeliveries[parent] == nil else { return }
+        guard wakeDeliveries[parent] == nil, sendsResults(to: parent) else { return }
 
         wakeDeliveries[parent] = Task { [weak self] in await self?.deliverWakes(to: parent) }
     }
@@ -586,7 +601,9 @@ extension ControlService {
             let now = Date.now
             idleSince = state == "idle" ? idleSince ?? now : nil
             sendThroughChannel(to: parent, at: now)
-            let channelIsOpen = channelPolls[parent].map { now.timeIntervalSince($0) < Self.channelPoll + 5 } == true
+            guard sendsResults(to: parent) else { return }
+
+            let channelIsOpen = isChannelOpen(to: parent)
             let pending = wakeQueues[parent, default: []].filter { wake in
                 guard wake.viaChannel == true else { return !channelIsOpen || wake.attemptedAt != nil }
                 guard let idleSince, let attempted = wake.attemptedAt else { return false }
@@ -600,15 +617,18 @@ extension ControlService {
             }
 
             let ids = Set(pending.map(\.id))
+            let isOrchestrator = store.isOrchestrator(parent)
             wakeQueues[parent] = wakeQueues[parent]?.map { wake in
                 guard ids.contains(wake.id) else { return wake }
 
                 var wake = wake
-                wake.attemptedAt = now
+                wake.attemptedAt = isOrchestrator ? nil : now
                 wake.viaChannel = false
                 return wake
             }
             saveDelegates()
+            guard !isOrchestrator else { continue }
+
             submittingWakes.insert(parent)
             let outcome = await store.submit(pending.map(\.message).joined(separator: "\n\n"), files: [], to: session)
             submittingWakes.remove(parent)
@@ -637,6 +657,7 @@ extension ControlService {
 
         let token = UUID()
         channelPolls[parent.id] = .now
+        if wakeQueues[parent.id]?.isEmpty == false { watchWakes(to: parent.id) }
         if let message = await store.pullRequestMessage(for: parent) { return ControlResponse(messages: [message]) }
 
         endChannelWait(of: parent.id)

@@ -17,6 +17,10 @@ extension Store {
         return live?.status == "waiting" || live?.turnError != nil || !projectDecisions(project).isEmpty
     }
 
+    func isOrchestrator(_ tab: Tab.ID) -> Bool {
+        localProjectsEnabled && folderProjects.contains { $0.tabID == tab }
+    }
+
     func projectMembership(of tab: Tab) -> (index: Int, isOrchestrator: Bool)? {
         guard localProjectsEnabled else { return nil }
 
@@ -24,7 +28,7 @@ extension Store {
             let index = folderProjects.firstIndex { project in
                 link.tab != nil && link.tab == project.tabID || link.session.map(project.sessions.contains) == true
             }
-            if let index { return (index, depth == 0) }
+            if let index { return (index, depth == 0 && (link.tab != nil && link.tab == folderProjects[index].tabID || link.session == folderProjects[index].sessions.last)) }
         }
         return nil
     }
@@ -94,10 +98,14 @@ extension Store {
 
         for project in folderProjects {
             let news = pullRequestNews(of: project.id)
-            guard project.agent.harness.supports(.channelEvents), news.contains(where: { !project.hasSent($0) }) else { continue }
+            guard project.agent.harness.supports(.channelEvents), news.contains(where: { !project.hasSent($0) }),
+                  projectsOpenedForNews[project.id] != news || tabs.contains(where: { $0.id == project.tabID }) else { continue }
 
             Task {
-                if let tab = try? await orchestrator(for: project.id) { control.endChannelWait(of: tab.id) }
+                guard let tab = try? await orchestrator(for: project.id) else { return }
+
+                projectsOpenedForNews[project.id] = news
+                control.endChannelWait(of: tab.id)
             }
         }
     }
@@ -131,12 +139,12 @@ extension Store {
         return PullRequestNews.message(due)
     }
 
-    func refreshPullRequests(of project: FolderProject) async {
+    func refreshPullRequests(of project: FolderProject, toldInReply: Bool) async {
         let links = project.tasks.flatMap { $0.pullRequests ?? [] }.compactMap { PullRequestLink.parse($0.url.absoluteString) }
         let unsettled = Set(links.filter { [nil, .open, .draft].contains(linkedPullRequests[$0]?.state) })
-        guard !unsettled.isEmpty else { return }
-
-        await fetchPullRequests([], linked: unsettled)
+        if !unsettled.isEmpty { await fetchPullRequests([], linked: unsettled) }
+        let news = pullRequestNews(of: project.id)
+        if toldInReply, let index = folderProjects.firstIndex(where: { $0.id == project.id }) { folderProjects[index].markTold(news) }
         tellOrchestratorsAboutPullRequests()
     }
 

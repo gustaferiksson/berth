@@ -27,13 +27,6 @@ enum ListedProject: Identifiable {
         }
     }
 
-    var agentName: String {
-        switch self {
-        case let .here(project): project.agent.name
-        case let .elsewhere(project, _): project.agent.flatMap(Agent.init(rawValue:))?.name ?? "Orchestrator"
-        }
-    }
-
     var sessionID: String? {
         switch self {
         case let .here(project): project.sessions.last
@@ -84,6 +77,10 @@ extension Store {
         localProjectsEnabled ? listedProjects.first { orchestrates($0, in: tab) } : nil
     }
 
+    func project(ofSession id: String) -> ListedProject? {
+        localProjectsEnabled ? listedProjects.first { $0.sessionID == id } : nil
+    }
+
     func tab(of project: ListedProject) -> Tab? {
         tabs.first { orchestrates(project, in: $0) }
     }
@@ -91,16 +88,19 @@ extension Store {
     private func orchestrates(_ project: ListedProject, in tab: Tab) -> Bool {
         switch project {
         case let .here(project): tab.remote == nil && (tab.id == project.tabID || tab.sessionID != nil && tab.sessionID == project.sessions.last)
-        case let .elsewhere(project, connection): tab.remote?.connection === connection && project.sessionID == BrowserModel.key(of: tab)
+        case let .elsewhere(project, connection): tab.remote?.connection === connection && project.sessionID != nil && [BrowserModel.key(of: tab), tab.remote?.tabID?.uuidString].contains(project.sessionID)
         }
     }
 
     func open(_ project: ListedProject) {
+        let shown = selectedTabID
         Task {
             do throws(ProjectFailure) {
                 switch project {
                 case let .here(project):
                     let tab = try await orchestrator(for: project.id)
+                    guard selectedTabID == shown else { return }
+
                     activate(tab.sessionID.map(SidebarItem.session) ?? .tab(tab.id))
 
                 case let .elsewhere(project, connection): try await open(project, on: connection)
@@ -116,7 +116,9 @@ extension Store {
             activate(.tab(tab.id))
             return
         }
+        let shown = selectedTabID
         if connection.opensProjects, let error = await connection.askAboutProject({ .openProject(request: $0, project: project.id) }) { throw ProjectFailure(message: error) }
+        guard selectedTabID == shown else { return }
 
         let name = connection.machine.name
         guard let opened = connection.projects.first(where: { $0.id == project.id }), let session = opened.sessionID, let folder = opened.folder, let agent = opened.agent.flatMap(Agent.init(rawValue:)) else {

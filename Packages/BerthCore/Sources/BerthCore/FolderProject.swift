@@ -42,7 +42,7 @@ public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
     public var instructions: String {
         let results = agent.harness.supports(.channelEvents)
             ? "Berth sends you a channel event when the checks of an open task’s pull request finish, or when it merges or closes, so end your turn instead of waiting for them."
-            : "Every reply of project_update_task gives the current state and checks of each pull request, and Berth does not wake you for them, so don’t wait for them: end your turn and look again when you next work."
+            : "Every reply of project_update_task gives the current state and checks of each pull request, and Berth does not wake you for them, so don’t wait for them: end your turn and look again when you next work. Berth does not message you when a delegate finishes either, whatever the delegate tools say, so call delegate_wait until each one has before you end your turn."
         return "You are the orchestrator of this folder, which may hold several repositories. Berth, the app that runs this session, keeps it as the one place where the user hands you work for the folder and reads your replies. Next to them it shows your tasks and open questions. Track each request as a task of its own with project_update_task: one stable key per task, reused for every update, a short title that names the repository, and every pull request attached. Delegate independent work when you can, give each delegate the key of its task so that it can update it, pass findings between agents, and follow dependencies through to verification. Keep a task open until its pull request has merged. \(results) Keep every decision you need from the user in project_set_questions, each with the question, its consequence and your recommendation. Each call replaces the list, so repeat the ones still open and clear them once they are answered."
     }
 
@@ -104,6 +104,13 @@ public struct FolderProject: Identifiable, Codable, Equatable, Sendable {
 
     public mutating func markSent(_ news: [PullRequestNews], at date: Date) {
         for item in news { sentNews[item.url] = SentNews(line: item.line, date: date) }
+    }
+
+    public mutating func markTold(_ news: [PullRequestNews]) {
+        for item in news {
+            pullRequestMarks[item.url] = item.mark
+            sentNews[item.url] = nil
+        }
     }
 
     public mutating func updateTask(_ update: ControlProjectTask) throws(ProjectRefusal) {

@@ -12,7 +12,7 @@ extension ControlService {
 
                 try project.updateTask(update)
                 store.folderProjects[index] = project
-                await store.refreshPullRequests(of: project)
+                await store.refreshPullRequests(of: project, toldInReply: isOrchestrator)
                 let current = store.folderProjects.first { $0.id == project.id } ?? project
                 return ControlResponse(projectTasks: store.projectTasks(current).map { task in
                     let pullRequests = task.pullRequests?.map { "\($0.url.absoluteString) (\($0.state.lowercased())\($0.checks.map { ", checks \($0)" } ?? ""))" }

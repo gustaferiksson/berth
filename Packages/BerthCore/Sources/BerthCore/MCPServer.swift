@@ -10,11 +10,13 @@ public struct MCPServer: Sendable {
     private let send: Send
     private let hasChannels: Bool
     private let projectInstructions: String?
+    private let isClaudeProject: Bool
 
     public init(environment: [String: String], send: Send? = nil) {
         // Claude evaluates no feature flags under these, and channels are one
         hasChannels = environment[ControlEnvironment.channels] == "1" && !["DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].contains { !["", "0", "false"].contains(environment[$0]?.lowercased() ?? "") }
         projectInstructions = environment[CodexLaunch.instructionsVariable]
+        isClaudeProject = environment[ClaudeLaunch.instructionsVariable] != nil
         if let socket = environment[ControlEnvironment.socket], let token = environment[ControlEnvironment.token], let tab = environment[ControlEnvironment.tab] {
             identity = (socket, token, tab)
             self.send = send ?? { try ControlClient.send($0, socketPath: socket) }
@@ -76,7 +78,7 @@ public struct MCPServer: Sendable {
         switch message.method {
         case "initialize":
             let isClaude = message.params?.clientInfo?.name == Self.claudeClient
-            let instructions = isClaude ? hasChannels ? DelegatePolicy.channelInstructions : nil : projectInstructions
+            let instructions = isClaude ? hasChannels ? DelegatePolicy.channelInstructions : isClaudeProject ? DelegatePolicy.closedChannelInstructions : nil : projectInstructions
             return Self.json(Reply(id: id, result: InitializeResult(protocolVersion: message.params?.protocolVersion ?? Self.fallbackProtocol, instructions: instructions)))
 
         case "ping":
