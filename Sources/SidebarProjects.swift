@@ -19,6 +19,7 @@ struct ProjectRowContent {
     static let mark = StatusMark.symbol("folder.fill")
 
     let name: String
+    let folder: String
     let question: String?
     let progress: String?
     let machine: String?
@@ -26,6 +27,7 @@ struct ProjectRowContent {
     init(_ project: ListedProject, in store: Store) {
         let tasks = store.tasks(of: project)
         name = project.name
+        folder = (project.folder as NSString).abbreviatingWithTildeInPath
         question = store.needsInput(project) ? store.questions(of: project).first : nil
         progress = tasks.isEmpty ? nil : "\(tasks.count { $0.state == .done }) of \(tasks.count) tasks done"
         machine = project.connection?.machine.name
@@ -86,7 +88,7 @@ struct StartingProjectRow: View {
 
     var body: some View {
         let status = state ?? project.question.map { .needsYou($0) }
-        let text = liveText(state: state, line: nil, wait: nil, recap: nil) ?? project.question ?? project.progress
+        let text = liveText(state: state, line: nil, wait: nil, recap: nil) ?? project.question ?? project.progress ?? project.folder
         let tone: LiveLineText.Tone = if case .needsYou = status { .needsYou } else { .settled }
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
