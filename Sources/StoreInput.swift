@@ -167,7 +167,7 @@ extension Store {
             if isLockedElsewhere(liveBySession[sessionID]), tab(forSession: sessionID) == nil {
                 return .refused("This session is running in another terminal, so it is read-only here")
             }
-            if selectedProject == nil || tab(forSession: sessionID) == nil { activate(.session(sessionID)) }
+            activate(.session(sessionID))
             let deadline = Date.now + 30
             while Date.now < deadline || startingSessions[sessionID] != nil, tab(forSession: sessionID) == nil || !hasStarted(sessionID) {
                 guard await (try? Task.sleep(for: .milliseconds(250))) != nil else { return .refused("Message cancelled") }

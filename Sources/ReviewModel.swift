@@ -710,7 +710,7 @@ final class ReviewModel {
         case .commit, .range: true
         case .committed: changes?.uncommitted.contains { $0.path == document.path } != false
         case .uncommitted: false
-        case nil: isSessionFiles
+        case nil: isSessionFiles || changes == nil
         }
     }
 
@@ -744,7 +744,13 @@ final class ReviewModel {
                 return
             }
 
-            guard let changes else { return }
+            guard let changes else {
+                guard document.compare == nil, case ReviewGitError.notARepository? = error else { return }
+
+                let text = try await ReviewGit.text(of: document.path, in: folder)
+                contents[document] = ReviewContents(original: text, modified: text)
+                return
+            }
 
             let loaded: ReviewContents
             if let listed = listedFile(for: document), let compare = document.compare {

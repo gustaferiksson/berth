@@ -47,6 +47,8 @@ struct SidebarLayout: Equatable {
     let attentionIDs: [String]
     let attentionTabIDs: [Tab.ID]
     let waitingDelegateCounts: [SidebarItem: Int]
+    let showsProjects: Bool
+    let projectIDs: [UUID]
     let pinnedIDs: [String]
     let active: Group?
     let groups: [Group]
@@ -62,7 +64,7 @@ extension Store {
     func setGroupsExpanded(_ expanded: Bool) {
         guard persistsTabs else { return }
 
-        let current = Set(sidebarGroups.filter { $0.group.kind != .tasks }.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID] + (sidebarActive.map { [$0.group.id] } ?? []))
+        let current = Set(sidebarGroups.filter { $0.group.kind != .tasks }.map(\.group.id) + [Sidebar.terminalsID, Sidebar.attentionID, Sidebar.projectsID] + (sidebarActive.map { [$0.group.id] } ?? []))
         let others = (UserDefaults.standard.string(forKey: "collapsedGroups") ?? "").split(separator: "\n").map(String.init).filter { !current.contains($0) }
         let listed = expanded ? [] : current.sorted()
         UserDefaults.standard.set((others + listed).joined(separator: "\n"), forKey: "collapsedGroups")
@@ -75,6 +77,7 @@ struct Sidebar: View, Equatable {
 
     static let terminalsID = "terminals"
     static let attentionID = "attention"
+    static let projectsID = "projects"
     static let pinnedID = "pinned"
 
     // Its property wrappers never compare equal, so SwiftUI would re-render it on every ContentView update.
@@ -316,6 +319,7 @@ private struct SidebarList: View, Equatable {
         let isAttentionCollapsed = isCollapsed(Sidebar.attentionID)
         return (isAttentionCollapsed ? [] : layout.attentionTabIDs).map(SidebarItem.tab)
             + (isAttentionCollapsed ? [] : layout.attentionIDs).map(SidebarItem.session)
+            + (isCollapsed(Sidebar.projectsID) ? [] : layout.projectIDs).map(SidebarItem.project)
             + activeItems
             + (isCollapsed(Sidebar.pinnedID) ? [] : layout.pinnedIDs).map(SidebarItem.session)
             + groups.filter { $0.isHeaderless || !isCollapsed($0.id) }.flatMap { $0.layout.tabIDs.map(SidebarItem.tab) + rows(of: $0.entries, kind: $0.layout.source.kind).map(\.item) }
@@ -342,8 +346,8 @@ private struct SidebarList: View, Equatable {
                     }
                 }
             }
-            if segment == .sessions, store.localProjectsEnabled, layout.filter.isEmpty, layout.status == .all {
-                ProjectSidebar()
+            if segment == .sessions, layout.showsProjects {
+                ProjectsSection(layout: layout, isExpanded: expansion(of: Sidebar.projectsID))
             }
             if segment == .sessions, let active {
                 section(active, at: 0, in: [])
@@ -493,6 +497,7 @@ private struct SidebarList: View, Equatable {
         let tab: Tab? = switch next {
         case let .tab(id): store.rowState(of: .tab(id)).tab
         case let .session(id): store.tab(forSession: id)
+        case let .project(id): store.listedProjects.first { $0.id == id }.flatMap(store.tab(of:))
         case .task: nil
         }
         guard let tab else {
@@ -530,6 +535,10 @@ private struct SidebarList: View, Equatable {
             expansion(of: Sidebar.pinnedID).wrappedValue = expanded
             return .handled
         }
+        if case .project = item {
+            expansion(of: Sidebar.projectsID).wrappedValue = expanded
+            return .handled
+        }
         if case let .task(id) = item {
             taskExpansion(of: id).wrappedValue = expanded
             return .handled
@@ -539,7 +548,7 @@ private struct SidebarList: View, Equatable {
                 switch item {
                 case let .session(id): entry.id == id || entry.memberIDs.contains(id)
                 case let .task(id): entry.id == id
-                case .tab: false
+                case .tab, .project: false
                 }
             }
         }), !group.isHeaderless else { return .ignored }
@@ -828,9 +837,10 @@ private struct TabItem: View {
     }
 }
 
-private struct SessionItem: View {
+struct SessionItem: View {
     enum Place: Equatable {
         case attention
+        case project
         case pinned
         case group
         case history
@@ -846,6 +856,8 @@ private struct SessionItem: View {
     var isTaskMember = false
     var waitingDelegates = 0
     var card: CardSegment?
+    var project: ListedProject?
+    var removeProject: (() -> Void)?
     @Environment(Store.self) private var store
     @Environment(\.sidebarSecondLine) private var secondLine
 
@@ -854,7 +866,9 @@ private struct SessionItem: View {
         let row = store.rowState(of: .session(id))
         let session = row.session
         let isHistory = [.history, .snoozed, .archived].contains(place)
-        let tabID = row.tabID
+        let item = project.map { SidebarItem.project($0.id) } ?? .session(id)
+        let projectTab = project.flatMap(store.tab(of:))?.id
+        let tabID = row.tabID ?? projectTab
         let live = row.live
         let isLocked = tabID == nil && !store.isRestoringTabs && store.isLockedElsewhere(live)
         let suggestionLabel = row.suggestion.flatMap { suggestionText($0, in: store) }
@@ -889,17 +903,24 @@ private struct SessionItem: View {
                         waitingChildren: store.waitingChildCount(of: id, waitingDelegates: waitingDelegates),
                         takenOver: store.takenOverDelegates(of: id),
                         showsLockedNotice: store.lockedSessionID == id,
-                        style: card == nil ? .list : card == .whole ? .card : .cardMember
+                        style: card == nil ? .list : card == .whole ? .card : .cardMember,
+                        project: project.map { ProjectRowContent($0, in: store) }
                     )
                     .padding(.leading, presentation != nil && isTaskMember ? Self.memberIndent : 0)
                     .modifier(SessionHoverTrigger(session: session, pullRequests: pullRequests, context: context, isNoticeShown: store.lockedSessionID == id, store: store))
                     .opacity(isDimmed ? 0.5 : 1)
+                } else if let project {
+                    StartingProjectRow(project: ProjectRowContent(project, in: store), state: row.status, isOpen: tabID != nil)
                 }
             }
-            .modifier(RowChrome(item: .session(id), hoverID: session?.title ?? id, height: height, card: card))
+            .modifier(RowChrome(item: item, hoverID: project?.name ?? session?.title ?? id, height: height, hiddenMembers: projectTab.map { [.tab($0)] } ?? [], card: card))
             .help(place == .snoozed ? snoozeHelp : "")
             .contextMenu {
-                SessionItemMenu(id: id, place: place, session: session, tab: tabID.flatMap { store.rowState(of: .tab($0)).tab }, isWatching: watch != nil)
+                SessionItemMenu(id: id, item: item, place: place, session: session, tab: tabID.flatMap { store.rowState(of: .tab($0)).tab }, isWatching: watch != nil)
+                if let removeProject, !store.multiSelection.contains(item) {
+                    Divider()
+                    Button("Remove Project…", role: .destructive, action: removeProject)
+                }
             }
         }
     }
@@ -946,6 +967,7 @@ private func suggestionText(_ suggestion: TaskSuggestion, in store: Store) -> St
 
 private struct SessionItemMenu: View {
     let id: String
+    let item: SidebarItem
     let place: SessionItem.Place
     let session: SessionSummary?
     let tab: Tab?
@@ -953,7 +975,7 @@ private struct SessionItemMenu: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        if store.multiSelection.contains(.session(id)) {
+        if store.multiSelection.contains(item) {
             MultiSelectionMenu()
         } else if place == .archived {
             if isWatching { SidebarStopWatchingButton(sessionID: id) }
@@ -966,7 +988,16 @@ private struct SessionItemMenu: View {
         } else if let session {
             if isWatching { SidebarStopWatchingButton(sessionID: id) }
             menu(session, tab: tab)
+        } else if let tab {
+            Button("Open in Separate Window") { store.openInSeparateWindow(item) }
+            tabButtons(tab)
         }
+    }
+
+    @ViewBuilder
+    private func tabButtons(_ tab: Tab) -> some View {
+        Button("New Terminal") { store.newTerminal(for: tab.id) }
+        Button("Unload Session") { store.unload([tab.id]) }
     }
 
     @ViewBuilder
@@ -986,37 +1017,36 @@ private struct SessionItemMenu: View {
                 }
             }
         }
-        Button("Open in Separate Window") { store.openInSeparateWindow(.session(id)) }
-        if let tab {
-            Button("New Terminal") { store.newTerminal(for: tab.id) }
-            Button("Unload Session") { store.unload([tab.id]) }
-        }
+        Button("Open in Separate Window") { store.openInSeparateWindow(item) }
+        if let tab { tabButtons(tab) }
         if place == .pinned {
             Button("Unpin") { store.unpin(id) }
-        } else {
+        } else if place != .project {
             Button("Pin") { store.pin(id) }
         }
         if store.isUnread(session) {
             Button("Mark as Read") { store.markRead(id) }
-        } else if store.selection != .session(id) {
+        } else if store.selection != item {
             Button("Mark as Unread") { store.markUnread(id) }
         }
         flagButton
-        Button("Mark as Done") { store.archive(id) }
-        Menu("Snooze") {
-            Button("1 Hour") { store.snooze(id, .until(.now.addingTimeInterval(3600))) }
-            Button("Tomorrow") { store.snooze(id, .until(SessionSnooze.tomorrowMorning(after: .now))) }
-            Button("Until It Needs You") { store.snooze(id, .needsYou) }
-        }
-        ForEach(store.moveTargets(for: id), id: \.self) { target in
-            Button(AppAction.moveTo(target).title) { store.confirmingMove = PendingMove(sessionID: id, target: target) }
+        if place != .project {
+            Button("Mark as Done") { store.archive(id) }
+            Menu("Snooze") {
+                Button("1 Hour") { store.snooze(id, .until(.now.addingTimeInterval(3600))) }
+                Button("Tomorrow") { store.snooze(id, .until(SessionSnooze.tomorrowMorning(after: .now))) }
+                Button("Until It Needs You") { store.snooze(id, .needsYou) }
+            }
+            ForEach(store.moveTargets(for: id), id: \.self) { target in
+                Button(AppAction.moveTo(target).title) { store.confirmingMove = PendingMove(sessionID: id, target: target) }
+            }
         }
         if let found = store.pullRequests(of: session).first {
             Button("Unlink Pull Request #\(String(found.number))") {
                 store.setUnlinked(true, PullRequestLink(repository: found.repository, number: found.number), of: [id], undoManager: store.windowUndoManager)
             }
         }
-        if store.task(containing: id) != nil || store.taskSuggestions[id] != nil {
+        if place != .project, store.task(containing: id) != nil || store.taskSuggestions[id] != nil {
             Divider()
             if store.task(containing: id) != nil { Button("Remove from Task") { store.removeFromTask(id) } }
             if let suggestion = store.taskSuggestions[id], let text = suggestionText(suggestion, in: store) {

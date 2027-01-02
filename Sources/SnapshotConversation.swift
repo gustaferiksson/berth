@@ -1793,7 +1793,7 @@ extension Snapshot {
             }
             store.refresh()
         } else {
-            store.fakeLiveSessions = fakeConversationLive(status: status, waitingFor: status == "waiting" ? waitingFor : nil, updatedSecondsAgo: 20).map { [$0] } ?? []
+            store.fakeLiveSessions += fakeConversationLive(status: status, waitingFor: status == "waiting" ? waitingFor : nil, updatedSecondsAgo: 20).map { [$0] } ?? []
         }
         store.refreshLive()
         seedDelegates(store: store)
@@ -1804,6 +1804,7 @@ extension Snapshot {
             print("terminal surface \(label): view \(view), visible \(tab.terminal.isSurfaceVisible), shows conversation \(store.selectedShowsConversation), conversation models \(store.conversationModels.count)")
         }
         try? await Task.sleep(for: .seconds(1))
+        store.selectedTabID = tab.id
         surface("before")
         print("switch visibility: toolbar button \(store.canShowConversation), footer \(store.selectedStatusBarIsReachable)")
         if UserDefaults.standard.bool(forKey: "snapshotPerf") {

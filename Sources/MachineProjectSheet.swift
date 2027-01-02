@@ -66,7 +66,7 @@ struct MachineProjectSheet: View {
             isCreating = false
             guard error == nil else { return }
 
-            if let project = connection.projects.first(where: { !existing.contains($0.id) }) ?? connection.projects.first(where: { $0.folder == path }) { store.selectedProject = project.id }
+            if let project = connection.projects.first(where: { !existing.contains($0.id) }) ?? connection.projects.first(where: { $0.folder == path }) { store.activate(.project(project.id)) }
             dismiss()
         }
     }
