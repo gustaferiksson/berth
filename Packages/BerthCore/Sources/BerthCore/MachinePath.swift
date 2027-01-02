@@ -35,4 +35,8 @@ public nonisolated enum MachinePath {
     public static func isElsewhere(_ path: String) -> Bool {
         path.hasPrefix(marker)
     }
+
+    public static func isTemporary(_ path: String) -> Bool {
+        ["private", "tmp", "var"].contains(path.split(separator: "/").first)
+    }
 }

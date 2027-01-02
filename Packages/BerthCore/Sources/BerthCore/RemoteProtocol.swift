@@ -294,8 +294,8 @@ public nonisolated enum RemoteProjectFeature {
     public static func suggestedFolders(from known: [String]) -> [String] {
         var seen = Set<String>()
         let lasting = known.filter { path in
-            let names = MachinePath.unwrapped(path).split(separator: "/")
-            return !["private", "tmp", "var"].contains(names.first) && !names.contains { $0.hasPrefix(".") } && seen.insert(path).inserted
+            let folder = MachinePath.unwrapped(path)
+            return !MachinePath.isTemporary(folder) && !folder.split(separator: "/").contains { $0.hasPrefix(".") } && seen.insert(path).inserted
         }
         let parents = lasting.map { ($0 as NSString).deletingLastPathComponent }.filter { !["", "/", "/Users"].contains(MachinePath.unwrapped($0)) }
         let counts = Dictionary(parents.map { ($0, 1) }, uniquingKeysWith: +)

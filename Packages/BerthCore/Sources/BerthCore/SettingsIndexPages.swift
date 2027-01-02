@@ -54,8 +54,8 @@ extension SettingsIndex {
             .row(.secondLineBranch, "Branch", "Show the git branch under session titles", keywords: ["second line", "extra row line", "git", "row"], key: "sidebarHistoryLine"),
             .row(.secondLineActivity, "Last activity", "Show the session’s recap or last reply under session titles", keywords: ["second line", "extra row line", "recap", "live activity", "history", "row"], key: "sidebarHistoryLine"),
         ]),
-        SettingSection("Sessions", footer: "Sessions started by scripts and agents with claude -p have no terminal. Berth hides them from the sidebar, tasks, Harbor and Remote, and search and the palette still find them.", [
-            .row(.showsHeadlessSessions, "Show Headless Sessions", "Lists sessions started with claude -p that have no terminal", keywords: ["headless", "sdk", "scripts", "claude -p", "hidden"], key: "showsHeadlessSessions"),
+        SettingSection("Sessions", footer: "Sessions started by scripts and agents with claude -p have no terminal, and agents run their tests in temporary folders. Berth hides both from the sidebar, tasks, Harbor and Remote, unless one is open in a tab. Search and the palette still find them.", [
+            .row(.showsHeadlessSessions, "Show Headless Sessions", "Lists sessions started with claude -p and sessions in temporary folders", keywords: ["headless", "test", "tmp", "temporary", "sdk", "scripts", "claude -p", "hidden"], key: "showsHeadlessSessions"),
         ]),
         SettingSection("Previews", footer: "Hover a pull request in the sidebar or a row in the launcher, or press Space on a launcher row, for a preview with checks, reviews and the description. Berth asks GitHub through the gh CLI.", [
             .row(.richPreviews, "Rich previews", "Hover cards for pull requests and issues with checks and reviews", keywords: ["hover", "card", "pull request", "issue", "github"], key: "richPreviews"),
