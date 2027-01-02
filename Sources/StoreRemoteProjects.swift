@@ -86,32 +86,47 @@ extension Store {
         selectedProject = id
     }
 
-    func open(_ project: ListedProject) {
-        switch project {
-        case let .here(project):
-            if let tab = orchestrator(for: project) { activate(.tab(tab.id)) }
+    func project(ofTab tab: Tab) -> ListedProject? {
+        guard localProjectsEnabled else { return nil }
 
-        case let .elsewhere(project, connection):
-            guard let session = project.sessionID else { return }
-
-            if sessionsByID[session] != nil {
-                activate(.session(session))
-            } else if let tab = tab(forSession: session) {
-                activate(.tab(tab.id))
-            } else if let folder = project.folder, let agent = project.agent.flatMap(Agent.init(rawValue:)) {
-                // A session that still asks whether to trust the folder has no transcript, so it isn't listed yet.
-                openSession(agent, cwd: MachinePath.wrapped(folder, on: connection.machine.name), resuming: session)
+        return listedProjects.first { project in
+            switch project {
+            case let .here(project): tab.remote == nil && (tab.id == project.tabID || tab.sessionID != nil && tab.sessionID == project.sessions.last)
+            case let .elsewhere(project, connection): tab.remote?.connection === connection && project.sessionID == BrowserModel.key(of: tab)
             }
         }
     }
 
-    /// Returns why it was not sent.
-    func send(_ text: String, to project: ListedProject) async -> String? {
-        guard case let .elsewhere(project, connection) = project else { return await sendToProject(project.id, text: text) }
-        guard sendingProjects.insert(project.id).inserted else { return "The previous message is still being sent." }
+    func open(_ project: ListedProject) {
+        Task {
+            do throws(ProjectFailure) {
+                switch project {
+                case let .here(project):
+                    let tab = try await orchestrator(for: project.id)
+                    activate(tab.sessionID.map(SidebarItem.session) ?? .tab(tab.id))
 
-        defer { sendingProjects.remove(project.id) }
-        return await connection.askAboutProject { .projectPrompt(project: project.id, request: $0, text: text) }
+                case let .elsewhere(project, connection): try await open(project, on: connection)
+                }
+            } catch {
+                projectFailure = error.message
+            }
+        }
+    }
+
+    private func open(_ project: RemoteProject, on connection: MachineConnection) async throws(ProjectFailure) {
+        if let tab = tabs.first(where: { self.project(ofTab: $0)?.id == project.id }) {
+            activate(.tab(tab.id))
+            return
+        }
+        if connection.opensProjects, let error = await connection.askAboutProject({ .openProject(request: $0, project: project.id) }) { throw ProjectFailure(message: error) }
+
+        let name = connection.machine.name
+        guard let opened = connection.projects.first(where: { $0.id == project.id }), let session = opened.sessionID, let folder = opened.folder, let agent = opened.agent.flatMap(Agent.init(rawValue:)) else {
+            throw ProjectFailure(message: connection.opensProjects ? "The project is no longer on \(name)." : "Update Berth on \(name) to open this project.")
+        }
+
+        // A session without a message has no transcript, so it isn't listed yet.
+        if !activate(.session(session)) { openSession(agent, cwd: MachinePath.wrapped(folder, on: name), resuming: session) }
     }
 
     func createProject(in folder: String, agent: Agent) async -> Result<FolderProject.ID, ProjectFailure> {
@@ -132,20 +147,12 @@ extension Store {
     func remove(_ project: ListedProject) async -> String? {
         switch project {
         case let .here(project):
-            guard !sendingProjects.contains(project.id) else { return "A message is still being sent." }
-
             folderProjects.removeAll { $0.id == project.id }
-            for session in project.sessions {
-                projectReadDates[session] = nil
-                projectLogs[session] = nil
-            }
 
         case let .elsewhere(project, connection):
             if let error = await connection.askAboutProject({ .removeProject(request: $0, project: project.id) }) { return error }
         }
 
-        projectDrafts[project.id] = nil
-        projectErrors[project.id] = nil
         if selectedProject == project.id { selectedProject = listedProjects.first?.id }
         return nil
     }

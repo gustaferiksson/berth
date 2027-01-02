@@ -1,7 +1,7 @@
 import BerthCore
 
 extension ControlService {
-    func handleProject(_ request: ControlRequest, for caller: Tab.ID) -> ControlResponse {
+    func handleProject(_ request: ControlRequest, for caller: Tab.ID) async -> ControlResponse {
         guard let tab = browserSession(for: caller), let (index, isOrchestrator) = store.projectMembership(of: tab) else { return .failure("This session does not belong to a Berth project") }
 
         var project = store.folderProjects[index]
@@ -12,9 +12,11 @@ extension ControlService {
 
                 try project.updateTask(update)
                 store.folderProjects[index] = project
-                if store.projectPullRequests.contains(where: { store.linkedPullRequests[$0] == nil }) { store.refreshPullRequests() }
-                return ControlResponse(projectTasks: project.tasks.map { task in
-                    ControlProjectTask(key: task.id, status: task.state.rawValue, title: task.title, pullRequests: task.pullRequests?.map(\.url.absoluteString))
+                await store.refreshPullRequests(of: project)
+                let current = store.folderProjects.first { $0.id == project.id } ?? project
+                return ControlResponse(projectTasks: store.projectTasks(current).map { task in
+                    let pullRequests = task.pullRequests?.map { "\($0.url.absoluteString) (\($0.state.lowercased())\($0.checks.map { ", checks \($0)" } ?? ""))" }
+                    return ControlProjectTask(key: task.id, status: task.state.rawValue, title: task.title, pullRequests: pullRequests)
                 })
 
             case .projectSetQuestions:

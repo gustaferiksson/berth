@@ -287,6 +287,8 @@ public struct RemoteProject: Codable, Hashable, Identifiable, Sendable {
 
 public nonisolated enum RemoteProjectFeature {
     public static let name = "projects"
+    /// The Mac answers `openProject` and starts the session of a project as soon as it is created.
+    public static let openName = "projectOpening"
 
     /// The folders that hold the known ones, those holding most first, and then the known ones.
     public static func suggestedFolders(from known: [String]) -> [String] {
@@ -1285,6 +1287,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case sessionUpdates
     case createProject(request: UUID, folder: String, agent: String)
     case removeProject(request: UUID, project: UUID)
+    case openProject(request: UUID, project: UUID)
     case moveMacs
     /// Without a Mac it moves to the one that gets this.
     case moveSession(sessionID: String, to: String?)

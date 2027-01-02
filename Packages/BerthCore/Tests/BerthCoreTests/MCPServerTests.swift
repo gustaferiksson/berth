@@ -94,6 +94,15 @@ struct MCPServerTests {
         #expect(!untracked.contains("instructions"))
     }
 
+    @Test func aProjectsInstructionsReachCodexAndNotAClaudeItStarts() throws {
+        let mcp = MCPServer(environment: [CodexLaunch.instructionsVariable: "You are the orchestrator"])
+        let codex = try #require(mcp.respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"codex-mcp-client"}}}"#))
+        let claude = try #require(mcp.respond(to: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"claude-code"}}}"#))
+
+        #expect(codex.contains(#""instructions":"You are the orchestrator""#))
+        #expect(!claude.contains("instructions"))
+    }
+
     @Test func settledResultsBecomeOneChannelEventEachUntilBerthRefuses() async throws {
         let finished = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "abcd1234", status: .idle, harness: "codex", title: "Fix", summary: "All green"))
         let failed = DelegatePolicy.wakeMessage(for: ControlDelegate(delegateId: "ef567890", status: .failed, harness: "antigravity"))
@@ -328,6 +337,38 @@ struct BerthMCPLaunchTests {
         #expect(ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true, berthChannels: true)).contains(#""mcp__berth__*" --dangerously-load-development-channels server:berth ||"#))
         #expect(!ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true)).contains("channels"))
         #expect(!ClaudeLaunch.command(.attach, LaunchOptions(berthMCP: true, berthChannels: true)).contains("channels"))
+    }
+
+    @Test func instructionsReachClaudeVerbatimOnNewAndResumedSessions() async throws {
+        let instructions = "it's \"quoted\"\n$(touch /tmp/berth-pwned) `id`"
+        for (start, flag) in [(LaunchStart.new, "--session-id"), (.resume, "--resume")] {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "berth-launch-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let fake = directory.appending(path: "claude")
+            try "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > \"$0.args\"\n".write(to: fake, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+            let process = Process()
+            process.executableURL = URL(filePath: "/bin/sh")
+            process.arguments = ["-c", ClaudeLaunch.command(start, LaunchOptions(hasInstructions: true)).replacing("/bin/zsh -ilc", with: "/bin/zsh -fc")]
+            process.environment = ["PATH": directory.path + ":/usr/bin:/bin", ClaudeLaunch.sessionVariable: "session", ClaudeLaunch.instructionsVariable: instructions]
+            let (exits, exited) = AsyncStream<Void>.makeStream()
+            process.terminationHandler = { _ in exited.finish() }
+            try process.run()
+            for await _ in exits {}
+            let args = try String(contentsOf: directory.appending(path: "claude.args"), encoding: .utf8).split(separator: "\0", omittingEmptySubsequences: false).dropLast()
+
+            #expect(args == [flag[...], "session", "--append-system-prompt", instructions[...]])
+        }
+    }
+
+    @Test func instructionsAreOnlyForAnOrchestratorsOwnProcess() {
+        let options = LaunchOptions(berthMCP: true, hasInstructions: true)
+
+        #expect(!ClaudeLaunch.command(.attach, options).contains("append-system-prompt"))
+        #expect(!ClaudeLaunch.command(.new, LaunchOptions(berthMCP: true)).contains("append-system-prompt"))
+        #expect(CodexLaunch.command(.resume, options).contains(#"env_vars=[\"BERTH_TAB_ID\",\"BERTH_SOCKET\",\"BERTH_TOKEN\",\"BERTH_CODEX_INSTRUCTIONS\"]"#))
+        #expect(!CodexLaunch.command(.resume, LaunchOptions(berthMCP: true)).contains("INSTRUCTIONS"))
     }
 
     @Test func attachingAndPlainLaunchesAddNothing() {

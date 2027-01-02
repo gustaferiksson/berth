@@ -13,7 +13,7 @@ public enum ControlInstall {
 
     public static let hookCommand = #"[ -z "$BERTH_TAB_ID" ] || printf '\#(hint)\n' "$BERTH_TAB_ID""#
 
-    public static let antigravityHookCommand = #"[ -z "$BERTH_TAB_ID" ] && printf '{}' || printf '{"injectSteps":[{"systemMessage":{"systemMessage":"\#(hint)"}}]}' "$BERTH_TAB_ID""#
+    public static let antigravityHookCommand = #"[ -z "$BERTH_TAB_ID" ] && printf '{}' || printf '{"injectSteps":[{"systemMessage":{"systemMessage":"\#(hint)%s"}}]}' "$BERTH_TAB_ID" "${\#(AntigravityLaunch.instructionsVariable):+ $\#(AntigravityLaunch.instructionsVariable)}""#
 
     public static let skill = """
     ---

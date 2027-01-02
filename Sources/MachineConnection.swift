@@ -44,6 +44,7 @@ final class MachineConnection: Identifiable {
     private(set) var pages: [RemotePage] = []
     private(set) var projects: [RemoteProject] = []
     private(set) var changesProjects = false
+    private(set) var opensProjects = false
     @ObservationIgnored var sessions: [String: SessionSummary] = [:]
     @ObservationIgnored var live: [LiveSession] = []
     @ObservationIgnored private(set) var roots: [String: String] = [:]
@@ -400,6 +401,7 @@ final class MachineConnection: Identifiable {
             if self.projects != projects ?? [] { self.projects = projects ?? [] }
             let changesProjects = features?.contains(RemoteProjectFeature.name) == true
             if self.changesProjects != changesProjects { self.changesProjects = changesProjects }
+            opensProjects = features?.contains(RemoteProjectFeature.openName) == true
             standsByForLiveActivity = features?.contains(RemoteLiveActivityFeature.standbyName) == true
             guard !hasAskedForLibrary else { return }
 

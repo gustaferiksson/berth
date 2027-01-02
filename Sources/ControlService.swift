@@ -71,12 +71,12 @@ final class ControlService {
     static let isIsolated = false
     #endif
 
-    func mcpEnvironment(for agent: Agent) -> [String: String] {
+    func mcpEnvironment(for agent: Agent, needsChannels: Bool) -> [String: String] {
         guard server != nil, let command = Self.cliTool?.path else { return [:] }
 
         switch agent {
         case .claude:
-            let channels = UserDefaults.standard.bool(forKey: Self.channelsKey) ? [ControlEnvironment.channels: "1"] : [:]
+            let channels = needsChannels || UserDefaults.standard.bool(forKey: Self.channelsKey) ? [ControlEnvironment.channels: "1"] : [:]
             return [ClaudeLaunch.mcpConfigVariable: ControlInstall.claudeMCPConfig(command: command)].merging(channels) { current, _ in current }
 
         case .codex: return [ClaudeLaunch.mcpCommandVariable: command]
@@ -135,7 +135,7 @@ final class ControlService {
 
         if request.operation.isTask { return handleTask(request, for: caller) }
 
-        if request.operation.isProject { return handleProject(request, for: caller) }
+        if request.operation.isProject { return await handleProject(request, for: caller) }
 
         if request.operation.isDelegate {
             guard !store.isRestoringTabs else { return .failure("Berth is still restoring its tabs. Try again in a moment.") }

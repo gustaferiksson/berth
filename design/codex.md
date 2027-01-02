@@ -10,6 +10,8 @@ Worktrees: `.worktrees` makes `Store.openSession` choose `.newInWorktree`; Codex
 
 Folder trust: Codex stops on its "trust this folder" screen for any folder missing from `projects` in `~/.codex/config.toml`. A delegate or a new session in a project's folder (`LaunchOptions.trustsFolder`) gets `BERTH_CODEX_TRUST` with `projects={ "<folder>" = { trust_level = "trusted" } }` (`CodexLaunch.trustingOverride`; the dotted form `projects."<folder>".trust_level` fails because `-c` splits keys at every dot, even inside quotes), which the command passes as one `-c` override for that session only and never saves; a worktree launch passes `{{ worktree_path | tojson }}`, which `wt switch -x` expands. Other tabs show the question as a card (needs-you.md).
 
+Instructions: the model reads the `instructions` an MCP server returns from `initialize`, on a start and again on a resume, so a project's orchestrator gets its own from `berth mcp` (flows-terminals.md). Verified on 0.180.0.
+
 Codex tabs have no live file (never locked); Codex sessions appear in the remote (design/remote.md); stored pins, flags, archive, seen and snoozes keep Codex ids (`codexSessionIDs`) while the toggle is off, and Claude ids (`claudeSessionIDs`) while Claude's is off. `-codexEnabled YES` lists rollouts from `CFFIXED_USER_HOME/.codex`; `-snapshotLauncherKeys` knows `alt-shift-enter`.
 
 ## Conversation view

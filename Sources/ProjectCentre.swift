@@ -19,7 +19,7 @@ struct ProjectSidebar: View {
                             Button("Dismiss Question") { store.dismissQuestion(id) }
                         }
                         Button("Remove Project…", role: .destructive) { removing = project }
-                            .disabled(store.sendingProjects.contains(project.id) || project.connection.map { $0.state != .connected || !$0.changesProjects } == true)
+                            .disabled(project.connection.map { $0.state != .connected || !$0.changesProjects } == true)
                     }
             }
             if projects.isEmpty {
@@ -221,8 +221,6 @@ private struct ProjectBriefing: View {
     let project: ListedProject
     @Binding var showsTasks: Bool
     @Environment(Store.self) private var store
-    @State private var showsLog = false
-    @FocusState private var isFocused: Bool
 
     var body: some View {
         let isHere = project.connection == nil
@@ -230,8 +228,6 @@ private struct ProjectBriefing: View {
         let waiting = if case let .elsewhere(project, _) = project { project.waiting } else { live?.status == "waiting" }
         let questions = store.questions(of: project)
         let isAway = project.connection.map { $0.state != .connected } == true
-        let sending = store.sendingProjects.contains(project.id)
-        let draft = Binding(get: { store.projectDrafts[project.id] ?? "" }, set: { store.projectDrafts[project.id] = $0 })
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -249,9 +245,7 @@ private struct ProjectBriefing: View {
                     .help(showsTasks ? "Hide Tasks" : "Show Tasks")
             }
             Divider()
-            if showsLog, case let .here(project) = project {
-                ProjectHistory(project: project)
-            } else if let connection = project.connection, isAway {
+            if let connection = project.connection, isAway {
                 let reason = if case let .refused(reason) = connection.state { reason } else { "Check that it is awake, on Tailscale and has Berth open." }
                 ContentUnavailableView("\(connection.machine.name) Isn’t Connected", systemImage: "desktopcomputer", description: Text(reason)).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if store.needsInput(project) {
@@ -267,35 +261,9 @@ private struct ProjectBriefing: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            } else if isHere, let session = project.sessionID, store.projectLogs[session] == nil {
-                ContentUnavailableView("Waiting for Transcript", systemImage: "clock", description: Text("Open \(project.agentName) to check for setup prompts or a missing session.")).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ContentUnavailableView("Nothing Needs You", systemImage: "tray", description: Text(live?.status == "busy" ? "\(project.agentName) is working." : "Send work below. Decisions will appear here.")).frame(maxWidth: .infinity, maxHeight: .infinity)
+                ContentUnavailableView("Nothing Needs You", systemImage: "tray", description: Text(live?.status == "busy" ? "\(project.agentName) is working." : "Decisions will appear here.")).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if let error = store.projectErrors[project.id] { Text(error).foregroundStyle(.secondary) }
-            HStack(alignment: .bottom) {
-                TextField("Message \(project.agentName)…", text: draft, axis: .vertical)
-                    .lineLimit(1...8)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isFocused)
-                    .task {
-                        guard await (try? Task.sleep(for: .milliseconds(50))) != nil, store.launcherMode == nil else { return }
-
-                        isFocused = true
-                    }
-                    .disabled(sending)
-                Button(sending ? "Sending…" : "Send") {
-                    let text = draft.wrappedValue
-                    Task {
-                        let error = await store.send(text, to: project)
-                        store.projectErrors[project.id] = error
-                        if error == nil, draft.wrappedValue == text { draft.wrappedValue = "" }
-                    }
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(sending || waiting || isAway || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .controlSize(.large)
         }
         .padding(24)
     }
@@ -304,49 +272,6 @@ private struct ProjectBriefing: View {
         HStack {
             Button("Open \(project.agentName)", systemImage: "terminal") { store.open(project) }
                 .help("Open \(project.agentName)")
-                .disabled(project.connection != nil && project.sessionID == nil)
-            if project.connection == nil {
-                Button(showsLog ? "Briefing" : "Work Log", systemImage: showsLog ? "tray" : "clock.arrow.circlepath") { showsLog.toggle() }
-                    .help(showsLog ? "Briefing" : "Work Log")
-            }
-        }
-    }
-}
-
-private struct ProjectHistory: View {
-    let project: FolderProject
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        let sessions = project.sessions.reversed()
-        List {
-            ForEach(sessions, id: \.self) { session in
-                if let log = store.projectLogs[session] {
-                    let entries = log.entries.reversed()
-                    ForEach(entries) { entry in
-                        let source = switch entry.kind {
-                        case .prompt: "You"
-                        case .reply: project.agent.name
-                        case .toolUse: entry.name ?? "Tool"
-                        case .toolResult: entry.isError ? "Tool failed" : "Delegate"
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(source).font(.headline)
-                                if let date = entry.date { Text(date, format: .dateTime.month().day().hour().minute()).foregroundStyle(.secondary) }
-                            }
-                            if !entry.text.isEmpty { Text(entry.text).textSelection(.enabled) }
-                        }
-                        .padding(.vertical, 6)
-                    }
-                } else {
-                    Text("Waiting for the session transcript…")
-                }
-            }
-        }
-        .listStyle(.plain)
-        .overlay {
-            if project.sessions.isEmpty { ContentUnavailableView("No Work Yet", systemImage: "clock") }
         }
     }
 }

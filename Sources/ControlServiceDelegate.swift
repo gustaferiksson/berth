@@ -637,7 +637,9 @@ extension ControlService {
 
         let token = UUID()
         channelPolls[parent.id] = .now
-        channelWaiters.removeValue(forKey: parent.id)?.continuation.resume(returning: ControlResponse(messages: []))
+        if let message = await store.pullRequestMessage(for: parent) { return ControlResponse(messages: [message]) }
+
+        endChannelWait(of: parent.id)
         return await withCheckedContinuation { continuation in
             channelWaiters[parent.id] = (token, continuation)
             Task { [weak self] in
@@ -647,6 +649,11 @@ extension ControlService {
                 self?.channelWaiters.removeValue(forKey: parent.id)?.continuation.resume(returning: ControlResponse(messages: []))
             }
         }
+    }
+
+    /// The MCP server asks again at once, which picks up what is new.
+    func endChannelWait(of tab: Tab.ID) {
+        channelWaiters.removeValue(forKey: tab)?.continuation.resume(returning: ControlResponse(messages: []))
     }
 
     private func sendThroughChannel(to parent: Tab.ID, at now: Date) {

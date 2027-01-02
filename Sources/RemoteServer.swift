@@ -320,14 +320,13 @@ final class RemoteServer {
             Task { await streamTranscript(to: id) }
 
         case let .projectPrompt(project, request, text):
-            Task {
-                let available = store.folderProjects.contains { $0.id == project && $0.agent.harness.supports(.remote) }
-                let error = available ? await store.sendToProject(project, text: text) : "Project unavailable."
-                send(try? JSONEncoder().encode(RemoteServerMessage.projectResult(request: request, error: error)), to: connection)
-            }
+            Task { await send(try? JSONEncoder().encode(RemoteServerMessage.projectResult(request: request, error: submit(text, toProject: project))), to: connection) }
 
         case let .createProject(request, folder, agent):
             Task { await finishProject(request, error: createProject(in: folder, agent: agent), for: connection) }
+
+        case let .openProject(request, project):
+            Task { await finishProject(request, error: openProject(project), for: connection) }
 
         case let .removeProject(request, project):
             Task {
@@ -1101,7 +1100,7 @@ final class RemoteServer {
             RemoteGroup(id: RemoteTriageFeature.doneGroupID, title: "Done", sessions: sessions(layout.archivedIDs), isCollapsed: true),
         ]
         let groups = active + [pinnedGroup] + layout.groups.flatMap(sections) + hidden
-        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature, RemoteMoveMac.feature] + (store.localProjectsEnabled ? [RemoteProjectFeature.name] : []) + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, SessionMove.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
+        return .sessions(groups: groups.filter { !$0.sessions.isEmpty }, folders: store.knownFolders.map(\.path).filter { !MachinePath.isElsewhere($0) }.prefix(30).map(\.self), features: [RemoteUpload.feature, RemotePullRequestFeature.name, RemoteSearchFeature.name, RemoteChangesFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemoteImagesFeature.name, RemoteSessionSettingsFeature.name, RemoteSlashCommand.feature, RemoteTaskStopFeature.name, RemoteTriageFeature.name, RemoteQuestionsFeature.name, RemotePermissionModeFeature.name, RemotePermissionModeFeature.menuName, RemoteLaunchOptions.feature, RemoteInbox.feature, RemoteItemFeature.name, RemoteLiveActivityFeature.name, RemoteAccessFeature.name, RemoteBrowserHandoffFeature.name, RemoteBlockedFeature.name, RemoteQuestionTextFeature.name, RemoteFileMentionsFeature.name, RemoteToolOutputFeature.name, RemoteHistoryFeature.name, RemoteSessionUpdate.feature, RemoteMoveMac.feature] + (store.localProjectsEnabled ? [RemoteProjectFeature.name, RemoteProjectFeature.openName] : []) + usageFeatures + (sharesTerminals ? [RemoteLibrary.feature, SessionCall.feature, MachineCall.feature, SessionMove.feature, TunnelFrame.feature, RemoteSimulatorState.feature] : []) + (isPushConfigured ? [RemotePushFeature.name, RemotePushPreferencesFeature.name, RemoteLiveActivityFeature.standbyName] : []), projects: store.remoteProjects)
     }
 
     #if DEBUG
@@ -1656,9 +1655,34 @@ final class RemoteServer {
 
         let path = (folder as NSString).expandingTildeInPath
         guard RemoteTerminals.isShared || RemoteProjectFeature.suggestedFolders(from: store.knownFolders.map(\.path)).contains(path) else { return "Choose a suggested folder, or turn on “\(SettingsIndex.entry(.remoteTerminals).title)” in Berth’s Remote settings on that Mac." }
-        guard case let .failure(failure) = await store.createProject(in: path, agent: agent) else { return nil }
 
-        return failure.message
+        switch await store.createProject(in: path, agent: agent) {
+        case let .success(id): return await openProject(id)
+        case let .failure(failure): return failure.message
+        }
+    }
+
+    private func openProject(_ id: FolderProject.ID) async -> String? {
+        do throws(ProjectFailure) {
+            _ = try await store.orchestrator(for: id)
+            return nil
+        } catch {
+            return error.message
+        }
+    }
+
+    /// An iPhone with an older Berth has its own composer for a project.
+    private func submit(_ text: String, toProject id: FolderProject.ID) async -> String? {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 64_000, !text.contains("\0") else { return "Send a nonempty message under 64 KB." }
+
+        do throws(ProjectFailure) {
+            let tab = try await store.orchestrator(for: id)
+            guard case let .refused(reason) = await store.sendWhenReady(text, to: tab.id, waiting: 15) else { return nil }
+
+            return reason
+        } catch {
+            return error.message
+        }
     }
 
     // The client looks up the project it changed when the result arrives, so the list goes first.
