@@ -126,7 +126,7 @@ public enum RowState: Equatable {
     case compacting
     case waitingOnTasks
     case runningShell
-    case needsYou(String?)
+    case needsYou(String?, isQuestion: Bool = false)
 
     public init?(live: LiveSession?, isWaitingOnTasks: Bool = false) {
         guard let live else { return nil }
@@ -134,11 +134,11 @@ public enum RowState: Equatable {
         switch live.activity {
         case .working: self = live.isCompacting ? .compacting : isWaitingOnTasks ? .waitingOnTasks : .working
         case let .needsInput(reason): self = .needsYou(reason)
-        case .shell: self = live.question.map(Self.needsYou) ?? .runningShell
+        case .shell: self = live.question.map { .needsYou($0, isQuestion: true) } ?? .runningShell
         case .idle:
             guard let reason = live.needsYouReason else { return nil }
 
-            self = .needsYou(reason)
+            self = .needsYou(reason, isQuestion: live.turnError == nil)
         }
     }
 }
@@ -211,15 +211,26 @@ public struct StatusSlot: View {
                     .accessibilityLabel("Continued from \(handoffSource.name)")
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if case let .needsYou(_, isQuestion) = state {
+                Image(systemName: isQuestion ? "questionmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(Color(nsColor: .windowBackgroundColor), theme.needsYou)
+                    .offset(x: 4, y: 4)
+                    .accessibilityHidden(true)
+            }
+        }
         .frame(height: 16)
     }
 
     @ViewBuilder private var ring: some View {
-        if case let .needsYou(reason) = state {
+        if case let .needsYou(reason, isQuestion) = state {
+            let title = isQuestion ? "Asked a question" : "Needs you"
             Circle()
                 .strokeBorder(theme.needsYou, lineWidth: 1.5)
-                .help("Needs you\(reason.map { ", \($0)" } ?? "")")
-                .accessibilityLabel("Needs you")
+                .help("\(title)\(reason.map { ", \($0)" } ?? "")")
+                .accessibilityLabel(title)
         } else if state == .working, isControlled {
             Circle()
                 .strokeBorder(theme.working, lineWidth: 1.5)

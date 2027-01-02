@@ -15,6 +15,7 @@ public struct PushMutes: Codable, Equatable, Sendable {
     }
 
     public func allows(_ alert: PushAlert, for token: String) -> Bool {
-        alert == .test || byToken[token.lowercased()]?.contains(alert.rawValue) != true
+        let kind = alert == .question ? PushAlert.needsYou : alert
+        return alert == .test || byToken[token.lowercased()]?.contains(kind.rawValue) != true
     }
 }

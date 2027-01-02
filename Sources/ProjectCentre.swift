@@ -59,13 +59,14 @@ private struct ProjectSidebarRow: View {
         let status = project.sessionID.flatMap { store.rowState(of: .session($0)).status }
         let question = store.questions(of: project).first
         let needsInput = store.needsInput(project)
+        let state: RowState? = if case .needsYou = status { status } else { needsInput ? .needsYou(question, isQuestion: question != nil) : status }
         let tasks = store.tasks(of: project)
         let isSelected = store.selectedProject == project.id
         let isOpen = if case let .here(project) = project { store.tabs.contains { $0.id == project.tabID } } else { project.sessionID.flatMap(store.tab(forSession:)) != nil }
         let isAway = project.connection.map { $0.state != .connected } == true
         VStack(alignment: .leading, spacing: SidebarRowLayout.lineGap) {
             HStack(spacing: 6) {
-                StatusSlot(mark: .symbol("folder"), state: needsInput ? .needsYou(question) : status, isUnread: false, isOpen: isOpen, breathingPhase: breathingPhase(for: "\(project.id)"))
+                StatusSlot(mark: .symbol("folder"), state: state, isUnread: false, isOpen: isOpen, breathingPhase: breathingPhase(for: "\(project.id)"))
                 Text(project.name)
                     .font(.body)
                     .foregroundStyle(Color.primary)

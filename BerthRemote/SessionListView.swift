@@ -814,6 +814,17 @@ private struct SessionMark: View {
                         .accessibilityValue(session.turnError ?? "")
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if session.needsYou {
+                    Image(systemName: session.askedQuestion ? "questionmark.circle.fill" : "exclamationmark.circle.fill")
+                        .resizable()
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .orange)
+                        .frame(width: size * 0.5, height: size * 0.5)
+                        .offset(x: size * 0.12, y: size * 0.12)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if session.isUnread == true {
                     Circle()
@@ -827,7 +838,7 @@ private struct SessionMark: View {
 
     private var ring: (color: Color, label: LocalizedStringKey, breathes: Bool)? {
         if session.turnError != nil { return (.orange, "Stopped with an error", false) }
-        if session.needsYou { return (.orange, "Needs you", false) }
+        if session.needsYou { return (.orange, session.askedQuestion ? "Asked a question" : "Needs you", false) }
         if session.isCompacting == true { return (.blue, "Compacting", true) }
         if session.status == "busy" { return (.green, "Working", true) }
         if session.status == "shell" { return (.pink, "Background task running", false) }
@@ -857,6 +868,7 @@ struct PullRequestGlyph: View {
 
 private extension RemoteSession {
     var needsYou: Bool { status == "waiting" || needsYouReason != nil || (waitingChildren ?? 0) > 0 }
+    var askedQuestion: Bool { status != "waiting" && turnError == nil && question != nil }
 }
 
 struct AgeText: View {

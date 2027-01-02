@@ -133,7 +133,7 @@ extension Store {
 
 func liveText(state: RowState?, line: LiveLine?, wait: BackgroundWait?, recap: String?) -> String? {
     switch state {
-    case let .needsYou(reason): if case let .waitsFor(text) = line { text } else { LiveLine.request(reason) }
+    case let .needsYou(reason, _): if case let .waitsFor(text) = line { text } else { LiveLine.request(reason) }
     case .compacting: "Compacting the conversation"
     case .working, .waitingOnTasks: if let wait { wait.title } else if case let .doing(text) = line { text } else { recap ?? "Working" }
     case .runningShell, nil: recap
