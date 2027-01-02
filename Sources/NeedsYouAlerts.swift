@@ -125,6 +125,6 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         NSApp.activate()
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
         await store.waitForScan()
-        if let session { store.reveal(.session(session)) } else if let project { store.select(project: project) }
+        if let session { store.reveal(.session(session)) } else if let project { store.activate(.project(project)) }
     }
 }

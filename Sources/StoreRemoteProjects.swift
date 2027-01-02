@@ -80,12 +80,6 @@ extension Store {
         }
     }
 
-    func select(project id: ListedProject.ID) {
-        multiSelection = []
-        sidebarCursor = nil
-        selectedProject = id
-    }
-
     func open(_ project: ListedProject) {
         switch project {
         case let .here(project):

@@ -8,7 +8,6 @@ struct SessionListView: View {
     @State private var compactColumn = restoredSelection == nil ? NavigationSplitViewColumn.sidebar : .detail
     @State private var segment = ListSegment.allCases.first { UserDefaults.standard.string(forKey: "snapshotSegment") == "\($0)" } ?? .sessions
     @State private var item: RemoteListedItem?
-    @State private var project: (mac: String, id: UUID)?
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @State private var isListOverlaid: Bool?
 
@@ -16,6 +15,7 @@ struct SessionListView: View {
 
     @State private var isStartingSession = false
     @State private var isStartingProject = false
+    @State private var unstartedProject: ListedProject?
     @State private var query = UserDefaults.standard.string(forKey: "snapshotQuery") ?? ""
     @State private var status = SessionStatusFilter.allCases.first { UserDefaults.standard.string(forKey: "snapshotFilter") == "\($0)" } ?? .all
     @State private var expandedGroups: [String: Bool] = [:]
@@ -29,12 +29,13 @@ struct SessionListView: View {
     var body: some View {
         let isPrimaryAway = macs.primary?.state != .connected && macs.clients.contains { $0.state == .connected }
         let offersItems = isPrimaryAway || macs.primary?.features.contains(RemoteItemFeature.name) == true
-        let hasDetail = selection != nil || item != nil || project != nil
+        let hasDetail = selection != nil || item != nil
         let shownSessionID = item == nil ? selection : nil
         let canStartSession = macs.clients.contains(where: \.canStartSession)
         let sessionClient = selection.flatMap(macs.client)
         let notifying = isStartingSession ? nil : macs.clients.first { $0.notice != nil && !(hasDetail && $0 === (item == nil ? sessionClient : macs.primary)) }
         let unreachable = macs.clients.filter { $0.state != .connected }.map(\.mac.id)
+        let startedSession = macs.projects.first { $0.project.id == macs.startingProject }?.project.sessionID
 
         NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
             VStack(spacing: 0) {
@@ -48,7 +49,6 @@ struct SessionListView: View {
                 }
                 if let kind = segment.kind {
                     ItemBrowser(kind: kind, openID: item?.id) { chosen in
-                        project = nil
                         item = chosen
                         showDetail()
                     }
@@ -84,7 +84,10 @@ struct SessionListView: View {
                 NewSessionSheet()
             }
             .sheet(isPresented: $isStartingProject) {
-                NewProjectSheet { open($0, on: $1) }
+                NewSessionSheet(purpose: .project)
+            }
+            .sheet(item: $unstartedProject) { project in
+                NewSessionSheet(purpose: .firstMessage(project))
             }
             .sheet(isPresented: $isShowingUsage) {
                 UsageSheet()
@@ -107,7 +110,6 @@ struct SessionListView: View {
                 guard compactColumn == .sidebar, sizeClass == .compact else { return }
 
                 selection = nil
-                project = nil
                 item = nil
             }
             .onChange(of: offersItems) {
@@ -120,10 +122,19 @@ struct SessionListView: View {
                 #endif
             }
             #if DEBUG
-            .onChange(of: macs.primary?.projects.first?.id, initial: true) {
-                if RemoteClient.isDemo, UserDefaults.standard.bool(forKey: "snapshotDemoProjectOpen"), let client = macs.primary, let first = client.projects.first { open(first.id, on: client) }
+            .onChange(of: macs.projects.count, initial: true) {
+                if let name = UserDefaults.standard.string(forKey: "snapshotDemoProjectOpen"), let project = macs.projects.first(where: { $0.project.name == name }) { open(project.id) }
             }
             #endif
+            .onChange(of: startedSession) {
+                if let startedSession { open(startedSession) }
+            }
+            .task(id: macs.startingProject) {
+                guard macs.startingProject != nil else { return }
+
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { macs.startingProject = nil }
+            }
             .onChange(of: macs.openedSessionID, initial: true) {
                 guard let id = macs.openedSessionID else { return }
 
@@ -132,17 +143,7 @@ struct SessionListView: View {
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 400)
         } detail: {
-            if let project, let client = macs.clients.first(where: { $0.mac.id == project.mac }) {
-                NavigationStack {
-                    RemoteProjectView(client: client, id: project.id, open: open) {
-                        guard self.project?.id == project.id else { return }
-
-                        self.project = nil
-                        columnVisibility = .all
-                        compactColumn = .sidebar
-                    }
-                }
-            } else if let item {
+            if let item {
                 ItemDetailView(repository: item.repository, number: item.number, title: item.title) {
                     segment = .sessions
                     self.item = nil
@@ -212,6 +213,7 @@ struct SessionListView: View {
 
     private var sessionList: some View {
         let pinned = Set(macs.groups.first { $0.id == "pinned" }?.sessions.map(\.id) ?? [])
+        let projects = Dictionary(uniqueKeysWithValues: macs.projects.map { ($0.id, $0) })
         let groups = visibleGroups
         let searchedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searched = searchedQuery.count >= RemoteSearchFeature.minimumQueryLength ? macs.clients.filter { $0.state == .connected && $0.features.contains(RemoteSearchFeature.name) } : []
@@ -229,9 +231,6 @@ struct SessionListView: View {
                     UsageCard { isShowingUsage = true }
                 }
             }
-            if !isFiltering {
-                RemoteProjectSection(selected: project) { open($1, on: $0) }
-            }
             ForEach(groups) { group in
                 let isCollapsed = group.isCollapsed ?? (group.id == "recent:older")
                 let expansion = if !isFiltering {
@@ -246,8 +245,9 @@ struct SessionListView: View {
                 Section {
                     if expansion.wrappedValue {
                         ForEach(listedSessions(in: group)) { session in
-                            let client = macs.client(for: session.id)
-                            SessionRow(session: session, macName: macs.clients.count > 1 ? client?.mac.name : nil, isAway: client.map { awayMacs.contains($0.mac.id) } ?? false, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: item == nil && selection == session.id, cardFill: Color(sizeClass == .compact ? .secondarySystemGroupedBackground : .tertiarySystemFill)) {
+                            let project = projects[session.id]
+                            let client = project?.client ?? macs.client(for: session.id)
+                            SessionRow(session: session, project: project?.project, macName: macs.clients.count > 1 ? client?.mac.name : nil, isAway: client.map { awayMacs.contains($0.mac.id) } ?? false, groupID: group.id, isChild: isChild(session, in: group), isPinned: session.isPinned ?? pinned.contains(session.id), isSelected: item == nil && selection == session.id, cardFill: Color(sizeClass == .compact ? .secondarySystemGroupedBackground : .tertiarySystemFill)) {
                                 open(session.id)
                             } didAct: { action in
                                 feedback = ActionFeedback(count: feedback.count + 1, action: action)
@@ -306,11 +306,13 @@ struct SessionListView: View {
             new.action == .archive ? .warning : .impact(weight: .light)
         }
         .overlay {
-            if macs.groups.isEmpty, !macs.clients.contains(where: { $0.state == .connected }) {
+            if !groups.isEmpty {
+                EmptyView()
+            } else if macs.groups.isEmpty, !macs.clients.contains(where: { $0.state == .connected }) {
                 ContentUnavailableView("Reconnecting", systemImage: "wifi.slash", description: Text("Berth Remote reconnects when your Mac is reachable."))
             } else if macs.groups.isEmpty {
                 ContentUnavailableView("No Sessions", systemImage: "text.bubble", description: Text("Start a session with the + button."))
-            } else if groups.isEmpty, searched.isEmpty {
+            } else if searched.isEmpty {
                 ContentUnavailableView.search
             }
         }
@@ -352,7 +354,8 @@ struct SessionListView: View {
     }
 
     private func moveSelection(by offset: Int) {
-        let ids = visibleGroups.flatMap { listedSessions(in: $0).map(\.id) }
+        let unstarted = Set(macs.projects.filter { $0.project.sessionID == nil }.map(\.id))
+        let ids = visibleGroups.flatMap { listedSessions(in: $0).map(\.id) }.filter { !unstarted.contains($0) }
         guard segment == .sessions, !ids.isEmpty else { return }
 
         let current = selection.flatMap { ids.firstIndex(of: $0) }
@@ -361,18 +364,15 @@ struct SessionListView: View {
     }
 
     private func open(_ sessionID: String) {
-        project = nil
+        if let project = macs.projects.first(where: { $0.id == sessionID }), project.project.sessionID == nil {
+            if project.project.id != macs.startingProject { unstartedProject = project }
+            return
+        }
+
+        macs.startingProject = nil
         segment = .sessions
         item = nil
         selection = sessionID
-        showDetail()
-    }
-
-    private func open(_ projectID: UUID, on client: RemoteClient) {
-        segment = .sessions
-        selection = nil
-        item = nil
-        project = (client.mac.id, projectID)
         showDetail()
     }
 
@@ -391,20 +391,19 @@ struct SessionListView: View {
     private var isFiltering: Bool { !query.isEmpty || status != .all }
 
     private var visibleGroups: [RemoteGroup] {
-        guard isFiltering else { return macs.groups.filter { !$0.sessions.isEmpty } }
-
         let hiddenGroupIDs = status == .all ? [] : [RemoteTriageFeature.snoozedGroupID, RemoteTriageFeature.doneGroupID]
-        let matches = { (session: RemoteSession) in
-            status.matches(session) && (query.isEmpty || [session.title, session.folder, session.branch ?? ""].contains { $0.localizedStandardContains(query) })
+        let projects = macs.projects
+        let projectIDs = Set(projects.map(\.id))
+        let projectGroup = RemoteGroup(id: ListedProject.groupID, title: "Projects", sessions: projects.filter { matches($0.session, project: $0.project) }.map(\.session))
+        let groups = macs.groups.filter { !hiddenGroupIDs.contains($0.id) }.map { group in
+            RemoteGroup(id: group.id, title: group.title, sessions: group.sessions.filter { !projectIDs.contains($0.id) && matches($0) }, isCollapsed: group.isCollapsed, visibleCount: group.visibleCount)
         }
-        return macs.groups.compactMap { group in
-            guard !hiddenGroupIDs.contains(group.id) else { return nil }
+        return ([projectGroup] + groups).filter { !$0.sessions.isEmpty }
+    }
 
-            let sessions = group.sessions.filter(matches)
-            guard !sessions.isEmpty else { return nil }
-
-            return RemoteGroup(id: group.id, title: group.title, sessions: sessions, isCollapsed: group.isCollapsed, visibleCount: group.visibleCount)
-        }
+    private func matches(_ session: RemoteSession, project: RemoteProject? = nil) -> Bool {
+        let hasStatus = status.matches(session) || status == .needsYou && project?.needsYou == true
+        return hasStatus && (query.isEmpty || [project?.name ?? "", session.title, session.folder, session.branch ?? ""].contains { $0.localizedStandardContains(query) })
     }
 }
 
@@ -550,6 +549,7 @@ struct SessionRow: View {
     static let inset = margin + 14
 
     let session: RemoteSession
+    let project: RemoteProject?
     let macName: String?
     let isAway: Bool
     let groupID: String
@@ -564,8 +564,10 @@ struct SessionRow: View {
     @Environment(RemoteMacs.self) private var macs
     @State private var isShowingPullRequest = false
     @State private var moveTarget: RemoteClient?
+    @State private var isConfirmingRemoval = false
 
     var body: some View {
+        let hasSession = project == nil || project?.sessionID != nil
         let toggleRead = session.isUnread == true ? RemoteSessionAction.markRead : .markUnread
         let toggleRule = isPinned ? RemoteSessionAction.unpin : .pin
         let agent = (session.agent ?? .legacyClaude).name
@@ -574,10 +576,12 @@ struct SessionRow: View {
         let canMarkDone = !["busy", "waiting"].contains(session.status)
         let isSnoozed = groupID == RemoteTriageFeature.snoozedGroupID
         let toggleFlag = session.isFlagged == true ? RemoteSessionAction.unflag : .flag
-        let isCard = ["active", "recent:active"].contains(groupID)
+        let isCard = ["active", "recent:active", ListedProject.groupID].contains(groupID)
+        let moving = macs.moving[session.id].map { Text("Moving to \($0.target.mac.name)…") }
+        let starting = project.flatMap { $0.id == macs.startingProject ? Text("Starting…") : nil }
 
         Button(action: open) {
-            SessionRowLabel(session: session, macName: macName, movingTo: macs.moving[session.id]?.target.mac.name, isAway: isAway, isChild: isChild)
+            SessionRowLabel(session: session, project: project, macName: macName, progress: moving ?? starting, isAway: isAway, isChild: isChild)
                 .contentShape(.rect)
                 .hoverEffect()
         }
@@ -590,43 +594,61 @@ struct SessionRow: View {
                 .padding(.vertical, isCard ? 2 : 0)
                 .padding(.horizontal, Self.margin)
         )
-        .accessibilityValue("\(agent)\(session.isOpen ? ", Open on Mac" : "")\(isAway ? ", Mac not reachable" : "")")
-        .accessibilityHint("Opens the session")
+        .accessibilityValue("\(project == nil ? agent : "Project")\(session.isOpen ? ", Open on Mac" : "")\(isAway ? ", Mac not reachable" : "")")
+        .accessibilityHint(project == nil ? "Opens the session" : "Opens the project")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .swipeActions(edge: .leading) {
-            Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
-                .tint(.yellow)
-            if hasTriage {
+            if project == nil {
+                Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
+                    .tint(.yellow)
+            }
+            if hasTriage, hasSession {
                 Button(session.isFlagged == true ? "Unflag" : "Flag", systemImage: session.isFlagged == true ? "flag.slash" : "flag") { perform(toggleFlag) }
                     .tint(.orange)
             }
         }
         .swipeActions(edge: .trailing) {
-            if isDone, hasTriage {
+            if project != nil {
+                Button("Remove Project", systemImage: "trash") { isConfirmingRemoval = true }
+                    .tint(.red)
+            } else if isDone, hasTriage {
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
                     .tint(.green)
             } else if canMarkDone {
                 Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
                     .tint(.green)
             }
-            Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
-                .tint(.blue)
+            if hasSession {
+                Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
+                    .tint(.blue)
+            }
         }
         .sheet(isPresented: $isShowingPullRequest) {
             PullRequestSheet(sessionID: session.id)
         }
         .modifier(MoveConfirmation(sessionID: session.id, target: $moveTarget))
+        .confirmationDialog("Remove this project from Berth?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+            Button("Remove Project", role: .destructive, action: removeProject)
+        } message: {
+            Text("The folder and its sessions stay on \(client.mac.name).")
+        }
         .contextMenu {
-            Button("Open on \(macName ?? "Mac")", systemImage: "macbook") { perform(.show) }
-            MoveButtons(sessionID: session.id, target: $moveTarget)
+            if hasSession {
+                Button("Open on \(macName ?? "Mac")", systemImage: "macbook") { perform(.show) }
+            }
+            if project == nil { MoveButtons(sessionID: session.id, target: $moveTarget) }
             if session.question != nil { Button("Dismiss Question", systemImage: "xmark.circle") { perform(.dismissQuestion) } }
-            Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
-            Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
-            if hasTriage {
+            if project == nil {
+                Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") { perform(toggleRule) }
+            }
+            if hasSession {
+                Button(session.isUnread == true ? "Mark as Read" : "Mark as Unread", systemImage: session.isUnread == true ? "envelope.open" : "envelope.badge") { perform(toggleRead) }
+            }
+            if hasTriage, hasSession {
                 Button(session.isFlagged == true ? "Unflag" : "Flag", systemImage: session.isFlagged == true ? "flag.slash" : "flag") { perform(toggleFlag) }
                 if isSnoozed {
                     Button("Unsnooze", systemImage: "moon.zzz.fill") { perform(.unsnooze) }
-                } else if !isDone {
+                } else if !isDone, project == nil {
                     Menu("Snooze", systemImage: "moon.zzz") {
                         Button("1 Hour") { perform(.snoozeOneHour) }
                         Button("Tomorrow") { perform(.snoozeTomorrow) }
@@ -646,7 +668,10 @@ struct SessionRow: View {
                     Text("Expires \(watch.expiresAt, format: .relative(presentation: .named))")
                 }
             }
-            if isDone, hasTriage {
+            if project != nil {
+                Divider()
+                Button("Remove Project…", systemImage: "trash", role: .destructive) { isConfirmingRemoval = true }
+            } else if isDone, hasTriage {
                 Divider()
                 Button("Mark as Not Done", systemImage: "arrow.uturn.backward") { perform(.unarchive) }
             } else if canMarkDone {
@@ -654,7 +679,7 @@ struct SessionRow: View {
                 Button("Mark as Done", systemImage: "checkmark") { perform(.archive) }
             }
         } preview: {
-            SessionPreview(session: session, macName: macName)
+            SessionPreview(session: session, title: project?.name ?? session.title, macName: macName)
         }
     }
 
@@ -662,15 +687,24 @@ struct SessionRow: View {
         didAct(action)
         client.send(.session(sessionID: session.id, action: action))
     }
+
+    private func removeProject() {
+        guard let project else { return }
+
+        Task {
+            if let failure = await client.askAboutProject({ .removeProject(request: $0, project: project.id) }) { client.notice = failure }
+        }
+    }
 }
 
 private struct SessionPreview: View {
     let session: RemoteSession
+    let title: String
     let macName: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(session.title)
+            Text(title)
                 .font(.headline)
             Text(session.folder)
                 .font(.footnote)
@@ -702,8 +736,9 @@ private struct SessionPreview: View {
 
 private struct SessionRowLabel: View {
     let session: RemoteSession
+    let project: RemoteProject?
     let macName: String?
-    let movingTo: String?
+    let progress: Text?
     let isAway: Bool
     let isChild: Bool
 
@@ -714,27 +749,36 @@ private struct SessionRowLabel: View {
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
         let repo = Text(verbatim: URL(filePath: session.folder).lastPathComponent).foregroundStyle(.tertiary)
         let delegates = session.waitingChildren.flatMap { $0 > 0 ? Text("^[\($0) delegate](inflect: true) waiting for you").foregroundStyle(Color.orange) : nil }
-        let detail = movingTo.map { Text("Moving to \($0)…").foregroundStyle(Color.secondary) }
-            ?? session.line.map { Text(verbatim: $0).foregroundStyle(session.needsYou ? Color.orange : Color.secondary) }
-            ?? delegates
-            ?? session.branch.map { Text(verbatim: $0).foregroundStyle(Color(SyntaxPalette.branch)) }
+        let line = session.line.map { Text(verbatim: $0).foregroundStyle(session.needsYou ? Color.orange : Color.secondary) }
+        let question = project?.decisions.first.map { Text(verbatim: $0).foregroundStyle(Color.orange) }
+        let detail = progress?.foregroundStyle(Color.secondary) ?? (session.needsYou ? line : nil) ?? question ?? line ?? delegates
+        let hasSession = project == nil || project?.sessionID != nil
+        let summary = if let project {
+            detail ?? Text(verbatim: project.tasks.isEmpty ? (project.folder ?? "").replacing(/^\/Users\/[^\/]+/, with: "~") : "\(project.tasks.count { $0.state == .done }) of \(project.tasks.count) tasks done").foregroundStyle(Color.secondary)
+        } else if let detail = detail ?? session.branch.map({ Text(verbatim: $0).foregroundStyle(Color(SyntaxPalette.branch)) }) {
+            Text("\(repo)  \(detail)")
+        } else {
+            repo
+        }
+
+        let detailLayout = isAccessibility ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
 
         HStack(alignment: .top, spacing: 10) {
-            SessionMark(session: session)
+            SessionMark(session: session, project: project)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(session.title)
+                    Text(project?.name ?? session.title)
                         .font(.body.weight(session.isUnread == true ? .semibold : .regular))
                         .foregroundStyle(Color.primary)
                         .lineLimit(isAccessibility ? 2 : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !isAccessibility { SessionGlyphs(session: session) }
+                    if !isAccessibility, hasSession { SessionGlyphs(session: session) }
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(detail.map { "\(repo)  \($0)" } ?? "\(repo)")
+                detailLayout {
+                    summary
                         .font(.subheadline)
                         .lineLimit(isAccessibility ? 3 : 1)
-                        .truncationMode(session.line == nil ? .middle : .tail)
+                        .truncationMode(session.line == nil && project == nil ? .middle : .tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let macName {
                         Text(macName)
@@ -745,7 +789,7 @@ private struct SessionRowLabel: View {
                             .accessibilityLabel("On \(macName)")
                     }
                 }
-                if isAccessibility { SessionGlyphs(session: session) }
+                if isAccessibility, hasSession { SessionGlyphs(session: session) }
             }
         }
         .padding(.vertical, 9)
@@ -786,6 +830,7 @@ private struct SessionGlyphs: View {
 
 private struct SessionMark: View {
     let session: RemoteSession
+    let project: RemoteProject?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var size = 28.0
@@ -793,41 +838,50 @@ private struct SessionMark: View {
     var body: some View {
         let agent = session.agent ?? .legacyClaude
         let ring = ring
-        let tint = Color(SyntaxPalette.agent(agent.asset))
+        let tint = project == nil ? Color(SyntaxPalette.agent(agent.asset)) : .primary
+        let iconSize = size * (project == nil ? 0.5 : 0.56)
 
-        Image(agent.asset)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size * 0.5, height: size * 0.5)
-            .foregroundStyle(tint.opacity(ring != nil || session.isOpen ? 1 : 0.55))
-            .frame(width: size * 0.78, height: size * 0.78)
-            .background(tint.opacity(0.1), in: .circle)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-            .overlay {
-                if let ring {
-                    Circle()
-                        .strokeBorder(ring.color, lineWidth: size / 12)
-                        .phaseAnimator(ring.breathes && !reduceMotion ? [1, 0.2] : [1]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 2) }
-                        .accessibilityLabel(ring.label)
-                        .accessibilityValue(session.turnError ?? "")
-                }
+        Group {
+            if project == nil {
+                Image(decorative: agent.asset)
+                    .renderingMode(.template)
+                    .resizable()
+            } else {
+                Image(systemName: "folder")
+                    .resizable()
+                    .accessibilityHidden(true)
             }
-            .overlay(alignment: .topTrailing) {
-                if session.isUnread == true {
-                    Circle()
-                        .fill(Color.blue)
-                        .frame(width: size * 0.36, height: size * 0.36)
-                        .offset(x: size * 0.08, y: size * -0.08)
-                        .accessibilityLabel("Unread")
-                }
+        }
+        .scaledToFit()
+        .frame(width: iconSize, height: iconSize)
+        .foregroundStyle(tint.opacity(ring != nil || session.isOpen ? 1 : 0.55))
+        .frame(width: size * 0.78, height: size * 0.78)
+        .background(tint.opacity(0.1), in: .circle)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+        .overlay {
+            if let ring {
+                Circle()
+                    .strokeBorder(ring.color, lineWidth: size / 12)
+                    .phaseAnimator(ring.breathes && !reduceMotion ? [1, 0.2] : [1]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 2) }
+                    .accessibilityLabel(ring.label)
+                    .accessibilityValue(session.turnError ?? "")
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            if session.isUnread == true {
+                Circle()
+                    .fill(Color.blue)
+                    .frame(width: size * 0.36, height: size * 0.36)
+                    .offset(x: size * 0.08, y: size * -0.08)
+                    .accessibilityLabel("Unread")
+            }
+        }
     }
 
     private var ring: (color: Color, label: LocalizedStringKey, breathes: Bool)? {
         if session.turnError != nil { return (.orange, "Stopped with an error", false) }
-        if session.needsYou { return (.orange, "Needs you", false) }
+        if session.needsYou || project?.needsYou == true { return (.orange, "Needs you", false) }
         if session.isCompacting == true { return (.blue, "Compacting", true) }
         if session.status == "busy" { return (.green, "Working", true) }
         if session.status == "shell" { return (.pink, "Background task running", false) }
@@ -877,161 +931,5 @@ struct AgeText: View {
         if seconds < 86_400 { return "\(seconds / 3600)h" }
         if seconds < 7 * 86_400 { return "\(seconds / 86_400)d" }
         return "\(seconds / (7 * 86_400))w"
-    }
-}
-
-private struct NewSessionSheet: View {
-    @Environment(RemoteMacs.self) private var macs
-    @AppStorage("newSessionMac") private var macID = ""
-
-    var body: some View {
-        let clients = macs.clients.filter(\.canStartSession)
-        if let client = clients.first(where: { $0.mac.id == macID }) ?? clients.first(where: { $0 === macs.primary }) ?? clients.first ?? macs.primary {
-            NewSessionView(macs: clients.map(\.mac), macID: Binding { client.mac.id } set: { macID = $0 })
-                .environment(client)
-        }
-    }
-}
-
-private struct NewSessionView: View {
-    let macs: [RemoteMac]
-    @Binding var macID: RemoteMac.ID
-
-    @Environment(RemoteClient.self) private var client
-    @Environment(\.dismiss) private var dismiss
-    @State private var folder = ""
-    @State private var prompt = ""
-    @State private var agentID: String?
-    @State private var modelChoice: [String: String] = [:]
-    @State private var effortChoice: [String: String] = [:]
-    @State private var usesWorktree = false
-
-    private var agent: RemoteLaunchAgent? {
-        guard let options = client.launchOptions else { return nil }
-
-        return options.agents.first { $0.id == agentID } ?? options.agents.first { $0.id == options.defaultAgent } ?? options.agents.first
-    }
-
-    private var model: String {
-        guard let agent else { return "" }
-
-        return modelChoice[agent.id] ?? agent.defaultModel ?? ""
-    }
-
-    private var efforts: [String] {
-        guard let models = agent?.models else { return [] }
-
-        return models.first { $0.slug == model }?.efforts ?? models.flatMap(\.efforts).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-    }
-
-    private var effort: String {
-        guard let agent, let chosen = effortChoice[agent.id] ?? agent.defaultEffort, efforts.contains(chosen) else { return "" }
-
-        return chosen
-    }
-
-    private var offersWorktree: Bool {
-        agent?.worktreeFolders.contains(folder) == true
-    }
-
-    var body: some View {
-        NavigationStack {
-            sessionForm
-                .navigationTitle("New Session")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                            .keyboardShortcut(.cancelAction)
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Start", action: start)
-                            .disabled(folder.isEmpty || agent?.needsPrompt == true && prompt.allSatisfy(\.isWhitespace))
-                    }
-                }
-                .onChange(of: macID, initial: true) { client.loadLaunchOptions() }
-                .onChange(of: client.folders, initial: true) {
-                    if !client.folders.contains(folder) { folder = client.folders.first ?? "" }
-                }
-                .onChange(of: client.launchOptions, initial: true) {
-                    usesWorktree = client.launchOptions?.startsInWorktree ?? false
-                }
-        }
-    }
-
-    private var sessionForm: some View {
-        Form {
-            if macs.count > 1 {
-                Section {
-                    Picker("Mac", selection: $macID) {
-                        ForEach(macs) { Text($0.name).tag($0.id) }
-                    }
-                }
-            }
-            if let options = client.launchOptions, options.agents.count > 1 {
-                Section {
-                    Picker("Agent", selection: Binding(get: { agent?.id ?? "" }, set: { agentID = $0 })) {
-                        ForEach(options.agents) { Text($0.name).tag($0.id) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                } header: {
-                    Text("Agent")
-                }
-            }
-            if let agent, let models = agent.models, !models.isEmpty {
-                Section {
-                    Picker("Model", selection: Binding(get: { model }, set: { modelChoice[agent.id] = $0 })) {
-                        Text("Default").tag("")
-                        ForEach(models) { Text($0.title).tag($0.slug) }
-                    }
-                    if !efforts.isEmpty {
-                        Picker("Effort", selection: Binding(get: { effort }, set: { effortChoice[agent.id] = $0 })) {
-                            Text("Default").tag("")
-                            ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
-                        }
-                    }
-                } footer: {
-                    Text("Starts from the defaults set on your Mac. Changes apply to this session only.")
-                }
-            }
-            Picker("Folder", selection: $folder) {
-                ForEach(client.folders, id: \.self) { folder in
-                    VStack(alignment: .leading) {
-                        Text(URL(filePath: folder).lastPathComponent)
-                        Text(folder)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .monospaced()
-                    .tag(folder)
-                }
-            }
-            .pickerStyle(.navigationLink)
-            if offersWorktree {
-                Section {
-                    Toggle("Worktree", isOn: $usesWorktree)
-                } footer: {
-                    Text("A worktree gets its own branch. Turn it off to work in the main checkout.")
-                }
-            }
-            Section {
-                TextField("What should \(agent?.name ?? "Claude") do?", text: $prompt, axis: .vertical)
-                    .lineLimit(3...8)
-            } footer: {
-                if let agent, agent.needsPrompt == true { Text("\(agent.name) starts with your first message.") }
-            }
-        }
-    }
-
-    private func start() {
-        guard let agent else {
-            client.send(.newSession(folder: folder, prompt: prompt))
-            return dismiss()
-        }
-
-        let checkout: RemoteCheckout? = offersWorktree ? (usesWorktree ? .worktree : .main) : nil
-        client.send(.startSession(RemoteSessionStart(folder: folder, prompt: prompt, agent: agent.id, checkout: checkout, model: model.isEmpty ? nil : model, effort: effort.isEmpty ? nil : effort)))
-        dismiss()
     }
 }

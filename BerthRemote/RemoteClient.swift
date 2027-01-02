@@ -161,8 +161,6 @@ final class RemoteClient {
             guard state != .connected else { return }
 
             if case let .disconnected(reason?) = state { reportBlocked(reason) }
-            for id in pendingProjects.keys { projectErrors[id] = "Connection lost. Check the session before sending again." }
-            pendingProjects = [:]
             for request in projectRequests.values { request.resume(returning: "Connection lost. Check the projects before you try again.") }
             projectRequests = [:]
             activity = [:]
@@ -190,9 +188,6 @@ final class RemoteClient {
     }
 
     private(set) var projects: [RemoteProject] = []
-    var projectDrafts: [UUID: String] = [:]
-    private(set) var pendingProjects: [UUID: UUID] = [:]
-    private(set) var projectErrors: [UUID: String] = [:]
     @ObservationIgnored private var projectRequests: [UUID: CheckedContinuation<String?, Never>] = [:]
     private(set) var groups: [RemoteGroup] = []
     private(set) var folders: [String] = []
@@ -341,6 +336,7 @@ final class RemoteClient {
     static let isDemo = UserDefaults.standard.bool(forKey: "snapshotDemo") || demoSectionsFile != nil
     static let showsDemoNewSession = UserDefaults.standard.bool(forKey: "snapshotDemoNewSession")
     static let showsDemoNewProject = UserDefaults.standard.bool(forKey: "snapshotDemoNewProject")
+    private static let showsDemoProjects = UserDefaults.standard.bool(forKey: "snapshotDemoProjects")
     static let showsDemoList = UserDefaults.standard.bool(forKey: "snapshotDemoList") || demoSectionsFile != nil
 
     static let demoMacs: [RemoteMac] = {
@@ -358,13 +354,16 @@ final class RemoteClient {
         let now = Date.now
         features = [RemoteTriageFeature.name, RemoteLaunchOptions.feature, RemoteProjectFeature.name]
         folders = ["/Projects/harbor-log", "/Projects/lighthouse"]
+        if Self.showsDemoProjects {
+            projects = [RemoteProject(id: UUID(), name: "Lighthouse", sessionID: "mini-idle", decisions: [], tasks: [ProjectTask(id: "lamps", state: .todo, title: "Replace the lamp schedule")], waiting: false, folder: "/Projects/lighthouse", agent: "claude")]
+        }
         launchOptions = RemoteLaunchOptions(agents: [RemoteLaunchAgent(id: "claude", name: "Claude", asset: "HarnessClaude", worktreeFolders: [])], defaultAgent: "claude", startsInWorktree: false)
         groups = [
             RemoteGroup(id: "working", title: "Working", sessions: [
                 RemoteSession(id: "mini-busy", title: "Run the nightly import", folder: "/Projects/lighthouse", branch: "feature/nightly-import", lastActivity: now.addingTimeInterval(-60), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-60)),
             ]),
             RemoteGroup(id: "recent:today", title: "Today", sessions: [
-                RemoteSession(id: "mini-idle", title: "Move the backups to the new disk", folder: "/Projects/lighthouse", branch: "main", lastActivity: now.addingTimeInterval(-10 * 60), status: "idle", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false),
+                RemoteSession(id: "mini-idle", title: "Move the backups to the new disk", folder: "/Projects/lighthouse", branch: "main", lastActivity: now.addingTimeInterval(-10 * 60), status: "idle", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, line: Self.showsDemoProjects ? "The backups run on the new disk now." : nil),
             ]),
         ]
         state = UserDefaults.standard.string(forKey: "snapshotDemoMacs") == "away" ? .reconnecting : .connected
@@ -374,26 +373,32 @@ final class RemoteClient {
         defer { RemoteMacs.shared.sessionsChanged(of: self) }
         guard mac == Self.demoMacs.first else { return seedSecondDemoMac() }
 
-        if UserDefaults.standard.bool(forKey: "snapshotDemoProjects") {
+        if Self.showsDemoProjects {
             projects = [
                 RemoteProject(id: UUID(), name: "Commerce", sessionID: "demo", decisions: ["Keep the old export endpoint for one more release? Two clients still use it."], tasks: [
-                    ProjectTask(id: "web", state: .doing, title: "Verify web export", pullRequests: [RemotePullRequest(number: 42, state: "Open", url: URL(string: "https://github.com/alder-labs/web-export/pull/42")!, checks: "failed")]),
+                    ProjectTask(id: "web", state: .doing, title: "Verify web export", pullRequests: [RemotePullRequest(number: 142, state: "Open", url: URL(string: "https://github.com/acme/fieldnotes/pull/142")!, checks: "failed")]),
                     ProjectTask(id: "clients", state: .blocked, title: "Retire the old endpoint"),
-                    ProjectTask(id: "api", state: .done, title: "Update billing API", pullRequests: [RemotePullRequest(number: 18, state: "Merged", url: URL(string: "https://github.com/alder-labs/billing-api/pull/18")!)]),
-                ], waiting: false, folder: "/Projects", agent: "claude"),
+                    ProjectTask(id: "docs", state: .todo, title: "Describe the new export in the handbook"),
+                    ProjectTask(id: "api", state: .done, title: "Update billing API", pullRequests: [RemotePullRequest(number: 83, state: "Merged", url: URL(string: "https://github.com/acme/tidewater/pull/83")!)]),
+                ], waiting: false, folder: "/Projects/commerce", agent: "claude"),
+                RemoteProject(id: UUID(), name: "Harbor", sessionID: "demo-harbor", decisions: [], tasks: [
+                    ProjectTask(id: "berths", state: .doing, title: "Number the new berths"),
+                    ProjectTask(id: "log", state: .done, title: "Print the harbor log"),
+                ], waiting: false, folder: "/Projects/harbor", agent: "claude"),
+                RemoteProject(id: UUID(), name: "Tidewater", sessionID: nil, decisions: [], tasks: [], waiting: false, folder: "/Projects/tidewater", agent: "codex"),
             ]
         }
 
         state = UserDefaults.standard.bool(forKey: "snapshotDemoReconnecting") ? .reconnecting : .connected
         features = [RemoteTriageFeature.name, RemoteTaskDetail.feature, RemoteSubagentTranscriptFeature.name, RemotePullRequestDiffFeature.name, RemotePullRequestUnlinkFeature.name, RemoteSessionScopesFeature.name, RemotePushPreferencesFeature.name, RemoteInbox.feature, RemoteItemFeature.name]
-        if UserDefaults.standard.bool(forKey: "snapshotDemoProjects") { features.append(RemoteProjectFeature.name) }
+        if Self.showsDemoProjects { features += [RemoteProjectFeature.name, RemoteChangesFeature.name] }
         if UserDefaults.standard.bool(forKey: "snapshotSignIn") {
             features.append(RemoteBrowserHandoffFeature.name)
             browserTabs["demo"] = [RemoteBrowserTab(id: "tab1", title: "Sign in to Acme", url: "https://example.com/login")]
             signIn = BrowserSignIn(sessionID: "demo", tabID: "tab1", url: URL(string: "https://example.com/login")!, title: "Sign in to Acme")
         }
-        if Self.showsDemoNewSession || Self.showsDemoNewProject {
-            let folders = ["/Projects/fieldnotes", "/Projects/atlas-api", "/Projects/tidewater"]
+        if Self.showsDemoNewSession || Self.showsDemoNewProject || Self.showsDemoProjects {
+            let folders = ["/Projects/fieldnotes", "/Projects/atlas-api", "/Projects/tidewater"] + (Self.showsDemoNewProject ? ["/private/tmp/scratch", "/Projects/fieldnotes/.build"] : [])
             self.folders = folders
             features.append(RemoteLaunchOptions.feature)
             launchOptions = RemoteLaunchOptions(
@@ -749,6 +754,7 @@ final class RemoteClient {
             RemoteSession(id: "demo-waiting", title: "Repair the import checks", folder: fieldnotes, branch: "fix/import-checks", lastActivity: waitingSince, status: "waiting", waitingFor: "permission", waitingSince: waitingSince.timeIntervalSince1970, isOpen: true, isLocked: false, pullRequest: RemotePullRequest(number: 142, state: "Open", url: pullRequests.appending(path: "fieldnotes/pull/142"), checks: "failed")),
         ]
         let working = [
+            RemoteSession(id: "demo-harbor", title: "Coordinate the harbor release", folder: "/Projects/harbor", branch: nil, lastActivity: now.addingTimeInterval(-60), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-60), line: "Handing the berth numbers to a delegate"),
             RemoteSession(id: "demo-busy-index", title: "Rebuild the index", folder: atlasAPI, branch: "fix/rebuild-index", lastActivity: now.addingTimeInterval(-4), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, turnStartedAt: now.addingTimeInterval(-4), waitingChildren: 1),
             RemoteSession(id: "demo-busy-charts", title: "Update the tide charts", folder: tidewater, branch: "feature/tide-charts", lastActivity: now.addingTimeInterval(-3 * 60), status: "busy", waitingFor: nil, waitingSince: nil, isOpen: true, isLocked: false, pullRequest: RemotePullRequest(number: 93, state: "Open", url: pullRequests.appending(path: "tidewater/pull/93"), checks: "running"), turnStartedAt: now.addingTimeInterval(-3 * 60)),
         ]
@@ -784,7 +790,7 @@ final class RemoteClient {
             RemoteSession(id: "demo-done", title: "Ship the harbor log export", folder: harborLog, branch: "feature/export", lastActivity: yesterday, status: nil, waitingFor: nil, waitingSince: nil, isOpen: false, isLocked: false, pullRequest: RemotePullRequest(number: 25, state: "Merged", url: pullRequests.appending(path: "harbor-log/pull/25")), isFlagged: true),
         ]
         return [
-            RemoteGroup(id: "active", title: "Active", sessions: waiting + working),
+            RemoteGroup(id: "active", title: "Active", sessions: waiting + (Self.showsDemoProjects ? working : Array(working.dropFirst()))),
             RemoteGroup(id: "unread", title: "Unread", sessions: unread),
             RemoteGroup(id: "pinned", title: "Pinned", sessions: pinned),
             RemoteGroup(id: "recent:today", title: "Today", sessions: today, isCollapsed: false, visibleCount: 6),
@@ -1162,6 +1168,7 @@ final class RemoteClient {
             apply(reply)
             return true
         }
+        if Self.isDemo, answerDemoProject(message) { return true }
         if Self.isDemo, case .setting = message, UserDefaults.standard.bool(forKey: "snapshotDemoRefuseModel") {
             notice = "The Mac refused the change"
             return true
@@ -1173,38 +1180,8 @@ final class RemoteClient {
         return true
     }
 
-    func sendProjectDraft(_ id: UUID) {
-        guard pendingProjects[id] == nil, let draft = projectDrafts[id] else { return }
-
-        let request = UUID()
-        guard send(.projectPrompt(project: id, request: request, text: draft)) else {
-            projectErrors[id] = "Reconnect to send this message."
-            return
-        }
-
-        pendingProjects[id] = request
-        projectErrors[id] = nil
-        Task {
-            try? await Task.sleep(for: .seconds(45))
-            guard pendingProjects[id] == request else { return }
-
-            pendingProjects[id] = nil
-            projectErrors[id] = "No confirmation. Check the session before sending again."
-        }
-    }
-
     /// Returns why the Mac didn't do it.
-    func createProject(in folder: String, agent: String) async -> String? {
-        await changeProjects { .createProject(request: $0, folder: folder, agent: agent) }
-    }
-
-    func removeProject(_ id: UUID) async -> Bool {
-        let error = await changeProjects { .removeProject(request: $0, project: id) }
-        projectErrors[id] = error
-        return error == nil
-    }
-
-    private func changeProjects(_ message: (_ request: UUID) -> RemoteClientMessage) async -> String? {
+    func askAboutProject(_ message: (_ request: UUID) -> RemoteClientMessage) async -> String? {
         let request = UUID()
         guard send(message(request)) else { return "Reconnect to \(mac.name) and try again." }
 
@@ -1449,12 +1426,7 @@ final class RemoteClient {
         if let failure = message.failure { reportBlocked(failure) }
         switch message {
         case let .projectResult(request, error):
-            if let continuation = projectRequests.removeValue(forKey: request) { return continuation.resume(returning: error) }
-            guard let project = pendingProjects.first(where: { $0.value == request })?.key else { return }
-
-            pendingProjects[project] = nil
-            projectErrors[project] = error
-            if error == nil { projectDrafts[project] = nil }
+            projectRequests.removeValue(forKey: request)?.resume(returning: error)
 
         case let .sessions(groups, folders, features, projects):
             self.projects = projects ?? []

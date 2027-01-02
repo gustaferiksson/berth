@@ -62,7 +62,7 @@ private struct ProjectTaskSections: View {
         let open = tasks.filter { $0.state != .done }
         let completed = tasks.filter { $0.state == .done }
         if !questions.isEmpty {
-            SidebarSection(title: "Needs You", help: "Show or hide open questions", count: questions.count, tint: theme.needsYou, isExpanded: $showsQuestions) {
+            SidebarSection(title: "Needs You", help: "Show or hide open questions", count: questions.count, isExpanded: $showsQuestions) {
                 ForEach(questions, id: \.self) { question in
                     HStack(alignment: .top, spacing: 9) {
                         TaskTile(symbol: "questionmark", tint: theme.needsYou)

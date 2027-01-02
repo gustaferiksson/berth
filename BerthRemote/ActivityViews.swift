@@ -55,6 +55,7 @@ struct RunningSheet: View {
     @State private var path: [String]
     @State private var detent = PresentationDetent.medium
     @State private var stopping: RemoteTask?
+    @State private var openedPullRequest: ProjectPullRequest?
 
     init(sessionID: String, taskID: String? = nil) {
         self.sessionID = sessionID
@@ -65,27 +66,46 @@ struct RunningSheet: View {
 
     var body: some View {
         let tasks = client.activity[sessionID]?.tasks ?? []
+        let project = client.projects.first { $0.sessionID == sessionID }
         let canStop = client.features.contains(RemoteTaskStopFeature.name)
 
         NavigationStack(path: $path) {
-            List(tasks) { task in
-                NavigationLink(value: task.id) {
-                    TaskRow(task: task)
-                }
-                .swipeActions {
-                    if canStop {
-                        Button(task.stopTitle, systemImage: "stop.fill") { stopping = task }
-                            .tint(.red)
+            List {
+                if let project {
+                    ProjectTaskList(tasks: project.tasks, decisions: project.decisions) { pullRequest in
+                        ProjectPullRequestRow(pullRequest: pullRequest) { openedPullRequest = $0 }
                     }
+                }
+                Section {
+                    ForEach(tasks) { task in
+                        NavigationLink(value: task.id) {
+                            TaskRow(task: task)
+                        }
+                        .swipeActions {
+                            if canStop {
+                                Button(task.stopTitle, systemImage: "stop.fill") { stopping = task }
+                                    .tint(.red)
+                            }
+                        }
+                    }
+                } header: {
+                    if project != nil, !tasks.isEmpty { Text("Running") }
                 }
             }
             .stopConfirmation($stopping) { client.stopTask($0.id, in: sessionID) }
             .overlay {
-                if tasks.isEmpty {
+                if let project {
+                    if tasks.isEmpty, project.tasks.isEmpty, project.decisions.isEmpty {
+                        ContentUnavailableView("No Tasks Yet", systemImage: "checklist", description: Text("The tasks and questions of \(project.name) show here."))
+                    }
+                } else if tasks.isEmpty {
                     ContentUnavailableView("Nothing Running", systemImage: "checkmark.circle", description: Text("Subagents, background shells and monitors show here while they run."))
                 }
             }
-            .navigationTitle("Running")
+            .navigationTitle(project == nil ? "Running" : "Tasks")
+            .navigationDestination(item: $openedPullRequest) { opened in
+                ItemDetailView(repository: opened.repository, number: opened.number, title: "Pull Request #\(String(opened.number))") { dismiss() }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { taskID in
                 TaskDetailView(sessionID: sessionID, taskID: taskID)
@@ -101,8 +121,8 @@ struct RunningSheet: View {
         #if DEBUG
         .onAppear { if UserDefaults.standard.bool(forKey: "snapshotStopConfirm"), path.isEmpty { stopping = tasks.first } }
         #endif
-        .onChange(of: path.isEmpty) { _, isEmpty in
-            if !isEmpty { detent = .large }
+        .onChange(of: path.isEmpty && openedPullRequest == nil) { _, isRoot in
+            if !isRoot { detent = .large }
         }
     }
 }
