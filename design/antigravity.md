@@ -12,6 +12,8 @@ The index scans the transcript incrementally (cached per conversation by byte of
 
 Settings > Agents > Antigravity uses `antigravityEnabled` (off by default). `antigravitySessionIDs` keeps the listed ids while it is off so sidebar state survives. For snapshots, pass `-antigravityEnabled YES` with `CFFIXED_USER_HOME` pointing at a temp home containing the fixture under `.gemini/antigravity-cli`. The normal index reads it when fixture flags do not replace the scan.
 
+Instructions: agy never shows the model an MCP server's `instructions`, nor its tool descriptions before it looks for a tool. A SessionStart hook that prints `injectSteps` with a `systemMessage` does reach it, as a `SYSTEM_MESSAGE` step and not as `USER_INPUT`. The hook doesn't run again on a resume, but the message stays in the conversation. A project's orchestrator gets its instructions this way (flows-terminals.md). Verified on 1.6.7.
+
 ## Conversation view
 
 `AntigravityTranscript.read` streams complete JSONL lines from the transcript. `USER_INPUT` supplies the text inside `<USER_REQUEST>` and `PLANNER_RESPONSE` supplies replies and tool calls. Each call in a parallel batch pairs with the `GENERIC` result whose step index is the planner's step index plus the call's one-based position. The adapter shows reads, edits, writes, command output and web searches.

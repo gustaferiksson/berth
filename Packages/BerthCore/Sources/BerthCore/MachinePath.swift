@@ -1,7 +1,7 @@
 import Foundation
 
 /// A path on another Mac, written so that it never matches a folder on this one.
-public enum MachinePath {
+public nonisolated enum MachinePath {
     private static let marker = "/@"
 
     public static func wrapped(_ path: String, on machine: String) -> String {

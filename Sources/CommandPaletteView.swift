@@ -18,7 +18,7 @@ enum PaletteContext: String {
             self = .browser
         } else if store.isSidebarListFocused || store.isSidebarFilterFocused, let item {
             switch item {
-            case .session, .task: self = .session
+            case .session, .task, .project: self = .session
             case let .tab(id): self = store.tabs.contains { $0.id == id && $0.kind == .claude } ? .session : .terminal
             }
         } else if responder is ComposerTextView || responder is ConversationNSTextView || store.isConversationTranscriptFocused {

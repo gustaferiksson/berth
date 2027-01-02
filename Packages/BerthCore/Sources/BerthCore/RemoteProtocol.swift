@@ -287,13 +287,21 @@ public struct RemoteProject: Codable, Hashable, Identifiable, Sendable {
 
 public nonisolated enum RemoteProjectFeature {
     public static let name = "projects"
+    /// The Mac answers `openProject` and starts the session of a project as soon as it is created.
+    public static let openName = "projectOpening"
 
-    /// The folders that hold the known ones, those holding most first, and then the known ones.
+    /// The folders that hold several known ones, those holding most first, then the known ones and the folders that hold one. Leaves out temporary and hidden folders.
     public static func suggestedFolders(from known: [String]) -> [String] {
-        let parents = known.map { ($0 as NSString).deletingLastPathComponent }.filter { !["", "/", "/Users"].contains($0) }
-        let counts = Dictionary(parents.map { ($0, 1) }, uniquingKeysWith: +)
         var seen = Set<String>()
-        return (parents.sorted { counts[$0, default: 0] > counts[$1, default: 0] } + known).filter { seen.insert($0).inserted }
+        let lasting = known.filter { path in
+            let names = MachinePath.unwrapped(path).split(separator: "/")
+            return !["private", "tmp", "var"].contains(names.first) && !names.contains { $0.hasPrefix(".") } && seen.insert(path).inserted
+        }
+        let parents = lasting.map { ($0 as NSString).deletingLastPathComponent }.filter { !["", "/", "/Users"].contains(MachinePath.unwrapped($0)) }
+        let counts = Dictionary(parents.map { ($0, 1) }, uniquingKeysWith: +)
+        let shared = parents.filter { counts[$0, default: 0] > 1 }.sorted { counts[$0, default: 0] > counts[$1, default: 0] }
+        seen = []
+        return (shared + lasting + parents).filter { seen.insert($0).inserted }
     }
 }
 
@@ -1285,6 +1293,7 @@ public enum RemoteClientMessage: Codable, Sendable {
     case sessionUpdates
     case createProject(request: UUID, folder: String, agent: String)
     case removeProject(request: UUID, project: UUID)
+    case openProject(request: UUID, project: UUID)
     case moveMacs
     /// Without a Mac it moves to the one that gets this.
     case moveSession(sessionID: String, to: String?)

@@ -79,7 +79,7 @@ private struct FilesList: View {
 
             store.openFile(selected, in: files, review: review)
         }
-        .task(id: [review.selectedDocument?.path, review.changes?.root]) { await review.loadSelectedContents() }
+        .task(id: [review.selectedDocument?.path, review.changes?.root, review.error?.localizedDescription]) { await review.loadSelectedContents() }
     }
 
     private struct LoadKey: Equatable {

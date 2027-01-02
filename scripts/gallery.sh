@@ -39,6 +39,7 @@ COMMON="-AppleInterfaceStyle Dark -languageServersEnabled NO -snapshotAudit YES 
 CONV="-snapshotConversation YES -conversationEnabled YES -reviewEnabled NO"
 TASKS="-snapshotTasksFirst YES -groupingMode tasks -conversationEnabled YES -conversationDefaultView conversation"
 REVIEW="-snapshotReview $REPO -reviewEnabled YES"
+PROJECTS="-snapshotConversation YES -snapshotConversationStatus idle $TASKS -reviewEnabled YES -localProjectsEnabled YES -snapshotSegment projects"
 PR="-snapshotReviewPullRequest work/export -snapshotReviewIssue YES -snapshotReviewScope pullRequests"
 
 NAMES=() TILES=() RESPONDERS=() WIDTHS=() FLAGS=() DRIVES=()
@@ -62,10 +63,11 @@ screen conversation-narrow .conversation.png ComposerTextView $NARROW "$CONV -sn
 screen sessions-task "" ComposerTextView $WIDTH "$TASKS -reviewEnabled NO"
 screen sessions-busy "" VisibleDropTerminalView $WIDTH "-snapshotBusySidebar YES -snapshotSelectSession busy-web-needs"
 screen terminals "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment terminals"
-screen projects "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects"
-screen project-other-mac "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects -snapshotMachineProject open"
-screen project-other-mac-away "" "" $WIDTH "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects -snapshotMachineProject away"
-screen project-new "" "" 440 "$TASKS -reviewEnabled NO -localProjectsEnabled YES -snapshotSegment projects -snapshotNewProject YES"
+screen projects .conversation.png ComposerTextView $WIDTH "$PROJECTS -snapshotProjectQuestion YES"
+screen project-light .conversation.png ComposerTextView $WIDTH "$PROJECTS -AppleInterfaceStyle Light"
+screen project-changes .conversation.png ComposerTextView $WIDTH "$PROJECTS -snapshotProjectEmpty YES -showsReviewPanel YES"
+screen project-other-mac "" "" $WIDTH "$TASKS -reviewEnabled YES -localProjectsEnabled YES -snapshotSegment projects -snapshotMachineProject open"
+screen project-new "" LauncherQueryTextField $WIDTH "$TASKS -reviewEnabled NO -codexEnabled YES -localProjectsEnabled YES -snapshotSegment projects -snapshotNewProject repos"
 screen session-move "" "" 440 "$TASKS -reviewEnabled NO -snapshotMoveSession YES"
 screen issues "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment issues -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"
 screen prs "" "" $WIDTH "$TASKS -reviewEnabled NO -snapshotSegment prs -snapshotSegmentOpen YES -snapshotSegmentBackdrop YES"

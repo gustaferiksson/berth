@@ -80,6 +80,7 @@ enum SidebarItem: Hashable {
     case tab(Tab.ID)
     case session(String)
     case task(String)
+    case project(UUID)
 }
 
 enum NewSessionCheckout: String, CaseIterable {
@@ -177,7 +178,6 @@ final class Store {
 
     var selectedTabID: Tab.ID? {
         didSet {
-            if selectedTabID != oldValue { selectedProject = nil }
             if let oldValue { tabTouches[oldValue] = .now }
             if let oldValue, let sessionID = tabs.first(where: { $0.id == oldValue })?.sessionID { seenAt[sessionID] = .now }
             if let selected = tabs.first(where: { $0.id == selectedTabID }), let parent = selected.parentTabID { paneTerminalIDs[parent] = selected.id }
@@ -522,20 +522,16 @@ final class Store {
     var folderProjects: [FolderProject] = [] {
         didSet {
             if persistsTabs, let data = try? JSONEncoder().encode(folderProjects) { UserDefaults.standard.set(data, forKey: "folderProjects") }
-            refreshProjectLogs()
         }
     }
 
-    var localProjectsEnabled = UserDefaults.standard.bool(forKey: GeneralSettings.localProjectsKey) {
-        didSet { refreshProjectLogs() }
+    var localProjectsEnabled = UserDefaults.standard.bool(forKey: GeneralSettings.localProjectsKey)
+    var projectsWithShownTasks = Set((UserDefaults.standard.stringArray(forKey: "projectsWithShownTasks") ?? []).compactMap(UUID.init(uuidString:))) {
+        didSet { scheduleDefaultsSave(for: "projectsWithShownTasks") { self.projectsWithShownTasks.map(\.uuidString).sorted() } }
     }
 
-    @ObservationIgnored var projectReadDates: [String: Date] = [:]
-    var selectedProject: UUID? { didSet { if oldValue != selectedProject { syncSidebarRows() } } }
-    var projectLogs: [String: ProjectLog] = [:]
-    var projectDrafts: [UUID: String] = [:]
-    var sendingProjects: Set<UUID> = []
-    var projectErrors: [UUID: String] = [:]
+    var projectFailure: String?
+    @ObservationIgnored var projectsOpenedForNews: [FolderProject.ID: [PullRequestNews]] = [:]
     var projectsUnreadable = false
 
     var sidebarSegment: SidebarSegment = UserDefaults.standard.string(forKey: "sidebarSegment").flatMap(SidebarSegment.init(rawValue:)) ?? .sessions {
@@ -849,7 +845,6 @@ final class Store {
         let byID = archivedChanged || activeChanged ? Dictionary((split.active + split.archived).map { ($0.id, $0) }) { first, _ in first } : sessionsByID
         if archivedChanged || activeChanged {
             sessionsByID = byID
-            refreshProjectLogs()
             syncSidebarRows()
             refreshLauncherFolders()
         }
@@ -1206,6 +1201,9 @@ final class Store {
         if pins != pinnedIDs { pinnedIDs = pins }
         let flags = Set(flaggedIDs.map { continued[$0] ?? $0 })
         if flags != flaggedIDs { flaggedIDs = flags }
+        for index in folderProjects.indices {
+            if let target = folderProjects[index].sessions.last.flatMap({ continued[$0] }) { folderProjects[index].sessions.append(target) }
+        }
         var followed = tasks
         followed.continuing(continued)
         if followed != tasks { tasks = followed }
@@ -1347,6 +1345,7 @@ final class Store {
     }
 
     func sessionTitle(of tab: Tab) -> String? {
+        if localProjectsEnabled, let project = project(ofTab: tab) { return project.name }
         guard let id = tab.sessionID else { return handoffClaims[tab.id]?.title ?? delegateStates[tab.id]?.title }
 
         let title = archivedSessions.contains { $0.id == id } ? nil : rowState(of: .session(id)).session?.title
@@ -1375,6 +1374,10 @@ final class Store {
 
         if case let .task(id) = item, let task = sessionTasks.first(where: { $0.id == id }) {
             return activate(.session(task.sessions[0].id), selectsTab: selectsTab)
+        }
+        if case let .project(id) = item, let project = listedProjects.first(where: { $0.id == id }) {
+            open(project)
+            return true
         }
         let tabID: Tab.ID
         switch item {
@@ -1432,7 +1435,7 @@ final class Store {
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
     }
 
-    private func end(orphan live: LiveSession) async -> Bool {
+    func end(orphan live: LiveSession) async -> Bool {
         if let facts = ProcessAncestry.facts(of: live.pid), OrphanedSessions.ids(live: [live], processes: [live.pid: facts]).contains(live.sessionId) {
             _ = await ProcessAncestry.end(live.pid)
         }
@@ -2046,7 +2049,7 @@ final class Store {
     }
 
     @discardableResult
-    func openSession(_ agent: Agent? = nil, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil) -> Tab.ID? {
+    func openSession(_ agent: Agent? = nil, cwd: String, resuming sessionID: String? = nil, checkout: NewSessionCheckout = .preferred, pasting prompt: String? = nil, options: LaunchOptions? = nil, selectsTab: Bool = true, replacing existing: Tab.ID? = nil, orchestrating project: FolderProject.ID? = nil) -> Tab.ID? {
         let agent = agent ?? defaultAgent(on: machines.connection(for: cwd))
         if MachinePath.isElsewhere(cwd) {
             return openRemoteSession(agent, cwd: cwd, resuming: sessionID, checkout: checkout, pasting: prompt, options: options, selectsTab: selectsTab)
@@ -2064,9 +2067,11 @@ final class Store {
             .new
         }
         let id = existing ?? UUID()
-        let mcp = control.mcpEnvironment(for: agent)
+        let orchestrated = localProjectsEnabled ? folderProjects.firstIndex { $0.id == project || $0.tabID == id || session != nil && $0.sessions.last == session } : nil
+        let mcp = control.mcpEnvironment(for: agent, needsChannels: orchestrated != nil)
+        let instructions = UserDefaults.standard.bool(forKey: ControlService.enabledKey) ? orchestrated.map { folderProjects[$0].instructions } : nil
         let chosen = options ?? LaunchChoice(agent: agent).options
-        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder || folderProjects.contains { $0.folder == cwd && $0.agent == agent })
+        let options = LaunchOptions(model: chosen.model, effort: chosen.effort, berthMCP: !mcp.isEmpty, berthChannels: mcp[ControlEnvironment.channels] != nil, startsInPlan: chosen.startsInPlan, trustsFolder: chosen.trustsFolder || folderProjects.contains { $0.folder == cwd && $0.agent == agent }, hasInstructions: instructions != nil)
         #if DEBUG
         if opensAreProbed {
             probeOpened.append((agent, cwd, start, prompt, harness.command(start, options)))
@@ -2083,6 +2088,7 @@ final class Store {
         if let variable = start == .resume ? AntigravityLaunch.promptVariable : harness.launchPromptVariable, let prompt, start != .attach {
             environment[variable] = prompt
         }
+        if let instructions, start != .attach { environment[harness.instructionsVariable] = instructions }
         if agent == .antigravity, options.trustsFolder {
             environment[AntigravityLaunch.settingsVariable] = AntigravityLaunch.trustingSettings(for: cwd, start: start)
         }
@@ -2098,6 +2104,7 @@ final class Store {
         #endif
         let launch = hostLaunch(command, id: id)
         let surface = terminal(id: id, cwd: cwd, command: launch.command, environment: environment) { [weak self] in self?.close(id, cause: .terminalExit) }
+        if let orchestrated { folderProjects[orchestrated].tabID = id }
         if let index = tabs.firstIndex(where: { $0.id == existing }) {
             tabs[index] = tabs[index].relaunched(in: surface.view, host: surface.host, isHosted: launch.isHosted, sessionID: session)
         } else {

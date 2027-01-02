@@ -130,8 +130,8 @@ extension Store {
             let start = tab.sessionID == nil ? liveBySession[id.uuidString] : nil
             if start != nil { deadline = .now + seconds }
 
-            if sends, let sessionID = tab.sessionID {
-                return await submit(prompt, files: [], to: sessionID)
+            if sends, tab.sessionID != nil || tab.agent == .antigravity {
+                return await submit(prompt, files: [], to: BrowserModel.key(of: tab))
             }
             if tab.agent == .codex, start?.status != "waiting", CodexRunState(title: tab.label.title) == .ready {
                 tab.input.paste(text: prompt)

@@ -334,6 +334,7 @@ public struct Turn: Identifiable, Sendable, Equatable {
         case "warning": "exclamationmark.triangle"
         case "scheduled": "clock.arrow.circlepath"
         case "killed": "stop.circle"
+        case "pull-request": "arrow.triangle.pull"
         default: "info.circle"
         }
     }

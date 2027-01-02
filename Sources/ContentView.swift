@@ -17,10 +17,7 @@ struct ContentView: View {
         let _ = PerfCounters.body(Self.self)
         WindowLayout(showsItems: !store.showsSessionContent, browserURL: store.isBrowserShown ? store.browser.shownTab?.url : nil)
             .equatable()
-            .onChange(of: projectsEnabled, initial: true) {
-                store.localProjectsEnabled = projectsEnabled
-                if !projectsEnabled { store.selectedProject = nil }
-            }
+            .onChange(of: projectsEnabled, initial: true) { store.localProjectsEnabled = projectsEnabled }
     }
 }
 
@@ -106,9 +103,6 @@ private struct WindowLayout: View, Equatable {
                             .accessibilityHidden(!showsList)
                             .disabled(!showsList)
                             .onAppear { hasShownItems = true }
-                    }
-                    if store.selectedProject != nil {
-                        ProjectCentre()
                     }
                 }
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 8, trailing: 8))
@@ -266,6 +260,7 @@ private struct WindowLayout: View, Equatable {
         } message: { folder in
             Text("\(MachinePath.display(folder)) no longer exists, so the agent can’t start there.")
         }
+        .modifier(ProjectFailureAlert(store: store))
     }
 }
 
@@ -407,7 +402,7 @@ private struct WindowTitle: View {
 
     var body: some View {
         if showsItems {
-            Color.clear.navigationTitle(store.selectedProject != nil ? "Projects" : store.itemLists.query.scope.title).navigationSubtitle("")
+            Color.clear.navigationTitle(store.itemLists.query.scope.title).navigationSubtitle("")
         } else if let selected = store.tabs.first(where: { $0.id == store.selectedTabID }), !store.isHarborShown {
             TabTitle(tab: selected, sessionTitle: store.sessionTitle(of: selected))
         } else {
@@ -442,6 +437,7 @@ private struct SelectedSessionWatchers: View {
 
                 Task { for model in store.sessionReviewModels { await model.load() } }
             }
+            .onChange(of: store.projectsWithFirstTask, initial: true) { store.showFirstTasks() }
             .task(id: taskSource) {
                 if let taskSource, taskSource.reader.harness.usesTranscriptActivity {
                     await store.backgroundTaskModel.observe(taskSource, store: store)
@@ -494,7 +490,7 @@ private struct SplitWidthSettled: View {
     @State private var width = 0.0
 
     var body: some View {
-        let isActive = store.shownPane != nil
+        let isActive = store.showsPaneColumn
         Color.clear
             .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
             .task(id: isActive ? [width, isTerminalBelow ? 1 : 0] : [0]) {
@@ -505,6 +501,17 @@ private struct SplitWidthSettled: View {
             .onChange(of: isActive) {
                 if !isActive { onHide() }
             }
+    }
+}
+
+private struct ProjectFailureAlert: ViewModifier {
+    let store: Store
+
+    func body(content: Content) -> some View {
+        content.alert("Couldn’t Open Project", isPresented: Binding(get: { store.projectFailure != nil }, set: { if !$0 { store.projectFailure = nil } }), presenting: store.projectFailure) { _ in
+        } message: { message in
+            Text(message)
+        }
     }
 }
 
@@ -552,7 +559,7 @@ private struct PanedSplit: View {
     var body: some View {
         let _ = PerfCounters.body(Self.self)
         let shownPane = store.shownPane
-        let isDiffCollapsed = shownPane == nil
+        let isDiffCollapsed = !store.showsPaneColumn
         let browserSidebarWidth = shownPane == .browser ? sidebarWidth : 0
         FrozenWhenHidden(isShown: isShown) {
             TerminalSplit(store: store, browserURL: browserURL, isDiffLeading: isDiffLeading, isDiffCollapsed: isDiffCollapsed, isTerminalBelow: isTerminalBelow, browserSidebarWidth: browserSidebarWidth, column: column)

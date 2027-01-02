@@ -2,31 +2,6 @@ import BerthCore
 import Foundation
 
 extension Store {
-    func refreshProjectLogs() {
-        guard persistsTabs, localProjectsEnabled else { return }
-
-        for project in folderProjects {
-            for session in project.sessions {
-                let date = sessionsByID[session]?.lastActivity ?? .distantPast
-                guard projectReadDates[session] != date, let url = sessionIndex(for: project.agent).url(ofSession: session) else { continue }
-
-                projectReadDates[session] = date
-                let previous = projectLogs[session] ?? ProjectLog()
-                let read = Task.detached(priority: .utility) { previous.updating(from: url, agent: project.agent) }
-                Task {
-                    let updated = await read.value
-                    guard projectReadDates[session] == date else { return }
-                    guard let updated else {
-                        projectReadDates[session] = nil
-                        return
-                    }
-
-                    projectLogs[session] = updated
-                }
-            }
-        }
-    }
-
     func bindProjectSessions() {
         for index in folderProjects.indices {
             let project = folderProjects[index]
@@ -42,6 +17,10 @@ extension Store {
         return live?.status == "waiting" || live?.turnError != nil || !projectDecisions(project).isEmpty
     }
 
+    func isOrchestrator(_ tab: Tab.ID) -> Bool {
+        localProjectsEnabled && folderProjects.contains { $0.tabID == tab }
+    }
+
     func projectMembership(of tab: Tab) -> (index: Int, isOrchestrator: Bool)? {
         guard localProjectsEnabled else { return nil }
 
@@ -49,50 +28,51 @@ extension Store {
             let index = folderProjects.firstIndex { project in
                 link.tab != nil && link.tab == project.tabID || link.session.map(project.sessions.contains) == true
             }
-            if let index { return (index, depth == 0) }
+            if let index { return (index, depth == 0 && (link.tab != nil && link.tab == folderProjects[index].tabID || link.session == folderProjects[index].sessions.last)) }
         }
         return nil
     }
 
-    func orchestrator(for project: FolderProject, initialMessage: String? = nil) -> Tab? {
-        projectErrors[project.id] = nil
-        guard Self.isEnabled(project.agent) else {
-            projectErrors[project.id] = "Enable \(project.agent.name) in Settings to continue."
-            return nil
+    /// Opens the orchestrator's session when it isn't open. Nothing waits between the last check and the start, so two callers get the same tab.
+    func orchestrator(for id: FolderProject.ID) async throws(ProjectFailure) -> Tab {
+        while isRestoringTabs || !hasScanned { try? await Task.sleep(for: .milliseconds(100)) }
+        if let known = folderProjects.first(where: { $0.id == id }), let session = known.sessions.last, tab(forSession: session) == nil {
+            if sessionIndex(for: known.agent).url(ofSession: session) == nil {
+                refresh()
+                await waitForScan()
+            }
+            refreshLive()
+            if orphanedSessionIDs.contains(session), let live = liveBySession[session] {
+                guard live.activity == .idle, await end(orphan: live) else { throw ProjectFailure(message: "This orchestrator is still running without a terminal. Try again when it is done.") }
+            }
         }
+
+        guard localProjectsEnabled, let index = folderProjects.firstIndex(where: { $0.id == id }) else { throw ProjectFailure(message: "Project unavailable.") }
+
+        let project = folderProjects[index]
+        let last = project.sessions.last
+        if let tab = tabs.first(where: { $0.id == project.tabID }) ?? last.flatMap(tab(forSession:)) { return tab }
+
+        guard Self.isEnabled(project.agent) else { throw ProjectFailure(message: "Enable \(project.agent.name) in Settings to continue.") }
         guard UserDefaults.standard.bool(forKey: ControlService.enabledKey) else {
-            projectErrors[project.id] = BerthServer.isThisProcess ? "Agent Control is off. Run “defaults write dev.gustaf.berth controlEnabled -bool true” on that Mac and restart berth-server." : "Turn on Agent Control in Settings to continue."
-            return nil
+            throw ProjectFailure(message: BerthServer.isThisProcess ? "Agent Control is off. Run “defaults write dev.gustaf.berth controlEnabled -bool true” on that Mac and restart berth-server." : "Turn on Agent Control in Settings to continue.")
         }
 
         // swiftlint:disable:next blocking_io - small config file, read only when an Antigravity orchestrator is opened
         guard project.agent != .antigravity || ControlInstall.mcpCommand(in: try? Data(contentsOf: ControlInstaller.antigravityMCPFile)) != nil else {
-            projectErrors[project.id] = "Install the agent skill and hook in Settings > Agent Control to continue. Antigravity gets Berth’s tools with them."
-            return nil
+            throw ProjectFailure(message: "Install the agent skill and hook in Settings > Agent Control to continue. Antigravity gets Berth’s tools with them.")
+        }
+        guard !isLockedElsewhere(last.flatMap { liveBySession[$0] }) else { throw ProjectFailure(message: "This orchestrator is running in another terminal.") }
+
+        let resumed = last.flatMap { sessionIndex(for: project.agent).url(ofSession: $0) != nil || liveBySession[$0] != nil ? $0 : nil }
+        if resumed == nil, last != nil { folderProjects[index].sessions.removeLast() }
+        let folder = resumed.flatMap { sessionsByID[$0] }.map(resumeFolder) ?? project.folder
+        guard let opened = openSession(project.agent, cwd: folder, resuming: resumed, checkout: .main, selectsTab: false, orchestrating: id), let tab = tabs.first(where: { $0.id == opened }) else {
+            missingFolder = nil
+            throw ProjectFailure(message: "There is no folder at \(folder).")
         }
 
-        if let tab = tabs.first(where: { $0.id == project.tabID }) { return tab }
-
-        let id: UUID
-        if let session = project.sessions.last {
-            refreshLive()
-            guard tab(forSession: session) != nil || !isLockedElsewhere(liveBySession[session]) else {
-                projectErrors[project.id] = "This orchestrator is running in another terminal."
-                return nil
-            }
-            guard let resumed = tab(forSession: session)?.id ?? openSession(project.agent, cwd: project.folder, resuming: session, selectsTab: false) else { return nil }
-
-            id = resumed
-        } else {
-            guard let opened = openSession(project.agent, cwd: project.folder, checkout: .main, pasting: initialMessage, selectsTab: false) else { return nil }
-
-            id = opened
-        }
-        guard let index = folderProjects.firstIndex(where: { $0.id == project.id }) else { return nil }
-
-        folderProjects[index].tabID = id
-        bindProjectSessions()
-        return tabs.first { $0.id == id }
+        return tab
     }
 
     func projectTasks(_ project: FolderProject) -> [ProjectTask] {
@@ -117,18 +97,55 @@ extension Store {
         guard localProjectsEnabled else { return }
 
         for project in folderProjects {
-            let (news, marks) = project.pullRequestNews { link in
-                linkedPullRequests[link].map { ($0.state, $0.checks, $0.headRefOid) }
-            }
-            guard marks != project.pullRequestMarks else { continue }
+            let news = pullRequestNews(of: project.id)
+            guard project.agent.harness.supports(.channelEvents), news.contains(where: { !project.hasSent($0) }),
+                  projectsOpenedForNews[project.id] != news || tabs.contains(where: { $0.id == project.tabID }) else { continue }
 
             Task {
-                if !news.isEmpty, await sendToProject(project.id, text: ProjectLog.pullRequestMessage(news)) != nil { return }
-                guard let index = folderProjects.firstIndex(where: { $0.id == project.id }) else { return }
+                guard let tab = try? await orchestrator(for: project.id) else { return }
 
-                folderProjects[index].pullRequestMarks = marks
+                projectsOpenedForNews[project.id] = news
+                control.endChannelWait(of: tab.id)
             }
         }
+    }
+
+    private func pullRequestNews(of id: FolderProject.ID, receivedIn entries: [RemoteEntry] = []) -> [PullRequestNews] {
+        guard let index = folderProjects.firstIndex(where: { $0.id == id }) else { return [] }
+
+        var project = folderProjects[index]
+        let news = project.pullRequestNews(receivedIn: entries) { link in linkedPullRequests[link].map { ($0.state, $0.checks, $0.headRefOid) } }
+        if project != folderProjects[index] { folderProjects[index] = project }
+        return news
+    }
+
+    /// The news to send now to the orchestrator in this tab, which counts as told once its transcript shows it.
+    func pullRequestMessage(for tab: Tab) async -> String? {
+        guard localProjectsEnabled, let project = folderProjects.first(where: { $0.tabID == tab.id }), let session = tab.sessionID, hasStarted(session),
+              !pullRequestNews(of: project.id).isEmpty else { return nil }
+
+        let url = sessionIndex(for: tab.agent).url(ofSession: session)
+        let read = tab.agent.harness.readTranscript
+        let entries = await Task.detached { url.flatMap { read?($0, nil, [])?.entries } ?? [] }.value
+        let now = Date.now
+        let canRepeat = liveBySession[session]?.controlState == "idle"
+        let news = pullRequestNews(of: project.id, receivedIn: entries)
+        guard let index = folderProjects.firstIndex(where: { $0.id == project.id }) else { return nil }
+
+        let due = news.filter { !folderProjects[index].hasSent($0, since: canRepeat ? now - 60 : .distantPast) }
+        guard !due.isEmpty else { return nil }
+
+        folderProjects[index].markSent(due, at: now)
+        return PullRequestNews.message(due)
+    }
+
+    func refreshPullRequests(of project: FolderProject, toldInReply: Bool) async {
+        let links = project.tasks.flatMap { $0.pullRequests ?? [] }.compactMap { PullRequestLink.parse($0.url.absoluteString) }
+        let unsettled = Set(links.filter { [nil, .open, .draft].contains(linkedPullRequests[$0]?.state) })
+        if !unsettled.isEmpty { await fetchPullRequests([], linked: unsettled) }
+        let news = pullRequestNews(of: project.id)
+        if toldInReply, let index = folderProjects.firstIndex(where: { $0.id == project.id }) { folderProjects[index].markTold(news) }
+        tellOrchestratorsAboutPullRequests()
     }
 
     var projectPullRequests: [PullRequestLink] {
@@ -143,28 +160,12 @@ extension Store {
         return folderProjects.compactMap { project in
             guard project.agent.harness.supports(.remote), Self.isEnabled(project.agent) else { return nil }
 
-            let session = project.sessions.last
+            // Codex and Antigravity name a session at its first message, until then its tab stands for it.
+            let session = tabs.first { $0.id == project.tabID }.map(BrowserModel.key) ?? project.sessions.last
             let live = session.flatMap { liveBySession[$0] }
             let waiting = live?.status == "waiting"
             let alerts = [live?.turnError, waiting ? live?.waitingFor ?? "Open the session to respond." : nil].compactMap(\.self)
             return RemoteProject(id: project.id, name: project.name, sessionID: session, decisions: alerts + projectDecisions(project), tasks: projectTasks(project), waiting: waiting, folder: project.folder, agent: project.agent.rawValue)
         }
-    }
-
-    func sendToProject(_ id: UUID, text: String) async -> String? {
-        guard localProjectsEnabled, let project = folderProjects.first(where: { $0.id == id }) else { return "Project unavailable." }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 64_000, !text.contains("\0") else { return "Send a nonempty message under 64 KB." }
-        guard sendingProjects.insert(id).inserted else { return "The previous message is still being sent." }
-
-        defer { sendingProjects.remove(id) }
-        let message = ProjectLog.message(text)
-        let startsWithMessage = project.agent.harness.launchPromptVariable != nil && project.sessions.isEmpty && !tabs.contains { $0.id == project.tabID }
-        guard let tab = orchestrator(for: project, initialMessage: startsWithMessage ? message : nil) else { return projectErrors[id] ?? "Couldn’t open the project folder." }
-
-        if startsWithMessage { return nil }
-
-        if case let .refused(reason) = await sendWhenReady(message, to: tab.id, waiting: 15) { return reason }
-
-        return nil
     }
 }

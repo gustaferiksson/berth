@@ -8,9 +8,9 @@ struct SidebarSegmentPicker: View {
 
     var body: some View {
         let _ = PerfCounters.body(Self.self)
-        let needsYou = store.sidebarSegment != .sessions && store.sidebarCount(.needsYou) > 0
+        let needsYou = store.sidebarSegment != .sessions && (store.sidebarCount(.needsYou) > 0 || store.localProjectsEnabled && store.listedProjects.contains { store.needsInput($0) })
         SegmentedTabs(title: "Sidebar", tabs: SidebarSegment.allCases.map { segment in
-            let badged = segment == .sessions && (needsYou || store.localProjectsEnabled && store.sidebarSegment != .sessions && store.listedProjects.contains { store.needsInput($0) })
+            let badged = segment == .sessions && needsYou
             return SegmentedTab(value: segment, title: segment.title, symbol: segment.symbol, help: badged ? "Needs attention" : nil, badge: badged ? theme.needsYou : nil)
         }, selection: Binding(get: { store.sidebarSegment }, set: { store.sidebarSegment = $0 }))
             .frame(maxWidth: .infinity)

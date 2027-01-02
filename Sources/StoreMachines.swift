@@ -119,7 +119,9 @@ extension Store {
     func openRemoteSession(_ agent: Agent, cwd: String, resuming sessionID: String?, checkout: NewSessionCheckout, pasting prompt: String?, options: LaunchOptions?, selectsTab: Bool) -> Tab.ID? {
         guard let connection = machines.connection(for: cwd) else { return nil }
 
-        let id = UUID()
+        // A tab there whose session has no id yet goes by its own.
+        let unclaimed = sessionID.flatMap { key in UUID(uuidString: key).flatMap { $0.uuidString == key ? $0 : nil } }
+        let id = unclaimed ?? UUID()
         if connection.answersCalls { applyConversationView(to: id, agent: agent, saved: nil) }
         let draft = sessionID == nil && conversationTabIDs.contains(id) && agent.harness.launchPromptVariable == nil ? prompt : nil
         let chosen = options ?? LaunchChoice(agent: agent, on: connection).options
@@ -134,7 +136,7 @@ extension Store {
             nil
         }
         var tab = remoteTab(id: id, kind: .claude, cwd: cwd, parent: nil, surface: RemoteSurface(id: sessionID ?? id.uuidString, starting: start, connection: connection))
-        tab.sessionID = sessionID
+        tab.sessionID = unclaimed == nil ? sessionID : nil
         tab.agent = agent
         tabs.append(tab)
         if let draft { draftPrompt(draft, in: id) }

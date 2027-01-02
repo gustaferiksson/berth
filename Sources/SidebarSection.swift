@@ -132,3 +132,13 @@ extension SidebarSectionHeader where ReplacementTitle == EmptyView {
         self.init(title: title, help: help, count: count, isExpanded: isExpanded, accessory: accessory(), replacementTitle: nil)
     }
 }
+
+struct NewProjectButton: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        Button("New Project", systemImage: "plus") { AppAction.newProject.perform(on: store) }
+            .help("New project")
+            .disabled(!AppAction.newProject.isAvailable(in: store))
+    }
+}

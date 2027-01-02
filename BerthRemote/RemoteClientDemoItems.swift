@@ -28,6 +28,9 @@ extension RemoteClient {
         case .itemScopes:
             return .itemScopes(Self.demoScopes)
 
+        case let .subscribe(sessionID) where projects.contains { $0.sessionID == sessionID } && !groups.contains { $0.sessions.contains { $0.id == sessionID } }:
+            return .transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: nil, dequeued: nil, activity: nil, earlierStart: nil)
+
         case .startItem:
             return .notice(message: "Started")
 
@@ -67,6 +70,30 @@ extension RemoteClient {
         default:
             return nil
         }
+    }
+
+    func answerDemoProject(_ message: RemoteClientMessage) -> Bool {
+        let change: (request: UUID, projects: [RemoteProject])? = switch message {
+        case let .createProject(request, folder, agent):
+            (request, projects + [RemoteProject(id: UUID(), name: URL(filePath: folder).lastPathComponent, sessionID: features.contains(RemoteProjectFeature.openName) ? UUID().uuidString : nil, decisions: [], tasks: [], waiting: false, folder: folder, agent: agent)])
+
+        case let .openProject(request, id):
+            (request, projects.map { $0.id == id ? RemoteProject(id: id, name: $0.name, sessionID: $0.sessionID ?? UUID().uuidString, decisions: $0.decisions, tasks: $0.tasks, waiting: $0.waiting, folder: $0.folder, agent: $0.agent) : $0 })
+
+        case let .removeProject(request, id):
+            (request, projects.filter { $0.id != id })
+
+        default:
+            nil
+        }
+        guard let change else { return false }
+
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            demoApply(.sessions(groups: groups, folders: folders, features: features, projects: change.projects))
+            demoApply(.projectResult(request: change.request, error: nil))
+        }
+        return true
     }
 
     private static func demoItemPage(repository: String, number: Int) -> RemoteItemPage? {

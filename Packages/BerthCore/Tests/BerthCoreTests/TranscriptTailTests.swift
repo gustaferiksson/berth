@@ -100,6 +100,21 @@ struct TranscriptTailTests {
         #expect(parsed.entries.map { DelegatePolicy.results(in: $0.text).map(\.delegateId) } == [["abcd1234"], ["abcd1234"]])
     }
 
+    @Test func pullRequestNewsIsAnEventRowAndNeverAPrompt() throws {
+        let news = ["checks failed", "merged"].enumerated().map { PullRequestNews(url: "https://github.com/acme/shop/pull/\($0.offset + 1)", event: $0.element, head: "abc123", task: "api") }
+        let event = try String(decoding: JSONSerialization.data(withJSONObject: "<channel source=\"berth\">\n\(PullRequestNews.message(news))\n</channel>", options: .fragmentsAllowed), as: UTF8.self)
+        let records = [
+            #"{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00.000Z","isMeta":true,"origin":{"kind":"channel","server":"berth"},"message":{"role":"user","content":"# + event + #"}}"#,
+            #"{"type":"attachment","uuid":"u2","timestamp":"2026-12-01T10:01:00.000Z","attachment":{"type":"queued_command","commandMode":"prompt","isMeta":true,"origin":{"kind":"channel","server":"berth"},"prompt":"# + event + #"}}"#,
+        ]
+        let entries = TranscriptTail.entries(in: Data((records.joined(separator: "\n") + "\n").utf8), dropFirst: false, queue: []).entries
+
+        #expect(entries.map(\.kind) == [.toolResult, .toolResult])
+        #expect(entries.map(\.name) == ["notice", "notice"])
+        #expect(entries.map(\.text) == ["acme/shop#1 checks failed, acme/shop#2 merged", "acme/shop#1 checks failed, acme/shop#2 merged"])
+        #expect(news.allSatisfy { $0.hasArrived(in: entries, since: .distantPast) })
+    }
+
     @Test func groupsAnAdvisorCallWithTheToolsAroundIt() {
         let data = Data("""
         {"type":"user","uuid":"u1","timestamp":"2026-01-01T10:00:00.000Z","message":{"content":"Plan the lantern"}}
