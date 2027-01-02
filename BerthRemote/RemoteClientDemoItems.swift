@@ -28,8 +28,8 @@ extension RemoteClient {
         case .itemScopes:
             return .itemScopes(Self.demoScopes)
 
-        case .subscribe("demo-new"):
-            return .transcript(sessionID: "demo-new", entries: [], isContinuation: false, queued: nil, dequeued: nil, activity: nil, earlierStart: nil)
+        case let .subscribe(sessionID) where projects.contains { $0.sessionID == sessionID } && !groups.contains { $0.sessions.contains { $0.id == sessionID } }:
+            return .transcript(sessionID: sessionID, entries: [], isContinuation: false, queued: nil, dequeued: nil, activity: nil, earlierStart: nil)
 
         case .startItem:
             return .notice(message: "Started")
@@ -73,28 +73,25 @@ extension RemoteClient {
     }
 
     func answerDemoProject(_ message: RemoteClientMessage) -> Bool {
-        let (request, changed): (UUID, [RemoteProject]) = switch message {
+        let change: (request: UUID, projects: [RemoteProject])? = switch message {
         case let .createProject(request, folder, agent):
-            (request, projects + [RemoteProject(id: UUID(), name: URL(filePath: folder).lastPathComponent, sessionID: agent == "claude" ? "demo-new" : nil, decisions: [], tasks: [], waiting: false, folder: folder, agent: agent)])
+            (request, projects + [RemoteProject(id: UUID(), name: URL(filePath: folder).lastPathComponent, sessionID: features.contains(RemoteProjectFeature.openName) ? UUID().uuidString : nil, decisions: [], tasks: [], waiting: false, folder: folder, agent: agent)])
 
-        case let .projectPrompt(id, request, _):
-            (request, projects.map { $0.id == id ? RemoteProject(id: id, name: $0.name, sessionID: "demo-new", decisions: [], tasks: [], waiting: false, folder: $0.folder, agent: $0.agent) : $0 })
+        case let .openProject(request, id):
+            (request, projects.map { $0.id == id ? RemoteProject(id: id, name: $0.name, sessionID: $0.sessionID ?? UUID().uuidString, decisions: $0.decisions, tasks: $0.tasks, waiting: $0.waiting, folder: $0.folder, agent: $0.agent) : $0 })
 
         case let .removeProject(request, id):
             (request, projects.filter { $0.id != id })
 
         default:
-            (UUID(), projects)
+            nil
         }
-        guard changed != projects else { return false }
+        guard let change else { return false }
 
-        let startsLater = if case .projectPrompt = message { true } else { false }
         Task {
             try? await Task.sleep(for: .seconds(1))
-            if startsLater { demoApply(.projectResult(request: request, error: nil)) }
-            try? await Task.sleep(for: .seconds(startsLater ? 3 : 0))
-            demoApply(.sessions(groups: groups, folders: folders, features: features, projects: changed))
-            if !startsLater { demoApply(.projectResult(request: request, error: nil)) }
+            demoApply(.sessions(groups: groups, folders: folders, features: features, projects: change.projects))
+            demoApply(.projectResult(request: change.request, error: nil))
         }
         return true
     }

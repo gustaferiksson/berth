@@ -38,8 +38,9 @@ struct SessionView: View {
     @State private var moveTarget: RemoteClient?
 
     var body: some View {
-        let session = client.groups.lazy.flatMap(\.sessions).first { $0.id == sessionID }
+        let listed = client.groups.lazy.flatMap(\.sessions).first { $0.id == sessionID }
         let project = client.projects.first { $0.sessionID == sessionID }
+        let session = listed ?? project?.unlistedSession
         let title = project?.name ?? session?.title ?? "Session"
         let repository = project == nil ? session.map { "\(URL(filePath: $0.folder).lastPathComponent) " } : nil
         let agent = session?.agent ?? .legacyClaude
@@ -92,7 +93,7 @@ struct SessionView: View {
                 if entries == nil {
                     ProgressView()
                 } else {
-                    ContentUnavailableView("No Messages Yet", systemImage: "text.bubble", description: Text("Messages appear here once \(agent.name) starts."))
+                    ContentUnavailableView("No Messages Yet", systemImage: "text.bubble", description: Text(project == nil ? "Messages appear here once \(agent.name) starts." : "Send \(agent.name) a message to start."))
                 }
             }
         }
@@ -253,6 +254,7 @@ struct SessionView: View {
                         if session?.question != nil { Button("Dismiss Question", systemImage: "xmark.circle") { client.send(.session(sessionID: sessionID, action: .dismissQuestion)) } }
                         Button("Mark as Unread", systemImage: "circle.fill", action: markUnread)
                     }
+                    .disabled(project != nil && listed == nil)
                 }
             }
         }
